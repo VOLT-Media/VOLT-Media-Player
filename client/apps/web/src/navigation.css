@@ -1,0 +1,18 @@
+.browse-skip-link { position: fixed; left: 16px; top: -80px; z-index: 100; padding: 12px 20px; border-radius: 6px; background: var(--primary); color: #04181c; font-weight: 700; }
+.browse-skip-link:focus { top: max(12px,env(safe-area-inset-top)); }
+.browse-shell .nav-list { scroll-padding-inline: 12px; }
+.browse-shell :is(.nav-link,.browse-side-rail a,.browse-profile summary,.browse-profile a,.browse-profile button,.browse-search-link):focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+.browse-shell .browse-profile a { display: block; padding: 12px; border-radius: 6px; font-size: .85rem; }
+.browse-shell .browse-profile a:hover { background: #193039; }
+.browse-navigation-error { font-size: .8rem; color: var(--muted); }
+[data-device="television"] .browse-shell :is(a,button,summary,input,select):focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; }
+[data-device="television"] .browse-profile > div { min-width: 300px; }
+[data-device="television"] .browse-profile :is(a,button) { min-height: 52px; font-size: 20px; }
+
+/* VIDAA browsers based on Chromium 77 have no :focus-visible or :has. */
+[data-device="television"] a:focus,
+[data-device="television"] button:focus,
+[data-device="television"] summary:focus,
+[data-device="television"] input:focus,
+[data-device="television"] select:focus { outline: 3px solid var(--primary); outline-offset: 4px; }
+[data-device="television"] .volt-cinema .watch-osd:focus-within { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }

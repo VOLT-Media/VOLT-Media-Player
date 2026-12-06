@@ -1,0 +1,113 @@
+:root {
+  --ink: #0b0c12;
+  --graphite: #16181f;
+  --steel: #2a2d38;
+  --fog: #a6aab8;
+  --paper: #f4f5f0;
+  --spark: #ffb547;
+  --chart-teal: #1faaa6;
+  --chart-amber: #d0821f;
+  --text: var(--paper);
+  --muted: var(--fog);
+  --admin-text: var(--paper);
+  --admin-muted: var(--fog);
+  --admin-good: #5fd3d0;
+  --admin-warn: var(--spark);
+  --admin-surface-strong: var(--graphite);
+  --admin-border-strong: var(--primary);
+}
+.charged-play { display:block; width:1.55em; height:1.55em; object-fit:contain; flex:none; }
+#root :is(.browse-brand,.admin-brand) { color:var(--paper); gap:.18em; }
+#root :is(.shelf-heading h3,.panel-card h2,.panel-card h3,.mobile-settings h2,.resource-graph h3) {
+  font:600 clamp(16px,1.45vw,22px)/1.3 var(--font-body); letter-spacing:normal;
+}
+#root :is(.status-chip,.eyebrow,.format-badge,.nav-group-label) {
+  font:500 .72rem/1.45 var(--font-mono); text-transform:uppercase; letter-spacing:.07em;
+}
+#root .app-shell { background:var(--ink); }
+#root .app-shell :is(.panel-card,.stat-tile,.resource-graph,.stream-card,.tv-settings-card,.sidebar,.viewer-dialog,.library-dialog) {
+  background:var(--graphite); border-color:var(--steel); box-shadow:none;
+}
+#root .app-shell .page-section__header h1 { font-size:clamp(28px,3vw,44px); line-height:1.05; }
+#root .app-shell .nav-link.current { color:var(--paper); border-color:var(--primary); background:#13282a; }
+#root .status-chip--good { color:#5fd3d0; border-color:#35706f; background:#13282a; }
+#root :is(.status-chip--warn,.secondary-button--danger) { color:var(--spark); border-color:#77603c; background:#211d16; }
+#root .chart-line--system { stroke:var(--chart-teal); stroke-width:2px; }
+#root .chart-line--volt { stroke:var(--chart-amber); stroke-width:2px; }
+#root .legend-system::before { background:var(--chart-teal); }
+#root .legend-volt::before { background:var(--chart-amber); }
+#root .resource-legend strong { color:var(--paper); }
+#root .app-shell :is(.primary-button,.secondary-button),
+#root .browse-shell :is(.primary-button,.secondary-button) {
+  min-height:44px; padding-inline:19px; border-radius:999px;
+}
+#root .app-shell .primary-button, #root .browse-shell .primary-button {
+  background:var(--primary); border:1px solid transparent; color:var(--ink);
+}
+#root .browse-shell .secondary-button { background:var(--graphite); color:var(--paper); border:1px solid var(--steel); }
+#root .mobile-search:focus-within { outline:2px solid var(--primary); outline-offset:2px; }
+#root .browse-shell .sidebar .nav-link[href$="/live-tv"]::after {
+  content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--spark);
+}
+.hero-charge { display:flex; align-items:center; gap:12px; margin-block:10px; }
+.hero-charge .progress-meter { background:var(--steel); width:min(190px,48%); height:5px; margin:0; }
+.hero-charge .tech-value { color:var(--paper); font-size:.76rem; }
+.recent-grid .shelf-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.recent-grid .shelf-heading a { color:var(--primary); font-size:.85rem; }
+.browse-title:has(.unwatched-marker) { position:relative; }
+.unwatched-marker { position:absolute; top:10px; right:10px; width:9px; height:9px; border:2px solid var(--ink); border-radius:50%; background:var(--primary); }
+.settings-row input[role="switch"] { appearance:none; cursor:pointer; width:48px; height:28px; border:1px solid var(--steel); border-radius:999px; background:var(--steel); position:relative; }
+.settings-row input[role="switch"]::before { content:""; position:absolute; width:20px; height:20px; border-radius:50%; top:3px; left:3px; background:var(--fog); }
+.settings-row input[role="switch"]:checked { background:var(--primary); }
+.settings-row input[role="switch"]:checked::before { left:23px; background:var(--ink); }
+#root .recent-grid .browse-title .browse-artwork { border-radius:12px; }
+.spec-filters { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0; }
+.spec-filters button { background:var(--graphite); border:1px solid var(--steel); color:var(--paper); border-radius:999px; min-height:44px; padding:0 14px; }
+.spec-filters button[aria-pressed="true"] { background:var(--paper); color:var(--ink); }
+@media(min-width:820px) {
+  #root .volt-presentation[data-device="standard"] .browse-shell { --browse-gutter:clamp(24px,2.8vw,48px); }
+  #root .volt-presentation[data-device="standard"] .sidebar { background:var(--ink); border-bottom:1px solid var(--steel); }
+  #root [data-device="standard"] .home-feature-copy h2 { font-size:clamp(42px,4.5vw,64px); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-device="television"] .browse-title:focus-visible { transform:scale(1.08); }
+}
+.guide-scroll { overflow-x:auto; }
+.programme-grid { min-width:820px; gap:6px; padding:2px; }
+.guide-times,.guide-channel-row { display:grid; grid-template-columns:clamp(130px,15vw,210px) minmax(0,1fr); gap:8px; }
+.guide-times { font:500 .75rem/1.5 var(--font-mono); color:var(--fog); }
+.guide-times div { display:grid; grid-template-columns:repeat(6,1fr); }
+.guide-slots { position:relative; min-height:84px; background:var(--graphite); border-radius:10px; }
+.guide-slots .live-tv-program { position:absolute; top:0; bottom:0; max-width:100%; min-width:0; overflow:hidden; white-space:nowrap; border:1px solid var(--steel); text-align:left; color:var(--paper); }
+.guide-slots .live-tv-program strong { overflow:hidden; text-overflow:ellipsis; }
+.guide-slots .is-now { background:#13282a; }
+.guide-now-line { position:absolute; top:0; bottom:0; width:2px; background:var(--primary); z-index:1; pointer-events:none; }
+.guide-selection { padding:20px; border:1px solid var(--steel); border-radius:16px; background:var(--graphite); }
+.guide-selection .secondary-button { margin-left:8px; }
+.reminder-help { display:block; margin-top:8px; color:var(--fog); }
+.guide-reminder-alert { position:fixed; z-index:100; top:max(16px,env(safe-area-inset-top)); right:14px; max-width:min(360px,calc(100vw - 28px)); display:grid; gap:6px; padding:18px; border:1px solid var(--primary); border-radius:16px; color:var(--paper); background:var(--graphite); box-shadow:0 16px 40px #0008; }
+.guide-reminder-alert div { display:flex; align-items:center; gap:12px; }
+.guide-reminder-alert a { color:var(--primary); }
+.library-filters label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:12px; }
+.library-filters label { border:1px solid var(--steel); background:var(--graphite); color:var(--paper); border-radius:10px; padding:8px 12px; }
+.library-filters label { font-family:var(--font-body); }
+.library-filters select { background:var(--graphite); color:var(--paper); border:0; height:26px; }
+@media (pointer:coarse) and (orientation:landscape) and (min-width:701px) and (max-width:1260px) {
+  #root [data-device="standard"] .browse-shell .browse-side-rail { display:flex; flex-direction:column; gap:14px; align-items:center; position:fixed; z-index:4; top:68px; left:0; bottom:0; width:84px; padding-block:24px; background:var(--graphite); border-right:1px solid var(--steel); }
+  #root [data-device="standard"] .browse-shell .browse-side-rail a { display:grid; place-items:center; gap:3px; min-width:52px; min-height:48px; }
+  #root [data-device="standard"] .browse-shell .main-column { margin-left:84px; }
+}
+@media(max-width:700px) {
+  .guide-scroll { overflow:visible; }
+  .programme-grid { min-width:0; }
+  .guide-times,.guide-now-line { display:none; }
+  .guide-channel-row { grid-template-columns:1fr; border-radius:14px; border:1px solid var(--steel); padding:10px; background:var(--graphite); }
+  .guide-channel-row .live-tv-channel { min-height:44px; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; }
+  .guide-slots { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; min-height:58px; }
+  .guide-slots .live-tv-program { position:static; width:auto!important; white-space:normal; }
+  .guide-slots .desktop-program { display:none; }
+  .guide-slots .live-tv-program strong { max-width:100%; }
+}
+.guide-recordings { margin-block:20px; padding:20px; border:1px solid var(--steel); background:var(--graphite); border-radius:16px; }
+.guide-recordings li { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-block:8px; border-top:1px solid var(--steel); }
+.recording-badge { color:var(--spark); font:500 .75rem var(--font-mono); }

@@ -1,0 +1,31 @@
+import {cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {afterEach,expect,it,vi} from "vitest";
+const mocks=vi.hoisted(()=>({mutation:vi.fn(),refresh:vi.fn(),enabled:false}));
+vi.mock("urql",()=>({useQuery:()=>[{data:{authenticatorEnabled:mocks.enabled}},mocks.refresh]}));
+vi.mock("../session",()=>({useSessionClient:()=>({mutation:(query:string,variables:unknown)=>({toPromise:()=>mocks.mutation(query,variables)})})}));
+import {AuthenticatorPanel} from "./authenticator-panel";
+afterEach(()=>{cleanup();vi.clearAllMocks();mocks.enabled=false;});
+it("shows setup and recovery codes only during enrolment and requires an authenticator proof",async()=>{
+  mocks.mutation.mockImplementation(async q=>q.includes("BeginAuthenticator") ? {data:{beginAuthenticator:{secret:"EXAMPLE",recoveryCodes:["RECOVERY-EXAMPLE"]}}} : {data:{confirmAuthenticator:true}});
+  render(<AuthenticatorPanel owner/>);
+  fireEvent.change(screen.getByLabelText("Current password for two-step verification"),{target:{value:"fixture-password"}});
+  fireEvent.click(screen.getByRole("button",{name:"Set up authenticator"}));
+  expect(await screen.findByText("RECOVERY-EXAMPLE")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Six-digit authenticator code"),{target:{value:"123456"}});
+  expect(screen.getByRole("button",{name:"Verify and enable"})).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button",{name:"Verify and enable"}));
+  await waitFor(()=>expect(mocks.mutation).toHaveBeenLastCalledWith(expect.stringContaining("ConfirmAuthenticator"),{currentPassword:"fixture-password",code:"123456"}));
+  await screen.findByText(/Other sessions were signed out/);
+  expect(screen.queryByText("EXAMPLE")).toBeNull();
+});
+it("requires explicit confirmation to disable a previously enrolled account",async()=>{
+  mocks.enabled=true;mocks.mutation.mockResolvedValue({data:{disableAuthenticator:true}});
+  render(<AuthenticatorPanel owner={false}/>);
+  fireEvent.change(screen.getByLabelText("Current password for two-step verification"),{target:{value:"fixture-password"}});
+  fireEvent.change(screen.getByLabelText("Authenticator or recovery code"),{target:{value:"TEST-RECOVERY"}});
+  fireEvent.click(screen.getByRole("button",{name:"Disable verification"}));
+  expect(mocks.mutation).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Confirm disable"}));
+  await screen.findByText("Two-step verification disabled.");
+});

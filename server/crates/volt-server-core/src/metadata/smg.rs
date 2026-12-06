@@ -1,0 +1,1426 @@
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use parking_lot::{Mutex, RwLock};
+use reqwest::blocking::Client;
+use reqwest::{StatusCode, header::RETRY_AFTER};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+use volt_model::common::time::TimestampMs;
+use volt_model::library::MetadataEnrichmentState;
+
+use crate::config::AppConfig;
+use crate::metadata::model::{
+    EnrichmentOutcome, EpisodeSeed, ResolvedEpisodeMetadata, ResolvedMovieMetadata,
+    ResolvedSeriesMetadata,
+};
+use crate::metadata::service::{
+    MetadataEnrichmentProvider, clean_title, smg_ref, split_movie_title_and_year,
+};
+use crate::persistence::sql::blocking::wait_for_sql;
+use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, StoreDatastore};
+
+const SMG_PROVIDER_KEY: &str = "smg";
+const SMG_BATCH_LIMIT: usize = 25;
+const REENROLLMENT_COOLDOWN: Duration = Duration::from_secs(60);
+const GRAPHQL_PATH: &str = "/graphql";
+const REGISTRATION_PATH: &str = "/api/register-key";
+
+mod auth;
+#[cfg(test)]
+mod protocol_tests;
+use auth::{CLIENT_FAMILY, PqKey, bootstrap_mac, bootstrap_proof, sign_request};
+
+include!(concat!(env!("OUT_DIR"), "/smg_embedded_secret.rs"));
+
+const REGISTRATION_SECRET_MISSING_CODE: &str = "registration_secret_missing";
+const REGISTRATION_SECRET_MISSING_SUMMARY: &str =
+    "SMG registration secret is not embedded in this Volt build";
+
+/// Operator-facing state of the SMG metadata provider. Never carries key material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataProviderState {
+    /// `VOLT_SMG_BASE_URL` is unset: titles use filename-derived metadata only.
+    Unconfigured,
+    /// Not enrolled and this build cannot enroll (no compiled-in registration secret).
+    RegistrationSecretMissing,
+    /// Configured and able to enroll; enrollment happens on the first SMG request.
+    NotEnrolled,
+    /// Enrolled with a persisted key.
+    Enrolled,
+    /// The most recent enrollment attempt failed.
+    EnrollmentFailed,
+}
+
+impl MetadataProviderState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unconfigured => "unconfigured",
+            Self::RegistrationSecretMissing => "registration_secret_missing",
+            Self::NotEnrolled => "not_enrolled",
+            Self::Enrolled => "enrolled",
+            Self::EnrollmentFailed => "enrollment_failed",
+        }
+    }
+
+    pub fn is_healthy(self) -> bool {
+        matches!(self, Self::Enrolled | Self::NotEnrolled)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataProviderStatus {
+    pub provider: String,
+    pub state: MetadataProviderState,
+    pub base_url_configured: bool,
+    pub registration_secret_embedded: bool,
+    pub enrolled: bool,
+    pub last_registration_attempt_at_ms: Option<u64>,
+    pub last_registration_error_code: Option<String>,
+    pub last_registration_error_summary: Option<String>,
+    pub message: String,
+}
+
+pub(crate) fn smg_provider_status(
+    config: &AppConfig,
+    store: &SmgEnrollmentStore,
+) -> Result<MetadataProviderStatus> {
+    provider_status_with(config, store, embedded_registration_secret().is_some())
+}
+
+fn provider_status_with(
+    config: &AppConfig,
+    store: &SmgEnrollmentStore,
+    secret_embedded: bool,
+) -> Result<MetadataProviderStatus> {
+    let base_url = config.smg_base_url.as_deref();
+    let row = store.load_status_row()?;
+    let enrolled = match base_url {
+        Some(base_url) => store
+            .load_enrollment(&normalize_graphql_endpoint(base_url))
+            .map(|enrollment| enrollment.is_some())
+            .unwrap_or(false),
+        None => false,
+    };
+    let (attempt_at, error_code, error_summary) = row.unwrap_or((None, None, None));
+    let state = if base_url.is_none() {
+        MetadataProviderState::Unconfigured
+    } else if enrolled {
+        MetadataProviderState::Enrolled
+    } else if !secret_embedded {
+        MetadataProviderState::RegistrationSecretMissing
+    } else if error_code
+        .as_deref()
+        .is_some_and(|code| code != REGISTRATION_SECRET_MISSING_CODE)
+    {
+        // A secret-missing error left by an older build is stale once this build embeds one.
+        MetadataProviderState::EnrollmentFailed
+    } else {
+        MetadataProviderState::NotEnrolled
+    };
+    let message = match state {
+        MetadataProviderState::Unconfigured => {
+            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Titles use filename-derived metadata without artwork.".to_string()
+        }
+        MetadataProviderState::RegistrationSecretMissing => {
+            "SMG is configured but this database is not enrolled and this Volt build has no embedded registration secret. Rebuild with VOLT_SMG_REGISTRATION_SECRET set.".to_string()
+        }
+        MetadataProviderState::NotEnrolled => {
+            "SMG is configured; enrollment will happen on the first metadata request.".to_string()
+        }
+        MetadataProviderState::Enrolled => "SMG is configured and enrolled.".to_string(),
+        MetadataProviderState::EnrollmentFailed => format!(
+            "SMG enrollment failed: {}",
+            error_summary.as_deref().unwrap_or("unknown error")
+        ),
+    };
+    Ok(MetadataProviderStatus {
+        provider: SMG_PROVIDER_KEY.to_string(),
+        state,
+        base_url_configured: base_url.is_some(),
+        registration_secret_embedded: secret_embedded,
+        enrolled,
+        last_registration_attempt_at_ms: attempt_at,
+        last_registration_error_code: error_code,
+        last_registration_error_summary: error_summary,
+        message,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct SmgProviderConfig {
+    pub endpoint: String,
+    pub timeout: Duration,
+    pub language: String,
+}
+
+enum SmgClientAuthState {
+    NotAttempted,
+    Enrolled { auth: PqKey },
+    Failed { retry_after: Instant, attempts: u32 },
+}
+
+// Deliberately not Debug: this object contains private key material.
+#[derive(Clone, Serialize, Deserialize)]
+struct SmgEnrollmentState {
+    instance_id: String,
+    endpoint: String,
+    client_family: String,
+    enrollment_generation: u64,
+    key: PqKey,
+}
+
+#[derive(Clone)]
+pub(crate) struct SmgEnrollmentStore {
+    datastore: StoreDatastore,
+}
+
+impl fmt::Debug for SmgEnrollmentStore {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SmgEnrollmentStore")
+            .finish_non_exhaustive()
+    }
+}
+
+impl SmgEnrollmentStore {
+    pub(crate) fn new(datastore: StoreDatastore) -> Self {
+        Self { datastore }
+    }
+
+    fn ensure_instance_id(&self) -> Result<String> {
+        let datastore = self.datastore.clone();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "ensure_smg_instance_id", move |tx| {
+                Box::pin(async move {
+                    if let Some(row) = SqlRuntime::fetch_optional(
+                        SqlExec::Tx(tx),
+                        "SELECT instance_id
+                           FROM metadata_provider_state
+                          WHERE provider_key = {}",
+                        &[SqlArg::Text(SMG_PROVIDER_KEY.to_string())],
+                    )
+                    .await?
+                    {
+                        if let Some(instance_id) = row.opt_text("instance_id")? {
+                            return Ok(instance_id);
+                        }
+                    }
+
+                    let instance_id = Uuid::now_v7().to_string();
+                    let now_ms = i64::try_from(TimestampMs::now().0)
+                        .context("SMG updated_at_ms does not fit in SQL integer")?;
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "INSERT INTO metadata_provider_state (
+                            provider_key,
+                            instance_id,
+                            updated_at_ms
+                        )
+                        VALUES ({}, {}, {})
+                        ON CONFLICT(provider_key) DO UPDATE
+                        SET instance_id = excluded.instance_id,
+                            updated_at_ms = excluded.updated_at_ms",
+                        &[
+                            SqlArg::Text(SMG_PROVIDER_KEY.to_string()),
+                            SqlArg::Text(instance_id.clone()),
+                            SqlArg::I64(now_ms),
+                        ],
+                    )
+                    .await?;
+                    Ok(instance_id)
+                })
+            })
+            .await
+        })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn load_status_row(&self) -> Result<Option<(Option<u64>, Option<String>, Option<String>)>> {
+        let datastore = self.datastore.clone();
+        wait_for_sql(async move {
+            let Some(row) = SqlRuntime::fetch_optional(
+                datastore.read_exec(),
+                "SELECT last_registration_attempt_at_ms, last_registration_error_code,
+                        last_registration_error_summary
+                   FROM metadata_provider_state WHERE provider_key = {}",
+                &[SqlArg::Text(SMG_PROVIDER_KEY.to_string())],
+            )
+            .await?
+            else {
+                return Ok(None);
+            };
+            let attempt_at = row
+                .opt_i64("last_registration_attempt_at_ms")?
+                .and_then(|value| u64::try_from(value).ok());
+            Ok(Some((
+                attempt_at,
+                row.opt_text("last_registration_error_code")?,
+                row.opt_text("last_registration_error_summary")?,
+            )))
+        })
+    }
+
+    fn load_enrollment(&self, endpoint: &str) -> Result<Option<SmgEnrollmentState>> {
+        let datastore = self.datastore.clone();
+        let endpoint = endpoint.to_string();
+        wait_for_sql(async move {
+            let Some(row) = SqlRuntime::fetch_optional(datastore.read_exec(),
+                "SELECT instance_id, pq_enrollment_json FROM metadata_provider_state WHERE provider_key = {}",
+                &[SqlArg::Text(SMG_PROVIDER_KEY.to_string())]).await? else { return Ok(None); };
+            let Some(json) = row.opt_text("pq_enrollment_json")? else {
+                return Ok(None);
+            };
+            let enrollment: SmgEnrollmentState =
+                serde_json::from_str(&json).context("invalid persisted SMG enrollment")?;
+            if row.opt_text("instance_id")?.as_deref() != Some(&enrollment.instance_id) {
+                bail!("SMG enrollment installation identity mismatch");
+            }
+            if enrollment.endpoint != endpoint || enrollment.client_family != CLIENT_FAMILY {
+                return Ok(None);
+            }
+            enrollment.key.validate()?;
+            Ok(Some(enrollment))
+        })
+    }
+
+    fn save_enrollment(&self, enrollment: &SmgEnrollmentState) -> Result<()> {
+        let datastore = self.datastore.clone();
+        let instance_id = enrollment.instance_id.clone();
+        let json = serde_json::to_string(enrollment)?;
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "save_smg_pq_enrollment", move |tx| {
+                let json = json.clone();
+                let instance_id = instance_id.clone();
+                Box::pin(async move {
+                    let now_ms = i64::try_from(TimestampMs::now().0)?;
+                    SqlRuntime::execute(SqlExec::Tx(tx),
+                        "UPDATE metadata_provider_state
+                         SET pq_enrollment_json = {}, last_registration_attempt_at_ms = {},
+                             last_registration_error_code = NULL, last_registration_error_summary = NULL,
+                             updated_at_ms = {}
+                         WHERE provider_key = {} AND instance_id = {}",
+                        &[SqlArg::Text(json), SqlArg::I64(now_ms), SqlArg::I64(now_ms),
+                          SqlArg::Text(SMG_PROVIDER_KEY.to_string()), SqlArg::Text(instance_id)]).await?;
+                    Ok(())
+                })
+            }).await
+        })
+    }
+
+    fn record_registration_error(&self, code: &str, summary: &str) -> Result<()> {
+        let datastore = self.datastore.clone();
+        let code = code.to_string();
+        let summary = summary.to_string();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "record_smg_registration_error", move |tx| {
+                let code = code.clone();
+                let summary = summary.clone();
+                Box::pin(async move {
+                    let now_ms = i64::try_from(TimestampMs::now().0)
+                        .context("SMG updated_at_ms does not fit in SQL integer")?;
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "INSERT INTO metadata_provider_state (
+                            provider_key,
+                            last_registration_attempt_at_ms,
+                            last_registration_error_code,
+                            last_registration_error_summary,
+                            updated_at_ms
+                        )
+                        VALUES ({}, {}, {}, {}, {})
+                        ON CONFLICT(provider_key) DO UPDATE
+                        SET last_registration_attempt_at_ms = excluded.last_registration_attempt_at_ms,
+                            last_registration_error_code = excluded.last_registration_error_code,
+                            last_registration_error_summary = excluded.last_registration_error_summary,
+                            updated_at_ms = excluded.updated_at_ms",
+                        &[
+                            SqlArg::Text(SMG_PROVIDER_KEY.to_string()),
+                            SqlArg::I64(now_ms),
+                            SqlArg::Text(code),
+                            SqlArg::Text(summary),
+                            SqlArg::I64(now_ms),
+                        ],
+                    )
+                    .await?;
+                    Ok(())
+                })
+            })
+            .await
+        })
+    }
+}
+
+pub struct SmgMetadataProvider {
+    config: SmgProviderConfig,
+    registration_url: String,
+    registration_secret: Option<String>,
+    plain_http: Client,
+    artwork_cache: super::artwork_cache::ArtworkCache,
+    store: SmgEnrollmentStore,
+    state: RwLock<SmgClientAuthState>,
+    last_reenrollment: Mutex<Option<Instant>>,
+}
+
+impl fmt::Debug for SmgMetadataProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmgMetadataProvider")
+            .field("endpoint", &self.config.endpoint)
+            .field("registration_url", &self.registration_url)
+            .field(
+                "has_registration_secret",
+                &self
+                    .registration_secret
+                    .as_ref()
+                    .map(|secret| !secret.is_empty()),
+            )
+            .finish()
+    }
+}
+
+impl SmgMetadataProvider {
+    pub(crate) fn from_config(
+        config: &AppConfig,
+        store: SmgEnrollmentStore,
+    ) -> Result<Option<Self>> {
+        let Some(base_url) = config.smg_base_url.as_deref() else {
+            return Ok(None);
+        };
+
+        let endpoint = normalize_graphql_endpoint(base_url);
+        let registration_url = normalize_registration_url(base_url);
+        let timeout = config.smg_timeout_secs.max(1);
+        let plain_http = Client::builder()
+            .timeout(Duration::from_secs(timeout))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+
+        Ok(Some(Self {
+            config: SmgProviderConfig {
+                endpoint,
+                timeout: Duration::from_secs(timeout),
+                language: config.smg_default_language.trim().to_string(),
+            },
+            registration_url,
+            registration_secret: embedded_registration_secret(),
+            plain_http,
+            artwork_cache: super::artwork_cache::ArtworkCache::new(config)?,
+            store,
+            state: RwLock::new(SmgClientAuthState::NotAttempted),
+            last_reenrollment: Mutex::new(None),
+        }))
+    }
+
+    fn get_http_client(&self) -> Result<(Client, PqKey)> {
+        let mut state = self.state.write();
+        match &*state {
+            SmgClientAuthState::Enrolled { auth } => {
+                return Ok((self.plain_http.clone(), auth.clone()));
+            }
+            SmgClientAuthState::Failed { retry_after, .. } if Instant::now() < *retry_after => {
+                bail!("SMG enrollment pending retry backoff");
+            }
+            _ => {}
+        }
+        // A rejected key is retained on disk until its replacement enrolls
+        // successfully. The installation ID and all application data survive.
+        if self.last_reenrollment.lock().is_none() {
+            if let Some(enrollment) = self.store.load_enrollment(&self.config.endpoint)? {
+                *state = SmgClientAuthState::Enrolled {
+                    auth: enrollment.key.clone(),
+                };
+                return Ok((self.plain_http.clone(), enrollment.key));
+            }
+        }
+        let Some(secret) = self.registration_secret.as_deref() else {
+            // Record the reason so operators can see it in metadata_provider_state and
+            // the admin provider status instead of only in a failed job run.
+            self.store.record_registration_error(
+                REGISTRATION_SECRET_MISSING_CODE,
+                REGISTRATION_SECRET_MISSING_SUMMARY,
+            )?;
+            bail!("{REGISTRATION_SECRET_MISSING_SUMMARY}");
+        };
+        match self.enroll(secret) {
+            Ok(enrollment) => {
+                *state = SmgClientAuthState::Enrolled {
+                    auth: enrollment.key.clone(),
+                };
+                Ok((self.plain_http.clone(), enrollment.key))
+            }
+            Err(error) => {
+                let attempts = match &*state {
+                    SmgClientAuthState::Failed { attempts, .. } => attempts.saturating_add(1),
+                    _ => 1,
+                };
+                *state = SmgClientAuthState::Failed {
+                    retry_after: Instant::now() + retry_delay_from_error(&error, attempts),
+                    attempts,
+                };
+                self.store
+                    .record_registration_error(error.code(), &error.to_string())?;
+                Err(anyhow!("SMG enrollment failed: {error}"))
+            }
+        }
+    }
+
+    fn enroll(&self, secret: &str) -> Result<SmgEnrollmentState, EnrollmentError> {
+        self.enroll_inner(secret)
+            .map_err(|error| match error.downcast::<EnrollmentError>() {
+                Ok(error) => error,
+                Err(error) => EnrollmentError::Other(error.to_string()),
+            })
+    }
+
+    fn enroll_inner(&self, secret: &str) -> Result<SmgEnrollmentState> {
+        let instance_id = self.store.ensure_instance_id()?;
+        let challenge_url = self
+            .registration_url
+            .trim_end_matches("register-key")
+            .to_string()
+            + "register-challenge";
+        let response = self
+            .plain_http
+            .post(&challenge_url)
+            .json(&json!({
+                "client_family": CLIENT_FAMILY, "instance_id": instance_id,
+                "version": env!("CARGO_PKG_VERSION"),
+            }))
+            .send()?;
+        let challenge: RegisterChallenge = registration_response(response, "challenge")?;
+        if challenge.client_family != CLIENT_FAMILY || challenge.instance_id != instance_id {
+            bail!("SMG challenge identity mismatch");
+        }
+        if challenge.challenge_type != "bootstrap" {
+            bail!(
+                "unsupported SMG challenge type: {}",
+                challenge.challenge_type
+            );
+        }
+        if parse_timestamp_ms(&challenge.expires_at)? <= TimestampMs::now().0 {
+            bail!("SMG challenge already expired");
+        }
+        let key = PqKey::generate()?;
+        let proof = bootstrap_proof(
+            &challenge.challenge_id,
+            &challenge.nonce,
+            &instance_id,
+            &key,
+        )?;
+        let response = self
+            .plain_http
+            .post(&self.registration_url)
+            .json(&json!({
+                "challenge_id": challenge.challenge_id, "client_family": CLIENT_FAMILY,
+                "instance_id": instance_id, "version": env!("CARGO_PKG_VERSION"),
+                "public_key": key.public_key, "key_id": key.key_id,
+                "proof_signature": key.sign(proof.as_bytes())?,
+                "bootstrap_mac": bootstrap_mac(secret, proof.as_bytes()),
+            }))
+            .send()?;
+        let registered: RegisterResponse = registration_response(response, "register-key")?;
+        if !matches!(registered.status.as_str(), "registered" | "ok")
+            || registered.key_id != key.key_id
+            || registered.instance_id != instance_id
+            || registered.client_family != CLIENT_FAMILY
+            || registered.enrollment_generation < challenge.enrollment_generation
+        {
+            bail!("SMG registration response does not match the enrolled key and identity");
+        }
+        let enrollment = SmgEnrollmentState {
+            instance_id,
+            endpoint: self.config.endpoint.clone(),
+            client_family: CLIENT_FAMILY.into(),
+            enrollment_generation: registered.enrollment_generation,
+            key,
+        };
+        self.store.save_enrollment(&enrollment)?;
+        Ok(enrollment)
+    }
+
+    fn invalidate_enrollment(&self) -> Result<bool> {
+        // Match get_http_client's lock order to avoid concurrent recovery deadlocks.
+        let mut state = self.state.write();
+        let mut last = self.last_reenrollment.lock();
+        if last.is_some_and(|previous| previous.elapsed() < REENROLLMENT_COOLDOWN) {
+            return Ok(false);
+        }
+        *last = Some(Instant::now());
+        *state = SmgClientAuthState::NotAttempted;
+        Ok(true)
+    }
+
+    fn post_graphql<T: for<'de> Deserialize<'de>>(&self, payload: &Value) -> Result<T> {
+        // Serialize once. Every HTTP attempt signs exactly the bytes it sends.
+        let body = serde_json::to_vec(payload)?;
+        for attempt in 0..2 {
+            let (client, key) = self.get_http_client()?;
+            let request = client
+                .post(&self.config.endpoint)
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.clone())
+                .build()?;
+            let response = client.execute(sign_request(request, &key)?)?;
+            let status = response.status();
+            let text = response.text()?;
+            let reason = text.to_ascii_lowercase();
+            if attempt == 0
+                && status == StatusCode::UNAUTHORIZED
+                && reason.contains("unknown")
+                && reason.contains("key")
+                && self.invalidate_enrollment()?
+            {
+                continue;
+            }
+            if !status.is_success() {
+                bail!(
+                    "SMG GraphQL request failed ({status}): {}",
+                    safe_gateway_error(&text)
+                );
+            }
+            return parse_graphql_response(&text);
+        }
+        bail!("SMG authentication recovery exhausted")
+    }
+
+    fn post_graphql_value(&self, payload: &Value) -> Result<Value> {
+        self.post_graphql(payload)
+    }
+
+    fn search_batch_movies(
+        &self,
+        seeds: &[crate::metadata::model::MovieSeed],
+    ) -> Result<(Vec<SearchBatchItem>, u32)> {
+        let mut results = Vec::new();
+        let mut request_count = 0;
+        for chunk in seeds.chunks(SMG_BATCH_LIMIT) {
+            request_count += 1;
+            let payload = json!({
+                "query": SEARCH_BATCH_QUERY,
+                "variables": {
+                    "requests": chunk.iter().map(|seed| json!({
+                        "query": seed.title,
+                        "type": "movie",
+                        "limit": 5,
+                        "year": seed.release_year,
+                    })).collect::<Vec<_>>(),
+                    "language": self.config.language,
+                }
+            });
+            let response: SearchBatchEnvelope = self.post_graphql(&payload)?;
+            results.extend(response.search_tvdb_batch);
+        }
+        Ok((results, request_count))
+    }
+
+    fn search_batch_series(&self, seeds: &[EpisodeSeed]) -> Result<(Vec<SearchBatchItem>, u32)> {
+        let mut results = Vec::new();
+        let mut request_count = 0;
+        for chunk in seeds.chunks(SMG_BATCH_LIMIT) {
+            request_count += 1;
+            let payload = json!({
+                "query": SEARCH_BATCH_QUERY,
+                "variables": {
+                    "requests": chunk.iter().map(|seed| {
+                        let (title, year) = split_movie_title_and_year(&seed.series_title);
+                        json!({ "query": title, "type": "series", "limit": 5, "year": year })
+                    }).collect::<Vec<_>>(),
+                    "language": self.config.language,
+                }
+            });
+            let response: SearchBatchEnvelope = self.post_graphql(&payload)?;
+            results.extend(response.search_tvdb_batch);
+        }
+        Ok((results, request_count))
+    }
+
+    fn fetch_movie_details(&self, ids: &[i32]) -> Result<(BTreeMap<i32, SmgMovie>, u32)> {
+        let mut results = BTreeMap::new();
+        let mut request_count = 0;
+        let language = serde_json::to_string(&self.config.language)?;
+        for chunk in ids.chunks(SMG_BATCH_LIMIT) {
+            request_count += 1;
+            let mut query = String::from("query {");
+            for (index, id) in chunk.iter().enumerate() {
+                query.push_str(&format!(
+                    " m{index}: movie(tvdbId: {id}, language: {language}) {{ movie {{ tvdb_id name slug type year status overview poster_url language runtime_minutes sort_title imdb_id studio tmdb_id genres rating external_ratings {{ source normalized }} content_ratings {{ country age_rating certifications {{ value source }} }} artworks {{ kind url language width height }} }} }}"
+                ));
+            }
+            query.push_str(" }");
+            let payload = json!({ "query": query });
+            let data = self.post_graphql_value(&payload)?;
+            for (index, id) in chunk.iter().enumerate() {
+                if let Some(movie) = data
+                    .get("m".to_string() + &index.to_string())
+                    .and_then(|value| value.get("movie"))
+                    .cloned()
+                {
+                    let mut recommendation_metadata = movie.clone();
+                    if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
+                    let mut movie: SmgMovie = serde_json::from_value(movie)?;
+                    movie.poster_url = match self
+                        .artwork_cache
+                        .hydrate(&movie.poster_url, &movie.artworks, false)
+                    {
+                        Ok(url) => url.unwrap_or_default(),
+                        Err(error) => {
+                            tracing::warn!(tvdb_id = id, %error, "movie artwork hydration deferred");
+                            String::new()
+                        }
+                    };
+                    let mut presentation = title_presentation(movie.year, &movie.genres, &movie.external_ratings, movie.rating, &movie.content_ratings);
+                    presentation["recommendationMetadata"] = recommendation_metadata;
+                    let logo = self.artwork_cache.hydrate_title_logo(&movie.artworks, &self.config.language, "movie", *id, &movie.name);
+                    presentation["logoUrl"] = logo["logoUrl"].clone();
+                    presentation["logoSelection"] = logo["logoSelection"].clone();
+                    if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(movie.year); }
+                    self.artwork_cache.save_presentation(&movie.poster_url, presentation)?;
+                    results.insert(*id, movie);
+                }
+            }
+        }
+        Ok((results, request_count))
+    }
+
+    fn fetch_series_details(&self, ids: &[i32]) -> Result<(BTreeMap<i32, SmgSeries>, u32)> {
+        let mut results = BTreeMap::new();
+        let mut request_count = 0;
+        let language = serde_json::to_string(&self.config.language)?;
+        for chunk in ids.chunks(SMG_BATCH_LIMIT) {
+            request_count += 1;
+            let mut query = String::from("query {");
+            for (index, id) in chunk.iter().enumerate() {
+                query.push_str(&format!(
+                    " s{index}: series(id: \"{id}\", includeEpisodes: true, language: {language}) {{ series {{ tvdb_id name sort_name status year first_aired overview network runtime_minutes poster_url country genres rating external_ratings {{ source normalized }} content_ratings {{ country age_rating certifications {{ value source }} }} artworks {{ kind url language width height }} tagged_aliases {{ name language }} episodes {{ tvdb_id episode_number season_number name aired runtime_minutes is_filler is_recap overview absolute_number image_url }} }} }}"
+                ));
+            }
+            query.push_str(" }");
+            let payload = json!({ "query": query });
+            let data = self.post_graphql_value(&payload)?;
+            for (index, id) in chunk.iter().enumerate() {
+                if let Some(series) = data
+                    .get("s".to_string() + &index.to_string())
+                    .and_then(|value| value.get("series"))
+                    .cloned()
+                {
+                    let mut recommendation_metadata = series.clone();
+                    if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
+                    let mut series: SmgSeries = serde_json::from_value(series)?;
+                    series.poster_url = match self
+                        .artwork_cache
+                        .hydrate(&series.poster_url, &series.artworks, true)
+                    {
+                        Ok(url) => url.unwrap_or_default(),
+                        Err(error) => {
+                            tracing::warn!(tvdb_id = id, %error, "series artwork hydration deferred");
+                            String::new()
+                        }
+                    };
+                    let mut presentation = title_presentation(series.year, &series.genres, &series.external_ratings, series.rating, &series.content_ratings);
+                    presentation["recommendationMetadata"] = recommendation_metadata;
+                    let logo = self.artwork_cache.hydrate_title_logo(&series.artworks, &self.config.language, "series", *id, &series.name);
+                    presentation["logoUrl"] = logo["logoUrl"].clone();
+                    presentation["logoSelection"] = logo["logoSelection"].clone();
+                    if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(series.year); }
+                    self.artwork_cache.save_presentation(&series.poster_url, presentation)?;
+                    results.insert(*id, series);
+                }
+            }
+        }
+        Ok((results, request_count))
+    }
+}
+
+impl MetadataEnrichmentProvider for SmgMetadataProvider {
+    fn enrich_movies(
+        &self,
+        seeds: &[crate::metadata::model::MovieSeed],
+    ) -> Result<(Vec<EnrichmentOutcome<ResolvedMovieMetadata>>, u32, u32)> {
+        if seeds.is_empty() {
+            return Ok((Vec::new(), 0, 0));
+        }
+
+        let (batch_results, search_requests) = self.search_batch_movies(seeds)?;
+        let mut accepted_ids = Vec::new();
+        let mut accepted_by_index = Vec::with_capacity(batch_results.len());
+        for (index, (seed, batch_item)) in seeds.iter().zip(batch_results.iter()).enumerate() {
+            match pick_movie_candidate(seed, batch_item) {
+                SearchSelection::Selected(id) => {
+                    accepted_ids.push(id);
+                    accepted_by_index.push((index, id));
+                }
+                _ => {}
+            }
+        }
+        accepted_ids.sort_unstable();
+        accepted_ids.dedup();
+
+        let (details, detail_requests) = self.fetch_movie_details(&accepted_ids)?;
+
+        let mut outcomes = Vec::with_capacity(seeds.len());
+        for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
+            let outcome = match pick_movie_candidate(seed, &batch_item) {
+                SearchSelection::Selected(id) => details
+                    .get(&id)
+                    .map(map_movie_detail)
+                    .map(EnrichmentOutcome::Enriched)
+                    .unwrap_or(EnrichmentOutcome::NoMatch),
+                SearchSelection::NoMatch => EnrichmentOutcome::NoMatch,
+                SearchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
+            };
+            outcomes.push(outcome);
+        }
+
+        Ok((outcomes, search_requests, detail_requests))
+    }
+
+    fn enrich_episodes(
+        &self,
+        seeds: &[EpisodeSeed],
+    ) -> Result<(Vec<EnrichmentOutcome<ResolvedEpisodeMetadata>>, u32, u32)> {
+        if seeds.is_empty() {
+            return Ok((Vec::new(), 0, 0));
+        }
+
+        let (batch_results, search_requests) = self.search_batch_series(seeds)?;
+        let mut accepted_ids = Vec::new();
+        for (seed, batch_item) in seeds.iter().zip(batch_results.iter()) {
+            if let SearchSelection::Selected(id) = pick_series_candidate(seed, batch_item) {
+                accepted_ids.push(id);
+            }
+        }
+        accepted_ids.sort_unstable();
+        accepted_ids.dedup();
+
+        let (details, detail_requests) = self.fetch_series_details(&accepted_ids)?;
+        let mut outcomes = Vec::with_capacity(seeds.len());
+        let mut stills = Vec::new();
+        for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
+            let outcome = match pick_series_candidate(seed, &batch_item) {
+                SearchSelection::Selected(id) => match details.get(&id) {
+                    Some(series) => {
+                        let outcome = map_series_episode_detail(seed, series);
+                        if matches!(&outcome, EnrichmentOutcome::Enriched(_)) {
+                            if let Some(episode) = series.episodes.iter().find(|episode| episode.season_number == seed.season_number && episode.episode_number == seed.episode_number) {
+                                stills.push((series.poster_url.clone(), episode.image_url.clone(),
+                                    format!("{}:{}", seed.season_number, seed.episode_number), episode.tvdb_id));
+                            }
+                        }
+                        outcome
+                    },
+                    None => EnrichmentOutcome::NoMatch,
+                },
+                SearchSelection::NoMatch => EnrichmentOutcome::NoMatch,
+                SearchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
+            };
+            outcomes.push(outcome);
+        }
+        // Keep refresh responsive for large libraries without unbounded downloads/encoders.
+        for chunk in stills.chunks(4) {
+            std::thread::scope(|scope| {
+                for (poster, image, number, episode_id) in chunk {
+                    scope.spawn(move || {
+                        let result = self.artwork_cache.hydrate_image(image, 960).and_then(|url| {
+                            if let Some(url) = url {
+                                self.artwork_cache.save_presentation(poster, json!({"episodes": {number: url}}))?;
+                            }
+                            Ok(())
+                        });
+                        if let Err(error) = result { tracing::warn!(episode_id, %error, "episode still hydration deferred"); }
+                    });
+                }
+            });
+        }
+        Ok((outcomes, search_requests, detail_requests))
+    }
+}
+
+#[derive(Debug)]
+enum EnrollmentError {
+    VersionIncompatible {
+        minimum_version: String,
+        your_version: String,
+        message: String,
+    },
+    RateLimited {
+        retry_after: Option<Duration>,
+        message: String,
+    },
+    Other(String),
+}
+
+impl EnrollmentError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::VersionIncompatible { .. } => "version_incompatible",
+            Self::RateLimited { .. } => "rate_limited",
+            Self::Other(_) => "registration_failed",
+        }
+    }
+}
+
+impl fmt::Display for EnrollmentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::VersionIncompatible {
+                minimum_version,
+                your_version,
+                message,
+            } => write!(
+                f,
+                "version incompatible: minimum={minimum_version}, yours={your_version}, message={message}"
+            ),
+            Self::RateLimited {
+                retry_after,
+                message,
+            } => {
+                if let Some(retry_after) = retry_after {
+                    write!(
+                        f,
+                        "rate limited: retry_after={}s, message={message}",
+                        retry_after.as_secs()
+                    )
+                } else {
+                    write!(f, "rate limited: message={message}")
+                }
+            }
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RegisterChallenge {
+    challenge_id: String,
+    challenge_type: String,
+    client_family: String,
+    instance_id: String,
+    nonce: String,
+    expires_at: String,
+    enrollment_generation: u64,
+}
+
+#[derive(Deserialize)]
+struct RegisterResponse {
+    status: String,
+    key_id: String,
+    instance_id: String,
+    client_family: String,
+    enrollment_generation: u64,
+}
+
+impl std::error::Error for EnrollmentError {}
+
+fn safe_gateway_error(body: &str) -> String {
+    // Only preserve diagnostic fields; never echo optional keys or credentials.
+    if let Ok(value) = serde_json::from_str::<Value>(body) {
+        return ["error", "message", "minimum_version", "your_version"]
+            .iter()
+            .filter_map(|key| {
+                value
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .map(|text| format!("{key}={}", text.chars().take(512).collect::<String>()))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+    }
+    "non-JSON gateway error".to_string()
+}
+
+fn registration_response<T: for<'de> Deserialize<'de>>(
+    response: reqwest::blocking::Response,
+    phase: &str,
+) -> Result<T> {
+    let status = response.status();
+    let retry_after = parse_retry_after(response.headers().get(RETRY_AFTER));
+    let body = response.text()?;
+    if status.is_success() {
+        return Ok(serde_json::from_str(&body).context("invalid SMG registration response")?);
+    }
+    let summary = format!("{phase} ({status}): {}", safe_gateway_error(&body));
+    if status == StatusCode::TOO_MANY_REQUESTS || retry_after.is_some() {
+        return Err(EnrollmentError::RateLimited {
+            retry_after,
+            message: summary,
+        }
+        .into());
+    }
+    let value: Value = serde_json::from_str(&body).unwrap_or_default();
+    if status == StatusCode::UNPROCESSABLE_ENTITY && value["error"] == "version_incompatible" {
+        return Err(EnrollmentError::VersionIncompatible {
+            minimum_version: value["minimum_version"].as_str().unwrap_or_default().into(),
+            your_version: value["your_version"].as_str().unwrap_or_default().into(),
+            message: summary,
+        }
+        .into());
+    }
+    Err(EnrollmentError::Other(summary).into())
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchBatchEnvelope {
+    #[serde(rename = "searchTvdbBatch")]
+    search_tvdb_batch: Vec<SearchBatchItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SearchBatchItem {
+    results: Vec<SearchBatchResultItem>,
+    total_results: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SearchBatchResultItem {
+    tvdb_id: i32,
+    name: String,
+    year: Option<u16>,
+}
+
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+struct SmgRating { source: String, normalized: f64 }
+#[derive(Debug, Clone, Deserialize)]
+struct SmgContentRating {
+    country: String,
+    age_rating: Option<u32>,
+    #[serde(default)]
+    certifications: Vec<SmgCertification>,
+}
+#[derive(Debug, Clone, Deserialize)]
+struct SmgCertification { value: String }
+
+fn title_presentation(year: Option<u16>, genres: &[String], ratings: &[SmgRating], fallback: Option<f64>, certifications: &[SmgContentRating]) -> Value {
+    let ratings = ratings.iter().filter(|rating| rating.normalized.is_finite() && (0.0..=10.0).contains(&rating.normalized)).collect::<Vec<_>>();
+    let combined = if ratings.is_empty() { fallback } else {
+        Some(ratings.iter().map(|rating| rating.normalized).sum::<f64>() / ratings.len() as f64)
+    };
+    // Prefer the local UK certificate; don't infer it from genre, filename or US age guidance.
+    let official = ["GB", "US"].iter().find_map(|country| {
+        let rating = certifications.iter().find(|rating| rating.country == *country)?;
+        rating.certifications.iter().find(|entry| !entry.value.trim().is_empty()).map(|entry| entry.value.clone())
+            .or_else(|| rating.age_rating.map(|age| age.to_string()))
+    });
+    json!({"year": year, "genres": genres, "combinedRating": combined, "ratings": ratings, "officialRating": official})
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SmgMovie {
+    #[serde(default)]
+    rating: Option<f64>,
+    #[serde(default)]
+    external_ratings: Vec<SmgRating>,
+    #[serde(default)]
+    content_ratings: Vec<SmgContentRating>,
+    tvdb_id: i32,
+    name: String,
+    year: Option<u16>,
+    status: String,
+    overview: String,
+    poster_url: String,
+    #[serde(default)]
+    artworks: Vec<super::artwork_cache::ProviderArtwork>,
+    language: String,
+    runtime_minutes: i32,
+    sort_title: String,
+    imdb_id: String,
+    studio: String,
+    tmdb_id: Option<i32>,
+    #[serde(default)]
+    genres: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SmgAlias {
+    name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SmgSeries {
+    #[serde(default)]
+    rating: Option<f64>,
+    #[serde(default)]
+    external_ratings: Vec<SmgRating>,
+    #[serde(default)]
+    content_ratings: Vec<SmgContentRating>,
+    tvdb_id: i32,
+    name: String,
+    sort_name: String,
+    status: String,
+    year: Option<u16>,
+    first_aired: String,
+    overview: String,
+    network: String,
+    runtime_minutes: i32,
+    poster_url: String,
+    #[serde(default)]
+    artworks: Vec<super::artwork_cache::ProviderArtwork>,
+    #[serde(default)]
+    genres: Vec<String>,
+    country: String,
+    tagged_aliases: Vec<SmgAlias>,
+    episodes: Vec<SmgEpisode>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SmgEpisode {
+    #[serde(default)]
+    image_url: String,
+    tvdb_id: i32,
+    episode_number: u32,
+    season_number: u32,
+    name: String,
+    aired: String,
+    runtime_minutes: i32,
+    is_filler: bool,
+    is_recap: bool,
+    overview: String,
+    absolute_number: String,
+}
+
+const SEARCH_BATCH_QUERY: &str = r#"
+query SearchTvdbBatch($requests: [TvdbSearchBatchRequestInput!]!, $language: String! = "eng") {
+  searchTvdbBatch(requests: $requests, language: $language) {
+    total_results
+    results {
+      tvdb_id
+      name
+      year
+    }
+  }
+}
+"#;
+
+fn parse_graphql_response<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T> {
+    let payload: GraphqlResponse<T> = serde_json::from_str(text)?;
+    if let Some(errors) = payload.errors {
+        let message = errors
+            .first()
+            .map(|error| error.message.as_str())
+            .unwrap_or("SMG returned GraphQL errors");
+        bail!("{message}");
+    }
+    payload
+        .data
+        .ok_or_else(|| anyhow!("SMG returned empty GraphQL data"))
+}
+
+fn normalize_graphql_endpoint(base_url: &str) -> String {
+    let trimmed = base_url.trim_end_matches('/');
+    if trimmed.ends_with(GRAPHQL_PATH) {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}{GRAPHQL_PATH}")
+    }
+}
+
+fn normalize_registration_url(base_url: &str) -> String {
+    let trimmed = base_url.trim_end_matches('/');
+    if trimmed.ends_with(GRAPHQL_PATH) {
+        format!(
+            "{}{REGISTRATION_PATH}",
+            trimmed.trim_end_matches(GRAPHQL_PATH)
+        )
+    } else {
+        format!("{trimmed}{REGISTRATION_PATH}")
+    }
+}
+
+fn parse_timestamp_ms(value: &str) -> Result<u64> {
+    Ok(chrono::DateTime::parse_from_rfc3339(value)?
+        .timestamp_millis()
+        .max(0) as u64)
+}
+
+fn retry_delay_from_error(error: &EnrollmentError, attempts: u32) -> Duration {
+    match error {
+        EnrollmentError::RateLimited {
+            retry_after: Some(delay),
+            ..
+        } => *delay,
+        EnrollmentError::RateLimited { .. } => Duration::from_secs(60),
+        EnrollmentError::VersionIncompatible { .. } => Duration::from_secs(300),
+        EnrollmentError::Other(_) => Duration::from_secs(60 * u64::from(attempts.clamp(1, 30))),
+    }
+}
+
+fn parse_retry_after(header: Option<&reqwest::header::HeaderValue>) -> Option<Duration> {
+    let header = header?.to_str().ok()?.trim().to_string();
+    if header.is_empty() {
+        return None;
+    }
+    if let Ok(seconds) = header.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let retry_at = chrono::DateTime::parse_from_rfc2822(&header).ok()?;
+    let now = chrono::Utc::now();
+    let retry_at = retry_at.with_timezone(&chrono::Utc);
+    if retry_at <= now {
+        return None;
+    }
+    (retry_at - now).to_std().ok()
+}
+
+fn embedded_registration_secret() -> Option<String> {
+    EMBEDDED_SMG_REGISTRATION_SECRET
+        .map(|bytes| {
+            bytes
+                .iter()
+                .enumerate()
+                .map(|(index, byte)| {
+                    byte ^ b"volt-smg-obfuscation-v1"[index % b"volt-smg-obfuscation-v1".len()]
+                        ^ (index as u8).wrapping_mul(31)
+                })
+                .collect::<Vec<_>>()
+        })
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .filter(|value| !value.is_empty())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SearchSelection {
+    Selected(i32),
+    NoMatch,
+    Ambiguous,
+}
+
+fn pick_movie_candidate(
+    seed: &crate::metadata::model::MovieSeed,
+    item: &SearchBatchItem,
+) -> SearchSelection {
+    pick_search_candidate(&seed.title, seed.release_year, item)
+}
+
+fn pick_series_candidate(seed: &EpisodeSeed, item: &SearchBatchItem) -> SearchSelection {
+    let (title, year) = split_movie_title_and_year(&seed.series_title);
+    pick_search_candidate(&title, year, item)
+}
+
+fn pick_search_candidate(
+    title: &str,
+    year: Option<u16>,
+    item: &SearchBatchItem,
+) -> SearchSelection {
+    let normalized_title = normalize_match_key(title);
+    let exact_title_matches = item
+        .results
+        .iter()
+        .filter(|result| normalize_match_key(&result.name) == normalized_title)
+        .cloned()
+        .collect::<Vec<_>>();
+
+    if let Some(year) = year {
+        let exact_year = exact_title_matches
+            .iter()
+            .filter(|result| result.year == Some(year))
+            .collect::<Vec<_>>();
+        if exact_year.len() == 1 {
+            return SearchSelection::Selected(exact_year[0].tvdb_id);
+        }
+        let near_year = exact_title_matches
+            .iter()
+            .filter(|result| {
+                result
+                    .year
+                    .is_some_and(|candidate_year| candidate_year.abs_diff(year) <= 1)
+            })
+            .collect::<Vec<_>>();
+        if near_year.len() == 1 {
+            return SearchSelection::Selected(near_year[0].tvdb_id);
+        }
+        if near_year.len() > 1 || exact_year.len() > 1 {
+            return SearchSelection::Ambiguous;
+        }
+    }
+
+    if exact_title_matches.len() == 1 {
+        return SearchSelection::Selected(exact_title_matches[0].tvdb_id);
+    }
+    if exact_title_matches.len() > 1 {
+        return SearchSelection::Ambiguous;
+    }
+    if item.total_results == 1 && item.results.len() == 1 {
+        return SearchSelection::Selected(item.results[0].tvdb_id);
+    }
+    SearchSelection::NoMatch
+}
+
+fn map_movie_detail(movie: &SmgMovie) -> ResolvedMovieMetadata {
+    let mut external_refs = vec![smg_ref("tvdb", movie.tvdb_id.to_string())];
+    if !movie.imdb_id.trim().is_empty() {
+        external_refs.push(smg_ref("imdb", movie.imdb_id.trim()));
+    }
+    if let Some(tmdb_id) = movie.tmdb_id {
+        external_refs.push(smg_ref("tmdb", tmdb_id.to_string()));
+    }
+    ResolvedMovieMetadata {
+        title: movie.name.clone(),
+        sort_title: non_empty(&movie.sort_title),
+        summary: non_empty(&movie.overview),
+        release_year: movie.year,
+        poster_url: non_empty(&movie.poster_url),
+        runtime_ms: runtime_minutes_to_ms(movie.runtime_minutes),
+        status: non_empty(&movie.status),
+        studio: non_empty(&movie.studio),
+        genres: movie.genres.clone(),
+        language: non_empty(&movie.language),
+        external_refs,
+        enrichment_state: MetadataEnrichmentState::SmgEnriched,
+        provider: Some(SMG_PROVIDER_KEY.to_string()),
+        enriched_at_ms: TimestampMs::now().0,
+    }
+}
+
+fn map_series_episode_detail(
+    seed: &EpisodeSeed,
+    series: &SmgSeries,
+) -> EnrichmentOutcome<ResolvedEpisodeMetadata> {
+    if !series_name_matches(seed, series) {
+        return EnrichmentOutcome::NoMatch;
+    }
+
+    let Some(episode) = series.episodes.iter().find(|episode| {
+        episode.season_number == seed.season_number && episode.episode_number == seed.episode_number
+    }) else {
+        return EnrichmentOutcome::NoMatch;
+    };
+
+    EnrichmentOutcome::Enriched(ResolvedEpisodeMetadata {
+        series: ResolvedSeriesMetadata {
+            title: series.name.clone(),
+            sort_title: non_empty(&series.sort_name),
+            summary: non_empty(&series.overview),
+            year: series.year,
+            first_aired_on: non_empty(&series.first_aired),
+            poster_url: non_empty(&series.poster_url),
+            runtime_ms: runtime_minutes_to_ms(series.runtime_minutes),
+            status: non_empty(&series.status),
+            network: non_empty(&series.network),
+            country: non_empty(&series.country),
+            language: None,
+            external_refs: vec![smg_ref("tvdb", series.tvdb_id.to_string())],
+            enrichment_state: MetadataEnrichmentState::SmgEnriched,
+            provider: Some(SMG_PROVIDER_KEY.to_string()),
+            enriched_at_ms: TimestampMs::now().0,
+        },
+        season_number: seed.season_number,
+        episode_number: seed.episode_number,
+        absolute_number: parse_optional_number(&episode.absolute_number),
+        title: episode.name.clone(),
+        summary: non_empty(&episode.overview),
+        runtime_ms: runtime_minutes_to_ms(episode.runtime_minutes),
+        aired_on: non_empty(&episode.aired),
+        is_filler: episode.is_filler,
+        is_recap: episode.is_recap,
+        external_refs: vec![smg_ref("tvdb", episode.tvdb_id.to_string())],
+        enrichment_state: MetadataEnrichmentState::SmgEnriched,
+        provider: Some(SMG_PROVIDER_KEY.to_string()),
+        enriched_at_ms: TimestampMs::now().0,
+    })
+}
+
+fn series_name_matches(seed: &EpisodeSeed, series: &SmgSeries) -> bool {
+    let normalized_seed = normalize_match_key(&split_movie_title_and_year(&seed.series_title).0);
+    normalize_match_key(&series.name) == normalized_seed
+        || series
+            .tagged_aliases
+            .iter()
+            .any(|alias| normalize_match_key(&alias.name) == normalized_seed)
+}
+
+fn parse_optional_number(value: &str) -> Option<u32> {
+    value.trim().parse::<u32>().ok()
+}
+
+fn non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn runtime_minutes_to_ms(value: i32) -> Option<u64> {
+    (value > 0).then_some(value as u64 * 60_000)
+}
+
+fn normalize_match_key(value: &str) -> String {
+    clean_title(value)
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric() || character.is_ascii_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlError {
+    message: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlResponse<T> {
+    data: Option<T>,
+    errors: Option<Vec<GraphqlError>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{normalize_match_key, parse_retry_after};
+    use std::time::Duration;
+
+    #[test]
+    fn normalize_match_key_collapses_case_and_separators() {
+        assert_eq!(normalize_match_key("The.Show_Name"), "the show name");
+    }
+
+    #[test]
+    fn series_folder_year_matches_and_disambiguates_provider_titles() {
+        let seed = super::EpisodeSeed {
+            series_title: "Better Call Saul (2015)".into(),
+            season_number: 1,
+            episode_number: 1,
+            episode_title: "Pilot".into(),
+        };
+        let results: super::SearchBatchItem = serde_json::from_value(serde_json::json!({
+            "total_results": 2, "results": [
+                {"tvdb_id": 1, "name": "Better Call Saul", "year": 2015},
+                {"tvdb_id": 2, "name": "Better Call Saul", "year": 2030}
+            ]
+        }))
+        .unwrap();
+        assert!(matches!(
+            super::pick_series_candidate(&seed, &results),
+            super::SearchSelection::Selected(1)
+        ));
+    }
+
+    #[test]
+    fn retry_after_parser_reads_seconds() {
+        let header = reqwest::header::HeaderValue::from_static("12");
+        assert_eq!(
+            parse_retry_after(Some(&header)),
+            Some(Duration::from_secs(12))
+        );
+    }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+    #[test]
+    fn combines_all_valid_normalized_providers_and_prefers_uk_certificate() {
+        let ratings = vec![SmgRating { source: "imdb".into(), normalized: 8.0 }, SmgRating { source: "tomatoes".into(), normalized: 9.0 }, SmgRating { source: "bad".into(), normalized: 90.0 }];
+        let certs = vec![SmgContentRating { country: "US".into(), age_rating: Some(17), certifications: vec![] }, SmgContentRating { country: "GB".into(), age_rating: None, certifications: vec![SmgCertification { value: "15".into() }] }];
+        let value = title_presentation(Some(2026), &[], &ratings, Some(3.0), &certs);
+        assert_eq!(value["combinedRating"], 8.5);
+        assert_eq!(value["ratings"].as_array().unwrap().len(), 2);
+        assert_eq!(value["officialRating"], "15");
+        assert!(title_presentation(None, &[], &[], None, &[])["combinedRating"].is_null());
+    }
+}

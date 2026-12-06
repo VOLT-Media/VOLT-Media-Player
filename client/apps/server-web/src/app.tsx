@@ -1,0 +1,170 @@
+import { useQuery } from "urql";
+import {TvGuidePage} from "./routes/tv-guide-page";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+
+import {
+  firstAllowedAdminRoute,
+  ADMIN_AUDIT_ROUTE,
+  ADMIN_HARDWARE_ACCELERATION_ROUTE,
+  ADMIN_LIBRARY_ROUTE,
+  ADMIN_OPERATIONS_ROUTE,
+  ADMIN_SIGN_IN_ROUTE,
+  ADMIN_USERS_ROUTE,
+  type AuthSnapshot,
+  type ConnectionSnapshot,
+} from "@volt/web-foundation";
+
+import { ClientAuthorizationProvider } from "./client-authorization";
+import { AdminNavigation } from "./navigation";
+import { InvalidationProvider } from "./invalidation";
+import {
+  canManageLibrary,
+  isAdmin,
+  canManageUsers,
+  canReadOperations,
+} from "./permissions";
+import { AuditPage } from "./routes/audit-page";
+import { ADMIN_CLIENTS_ROUTE, ClientsPage } from "./routes/clients-page";
+import { HardwareAccelerationPage } from "./routes/hardware-acceleration-page";
+import { LibraryPage } from "./routes/library-page";
+import { StreamingAnalytics } from "./routes/streaming-analytics";
+import { OperationsPage } from "./routes/operations-page";
+import { SignInPage } from "./routes/sign-in-page";
+import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
+import { ScanStatusPopup } from "./scan-status-popup";
+import { SessionProvider, useSession } from "./session";
+import { AdminSkeleton, FullPageMessage, PageSection } from "./ui";
+
+export function App() {
+  return (
+    <ClientAuthorizationProvider>
+      <SessionProvider>
+        <InvalidationProvider>
+          <BrowserRouter>
+            <AppRouter />
+          </BrowserRouter>
+        </InvalidationProvider>
+      </SessionProvider>
+    </ClientAuthorizationProvider>
+  );
+}
+
+function AppRouter() {
+  const session = useSession();
+
+  if (!session.ready) {
+    return (
+      <main className="admin-session-loading"><AdminSkeleton label="Connecting to your server…" /></main>
+    );
+  }
+
+  return (
+    <Routes>
+      <Route path={ADMIN_SIGN_IN_ROUTE} element={<SignInPage />} />
+      <Route path="/*" element={<ProtectedShell auth={session.auth} connection={session.connection} />} />
+    </Routes>
+  );
+}
+
+function ProtectedShell({
+  auth,
+  connection,
+}: {
+  auth: AuthSnapshot;
+  connection: ConnectionSnapshot;
+}) {
+  const location = useLocation();
+
+  if (!auth.is_authenticated) {
+    return <Navigate to={ADMIN_SIGN_IN_ROUTE} replace state={{ from: location.pathname }} />;
+  }
+
+  const defaultRoute = firstAllowedAdminRoute(auth);
+  if (!defaultRoute) {
+    return <main className="admin-access-message"><FullPageMessage title="Server settings" body="An administrator account is needed to manage this server." /><a className="secondary-button" href="/player/">Back to Volt</a></main>;
+  }
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#server-content">Skip to content</a>
+      <Sidebar auth={auth} connection={connection} />
+      {isAdmin(auth) ? <ScanStatusPopup /> : null}
+      <main className="main-column" id="server-content" tabIndex={-1}>
+        <div className="page-wrap">
+          <Routes>
+            <Route path="/" element={<Navigate to={defaultRoute} replace />} />
+            <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/tv-guide" element={<TvGuidePage auth={auth} />} />
+            <Route path="/admin/kodi" element={isAdmin(auth) ? <TvGuidePage auth={auth} addonsOnly /> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Active viewers and playback sessions on this server."><StreamingAnalytics watchingOnly /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
+            <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route
+              path={ADMIN_OPERATIONS_ROUTE}
+              element={
+                canReadOperations(auth) ? (
+                  <OperationsPage />
+                ) : (
+                  <Navigate to={defaultRoute} replace />
+                )
+              }
+            />
+            <Route
+              path={ADMIN_HARDWARE_ACCELERATION_ROUTE}
+              element={
+                canReadOperations(auth) ? (
+                  <HardwareAccelerationPage auth={auth} />
+                ) : (
+                  <Navigate to={defaultRoute} replace />
+                )
+              }
+            />
+            <Route
+              path={ADMIN_AUDIT_ROUTE}
+              element={
+                canReadOperations(auth) ? <AuditPage /> : <Navigate to={defaultRoute} replace />
+              }
+            />
+            <Route
+              path={ADMIN_LIBRARY_ROUTE}
+              element={
+                canManageLibrary(auth) ? (
+                  <LibraryPage auth={auth} />
+                ) : (
+                  <Navigate to={defaultRoute} replace />
+                )
+              }
+            />
+            <Route
+              path={ADMIN_USERS_ROUTE}
+              element={
+                canManageUsers(auth) ? (
+                  <UsersPage auth={auth} />
+                ) : (
+                  <Navigate to={defaultRoute} replace />
+                )
+              }
+            />
+            <Route
+              path={ADMIN_CLIENTS_ROUTE}
+              element={
+                canManageUsers(auth) ? (
+                  <ClientsPage auth={auth} />
+                ) : (
+                  <Navigate to={defaultRoute} replace />
+                )
+              }
+            />
+          </Routes>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: ConnectionSnapshot }) {
+  const { signOutBrowser } = useSession();
+  const [identity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
+  return <AdminNavigation auth={auth} server={identity.data?.serverIdentity} connection={connection}
+    onSignOut={() => void signOutBrowser(auth.session?.id ?? null)} />;
+}

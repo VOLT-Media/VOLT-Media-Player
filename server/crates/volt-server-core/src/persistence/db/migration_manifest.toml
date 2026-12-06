@@ -1,0 +1,313 @@
+format_version = 1
+
+[legacy_sql]
+path = "legacy"
+through_version = 0
+
+[[migration]]
+version = 1
+description = "initial schema"
+steps = [
+  { kind = "sql", file = "migrations/0001_initial_schema.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0001_initial_schema.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 2
+description = "legacy audit log alignment"
+steps = [{ kind = "sql", file = "migrations/0002_noop.sql" }]
+
+[[migration]]
+version = 3
+description = "jobs schema"
+steps = [{ kind = "sql", file = "migrations/0003_noop.sql" }]
+
+[[migration]]
+version = 4
+description = "catalog schema"
+steps = [{ kind = "sql", file = "migrations/0004_noop.sql" }]
+
+[[migration]]
+version = 5
+description = "playback schema"
+steps = [{ kind = "sql", file = "migrations/0005_noop.sql" }]
+
+[[migration]]
+version = 6
+description = "stream lease schema"
+steps = [{ kind = "sql", file = "migrations/0006_noop.sql" }]
+
+[[migration]]
+version = 7
+description = "subtitle artifact schema"
+steps = [{ kind = "sql", file = "migrations/0007_noop.sql" }]
+
+[[migration]]
+version = 8
+description = "seek artifact schema"
+steps = [{ kind = "sql", file = "migrations/0008_noop.sql" }]
+
+[[migration]]
+version = 9
+description = "media source signatures"
+steps = [{ kind = "sql", file = "migrations/0009_noop.sql" }]
+
+[[migration]]
+version = 10
+description = "metadata enrichment schema"
+steps = [{ kind = "sql", file = "migrations/0010_noop.sql" }]
+
+[[migration]]
+version = 11
+description = "search projection schema"
+steps = [
+  { kind = "sql", file = "migrations/0011_search_projection.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0011_search_projection.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 12
+description = "operations metrics schema"
+steps = [
+  { kind = "sql", file = "migrations/0012_operations_metrics.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0012_operations_metrics.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 13
+description = "user item data schema"
+steps = [
+  { kind = "sql", file = "migrations/0013_user_item_data.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0013_user_item_data.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 14
+description = "hardware acceleration state schema"
+steps = [
+  { kind = "sql", file = "migrations/0014_hardware_acceleration_state.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0014_hardware_acceleration_state.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 15
+description = "playback transcode execution path state"
+steps = [
+  { kind = "sql", file = "migrations/0015_playback_transcode_execution_path.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0015_playback_transcode_execution_path.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 16
+description = "playback player state"
+steps = [
+  { kind = "sql", file = "migrations/0016_playback_player_state.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0016_playback_player_state.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 17
+description = "device client capabilities"
+steps = [
+  { kind = "sql", file = "migrations/0017_device_client_capabilities.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0017_device_client_capabilities.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 18
+description = "plugin repositories"
+steps = [
+  { kind = "sql", file = "migrations/0018_plugin_repositories.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0018_plugin_repositories.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 19
+description = "configuration overrides"
+steps = [
+  { kind = "sql", file = "migrations/0019_configuration_overrides.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0019_configuration_overrides.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 20
+description = "api keys"
+steps = [
+  { kind = "sql", file = "migrations/0020_api_keys.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0020_api_keys.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 21
+description = "playlists"
+steps = [
+  { kind = "sql", file = "migrations/0021_playlists.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0021_playlists.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 22
+description = "collections"
+steps = [
+  { kind = "sql", file = "migrations/0022_collections.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0022_collections.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 23
+description = "trickplay artifacts"
+steps = [
+  { kind = "sql", file = "migrations/0023_trickplay_artifacts.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0023_trickplay_artifacts.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 24
+description = "movie genres"
+steps = [
+  { kind = "sql", file = "migrations/0024_movie_genres.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0024_movie_genres.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 25
+description = "user item rating"
+steps = [
+  { kind = "sql", file = "migrations/0025_user_item_rating.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0025_user_item_rating.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 26
+description = "device custom name"
+steps = [
+  { kind = "sql", file = "migrations/0026_device_custom_name.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0026_device_custom_name.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 27
+description = "display preferences"
+steps = [
+  { kind = "sql", file = "migrations/0027_display_preferences.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0027_display_preferences.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 28
+description = "library root paths"
+steps = [
+  { kind = "sql", file = "migrations/0028_library_root_paths.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0028_library_root_paths.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 29
+description = "library root collection type"
+steps = [
+  { kind = "sql", file = "migrations/0029_library_root_collection_type.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0029_library_root_collection_type.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 30
+description = "movie version links"
+steps = [
+  { kind = "sql", file = "migrations/0030_movie_version_links.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0030_movie_version_links.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 31
+description = "library root enabled"
+steps = [
+  { kind = "sql", file = "migrations/0031_library_root_enabled.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0031_library_root_enabled.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 32
+description = "smg pq enrollment"
+steps = [
+  { kind = "sql", file = "migrations/0032_smg_pq_enrollment.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0032_smg_pq_enrollment.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 33
+description = "media source owner index"
+steps = [
+  { kind = "sql", file = "migrations/0033_media_source_owner_index.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0033_media_source_owner_index.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 34
+description = "adaptive recommendations"
+steps = [
+  { kind = "sql", file = "migrations/0034_adaptive_recommendations.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0034_adaptive_recommendations.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 35
+description = "authorized clients"
+steps = [
+  { kind = "sql", file = "migrations/0035_authorized_clients.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0035_authorized_clients.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 36
+description = "encoding profile"
+steps = [
+  { kind = "sql", file = "migrations/0036_encoding_profile.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0036_encoding_profile.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 37
+description = "account profiles and PIN locks"
+steps = [
+  { kind = "sql", file = "migrations/0037_account_profiles.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0037_account_profiles.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 38
+description = "external library videos"
+steps = [
+  { kind = "sql", file = "migrations/0038_external_library_videos.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0038_external_library_videos.postgres.sql", engine = "postgres" },
+]
+
+[[migration]]
+version = 39
+description = "server ownership"
+steps = [
+  { kind = "sql", file = "migrations/0039_server_ownership.sql" },
+]
+
+[[migration]]
+version = 40
+description = "owner authenticator"
+steps = [
+  { kind = "sql", file = "migrations/0040_owner_authenticator.sql" },
+]
+
+[[migration]]
+version = 41
+description = "account viewing policy"
+steps = [
+  { kind = "sql", file = "migrations/0041_account_viewing_policy.sql" },
+]
+
+[[baseline]]
+through_version = 10
+file = "baselines/0010_sqlite_baseline.sql"
+engine = "sqlite"
+
+[[baseline]]
+through_version = 10
+file = "baselines/0010_postgres_baseline.sql"
+engine = "postgres"

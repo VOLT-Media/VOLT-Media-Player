@@ -1,0 +1,223 @@
+.live-tv-page {
+  display: grid;
+  gap: 28px;
+  max-width: 1600px;
+  margin: auto;
+  padding: 20px 0 50px;
+}
+.live-tv-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.live-tv-heading h1 {
+  font-size: 38px;
+  margin: 8px 0;
+}
+.live-tv-heading p,
+.live-tv-empty p {
+  color: var(--muted);
+}
+.live-tv-provider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: var(--bg-panel);
+  border: 1px solid #29424a;
+  border-radius: 8px;
+  padding: 22px;
+  color: var(--text);
+  text-decoration: none;
+}
+.live-tv-provider span {
+  color: var(--primary);
+  font-size: 14px;
+}
+.live-tv-search {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+}
+.live-tv-search input {
+  width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid #2a414b;
+  border-radius: 6px;
+  padding: 13px;
+  color: var(--text);
+}
+.live-tv-guide {
+  display: grid;
+  gap: 10px;
+}
+.live-tv-row {
+  display: grid;
+  grid-template-columns: 190px 2fr 1fr 1fr;
+  gap: 8px;
+  min-height: 134px;
+}
+.live-tv-channel,
+.live-tv-program {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  justify-content: center;
+  padding: 18px;
+  background: var(--bg-panel);
+  border: 1px solid #23353e;
+  border-radius: 6px;
+  color: var(--text);
+  gap: 8px;
+  min-width: 0;
+}
+.live-tv-channel {
+  cursor: pointer;
+}
+.live-tv-channel > span,
+.live-tv-program small {
+  color: var(--primary);
+  font-size: 12px;
+}
+.live-tv-channel small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.live-tv-program > span {
+  color: var(--muted);
+  font-size: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.live-tv-program.is-now {
+  background: var(--bg-panel);
+  cursor: pointer;
+}
+.live-tv-program progress {
+  width: 100%;
+  height: 3px;
+  accent-color: var(--primary);
+}
+.live-tv-empty {
+  padding: 38px;
+  background: var(--bg-panel);
+  border-radius: 8px;
+}
+.live-tv-player {
+  position: relative;
+  background: var(--bg);
+  border: 1px solid #293c44;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.live-tv-player header {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 12px 20px;
+}
+.live-badge {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  background: var(--secondary);
+  color: #fff;
+  padding: 4px 7px;
+  border-radius: 3px;
+}
+.live-tv-player video {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  aspect-ratio: 16/9;
+}
+.live-tv-player > p {
+  padding: 20px;
+}
+.live-tv-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 20px;
+}
+.live-tv-error p {
+  margin: 0;
+}
+.live-tv-player > p[role="status"] {
+  position: absolute;
+  top: 48%;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+.live-tv-page :is(button, a, input):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .live-tv-row {
+    grid-template-columns: 100px 1fr;
+  }
+  .live-tv-row > .live-tv-program:not(.is-now) {
+    display: none;
+  }
+  .live-tv-channel,
+  .live-tv-program {
+    padding: 12px;
+  }
+  .live-tv-heading h1 {
+    font-size: 28px;
+  }
+  .live-tv-provider {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .live-tv-heading {
+    align-items: flex-start;
+  }
+  .live-tv-heading button {
+    font-size: 12px;
+  }
+  .live-tv-search {
+    max-width: none;
+  }
+}
+[data-device="television"] .live-tv-page {
+  font-size: 24px;
+}
+[data-device="television"] .live-tv-row {
+  min-height: 170px;
+  grid-template-columns: 240px 2fr 1fr 1fr;
+}
+[data-device="television"] .live-tv-page small {
+  font-size: 18px;
+}
+.kodi-channels { margin-block: 18px; }
+.kodi-channels h2 { font-size: 1.1rem; }
+.kodi-channels ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(16rem,100%),1fr));
+  gap: 8px;
+}
+.kodi-channels li button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--graphite);
+  color: var(--text);
+  border: 1px solid var(--steel);
+  border-radius: 8px;
+  padding: 12px 16px;
+  text-align: start;
+}
+.kodi-channels li button > span { color: var(--primary); }

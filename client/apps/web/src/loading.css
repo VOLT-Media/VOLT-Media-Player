@@ -1,0 +1,15 @@
+.browse-skeleton { width: 100%; min-width: 0; overflow: hidden; }
+.skeleton-block { display: block; background: #14272d; border-radius: 5px; }
+.skeleton-heading { width: min(38%, 230px); height: 22px; margin: 0 0 18px; }
+.skeleton-copy { width: 72%; height: 12px; margin-top: 12px; }
+.skeleton-hero { height: clamp(230px, 32vw, 430px); margin-bottom: 30px; display: flex; align-items: end; background: #0c1c22; border-radius: 8px; }
+.skeleton-hero-copy { width: min(100%, 640px); padding: clamp(20px, 4vw, 50px); }
+.skeleton-hero .skeleton-heading { width: 72%; height: 42px; }
+.skeleton-action { width: 120px; height: 42px; margin-top: 24px; }
+.skeleton-shelf { margin-bottom: 30px; }
+.skeleton-cards { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 16px; }
+.skeleton-art { aspect-ratio: 16 / 9; }
+@media (max-width: 640px) {
+  .skeleton-cards { grid-template-columns: repeat(6, 43vw); gap: 12px; }
+  .skeleton-hero { height: 290px; }
+}

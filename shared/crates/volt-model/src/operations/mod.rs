@@ -1,0 +1,27 @@
+use serde::{Deserialize, Serialize};
+
+use crate::media_runtime::HardwareAccelerationStatus;
+
+pub const EVENT_LOG_PRUNED_TOPIC: &str = "operations.event_log_pruned";
+pub const HARDWARE_ACCELERATION_POLICY_CHANGED_TOPIC: &str =
+    "operations.hardware_acceleration.policy_changed";
+pub const HARDWARE_ACCELERATION_REVALIDATED_TOPIC: &str =
+    "operations.hardware_acceleration.revalidated";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventLogPruned {
+    pub cutoff_ms: u64,
+    pub deleted_event_count: u64,
+    pub oldest_retained_sequence: Option<u64>,
+    pub oldest_retained_occurred_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HardwareAccelerationPolicyChanged {
+    pub status: HardwareAccelerationStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HardwareAccelerationRevalidated {
+    pub status: HardwareAccelerationStatus,
+}

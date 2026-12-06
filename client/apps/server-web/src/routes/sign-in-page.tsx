@@ -1,0 +1,203 @@
+import { FormEvent, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useQuery } from "urql";
+
+import type { OwnerBootstrapStatus } from "@volt/web-foundation";
+
+import { graphqlErrorMessage } from "../graphql";
+import {
+  bootstrapOwnerBrowserWithClient,
+  signInBrowserWithClient,
+  useSession,
+  useSessionClient,
+} from "../session";
+import { FullPageMessage } from "../ui";
+
+const LOAD_OWNER_BOOTSTRAP_STATUS_QUERY = `
+  query LoadOwnerBootstrapStatus {
+    ownerBootstrapStatus {
+      allowed
+    }
+  }
+`;
+
+const LOAD_AUTH_PROVIDERS_QUERY = `
+  query LoadAuthProviders {
+    authProviders
+  }
+`;
+
+export function SignInPage() {
+  const client = useSessionClient();
+  const { auth, applyBrowserSession } = useSession();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pin, setPin] = useState("");
+  const [pinRequired, setPinRequired] = useState(false);
+  const [factorRequired,setFactorRequired] = useState(false);
+  const [changeRequired,setChangeRequired] = useState(false);
+  const [newPassword,setNewPassword] = useState("");
+  const [confirmation,setConfirmation] = useState("");
+  const [changed,setChanged] = useState(false);
+  const [factor,setFactor] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [{ data: bootstrapData, error: bootstrapError }] = useQuery<{
+    ownerBootstrapStatus: OwnerBootstrapStatus;
+  }>({
+    query: LOAD_OWNER_BOOTSTRAP_STATUS_QUERY,
+    requestPolicy: "network-only",
+    pause: auth.is_authenticated,
+  });
+
+  const [{ data: providerData, error: providerError }] = useQuery<{
+    authProviders: string[];
+  }>({
+    query: LOAD_AUTH_PROVIDERS_QUERY,
+    requestPolicy: "network-only",
+    pause: auth.is_authenticated,
+  });
+
+  if (auth.is_authenticated) {
+    const destination =
+      (location.state as { from?: string } | null)?.from ?? "/admin/operations";
+    return <Navigate to={destination} replace />;
+  }
+
+  if (!bootstrapData || !providerData) {
+    const loadingError = bootstrapError ?? providerError;
+    if (loadingError) {
+      return (
+        <FullPageMessage
+          title="Sign-in unavailable"
+          body={graphqlErrorMessage(loadingError)}
+        />
+      );
+    }
+    return (
+      <FullPageMessage
+        title="Loading Volt"
+        body="Connecting to your server…"
+      />
+    );
+  }
+
+  const bootstrapAllowed = bootstrapData.ownerBootstrapStatus.allowed;
+  const destination =
+    (location.state as { from?: string } | null)?.from ?? "/admin/operations";
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if(changeRequired) {
+        if(newPassword !== confirmation) throw new Error("The new passwords do not match.");
+        const result=await client.mutation("mutation CompleteRequiredPasswordChange($username:String!,$currentPassword:String!,$newPassword:String!,$authenticatorCode:String){completeRequiredPasswordChange(username:$username,currentPassword:$currentPassword,newPassword:$newPassword,authenticatorCode:$authenticatorCode)}",{username,currentPassword:password,newPassword,authenticatorCode:factor || null}).toPromise();
+        if (result.error) throw result.error;
+        if (!result.data?.completeRequiredPasswordChange) throw new Error("The new password could not be saved.");
+        setPassword(newPassword);setNewPassword("");setConfirmation("");setChangeRequired(false);setFactor("");setChanged(true);
+        if(!factorRequired && !factor) { const login=await signInBrowserWithClient(client,{username,password:newPassword,pin:pin || undefined});applyBrowserSession(login);navigate(destination,{replace:true}); }
+        return;
+      }
+      if (bootstrapAllowed && password !== confirmPassword) {
+        throw new Error("Passwords do not match.");
+      }
+      const payload = bootstrapAllowed
+        ? await bootstrapOwnerBrowserWithClient(client, {
+            username,
+            displayName,
+            password,
+          })
+        : await signInBrowserWithClient(client, {
+            username,
+            password,
+            pin: pin || undefined,
+            twoFactorCode:factor || undefined,
+          });
+      applyBrowserSession(payload);
+      navigate(destination, { replace: true });
+    } catch (caught) {
+      const message = graphqlErrorMessage(caught as Error);
+      if (/password.change.required|change your (?:temporary )?password|password (?:must|needs to) be changed/i.test(message) || (caught as {graphQLErrors?:Array<{extensions?:{code?:string}}>})?.graphQLErrors?.some(e=>e.extensions?.code==="PASSWORD_CHANGE_REQUIRED")) {setChangeRequired(true);setChanged(false);}
+      if (/PIN/i.test(message)) setPinRequired(true);
+      if(/authenticator|recovery code|two.factor/i.test(message)) setFactorRequired(true);
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="sign-in-page">
+      <form className="auth-card auth-card--server" onSubmit={onSubmit}>
+        <span className="eyebrow">Volt Admin</span>
+        <h1>{bootstrapAllowed ? "Create the first owner" : "Server sign in"}</h1>
+        <p>
+          {bootstrapAllowed
+            ? "Welcome to Volt. Create your owner account to add libraries and set up your server."
+            : "Manage your libraries, accounts, and playback settings."}
+        </p>
+        <label>
+          Username
+          <input required autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
+        </label>
+        {bootstrapAllowed ? (
+          <label>
+            Display name
+            <input
+              required
+              autoComplete="nickname"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+          </label>
+        ) : null}
+        <label>
+          Password
+          <input
+            type="password"
+            required
+            autoComplete={bootstrapAllowed ? "new-password" : "current-password"}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+        {bootstrapAllowed ? (
+          <label>
+            Confirm password
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {changeRequired && <><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input type="password" autoComplete="new-password" required value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label></>}
+        {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
+        {!bootstrapAllowed && factorRequired && <label>Authenticator or recovery code<input required autoFocus autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
+        {!bootstrapAllowed && pinRequired ? <label>Account PIN
+          <input type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} />
+        </label> : null}
+        {error ? <div className="error-card" role="alert">{error}</div> : null}
+        <button className="primary-button" disabled={busy} type="submit">
+          {changeRequired ? "Change password" : busy
+            ? bootstrapAllowed
+              ? "Creating owner…"
+              : "Signing in…"
+            : bootstrapAllowed
+              ? "Create owner"
+              : "Sign in"}
+        </button>
+      </form>
+    </div>
+  );
+}
+

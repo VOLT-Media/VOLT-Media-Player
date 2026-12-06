@@ -1,0 +1,25 @@
+{
+  "version": "v1.41.0",
+  "assets": {
+    "linux-x86_64": {
+      "asset_name": "meilisearch-linux-amd64",
+      "sha256": "7c94284f47dcbcb2950f5dcb154c396be7157e16d4f4dd600109f3587247dded"
+    },
+    "linux-aarch64": {
+      "asset_name": "meilisearch-linux-aarch64",
+      "sha256": "c51d58906b4da862dcd59b9352b93e3590f435caa3da09d2a6aa1d1c2c6405c2"
+    },
+    "macos-x86_64": {
+      "asset_name": "meilisearch-macos-amd64",
+      "sha256": "0ddd61465a6291351af3df679cc65a6798d590190fae9069290f4ed7d828c0fd"
+    },
+    "macos-aarch64": {
+      "asset_name": "meilisearch-macos-apple-silicon",
+      "sha256": "42b5178c6d30e13b2fd71dfd50383eaa5eefd385acf80f5bf67e2c100023b08d"
+    },
+    "windows-x86_64": {
+      "asset_name": "meilisearch-windows-amd64.exe",
+      "sha256": "66d16db8d114cd8992ddc71ff7778fff98ac8d8aba1229a5ac6f842995dd3553"
+    }
+  }
+}

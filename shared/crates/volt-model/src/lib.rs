@@ -1,0 +1,17 @@
+pub mod artwork;
+pub mod audit;
+pub mod collections;
+pub mod common;
+pub mod devices;
+pub mod events;
+pub mod identity;
+pub mod jobs;
+pub mod library;
+pub mod media_runtime;
+pub mod operations;
+pub mod personalization;
+pub mod playback;
+pub mod player;
+pub mod playlists;
+pub mod plugins;
+pub mod search;

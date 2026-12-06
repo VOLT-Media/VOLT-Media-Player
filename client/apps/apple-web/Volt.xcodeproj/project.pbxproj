@@ -1,0 +1,69 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000011; };
+		A10000000000000000000002 = {isa = PBXBuildFile; fileRef = A10000000000000000000012; };
+		A10000000000000000000003 = {isa = PBXBuildFile; fileRef = A10000000000000000000013; };
+		A10000000000000000000004 = {isa = PBXBuildFile; fileRef = A10000000000000000000014; };
+
+		A10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoltApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		A10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
+		A10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Volt.entitlements; sourceTree = "<group>"; };
+		A10000000000000000000017 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volt.app; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		A10000000000000000000021 = {isa = PBXGroup; children = (A10000000000000000000018, A10000000000000000000022, A10000000000000000000023); sourceTree = "<group>"; };
+		A10000000000000000000022 = {
+			isa = PBXGroup;
+			children = (A10000000000000000000011, A10000000000000000000012, A10000000000000000000013, A10000000000000000000014, A10000000000000000000015, A10000000000000000000016);
+			path = Volt;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000023 = {isa = PBXGroup; children = (A10000000000000000000017); name = Products; sourceTree = "<group>"; };
+
+		A10000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000032 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000033 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
+
+		A10000000000000000000040 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000061;
+			buildPhases = (A10000000000000000000031, A10000000000000000000032, A10000000000000000000033);
+			buildRules = ();
+			dependencies = ();
+			name = Volt;
+			productName = Volt;
+			productReference = A10000000000000000000017;
+			productType = "com.apple.product-type.application";
+		};
+
+		A10000000000000000000050 = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; };
+			buildConfigurationList = A10000000000000000000062;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A10000000000000000000021;
+			productRefGroup = A10000000000000000000023;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A10000000000000000000040);
+		};
+
+		A10000000000000000000061 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000071, A10000000000000000000072); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000062 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000073, A10000000000000000000074); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000071 = {isa = XCBuildConfiguration; buildSettings = { SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A10000000000000000000072 = {isa = XCBuildConfiguration; buildSettings = { SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
+		A10000000000000000000073 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Debug; };
+		A10000000000000000000074 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Release; };
+		A10000000000000000000018 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Build.xcconfig; sourceTree = SOURCE_ROOT; };
+	};
+	rootObject = A10000000000000000000050;
+}

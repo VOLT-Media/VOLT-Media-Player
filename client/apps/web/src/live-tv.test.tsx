@@ -1,0 +1,391 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import {
+  LiveTvNavigation,
+  LiveTvPage,
+  LiveTvPlayer,
+  type LiveChannel,
+} from "./live-tv";
+import type { VoltRuntimeLike } from "./runtime/module";
+import Hls from "hls.js";
+import { waitForLivePlaylist } from "./live-tv-playback";
+const managed = vi.hoisted(() => ({
+  on: vi.fn(),
+  loadSource: vi.fn(),
+  attachMedia: vi.fn(),
+  destroy: vi.fn(),
+}));
+vi.mock("./live-tv-playback", () => ({
+  waitForLivePlaylist: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("hls.js", () => {
+  class FakeHls {
+    static isSupported = vi.fn(() => false);
+    static Events = { ERROR: "error", MANIFEST_PARSED: "manifest" };
+    on = managed.on;
+    loadSource = managed.loadSource;
+    attachMedia = managed.attachMedia;
+    destroy = managed.destroy;
+  }
+  return { default: FakeHls };
+});
+const channel: LiveChannel = {
+  id: "one",
+  name: "Volt News",
+  number: "1",
+  group: "News",
+  sourceName: "Living room",
+  programs: [
+    {
+      title: "Evening News",
+      description: "Today’s stories",
+      startsAt: Date.now() - 10000,
+      endsAt: Date.now() + 100000,
+    },
+  ],
+};
+const runtime = (overrides: Record<string, unknown>) =>
+  overrides as unknown as VoltRuntimeLike;
+it("lists live channels directly, shares tuner search and preserves the playback ID", async () => {
+  const kodiMenu = vi.fn().mockResolvedValue({kodiMenu:[
+    {id:"stable-42",name:"Sports feed",folder:false},
+    {id:"movies", name:"Movies", folder:true},
+  ]});
+  const startLiveTv = vi.fn().mockResolvedValue({startLiveTv:{id:"session", streamUrl:"/media/live-tv/session/index.m3u8"}});
+  render(<LiveTvPage runtime={runtime({loadLiveTv: async () => ({liveTv:{
+    enabled:true, channels:[channel], kodiSources:[{id:"server",name:"Media room"}]}}), kodiMenu, startLiveTv})}/>);
+  await screen.findByRole("button",{name:"Watch Sports feed"});
+  expect(screen.queryByText("Movies")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Channel details for Sports feed"}));
+  expect(screen.getByRole("heading",{name:"Sports feed"})).toBeVisible();
+  expect(screen.getByText("Programme listings are unavailable for this channel.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"Add channel to favourites"}));
+  fireEvent.click(screen.getByRole("button",{name:"Favourites"}));
+  expect(screen.queryByRole("button",{name:"Watch Volt News"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Favourites"}));
+  fireEvent.click(screen.getByRole("button",{name:/All channels/}));
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"Sports"}});
+  expect(screen.queryByRole("button",{name:"Watch Volt News"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Watch Sports feed"}));
+  await waitFor(() => expect(startLiveTv).toHaveBeenCalledWith("kodi:server:stable-42"));
+  expect(kodiMenu.mock.calls).toEqual([["server","live"]]);
+});
+it("updates empty, partial and failed live snapshots and stops polling on exit", async () => {
+  vi.useFakeTimers();
+  const stream = {id:"stream", name:"Local news", folder:false};
+  const kodiMenu = vi.fn()
+    .mockResolvedValueOnce({kodiMenu:[]})
+    .mockResolvedValueOnce({kodiMenu:[stream]})
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({kodiMenu:[]});
+  try {
+    await act(async () => {render(<LiveTvPage runtime={runtime({kodiMenu,
+      loadLiveTv:async () => ({liveTv:{enabled:true,channels:[],kodiSources:[{id:"host",name:"Server"}]}})})}/>);});
+    expect(screen.getByText(/No live channels available yet/)).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.getByRole("button",{name:"Watch Local news"})).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.getByRole("button",{name:"Watch Local news"})).toBeTruthy();
+    expect(screen.getByText(/Retrying/)).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.queryByRole("button",{name:"Watch Local news"})).toBeNull();
+    cleanup();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(kodiMenu.mock.calls).toEqual(Array.from({length:4},()=>["host","live"]));
+  } finally { cleanup(); vi.useRealTimers(); }
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(Hls.isSupported).mockReturnValue(false);
+  vi.mocked(waitForLivePlaylist).mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+    "probably",
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+});
+it("keeps Live TV out of navigation by default and refreshes when the setting changes", async () => {
+  const loadLiveTv = vi.fn().mockResolvedValue({ liveTv: { enabled: false } });
+  render(
+    <MemoryRouter initialEntries={["/player/live-tv"]}>
+      <LiveTvNavigation runtime={runtime({ loadLiveTv })} />
+    </MemoryRouter>,
+  );
+  await act(async () => {});
+  expect(screen.queryByRole("link")).toBeNull();
+  loadLiveTv.mockResolvedValue({ liveTv: { enabled: true } });
+  fireEvent(window, new Event("focus"));
+  expect(await screen.findByRole("link", { name: "Live TV" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(loadLiveTv).toHaveBeenLastCalledWith(false);
+});
+it("shows a skeleton while fetching the guide, then filters server-owned channel data", async () => {
+  let resolve!: (v: unknown) => void;
+  const loadLiveTv = vi.fn(
+    () =>
+      new Promise((r) => {
+        resolve = r;
+      }),
+  );
+  render(<LiveTvPage runtime={runtime({ loadLiveTv })} />);
+  expect(screen.getByRole("status")).toHaveAttribute(
+    "aria-label",
+    "Loading TV guide",
+  );
+  await act(async () =>
+    resolve({
+      liveTv: {
+        enabled: true,
+        provider: { name: "Pluto TV", url: "https://pluto.tv/" },
+        channels: [channel],
+      },
+    }),
+  );
+  expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:/All channels/}));
+  expect(screen.getByRole("link", { name: /Pluto TV/ })).toHaveAttribute(
+    "href",
+    "https://pluto.tv/",
+  );
+  expect(document.querySelector("iframe")).toBeNull();
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "sports" },
+  });
+  expect(screen.queryByRole("button", { name: "Watch Volt News" })).toBeNull();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "1" } });
+  expect(
+    screen.getByRole("button", { name: "Watch Volt News" }),
+  ).toBeInTheDocument();
+});
+it("plays a Volt stream and releases the tuner on close", async () => {
+  const startLiveTv = vi.fn().mockResolvedValue({
+      startLiveTv: {
+        id: "session",
+        streamUrl: "/media/live-tv/session/index.m3u8",
+      },
+    }),
+    stopLiveTv = vi.fn().mockResolvedValue(true);
+  const { unmount } = render(
+    <LiveTvPlayer
+      runtime={runtime({ startLiveTv, stopLiveTv })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() =>
+    expect(document.querySelector("video")).toHaveAttribute(
+      "src",
+      "/media/live-tv/session/index.m3u8",
+    ),
+  );
+  expect(startLiveTv).toHaveBeenCalledWith("one");
+  unmount();
+  expect(stopLiveTv).toHaveBeenCalledWith("session");
+});
+it("releases a tuner if the user leaves before its start request finishes", async () => {
+  let resolve!: (v: unknown) => void;
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  const { unmount } = render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: () =>
+          new Promise((r) => {
+            resolve = r;
+          }),
+        stopLiveTv,
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  unmount();
+  await act(async () =>
+    resolve({
+      startLiveTv: { id: "late", streamUrl: "/media/live-tv/late/index.m3u8" },
+    }),
+  );
+  expect(stopLiveTv).toHaveBeenCalledWith("late");
+});
+it("rejects a foreign playback URL and reports a useful error", async () => {
+  render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: { id: "bad", streamUrl: "http://tuner/auto/v1" },
+        }),
+        stopLiveTv: async () => true,
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "channel address is unavailable",
+  );
+  expect(document.querySelector("video")).not.toHaveAttribute("src");
+});
+
+it("waits for a ready playlist and uses managed HLS even if Chromium advertises native HLS", async () => {
+  vi.mocked(Hls.isSupported).mockReturnValue(true);
+  let ready!: () => void;
+  vi.mocked(waitForLivePlaylist).mockImplementationOnce(
+    () =>
+      new Promise<void>((r) => {
+        ready = r;
+      }),
+  );
+  const { unmount } = render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: {
+            id: "ready",
+            streamUrl: "/media/live-tv/ready/index.m3u8",
+          },
+        }),
+        stopLiveTv: vi.fn().mockResolvedValue(true),
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() => expect(waitForLivePlaylist).toHaveBeenCalled());
+  expect(document.querySelector("video")).not.toHaveAttribute("src");
+  expect(Hls.isSupported).not.toHaveBeenCalled();
+  await act(async () => ready());
+  expect(Hls.isSupported).toHaveBeenCalled();
+  expect(document.querySelector("video")).not.toHaveAttribute("src");
+  expect(managed.loadSource).toHaveBeenCalledWith(
+    "/media/live-tv/ready/index.m3u8",
+  );
+  expect(managed.attachMedia).toHaveBeenCalledWith(
+    document.querySelector("video"),
+  );
+  unmount();
+  expect(managed.destroy).toHaveBeenCalledOnce();
+});
+
+it("keeps Safari on native HLS after the playlist is ready", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1",
+  );
+  vi.mocked(Hls.isSupported).mockReturnValue(true);
+  render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: {
+            id: "safari",
+            streamUrl: "/media/live-tv/safari/index.m3u8",
+          },
+        }),
+        stopLiveTv: vi.fn().mockResolvedValue(true),
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() =>
+    expect(document.querySelector("video")).toHaveAttribute(
+      "src",
+      "/media/live-tv/safari/index.m3u8",
+    ),
+  );
+  expect(managed.attachMedia).not.toHaveBeenCalled();
+});
+
+it("cancels playlist preparation when leaving and never attaches an abandoned channel", async () => {
+  let ready!: () => void;
+  let signal!: AbortSignal;
+  vi.mocked(waitForLivePlaylist).mockImplementationOnce((_url, s) => {
+    signal = s;
+    return new Promise<void>((r) => {
+      ready = r;
+    });
+  });
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  const { unmount } = render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: {
+            id: "cancel",
+            streamUrl: "/media/live-tv/cancel/index.m3u8",
+          },
+        }),
+        stopLiveTv,
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() => expect(waitForLivePlaylist).toHaveBeenCalled());
+  unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async () => ready());
+  expect(managed.attachMedia).not.toHaveBeenCalled();
+  expect(stopLiveTv).toHaveBeenCalledWith("cancel");
+});
+
+it("reports startup errors and retries with a fresh server session", async () => {
+  vi.mocked(waitForLivePlaylist).mockRejectedValueOnce(
+    new Error("Stream unavailable (HTTP 503)"),
+  );
+  const startLiveTv = vi.fn().mockResolvedValue({
+    startLiveTv: {
+      id: "retry",
+      streamUrl: "/media/live-tv/retry/index.m3u8",
+    },
+  });
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  const onUnavailable = vi.fn();
+  render(
+    <LiveTvPlayer
+      runtime={runtime({ startLiveTv, stopLiveTv })}
+      channel={channel}
+      onClose={() => {}}
+      onUnavailable={onUnavailable}
+    />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 503");
+  expect(onUnavailable).toHaveBeenCalledOnce();
+  expect(stopLiveTv).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Retry channel" }));
+  await waitFor(() => expect(startLiveTv).toHaveBeenCalledTimes(2));
+  expect(stopLiveTv).toHaveBeenCalledWith("retry");
+  expect(stopLiveTv).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(document.querySelector("video")).toHaveAttribute(
+      "src",
+      "/media/live-tv/retry/index.m3u8",
+    ),
+  );
+});
+
+it("refreshes the tuner guide explicitly without blanking existing channels", async () => {
+  const loadLiveTv = vi
+    .fn()
+    .mockResolvedValue({ liveTv: { enabled: true, channels: [channel] } });
+  render(<LiveTvPage runtime={runtime({ loadLiveTv })} />);
+  await screen.findByRole("heading",{name:"Evening News"});
+  fireEvent.click(screen.getByRole("button",{name:/All channels/}));
+  expect(loadLiveTv).toHaveBeenLastCalledWith(true, false);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh guide" }));
+  await waitFor(() => expect(loadLiveTv).toHaveBeenLastCalledWith(true, true));
+  expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
+});

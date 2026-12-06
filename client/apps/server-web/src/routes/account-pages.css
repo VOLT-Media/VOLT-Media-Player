@@ -1,0 +1,35 @@
+.users-history-split, .account-security-grid {
+  display:grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items:start;
+  gap:20px;
+}
+.users-history-split > *, .account-security-grid > * { min-width:0; }
+.users-history-split .viewer-dialog-heading, .users-history-split .viewer-dialog-body { padding:12px 0; }
+.users-history-split .viewer-row { flex-wrap:wrap; gap:10px; border:2px solid transparent; }
+.users-history-split .viewer-row[aria-pressed=true] { border-color:#5fd3d0; background:#13282a; }
+.users-history-split .viewer-counts { margin:0 0 0 auto; padding:0; gap:14px; }
+.users-history-split .viewer-counts strong { font-size:16px; }
+.my-account-identity { display:flex; gap:12px; align-items:center; margin-bottom:20px; }
+.my-account-identity p { margin:4px 0 0; }
+.account-security-grid meter { accent-color:#5fd3d0; width:100%; }
+@media(max-width:980px) {
+  .users-history-split, .account-security-grid { grid-template-columns:minmax(0,1fr); }
+}
+.manage-users-layout { display:grid; grid-template-columns:minmax(178px, 0.34fr) minmax(0,1fr); align-items:start; gap:20px; }
+.manage-users-layout > * { min-width:0; }
+.manage-user-list { display:grid; gap:4px; margin:12px 0; }
+.manage-user-choice { display:flex; gap:10px; align-items:center; border:2px solid transparent; border-radius:12px; min-height:48px; padding:6px 10px; color:inherit; background:transparent; text-align:left; }
+.manage-user-choice[aria-pressed=true] { background:#13282a; border-color:#5fd3d0; }
+.manage-user-choice small { display:block; color:var(--admin-muted); }
+.manage-user-permissions table,.manage-user-permissions tbody { display:block; width:100%; }
+.manage-user-permissions thead { position:absolute; overflow:hidden; clip-path:inset(50%); width:1px; height:1px; }
+.manage-user-permissions tbody tr { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:10px; }
+.manage-user-permissions tbody td { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; gap:8px; min-width:0; padding:12px; border-radius:10px; border:1px solid var(--admin-border); }
+.manage-user-permissions tbody td::before { content:attr(data-label); display:block; color:var(--admin-muted); font-size:12px; }
+.manage-user-permissions input,.manage-user-permissions select { max-width:100%; }
+.manage-user-permissions .password-inline { display:flex; flex-wrap:wrap; }
+@media(max-width:780px) {
+  .manage-users-layout { grid-template-columns:minmax(0,1fr); }
+  .manage-user-list { max-height:240px; overflow:auto; }
+}

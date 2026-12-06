@@ -1,0 +1,234 @@
+import { isTelevision, isTelevisionBackKey } from "./device";
+import { TrailerButton } from "./trailer";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { formatRuntime, playerTitleRoute, playerSeasonRoute, type PlayerTitleCard } from "@volt/web-foundation";
+import type { PlayerSeasonDetail, PlayerTitleDetail, VoltRuntimeLike } from "./runtime/module";
+import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
+import { BrowseArtwork, BrowseShelf, BrowseTitle, ShelfRail } from "./browse";
+import { RecommendationShelf, reportInteraction } from "./recommendations";
+import { EpisodeSkeleton, SeasonPicker } from "./season-picker";
+
+export type BrowseSelection = { item: PlayerTitleCard; librarySlug: string };
+
+/** Insert after the selected visual row, including after a responsive resize. */
+export function InlineTitleGrid({ cards, anchorIndex, preview, className = "catalog-grid" }: {
+  cards: ReactNode[]; anchorIndex: number; preview: ReactNode; className?: string;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useState(1);
+  useEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    const measure = () => {
+      const tracks = getComputedStyle(node).gridTemplateColumns;
+      setColumns(tracks && tracks !== "none" ? tracks.split(/\s+/).length : 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const insertAfter = Math.min(cards.length - 1, (Math.floor(anchorIndex / columns) + 1) * columns - 1);
+  return <div ref={container} className={`${className} expandable-grid`}>{cards.flatMap((card, index) =>
+    index === insertAfter && preview ? [card, <div className="grid-preview" key="preview">{preview}</div>] : [card])}</div>;
+}
+
+export function ExpandableTitles({ items, librarySlug, catalogue, runtime, onPlay, title, grid = false, portrait = false, externalHeading = false }: {
+  items: PlayerTitleCard[]; librarySlug: string; catalogue?: BrowseSelection[];
+  runtime: VoltRuntimeLike; onPlay: (playableRef: string, resume: boolean) => void;
+  title: string; grid?: boolean; portrait?: boolean; externalHeading?: boolean;
+}) {
+  const [selected, setSelected] = useState<BrowseSelection | null>(null);
+  const [anchorIndex, setAnchorIndex] = useState(0);
+  const trigger = useRef<HTMLElement | null>(null);
+  const entries = catalogue ?? items.map((item) => ({ item, librarySlug }));
+  const preview = selected ? <TitlePreview key={selected.item.titleRef} selected={selected} catalogue={entries} runtime={runtime}
+    onSelect={setSelected} onPlay={onPlay} onClose={() => { setSelected(null); trigger.current?.focus(); }} /> : null;
+  const cards = items.map((item, index) => <BrowseTitle key={item.titleRef} item={item} librarySlug={librarySlug}
+    selected={selected?.item.titleRef === item.titleRef} portrait={portrait}
+    onSelect={(element) => {
+      trigger.current = element; setAnchorIndex(index);
+      setSelected((previous) => previous?.item.titleRef === item.titleRef ? null : { item, librarySlug });
+    }} />);
+  if (!grid) return <div className="expandable-shelf">{externalHeading
+    ? <ShelfRail label={title}>{cards}</ShelfRail>
+    : <BrowseShelf title={title}>{cards}</BrowseShelf>}{preview}</div>;
+  return <InlineTitleGrid cards={cards} anchorIndex={anchorIndex} preview={preview}
+    className={portrait ? "mobile-poster-grid" : "catalog-grid"} />;
+}
+
+export type RichTitle = PlayerTitleDetail & { trailerUrl?: string | null };
+
+export function TitleIdentity({ title, logoUrl }: { title: string; logoUrl?: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return logoUrl && logoUrl !== failed ? <><img className="title-logo" src={logoUrl} alt="" onError={() => setFailed(logoUrl)} /><span className="sr-only">{title}</span></> : <>{title}</>;
+}
+
+export function TitleFacts({ detail, fallback }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> }) {
+  const metadata = detail?.metadata;
+  const year = metadata?.year ?? (/^\d{4}$/.test(fallback.subtitle ?? "") ? fallback.subtitle : null);
+  const rating = metadata?.combinedRating;
+  const runtime = detail?.runtimeMs ?? fallback.runtimeMs;
+  const providers = metadata?.ratings ?? [];
+  const features = ["4K", "1080p", "720p", "SD", "HDR", "Dolby Atmos", "Dolby Vision"].filter(feature => detail?.mediaFeatures?.includes(feature));
+  return <div className="preview-facts" aria-label="Title information">
+    {year ? <span>{year}</span> : null}
+    {rating != null && Number.isFinite(rating) ? <span className="combined-rating" title={providers.map(provider => `${provider.source}: ${provider.normalized.toFixed(1)}/10`).join(" · ")}
+      aria-label={`Combined rating ${rating.toFixed(1)} out of 10${providers.length ? ` from ${providers.length} providers` : ""}`}><span aria-hidden="true">★</span> {rating.toFixed(1)}<small>/10</small></span> : null}
+    {metadata?.officialRating ? <span className="format-badge age-rating" aria-label={`Age rating ${metadata.officialRating}`}>{metadata.officialRating}</span> : null}
+    {runtime ? <span className="tech-value">{formatRuntime(runtime)}</span> : null}
+    {features.map(feature => <span className="format-badge" key={feature}>{feature}</span>)}
+  </div>;
+}
+
+export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, onPlay, initialDetail, fullPage = false, playActions }: {
+  selected: BrowseSelection; catalogue: BrowseSelection[]; runtime: VoltRuntimeLike;
+  onClose: () => void; onSelect: (selection: BrowseSelection) => void;
+  onPlay: (playableRef: string, resume: boolean) => void;
+  initialDetail?: RichTitle; fullPage?: boolean; playActions?: ReactNode;
+}) {
+  const [detail, setDetail] = useState<RichTitle | null>(initialDetail ?? null);
+  const [season, setSeason] = useState<PlayerSeasonDetail | null>(null);
+  const [seasonSlug, setSeasonSlug] = useState("");
+  const [seasonError, setSeasonError] = useState<string | null>(null);
+  const [seasonRetry, setSeasonRetry] = useState(0);
+  const seasonCache = useRef(new Map<string, PlayerSeasonDetail>());
+  const episodePanelId = useId();
+  const [favorite, setFavorite] = useState(selected.item.userData?.isFavorite ?? false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState(selected.item.kind === "SERIES" ? "episodes" : "related");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const [revision, setRevision] = useState(0);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (opened.current === selected.item.titleRef) return;
+    opened.current = selected.item.titleRef;
+    reportInteraction(runtime, { kind: "open", itemRef: selected.item.titleRef, surface: "title_details" });
+  }, [runtime, selected.item.titleRef]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listener = runtime.subscribe(event => {
+      if (event.kind !== "data_invalidated") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => setRevision(value => value + 1), 200);
+    });
+    return () => { clearTimeout(timer); runtime.unsubscribe(listener); };
+  }, [runtime]);
+
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
+    if (!fullPage && revision === 0) {
+      heading.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView?.({ block: "start", behavior: "auto" });
+    }
+    void (initialDetail && revision === 0 ? Promise.resolve({ playerTitle: initialDetail }) : runtime.loadPlayerTitle(selected.librarySlug, selected.item.titleSlug)).then((result) => {
+      if (!active) return;
+      const value = (result as { playerTitle?: RichTitle }).playerTitle;
+      if (!value) throw new Error("This title is no longer available.");
+      setDetail(value); setFavorite(value.userData?.isFavorite ?? false);
+      setSeasonSlug(current => value.seasons.some(season => season.seasonSlug === current) ? current :
+        (value.seasons.find(season => season.seasonSlug === (value.resumeEntry?.seasonSlug ?? value.nextUpEntry?.seasonSlug)) ??
+          value.seasons.find(season => season.seasonNumber > 0) ?? value.seasons[0])?.seasonSlug ?? "");
+    }).catch((reason) => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [runtime, selected.item.titleRef, selected.librarySlug, initialDetail, fullPage, revision]);
+
+  useEffect(() => { seasonCache.current.clear(); }, [runtime, selected.item.titleRef, revision]);
+
+  useEffect(() => {
+    if (!seasonSlug) return;
+    let active = true;
+    setSeasonError(null);
+    const cached = seasonCache.current.get(seasonSlug);
+    setSeason(cached ?? null);
+    if (cached) return;
+    void runtime.loadPlayerSeason(selected.librarySlug, selected.item.titleSlug, seasonSlug)
+      .then((result) => {
+        if (!active) return;
+        const value = (result as { playerSeason?: PlayerSeasonDetail }).playerSeason;
+        if (!value) throw new Error("This season is no longer available.");
+        if (seasonCache.current.size >= 8) seasonCache.current.delete(seasonCache.current.keys().next().value!);
+        seasonCache.current.set(seasonSlug, value);
+        setSeason(value);
+      })
+      .catch((reason) => { if (active) setSeasonError(String(reason)); });
+    return () => { active = false; };
+  }, [runtime, selected.librarySlug, selected.item.titleSlug, seasonSlug, revision, seasonRetry]);
+  const visibleSeason = season?.seasonSlug === seasonSlug ? season : null;
+
+  const title = detail ?? selected.item;
+
+  const playable = detail?.resumeEntry?.playableRef ?? detail?.playableRef ??
+    detail?.nextUpEntry?.playableRef ?? visibleSeason?.episodes[0]?.playableRef ?? selected.item.playableRef;
+  const resumable = detail ? !!detail.resumeEntry || !!detail.bookmark?.resumable :
+    !!selected.item.resumeEntry || !!selected.item.bookmark?.resumable;
+  const genres = detail?.metadata?.genres ?? [];
+
+  async function toggleList() {
+    setSaving(true); setError(null);
+    try {
+      const result = await runtime.setUserItemFavorite(selected.item.titleRef, !favorite);
+      setFavorite(result.setUserItemFavorite.isFavorite);
+    } catch (reason) { setError(String(reason)); }
+    finally { setSaving(false); }
+  }
+
+  const Heading = fullPage ? "h1" : "h2";
+  return <section ref={panel} className={`title-preview${fullPage ? " title-page" : ""}`} aria-label={`${title.title} details`}
+    onKeyDown={(event) => { if (event.key === "Escape" || isTelevision(navigator.userAgent) && isTelevisionBackKey(event)) { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+    <div className="preview-hero">
+      <BrowseArtwork url={detail?.backdropUrl ?? selected.item.backdropUrl} title={title.title} eager />
+      {!fullPage ? <><div className="preview-grip" aria-hidden="true" />
+      <button className="preview-close" aria-label="Close title details" onClick={onClose}>×</button></> : null}
+      {fullPage && title.posterUrl && <div className="detail-cover"><BrowseArtwork url={title.posterUrl} title={title.title} eager /></div>}
+      <div className="preview-copy">
+        <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
+        <TitleFacts detail={detail} fallback={selected.item} />
+        <p className="preview-summary">{title.summary ?? "Open this title to explore what’s available in your library."}</p>
+        <div className="preview-actions">
+          {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
+          <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />
+          <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
+        </div>
+        {genres.length ? <div className="preview-genres">{genres.map((genre) => <span key={genre}>{genre}</span>)}</div> : null}
+        {error ? <p className="error-card" role="alert">{error}</p> : null}
+      </div>
+    </div>
+    <div className="preview-tabs" aria-label="Title sections">
+      {title.kind === "SERIES" ? <button aria-pressed={tab === "episodes"} onClick={() => setTab("episodes")}>Episodes</button> : null}
+      <button aria-pressed={tab === "related"} onClick={() => setTab("related")}>More Like This</button>
+      <button aria-pressed={tab === "details"} onClick={() => setTab("details")}>Details</button>
+    </div>
+    <div className="preview-body">
+      {tab === "episodes" ? <div className="preview-episodes">
+        {detail?.seasons.length ? <SeasonPicker seasons={detail.seasons} selectedSlug={seasonSlug}
+          posterUrl={detail.posterUrl} panelId={episodePanelId} onSelect={setSeasonSlug} /> : null}
+        <div id={episodePanelId} role="tabpanel" aria-label={`${visibleSeason?.seasonTitle ?? detail?.seasons.find(entry => entry.seasonSlug === seasonSlug)?.title ?? "Season"} episodes`}
+          className="season-episode-status" aria-busy={!visibleSeason && !seasonError && !!seasonSlug}>
+          <div className="shelf-heading"><h3>{visibleSeason?.seasonTitle ?? "Episodes"}</h3>
+            {fullPage && seasonSlug ? <Link className="season-link" to={playerSeasonRoute(selected.librarySlug, selected.item.titleSlug, seasonSlug)}>Open season</Link> : null}
+
+          </div>
+          {seasonError ? <div role="alert"><p>Couldn’t load these episodes.</p><button className="secondary-button" onClick={() => setSeasonRetry(value => value + 1)}>Try again</button></div> :
+          visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <button className="episode-preview" aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} key={episode.episodeId} aria-label={`${episode.bookmark?.resumable ? "Resume" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => onPlay(episode.playableRef, !!episode.bookmark?.resumable)}>
+            <BrowseArtwork title={episode.title} url={episode.imageUrl} />
+            <span><strong>{episode.episodeNumber}. {episode.title}</strong>{fullPage && episode.summary && <span className="episode-summary">{episode.summary}</span>}<small className="tech-value">{episode.runtimeMs ? formatRuntime(episode.runtimeMs) : ""}</small></span>
+          </button>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
+            detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
+        </div>
+      </div> : null}
+      {fullPage && detail?.mediaFeatures?.length ? <aside className="detail-formats"><h3>Media information</h3><ul>{detail.mediaFeatures.map(feature => <li key={feature}>{feature}</li>)}</ul></aside> : null}
+      {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>About {title.title}</h3><p className="preview-summary">{title.summary ?? "A synopsis is not available yet."}</p>
+        {fullPage ? <dl className="title-facts"><dt>Library</dt><dd>{detail?.library.name}</dd><dt>Type</dt><dd>{title.kind === "SERIES" ? "Series" : "Movie"}</dd>
+          {title.subtitle ? <><dt>Released</dt><dd>{title.subtitle}</dd></> : null}
+          {genres.length ? <><dt>Genres</dt><dd>{genres.join(" · ")}</dd></> : null}</dl> : <Link to={playerTitleRoute(selected.librarySlug, selected.item.titleSlug)}>Open full title details →</Link>}
+      </div>}
+    </div>
+  </section>;
+}

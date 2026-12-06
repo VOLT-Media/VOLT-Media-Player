@@ -1,0 +1,117 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'VIDAA')]
+    [string[]]$Target = @('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'VIDAA'),
+    [ValidateSet('debug', 'release')][string]$AndroidMode = 'debug',
+    [string]$MediaToolsDirectory,
+    [string]$TrailerToolsDirectory,
+    [switch]$DevelopmentSigned,
+    [switch]$UseExistingServerBuild
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$output = Join-Path $repo ".tmp\packages\$stamp"
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+function Run([string]$Executable, [string[]]$Arguments) {
+    & $Executable @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE" }
+}
+function CopyFolder([string]$Source, [string]$Destination) {
+    if (!(Test-Path -LiteralPath $Source -PathType Container)) { throw "Missing folder: $Source" }
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    Get-ChildItem -LiteralPath $Source -Force | Copy-Item -Destination $Destination -Recurse -Force
+}
+function ZipFolder([string]$Folder) {
+    Compress-Archive -LiteralPath $Folder -DestinationPath "$Folder.zip" -CompressionLevel Fastest
+}
+Push-Location $repo
+try {
+    if ($Target -contains 'WindowsClient') {
+        $destination = Join-Path $output 'Volt-Windows-Client'
+        & ./client/apps/windows-web/build.ps1 -OutputDirectory $destination
+        if (!(Test-Path -LiteralPath (Join-Path $destination 'Volt.exe'))) { throw 'Missing Windows player' }
+        ZipFolder $destination
+    }
+    if ($Target -contains 'WindowsServer') {
+        if (!$UseExistingServerBuild) { Run 'cargo' @('xtask','release','--skip-checks') }
+        if (!(Test-Path 'target/release/volt.exe')) { throw 'Build the server with cargo xtask release first.' }
+        $destination = Join-Path $output 'Volt-Windows-Server'
+        Run 'dotnet' @('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination)
+        Copy-Item -LiteralPath 'target/release/volt.exe' -Destination $destination
+        CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
+        CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
+        if ($MediaToolsDirectory) {
+            foreach ($tool in @('ffmpeg.exe','ffprobe.exe')) {
+                if (!(Test-Path (Join-Path $MediaToolsDirectory $tool))) { throw "Missing $tool in the requested media tools folder" }
+            }
+            $bundledTools = Join-Path $destination 'resources/media-tools'
+            New-Item -ItemType Directory -Path $bundledTools -Force | Out-Null
+            # Do not copy an unrelated host application's entire install folder.
+            Get-ChildItem -LiteralPath $MediaToolsDirectory -File | Where-Object {
+                $_.Name -match '^(ffmpeg|ffprobe)\.exe$|^(avcodec|avformat|avutil|avfilter|avdevice|swscale|swresample|postproc).*\.dll$|^(LICENSE|COPYING|NOTICE)'
+            } | Copy-Item -Destination $bundledTools
+            Run (Join-Path $bundledTools 'ffmpeg.exe') @('-version')
+            Run (Join-Path $bundledTools 'ffprobe.exe') @('-version')
+            $ffmpegNotices = Join-Path $bundledTools 'licenses/ffmpeg'
+            New-Item -ItemType Directory -Path $ffmpegNotices -Force | Out-Null
+            & (Join-Path $bundledTools 'ffmpeg.exe') -L 2>&1 | Set-Content (Join-Path $ffmpegNotices 'binary-license.txt')
+            if ($LASTEXITCODE -ne 0) { throw 'Could not record bundled FFmpeg license information.' }
+            & (Join-Path $bundledTools 'ffmpeg.exe') -version 2>&1 | Set-Content (Join-Path $ffmpegNotices 'binary-version.txt')
+        } elseif (Test-Path 'resources/media-tools') {
+            CopyFolder 'resources/media-tools' (Join-Path $destination 'resources/media-tools')
+        }
+        if ($TrailerToolsDirectory) {
+            $manifest = Get-Content -LiteralPath (Join-Path $TrailerToolsDirectory 'source.json') -Raw | ConvertFrom-Json
+            $downloader = Join-Path $TrailerToolsDirectory 'yt-dlp.exe'
+            $digest = (Get-FileHash -LiteralPath $downloader -Algorithm SHA256).Hash
+            if ($digest -ne $manifest.sha256) { throw 'Trailer downloader does not match its verified release manifest.' }
+            $bundledTools = Join-Path $destination 'resources/media-tools'
+            $notices = Join-Path $bundledTools 'licenses/yt-dlp'
+            New-Item -ItemType Directory -Path $notices -Force | Out-Null
+            Copy-Item -LiteralPath $downloader -Destination $bundledTools
+            foreach ($notice in @('LICENSE', 'THIRD_PARTY_LICENSES.txt', 'source.json', 'SHA2-256SUMS')) {
+                Copy-Item -LiteralPath (Join-Path $TrailerToolsDirectory $notice) -Destination $notices
+            }
+            Run (Join-Path $bundledTools 'yt-dlp.exe') @('--version')
+        }
+        $readme = @'
+Open Volt_Server.exe to run Volt in the notification area (system tray).
+The default port is 7070. Right-click its icon to open settings, browse, see logs,
+stop the server, or quit. Another process on that port is never stopped.
+Data is stored in %LOCALAPPDATA%\Volt\Server, separate from this portable package.
+Metadata uses https://smg.scryer.media/ unless VOLT_SMG_BASE_URL is explicitly set.
+Set that environment variable to a custom endpoint, or an empty value to disable.
+Optional: Volt_Server.exe --port 7071 --data-dir "D:\Volt data"
+volt.exe is also included for normal CLI/server operation.
+If FFmpeg/FFprobe are not bundled, configure them in Server Settings before
+scanning/transcoding. Windows firewall access for LAN clients needs the owner's
+usual network approval. The package is unsigned, not an installed Windows service.
+'@
+        $readme | Set-Content (Join-Path $destination 'Read me.txt')
+        ZipFolder $destination
+    }
+    if (($Target -contains 'AndroidMobile') -or ($Target -contains 'AndroidTV')) {
+        foreach ($flavor in @('mobile','television')) {
+            if (($flavor -eq 'mobile' -and !($Target -contains 'AndroidMobile')) -or ($flavor -eq 'television' -and !($Target -contains 'AndroidTV'))) { continue }
+            $label = if ($flavor -eq 'mobile') { 'Phone' } else { 'TV' }
+            $modeLabel = if ($DevelopmentSigned -and $AndroidMode -eq 'release') { 'release-local-test' } else { $AndroidMode }
+            $apk = Join-Path $output "Volt-Android-$label-$modeLabel.apk"
+            & ./client/apps/android-web/build.ps1 -Flavor $flavor -Mode $AndroidMode -OutputApk $apk
+            if (!(Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Missing Android package: $apk" }
+        }
+        if ($DevelopmentSigned) {
+            'These optimized APKs are signed for local development testing only. They are not Play Store/public release packages. No private signing key is included. Install with adb install -r <apk> or the device package installer.' | Set-Content (Join-Path $output 'Android-local-test-readme.txt')
+        }
+    }
+    if ($Target -contains 'VIDAA') {
+        Run 'node' @('client/apps/vidaa/build.mjs', '--output', (Join-Path $output 'Volt-VIDAA'))
+        ZipFolder (Join-Path $output 'Volt-VIDAA')
+    }
+    $hashes = Get-ChildItem -LiteralPath $output -File | ForEach-Object {
+        $hash = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256
+        "$($hash.Hash.ToLowerInvariant())  $($_.Name)"
+    }
+    $hashes | Set-Content (Join-Path $output 'SHA256SUMS.txt')
+    Write-Output "Packages: $output"
+} finally { Pop-Location }

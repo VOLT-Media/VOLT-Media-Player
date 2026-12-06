@@ -1,0 +1,79 @@
+/* Catalogue, title and account layouts are scoped to the player routes. */
+.library-heading { display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap;margin-block:0 18px; }
+.library-heading h1 { margin:0; }
+.library-heading > span,.search-top small,.episode-summary,.home-albums small {color:var(--muted);}
+.library-catalog-grid {display:grid;grid-template-columns:minmax(0,1fr) 2rem;gap:16px;align-items:start;}
+.library-catalog-grid > .mobile-poster-grid {min-width:0;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));}
+.library-alphabet {display:grid;justify-items:center;gap:0;position:sticky;top:72px;max-height:calc(100dvh - 88px);overflow:auto;}
+.library-alphabet button {background:none;color:var(--muted);font:500 .7rem var(--font-mono,monospace);width:28px;min-height:22px;padding:2px;border:0;}
+.library-alphabet button:is(:hover,:focus-visible,[aria-pressed=true]) {color:var(--primary);}
+.search-top {margin-block:22px;}
+.search-top > a {display:flex;gap:18px;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--panel,#16181f);padding:12px;max-width:560px;}
+.search-top .browse-artwork {flex:none;width:80px;aspect-ratio:2/3;overflow:hidden;border-radius:6px;}
+.search-top > a > span {min-width:0;display:grid;gap:6px;}
+.search-top strong {font-size:1.2rem;}
+.search-top p,.episode-summary {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0;}
+.search-top h2,.home-albums h2,.detail-formats h3 {font-size:1.1rem;}
+.detail-cover {display:none;}
+.detail-formats {border:1px solid var(--line);background:var(--panel,#16181f);border-radius:9px;padding:18px;align-self:start;}
+.detail-formats h3 {margin-block:0 12px;}
+.detail-formats ul {list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px;}
+.detail-formats li,.stream-quality button {border:1px solid var(--line);border-radius:6px;padding:5px 9px;}
+.full-title-page .season-episode-status .preview-related-rail {display:grid;grid-template-columns:1fr;grid-auto-flow:row;gap:4px;overflow:visible;}
+.full-title-page .season-episode-status .shelf-arrow {display:none;}
+.full-title-page .episode-preview {width:100%;display:grid;grid-template-columns:clamp(88px,14vw,148px) minmax(0,1fr);gap:15px;align-items:center;text-align:left;padding:6px;margin:0;}
+.full-title-page .episode-preview[aria-current=true] {background:var(--panel,#16181f);box-shadow:inset 3px 0 var(--primary);}
+.full-title-page .episode-preview .browse-artwork {aspect-ratio:16/9;width:100%;height:auto;}
+.full-title-page .episode-preview > span {display:grid;gap:5px;}
+.full-title-page .episode-summary {font-size:.84rem;line-height:1.38;}
+.settings-sections {display:flex;gap:5px;flex-wrap:wrap;margin-bottom:20px;}
+.settings-sections button,.stream-quality button {color:var(--text);background:transparent;padding:8px 13px;min-height:40px;}
+.settings-sections button[aria-pressed=true],.stream-quality button[aria-pressed=true] {background:var(--primary);color:#0b0c12;}
+.settings-content > * {scroll-margin-top:90px;}
+.stream-quality {border:0;border-top:1px solid var(--line);padding:16px;margin:0;}
+.stream-quality div {display:flex;gap:4px;flex-wrap:wrap;}
+.stream-quality legend {padding:0 6px;font-size:.87rem;}
+.guide-selection:has(.guide-station) {display:grid;grid-template-columns:minmax(120px,30%) minmax(0,1fr);gap:24px;align-items:center;}
+.guide-station {min-height:140px;display:grid;place-items:center;color:var(--primary);background:var(--panel,#16181f);border:1px solid var(--line);border-radius:8px;font:800 2.8rem var(--font-display,sans-serif);}
+.guide-selection > div > button {margin:4px;}
+.home-albums {margin-top:22px;}
+.home-albums > div {display:grid;grid-template-columns:48px minmax(0,1fr) 44px;gap:10px;align-items:center;margin-block:8px;}
+.home-albums a {display:grid;gap:4px;}
+.home-albums button {border-radius:50%;min-height:40px;}
+@media (min-width:850px) {
+ #root .browse-shell .mobile-settings {max-width:1160px;display:grid;grid-template-columns:clamp(160px,19%,235px) minmax(0,1fr);gap:14px 36px;}
+ .mobile-settings > h1 {grid-column:1/-1;}
+ .settings-sections {display:flex;flex-flow:column;align-self:start;position:sticky;top:88px;}
+ .settings-sections button {text-align:left;}
+ .settings-content {min-width:0;}
+ .settings-content > [data-selected=false] {display:none;}
+ .full-title-page .preview-hero:has(.detail-cover) {display:grid;grid-template-columns:minmax(138px,19%) minmax(0,1fr);align-content:end;align-items:end;column-gap:28px;padding:clamp(22px,3vw,44px);}
+ .full-title-page .detail-cover {display:block;position:relative;z-index:1;grid-column:1;align-self:end;width:100%;max-width:220px;}
+ .full-title-page .detail-cover .browse-artwork {position:relative;inset:auto;width:100%;height:auto;aspect-ratio:2/3;overflow:hidden;border-radius:6px;}
+ .full-title-page .preview-hero:has(.detail-cover) .preview-copy {grid-column:2;position:relative;inset:auto;padding:0;max-width:72ch;}
+ .full-title-page .preview-body:has(.detail-formats) {display:grid;grid-template-columns:minmax(0,1fr) minmax(195px,25%);gap:20px;}
+ .full-title-page .preview-body > .detail-formats {grid-column:2;grid-row:1;}
+ .full-title-page .preview-body > :not(.detail-formats) {grid-column:1;min-width:0;}
+}
+@media (max-width:700px) {
+ .library-catalog-grid {grid-template-columns:minmax(0,1fr);}
+ .library-catalog-grid > .mobile-poster-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;}
+ .library-alphabet {display:none;}
+ .library-heading h1 {font-size:1.65rem;}
+ .settings-sections {display:none;}
+ .guide-selection:has(.guide-station) {display:block;}
+ .guide-station {display:none;}
+ .full-title-page .episode-summary {-webkit-line-clamp:1;}
+}
+@media(max-width:700px){.phone-library-titles .mobile-poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;margin-block:14px;}}
+.settings-sections button {border:0;border-radius:6px;color:var(--muted);}
+.settings-sections button:hover {background:var(--panel,#16181f);color:var(--text);}
+@media(min-width:850px) {
+ #root [data-device="standard"] .browse-shell.is-title .title-page .preview-hero {
+   min-height:clamp(320px,39vh,445px);padding:58px var(--browse-gutter) 22px;
+ }
+ #root .title-page .detail-cover {max-width:clamp(130px,13vw,184px);}
+ #root .title-page .preview-hero:has(.detail-cover) {grid-template-columns:clamp(130px,13vw,184px) minmax(0,1fr);align-items:end;}
+ #root .title-page .preview-hero:has(.detail-cover) .preview-copy {width:auto;padding:0;align-self:end;}
+ #root .library-catalog-grid > .mobile-poster-grid {grid-template-columns:repeat(auto-fill,minmax(clamp(140px,12vw,180px),1fr));}
+}

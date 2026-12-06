@@ -1,0 +1,9 @@
+[package]
+name = "volt-client-uniffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+volt-client-core = { path = "../../../core/volt-client-core" }

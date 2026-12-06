@@ -1,0 +1,423 @@
+import { DvrSettings, type DvrConfig } from "./dvr-settings";
+import { useEffect, useRef, useState } from "react";
+import type { AuthSnapshot } from "@volt/web-foundation";
+import { useSessionClient } from "../session";
+import { expectGraphqlResult } from "../graphql";
+import { AdminSkeleton, PageSection } from "../ui";
+import { isAdmin } from "../permissions";
+import { KodiRepositories } from "./kodi-repositories";
+export type TunerSettings = {
+  dvr?:DvrConfig;
+  enabled: boolean;
+  freeProvider: string;
+  sources: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    channelCount: number;
+    tunerCount: number;
+    refreshedAt: number;
+    guideMessage?: string;
+  }>;
+};
+export const LIVE_SETTINGS = "query{liveTvSettings}";
+export const LIVE_CONFIGURE =
+  "mutation($enabled:Boolean!,$freeProvider:String!){configureLiveTv(enabled:$enabled,freeProvider:$freeProvider)}";
+export const LIVE_ADD =
+  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide)}";
+export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; addonsOnly?: boolean }) {
+  const client = useSessionClient();
+  const [settings, setSettings] = useState<TunerSettings | null>(null),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [adding, setAdding] = useState(false),
+    [retry, setRetry] = useState(0);
+  const allowed = isAdmin(auth);
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    void expectGraphqlResult<
+      { liveTvSettings: TunerSettings },
+      Record<string, never>
+    >(
+      client
+        .query(LIVE_SETTINGS, {}, { requestPolicy: "network-only" })
+        .toPromise(),
+    )
+      .then((d) => {
+        if (active) {
+          setSettings(d.liveTvSettings);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, retry, allowed]);
+  async function mutate(query: string, variables: Record<string, unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await expectGraphqlResult<
+        Record<string, TunerSettings>,
+        Record<string, unknown>
+      >(client.mutation(query, variables).toPromise());
+      setSettings(Object.values(data)[0]);
+      return true;
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "The setting could not be saved.",
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!isAdmin(auth))
+    return (
+      <PageSection
+        title="TV Guide"
+        description="An administrator can set up Live TV."
+      >
+        <p>Ask your server owner to manage tuners.</p>
+      </PageSection>
+    );
+  if (addonsOnly) return <PageSection title="Kodi add-ons" description="Manage video add-ons and their repositories on this server.">
+    {error && <p role="alert">{error} <button onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
+    {!settings && !error && <p role="status">Loading add-ons…</p>}
+    {settings && <>              {!settings.sources.some(s => s.kind === "kodi") && <section className="tv-settings-card">
+                <h2>Kodi plug-ins</h2>
+                <p>Run compatible Python video add-ons on this Volt server.</p>
+                <button className="secondary-button" disabled={busy} onClick={() => void mutate(LIVE_ADD,
+                  {name:"Video add-ons", kind:"kodi", url:"", guideUrl:null, deviceGuide:false})}>Enable plug-in hosting</button>
+              </section>}
+              {settings.sources.filter(s => s.kind === "kodi").map(s =>
+                <KodiRepositories key={s.id} sourceId={s.id} name={s.name}/>)}
+</>}
+  </PageSection>;
+  return (
+    <PageSection
+      title="Live TV & DVR"
+      description="Tuners, guide data and recordings."
+    >
+      {error && (
+        <div className="error-card" role="alert">
+          {error}
+          <button
+            className="text-button"
+            onClick={() => setRetry((v) => v + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {!settings && !error && (
+        <AdminSkeleton label="Loading TV Guide settings" />
+      )}
+      {settings && (
+        <div className="tv-settings-stack">
+          <section className="tv-settings-card">
+            <div className="tv-settings-heading">
+              <div>
+                <h2>Live TV</h2>
+                <p>
+                  Show Live TV in navigation and allow adult profiles to watch
+                  your channels.
+                </p>
+              </div>
+              <label className="tv-enable">
+                <input
+                  type="checkbox"
+                  checked={settings.enabled}
+                  disabled={busy}
+                  onChange={(e) =>
+                    void mutate(LIVE_CONFIGURE, {
+                      enabled: e.target.checked,
+                      freeProvider: settings.freeProvider,
+                    })
+                  }
+                />
+                Enable Live TV
+              </label>
+            </div>
+            {!settings.enabled && (
+              <p className="field-help">
+                Off by default. Your tuner settings are kept when this is
+                switched off.
+              </p>
+            )}
+          </section>
+          {settings.enabled && (
+            <>
+              <section className="tv-settings-card tv-manage-providers">
+                <h2>Free TV services</h2>
+                <p>
+                  These services open in their official app or website, where
+                  their channels and guide are available.
+                </p>
+                <label>
+                  Service
+                  <select
+                    value={settings.freeProvider}
+                    disabled={busy}
+                    onChange={(e) =>
+                      void mutate(LIVE_CONFIGURE, {
+                        enabled: true,
+                        freeProvider: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">None</option>
+                    <option value="pluto">Pluto TV — official service</option>
+                    <option value="plex">
+                      Plex Live TV — official service
+                    </option>
+                  </select>
+                </label>
+                <p className="field-help">
+                  Volt does not import, remove ads from, or restream these
+                  providers’ channels.
+                </p>
+              </section>
+              <section className="tv-settings-card tv-manage-tuners">
+                <div className="tv-settings-heading">
+                  <div>
+                    <h2>Your tuners</h2>
+                    <p>
+                      Watch channels from your antenna or an authorised network
+                      tuner inside Volt.
+                    </p>
+                  </div>
+                  <button
+                    className="primary-button"
+                    disabled={busy}
+                    onClick={() => setAdding(true)}
+                  >
+                    Add tuner
+                  </button>
+                </div>
+                {settings.sources.length === 0 ? (
+                  <p className="muted-copy">
+                    No tuners yet. Add an HDHomeRun or a network tuner with an
+                    M3U channel list.
+                  </p>
+                ) : (
+                  <div className="tv-tuners">
+                    {settings.sources.map((s) => (
+                      <article key={s.id}>
+                        <div>
+                          <strong>{s.name}</strong>
+                          <p>
+                            {s.kind === "hdhomerun"
+                              ? "HDHomeRun"
+                              : s.kind === "kodi" ? "Kodi add-ons" : "Network tuner"}{" "}
+                            · {s.kind === "kodi" ? "Hosted by Volt" : `${s.channelCount} channels`} · {s.tunerCount}{" "}
+                            simultaneous{" "}
+                            {s.tunerCount === 1 ? "stream" : "streams"}
+                          </p>
+                          <small>
+                            Updated {new Date(s.refreshedAt).toLocaleString()}
+                          </small>
+                          {s.guideMessage && (
+                            <p role="status">{s.guideMessage}</p>
+                          )}
+                        </div>
+                        <button
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() =>
+                            void mutate(
+                              "mutation($id:String!){removeLiveTvSource(sourceId:$id)}",
+                              { id: s.id },
+                            )
+                          }
+                          aria-label={`Remove ${s.name}`}
+                        >
+                          Remove
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                {settings.sources.length > 0 && (
+                  <button
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => void mutate("mutation{refreshLiveTv}", {})}
+                  >
+                    {busy ? "Updating…" : "Refresh channels & guide"}
+                  </button>
+                )}
+                <p className="field-help">
+                  Guide data refreshes automatically. Protected channels are
+                  excluded. Other network tuners must provide direct MPEG-TS
+                  streams; USB tuners need a network bridge such as TVHeadend.
+                </p>
+              </section>
+              {settings.dvr && <DvrSettings config={settings.dvr} onSave={setSettings}/>}
+              <a className="secondary-button" href="/admin/kodi">Manage Kodi add-ons</a>
+            </>
+          )}
+        </div>
+      )}
+      {adding && (
+        <AddTunerDialog
+          onClose={() => setAdding(false)}
+          onAdd={async (values) => {
+            const data = await expectGraphqlResult<
+              { addLiveTvSource: TunerSettings },
+              Record<string, unknown>
+            >(client.mutation(LIVE_ADD, values).toPromise());
+            setSettings(data.addLiveTvSource);
+          }}
+        />
+      )}
+    </PageSection>
+  );
+}
+export function AddTunerDialog({
+  onClose,
+  onAdd,
+}: {
+  onClose: () => void;
+  onAdd: (value: Record<string, unknown>) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState("hdhomerun"),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.showModal();
+    return () => previous?.focus();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="library-dialog"
+      aria-labelledby="add-tuner-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <div className="dialog-heading">
+        <span className="dialog-kicker">Live TV</span>
+        <button
+          className="icon-button"
+          aria-label="Close add tuner"
+          disabled={busy}
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+      <h2 id="add-tuner-title">Add a tuner</h2>
+      <p className="muted-copy">
+        Connect a tuner you own or a stream source you are authorised to use.
+      </p>
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const values = new FormData(e.currentTarget);
+          setBusy(true);
+          setError("");
+          try {
+            await onAdd({
+              kind,
+              name: values.get("name"),
+              url: values.get("url") || "",
+              guideUrl: values.get("guideUrl") || null,
+              deviceGuide:
+                kind === "hdhomerun" && values.get("deviceGuide") === "on",
+            });
+            onClose();
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Could not connect to the tuner.",
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <fieldset className="dialog-fields" disabled={busy}>
+          <label>
+            Tuner type
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="hdhomerun">HDHomeRun</option>
+              <option value="m3u">Other network tuner (M3U)</option>
+              <option value="kodi">Kodi video add-ons</option>
+            </select>
+          </label>
+          <label>
+            Name
+            <input
+              name="name"
+              required
+              maxLength={100}
+              placeholder="Living room tuner"
+              autoFocus
+            />
+          </label>
+          {kind !== "kodi" && <label>
+            {kind === "hdhomerun"
+              ? "Tuner address"
+              : "M3U channel-list address"}
+            <input
+              key={kind}
+              name="url"
+              required
+              placeholder={
+                kind === "hdhomerun"
+                  ? "192.168.1.100"
+                  : "http://tuner:9981/playlist/channels"
+              }
+              maxLength={2048}
+            />
+          </label>}
+          {kind !== "kodi" && <label>
+            XMLTV guide address (optional)
+            <input
+              name="guideUrl"
+              type="url"
+              placeholder="https://your-guide.example/guide.xml"
+              maxLength={2048}
+            />
+          </label>}
+          {kind === "hdhomerun" && (
+            <label className="checkbox-row">
+              <input name="deviceGuide" type="checkbox" defaultChecked />
+              Use the HDHomeRun guide service when no XMLTV address is provided
+            </label>
+          )}
+        </fieldset>
+        {error && (
+          <p className="error-card" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button className="primary-button" disabled={busy}>
+            {busy ? "Connecting…" : "Connect & find channels"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+

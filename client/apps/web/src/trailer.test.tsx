@@ -1,0 +1,87 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TrailerButton, TrailerDialog } from "./trailer";
+import type { VoltRuntimeLike } from "./runtime/module";
+const makeRuntime = (prepareTrailer: unknown) => ({prepareTrailer} as VoltRuntimeLike);
+describe("local trailers", () => {
+  afterEach(() => { cleanup();vi.useRealTimers();vi.restoreAllMocks(); });
+  it("prepares before the click, then plays only Volt's local video and returns focus", async () => {
+    const prepareTrailer = vi.fn().mockResolvedValue({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/test/trailer.mp4",provider:"TMDB"}});
+    const {container} = render(<TrailerButton runtime={makeRuntime(prepareTrailer)} titleRef="movie:one" title="Example" />);
+    const button = await screen.findByRole("button",{name:"Trailer"});
+    expect(prepareTrailer).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("video")).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(document.querySelector("video")).toHaveAttribute("src","/media/trailers/test/trailer.mp4"));
+    expect(prepareTrailer).toHaveBeenCalledWith("movie:one");expect(document.querySelector("iframe")).toBeNull();expect(container.querySelector("a")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("dialog"),{key:"Escape"}); expect(screen.queryByRole("dialog")).toBeNull();expect(button).toHaveFocus();
+  });
+  it("does not offer playback until hydration succeeds and cancels background polling on close", async () => {
+    vi.useFakeTimers();
+    const prepareTrailer = vi.fn().mockResolvedValue({prepareTrailer:{state:"PREPARING"}});
+    const {unmount} = render(<TrailerButton runtime={makeRuntime(prepareTrailer)} titleRef="movie:one" title="Example" />);
+    await act(async () => {});
+    expect(screen.getByRole("button",{name:"Preparing trailer…"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button")); expect(screen.queryByRole("dialog")).toBeNull();
+    prepareTrailer.mockResolvedValue({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/test/trailer.mp4"}});
+    await act(async () => {await vi.advanceTimersByTimeAsync(1500);});
+    expect(screen.getByRole("button",{name:"Trailer"})).toBeEnabled();
+    unmount(); await act(async () => {await vi.advanceTimersByTimeAsync(5000);});
+    expect(prepareTrailer).toHaveBeenCalledTimes(2);
+  });
+  it("identifies unavailable titles before opening a player", async () => {
+    render(<TrailerButton runtime={makeRuntime(vi.fn().mockResolvedValue({prepareTrailer:{state:"UNAVAILABLE"}}))} titleRef="movie:none" title="Unavailable" />);
+    expect(await screen.findByRole("button",{name:"No trailer available"})).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("offers a retry after a transient request error", async () => {
+    const prepareTrailer=vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/test/trailer.mp4"}});
+    render(<TrailerButton runtime={makeRuntime(prepareTrailer)} titleRef="movie:one" title="Example" />);
+    fireEvent.click(await screen.findByRole("button",{name:"Retry trailer"}));
+    expect(await screen.findByRole("button",{name:"Trailer"})).toBeEnabled();
+  });
+  it("shows preparation progress and starts promptly when the local file becomes ready", async () => {
+    vi.useFakeTimers();
+    const prepareTrailer = vi.fn()
+      .mockResolvedValueOnce({prepareTrailer:{state:"PREPARING",message:"Downloading the trailer to Volt…"}})
+      .mockResolvedValueOnce({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/test/trailer.mp4"}});
+    const {unmount} = render(<TrailerDialog runtime={makeRuntime(prepareTrailer)} titleRef="movie:one" title="Example" onClose={() => {}} />);
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent("Downloading the trailer to Volt");
+    await act(async () => {await vi.advanceTimersByTimeAsync(749);});
+    expect(prepareTrailer).toHaveBeenCalledTimes(1);
+    await act(async () => {await vi.advanceTimersByTimeAsync(1);});
+    expect(document.querySelector("video")).toHaveAttribute("src","/media/trailers/test/trailer.mp4");
+    unmount();
+    await act(async () => {await vi.advanceTimersByTimeAsync(5000);});
+    expect(prepareTrailer).toHaveBeenCalledTimes(2);
+  });
+  it("shows a helpful unavailable state without falling through to provider URLs", async () => {
+    render(<TrailerDialog runtime={makeRuntime(vi.fn().mockResolvedValue({prepareTrailer:{state:"UNAVAILABLE",message:"No official trailer is available."}}))} titleRef="series:two" title="Example" onClose={() => {}} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No official trailer");expect(document.querySelector("video,iframe,a")).toBeNull();
+  });
+  it("ignores a response after close", async () => {
+    let resolve!: (value: unknown) => void;
+    const request = new Promise(r => {resolve=r;});
+    const {unmount} = render(<TrailerDialog runtime={makeRuntime(vi.fn().mockReturnValue(request))} titleRef="movie:one" title="Example" onClose={() => {}} />);
+    unmount();await act(async () => resolve({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/test/trailer.mp4"}}));expect(document.querySelector("video")).toBeNull();
+  });
+  it("clears the previous title's video while preparing a new selection", async () => {
+    const prepareTrailer = vi.fn().mockResolvedValueOnce({prepareTrailer:{state:"READY",streamUrl:"/media/trailers/first/trailer.mp4"}}).mockImplementationOnce(() => new Promise(() => {}));
+    const runtime = makeRuntime(prepareTrailer);
+    const {rerender} = render(<TrailerDialog runtime={runtime} titleRef="movie:one" title="First" onClose={() => {}} />);
+    await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
+    rerender(<TrailerDialog runtime={runtime} titleRef="movie:two" title="Second" onClose={() => {}} />);
+    await waitFor(() => expect(document.querySelector("video")).toBeNull());
+    expect(screen.getByRole("dialog",{name:"Second trailer"})).toBeInTheDocument();
+  });
+  it.each([461,10009])("closes the TV trailer before Back reaches the browse panel (%s)", async keyCode => {
+    vi.spyOn(navigator,"userAgent","get").mockReturnValue("Mozilla/5.0 VIDAA SmartTV");
+    const onClose=vi.fn();const background=vi.fn();
+    render(<div onKeyDown={background}><TrailerDialog runtime={makeRuntime(vi.fn().mockResolvedValue({prepareTrailer:{state:"UNAVAILABLE",message:"Unavailable"}}))} titleRef="movie:one" title="Example" onClose={onClose} /></div>);
+    await screen.findByRole("alert");
+    fireEvent.keyDown(screen.getByRole("dialog"),{key:"Unidentified",keyCode});
+    expect(onClose).toHaveBeenCalledOnce();expect(background).not.toHaveBeenCalled();vi.restoreAllMocks();
+  });
+
+});

@@ -1,0 +1,153 @@
+use std::sync::Arc;
+
+use anyhow::Result;
+use serde_json::json;
+use volt_model::jobs::{JobConcurrencyPolicy, JobOwner, JobOwnerKind, JobSchedule};
+
+use crate::jobs::model::{JobExecutionOutcome, JobRegistration};
+use crate::jobs::registry::{JobExecutor, RegisteredJob};
+use crate::jobs::service::JobRunContext;
+use crate::library::repository::LibraryRepository;
+use crate::metadata::service::{MetadataResolver, MetadataService};
+
+pub const RESOLVE_PENDING_METADATA_JOB_ID: &str = "library.resolve_pending_metadata";
+
+pub fn register_resolve_pending_metadata_job<R, Resolver>(
+    metadata: MetadataService<R, Resolver>,
+    event_bus: Arc<crate::event_bus::EventBus>,
+    jobs: crate::jobs::service::JobsService,
+) -> RegisteredJob
+where
+    R: LibraryRepository + Clone + std::fmt::Debug + 'static,
+    Resolver: MetadataResolver + Clone + std::fmt::Debug + 'static,
+{
+    let mut registration = JobRegistration::new(
+        RESOLVE_PENDING_METADATA_JOB_ID,
+        "Resolve Pending Library Metadata",
+        JobOwner {
+            kind: JobOwnerKind::FirstParty,
+            owner_id: "volt-core".to_string(),
+            family_key: "library.resolve_pending_metadata".to_string(),
+        },
+        JobSchedule::Manual,
+    );
+    registration.description = Some(
+        "Promotes probed ingest candidates into movies and episodes using batched SMG enrichment with local fallback."
+            .to_string(),
+    );
+    registration.timeout_secs = Some(3600);
+    registration.supports_cancellation = false;
+    registration.concurrency_policy = JobConcurrencyPolicy::Singleton;
+
+    RegisteredJob {
+        registration,
+        executor: Arc::new(ResolvePendingMetadataExecutor {
+            metadata,
+            event_bus,
+            jobs,
+        }),
+    }
+}
+
+#[derive(Debug)]
+struct ResolvePendingMetadataExecutor<R, Resolver> {
+    metadata: MetadataService<R, Resolver>,
+    event_bus: Arc<crate::event_bus::EventBus>,
+    jobs: crate::jobs::service::JobsService,
+}
+
+impl<R, Resolver> JobExecutor for ResolvePendingMetadataExecutor<R, Resolver>
+where
+    R: LibraryRepository + Clone + std::fmt::Debug + 'static,
+    Resolver: MetadataResolver + Clone + std::fmt::Debug + 'static,
+{
+    fn execute(&self, _context: &JobRunContext) -> Result<JobExecutionOutcome> {
+        let report = self.metadata.resolve_pending_metadata(64)?;
+        if report.attempted_candidates >= 64 {
+            self.jobs.run_job_now(
+                &crate::audit::model::ActionContext::system(),
+                &crate::authz::model::ActorContext::system(),
+                RESOLVE_PENDING_METADATA_JOB_ID,
+            )?;
+        }
+        if report.attempted_candidates > 0 {
+            self.event_bus.publish(
+                volt_model::events::topic::EventTopic::new(
+                    crate::metadata::events::LIBRARY_METADATA_RESOLVED_TOPIC,
+                ),
+                serde_json::to_value(&report)?,
+            )?;
+        }
+        Ok(JobExecutionOutcome::succeeded(json!({
+            "message": "metadata enrichment pass completed",
+            "attemptedCandidates": report.attempted_candidates,
+            "resolvedMovies": report.resolved_movies,
+            "resolvedEpisodes": report.resolved_episodes,
+            "failedCandidates": report.failed_candidates,
+            "smgEnrichedMovies": report.smg_enriched_movies,
+            "smgEnrichedEpisodes": report.smg_enriched_episodes,
+            "localFallbackMovies": report.local_fallback_movies,
+            "localFallbackEpisodes": report.local_fallback_episodes,
+            "providerMisses": report.provider_misses,
+            "providerAmbiguities": report.provider_ambiguities,
+            "providerErrors": report.provider_errors,
+            "batchSearchRequestsSent": report.batch_search_requests_sent,
+            "detailHydrationsSent": report.detail_hydrations_sent,
+            "lastCandidateId": report.last_candidate_id.map(|id| id.to_string()),
+        })))
+    }
+}
+
+pub fn register_metadata_hydration_job<R, Resolver>(
+    metadata: MetadataService<R, Resolver>,
+    jobs: crate::jobs::service::JobsService,
+) -> RegisteredJob
+where
+    R: LibraryRepository + Clone + std::fmt::Debug + 'static,
+    Resolver: MetadataResolver + Clone + std::fmt::Debug + 'static,
+{
+    let mut registration = JobRegistration::new(
+        "library.hydrate_metadata",
+        "Refresh cached metadata",
+        JobOwner {
+            kind: JobOwnerKind::FirstParty,
+            owner_id: "volt-core".into(),
+            family_key: "library.hydrate_metadata".into(),
+        },
+        JobSchedule::Interval {
+            anchor_at_ms: volt_model::common::time::TimestampMs::now().0 + 5_000,
+            interval_secs: 6 * 60 * 60,
+        },
+    );
+    registration.description = Some("Refreshes SMG metadata and encoded local artwork every six hours. Browsing always uses Volt's persisted data.".into());
+    registration.concurrency_policy = JobConcurrencyPolicy::Singleton;
+    RegisteredJob {
+        registration,
+        executor: Arc::new(HydrateMetadataExecutor { metadata, jobs }),
+    }
+}
+
+#[derive(Debug)]
+struct HydrateMetadataExecutor<R, Resolver> {
+    metadata: MetadataService<R, Resolver>,
+    jobs: crate::jobs::service::JobsService,
+}
+impl<R, Resolver> JobExecutor for HydrateMetadataExecutor<R, Resolver>
+where
+    R: LibraryRepository + Clone + std::fmt::Debug + 'static,
+    Resolver: MetadataResolver + Clone + std::fmt::Debug + 'static,
+{
+    fn execute(&self, _context: &JobRunContext) -> Result<JobExecutionOutcome> {
+        let queued = self.metadata.queue_periodic_hydration()?;
+        if queued > 0 {
+            self.jobs.run_job_now(
+                &crate::audit::model::ActionContext::system(),
+                &crate::authz::model::ActorContext::system(),
+                RESOLVE_PENDING_METADATA_JOB_ID,
+            )?;
+        }
+        Ok(JobExecutionOutcome::succeeded(
+            json!({ "queuedCandidates": queued }),
+        ))
+    }
+}

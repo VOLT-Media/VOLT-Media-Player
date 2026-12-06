@@ -1,0 +1,122 @@
+import { AdminSkeleton } from "../ui";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "urql";
+import { Panel, StatusChip, formatDurationMs } from "../ui";
+import { useHandleGraphqlError } from "../session";
+import type { ViewingSession } from "./streaming-analytics";
+
+export type Viewer = { userId: string; username: string; displayName: string; lastSeenAtMs: number | null;
+  playsLast30Days?: number; measuredWatchMs?: number | null; movies: number; tv: number; anime: number; plays: number; activeStreams: number };
+
+function watchTime(value: number | null | undefined) {
+  if (value == null) return "Unavailable";
+  return value === 0 ? "0m" : formatDurationMs(value);
+}
+
+export function readableDate(value: number | string | null) {
+  if (value == null) return "Never";
+  const date = new Date(Number(value));
+  if (!Number.isFinite(date.getTime())) return "Unavailable";
+  const day = date.getDate();
+  const suffix = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] ?? "th");
+  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
+  const month = date.toLocaleDateString("en-GB", { month: "short" }).slice(0, 3);
+  const time = date.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, "").toLowerCase();
+  return `${weekday}, ${day}${suffix} ${month} ${date.getFullYear()} · ${time}`;
+}
+
+export function platformName(value: string) {
+  return ({ web: "Web browser", flutter_android: "Android", flutter_ios: "iPhone / iPad", flutter_macos: "Mac",
+    flutter_windows: "Windows", flutter_linux: "Linux", android_tv: "Android TV" }[value] ?? value.replaceAll("_", " "));
+}
+export function playbackName(value: string) {
+  return ({ direct_file: "Direct play", hls_remux: "Direct stream", hls_transcode: "Transcode" }[value] ?? value.replaceAll("_", " "));
+}
+export function stateName(session: ViewingSession) {
+  if (session.state === "failed") return "Playback failed";
+  if (session.active) return session.state === "paused" ? "Paused" : "Watching";
+  if (session.runtimeMs && session.positionMs >= session.runtimeMs * .9) return "Finished";
+  return session.positionMs > 0 ? "Part watched" : "Not started";
+}
+
+const HISTORY_QUERY = `query ViewerHistory($userId: String!, $cursor: String) { viewerHistory(userId: $userId, cursor: $cursor, limit: 40) }`;
+type HistoryPage = { sessions: ViewingSession[]; nextCursor: string | null };
+
+function HistoryBatch({ userId, cursor, last, onMore }: { userId: string; cursor: string | null; last: boolean; onMore: (cursor: string) => void }) {
+  const [result, retry] = useQuery<{ viewerHistory: HistoryPage }>({ query: HISTORY_QUERY, variables: { userId, cursor }, requestPolicy: "network-only" });
+  useHandleGraphqlError(result.error);
+  if (result.error) return <div className="error-card" role="alert">Could not load this history. <button className="secondary-button" onClick={() => retry({ requestPolicy: "network-only" })}>Try again</button></div>;
+  if (!result.data) return <AdminSkeleton label="Loading watch history…" />;
+  const page = result.data.viewerHistory;
+  return <>
+    {page.sessions.length === 0 && cursor === null && <p className="chart-empty">This user hasn’t played anything yet.</p>}
+    <ol className="viewer-history-list">
+      {page.sessions.map(session => <li key={session.id}>
+        <div className="history-item-heading"><strong>{session.title}</strong><StatusChip tone={session.active ? "good" : session.state === "failed" ? "bad" : "neutral"}>{stateName(session)}</StatusChip></div>
+        <p><time dateTime={new Date(session.startedAtMs).toISOString()}>{readableDate(session.startedAtMs)}</time></p>
+        <div className="history-item-meta"><span>{platformName(session.platform)} · {session.deviceName}</span><span>{playbackName(session.mode)}</span></div>
+        <div className="stream-progress"><span style={{ width: `${session.runtimeMs ? Math.min(100, Math.max(0, session.positionMs / session.runtimeMs * 100)) : 0}%` }} /></div>
+        <p className="history-item-progress">{session.positionMs === 0 ? "0m" : formatDurationMs(session.positionMs)}{session.runtimeMs ? ` of ${formatDurationMs(session.runtimeMs)}` : " · duration unavailable"}</p>
+      </li>)}
+    </ol>
+    {last && (page.nextCursor ? <button className="secondary-button history-more" onClick={() => onMore(page.nextCursor!)}>Load older activity</button>
+      : page.sessions.length > 0 && <p className="field-help history-end">You’re up to date — this is all retained watch history.</p>)}
+  </>;
+}
+
+type ExportHistory = (viewer: Viewer) => Promise<void>;
+
+function ViewerHistory({ viewer, onClose, exportHistory, inline = false }: { viewer: Viewer; onClose: () => void; exportHistory?: ExportHistory; inline?: boolean }) {
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [cursors, setCursors] = useState<Array<string | null>>([null]);
+  useEffect(() => {
+    if (inline) return;
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.showModal();
+    closeButton.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; previous?.focus(); };
+  }, [inline]);
+  const content = <>
+    <header className="viewer-dialog-heading"><div><span className="eyebrow">Watch history</span><h2 id="viewer-history-title">{viewer.displayName}</h2><p>@{viewer.username} · Last seen {readableDate(viewer.lastSeenAtMs)}</p></div>
+      {!inline && <button ref={closeButton} className="icon-button" aria-label="Close user history" onClick={onClose}>×</button>}</header>
+    <div className="viewer-dialog-body"><div className="viewer-history-counts"><span>Plays in 30 days <strong>{viewer.playsLast30Days ?? "Unavailable"}</strong></span><span>Watch time <strong>{watchTime(viewer.measuredWatchMs)}</strong></span><span>Titles played <strong>{viewer.movies + viewer.tv + viewer.anime}</strong></span></div>
+      <p className="field-help">Distinct movies and episodes played. Replays count once. Sessions below run from newest to oldest.</p>
+      {exportHistory && <button type="button" className="secondary-button" disabled={exportBusy} onClick={async () => {
+        setExportBusy(true); setExportError("");
+        try { await exportHistory(viewer); }
+        catch (error) { setExportError(error instanceof Error ? error.message : "Export failed."); }
+        finally { setExportBusy(false); }
+      }}>{exportBusy ? "Exporting…" : "Export CSV"}</button>}
+      {exportError && <p role="alert" className="error-card">{exportError}</p>}
+      {cursors.map((cursor, index) => <HistoryBatch key={cursor ?? "first"} userId={viewer.userId} cursor={cursor} last={index === cursors.length - 1}
+        onMore={next => setCursors(previous => previous.includes(next) ? previous : [...previous, next])} />)}
+    </div>
+  </>;
+  return inline ? <section className="panel user-history-detail" aria-labelledby="viewer-history-title">{content}</section> :
+    <dialog ref={dialog} className="viewer-dialog" aria-labelledby="viewer-history-title" onCancel={event => { event.preventDefault(); onClose(); }}>{content}</dialog>;
+}
+
+export function ViewerOverview({ viewers, exportHistory }: { viewers: Viewer[]; exportHistory?: ExportHistory }) {
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState<Viewer | null>(null);
+  const visible = viewers.filter(viewer => `${viewer.displayName} ${viewer.username}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const detail = viewers.find(viewer => viewer.userId === selected?.userId) ?? (exportHistory ? visible[0] : null);
+  const list = <Panel title="Users overview">
+    <div className="history-toolbar"><p className="muted-copy">Select a user to see their watch history.</p><input type="search" aria-label="Find a user" placeholder="Find a user…" value={filter} onChange={event => setFilter(event.target.value)} /></div>
+    <div className="viewer-list">{visible.map(viewer => <button className="viewer-row" key={viewer.userId} onClick={() => setSelected(viewer)} aria-pressed={exportHistory ? detail?.userId === viewer.userId : undefined} aria-label={`View ${viewer.displayName} watch history`}>
+      <span className="viewer-avatar">{viewer.displayName.slice(0, 1).toUpperCase()}</span>
+      <span className="viewer-identity"><strong>{viewer.displayName}</strong><span>@{viewer.username}</span><span>Last seen {readableDate(viewer.lastSeenAtMs)}</span></span>
+      {viewer.activeStreams > 0 && <StatusChip tone="good">Watching now</StatusChip>}
+      <span className="viewer-counts"><span>Plays in 30 days <strong>{viewer.playsLast30Days ?? "Unavailable"}</strong></span><span>Watch time <strong>{watchTime(viewer.measuredWatchMs)}</strong></span></span><span className="viewer-chevron" aria-hidden="true">›</span>
+    </button>)}</div>
+    {visible.length === 0 && <p className="history-empty muted-copy">{viewers.length ? "No users match your search." : "Your users will appear here once an account is created."}</p>}
+    <p className="field-help">Watch time uses recorded playback intervals. Plays count sessions started in the past 30 days with playback progress.</p>
+    {!exportHistory && selected && <ViewerHistory key={selected.userId} viewer={viewers.find(viewer => viewer.userId === selected.userId) ?? selected} exportHistory={exportHistory} onClose={() => setSelected(null)} />}
+  </Panel>;
+  return exportHistory ? <div className="users-history-split">{list}{detail && <ViewerHistory inline key={detail.userId} viewer={detail} onClose={() => setSelected(null)} exportHistory={exportHistory} />}</div> : list;
+}

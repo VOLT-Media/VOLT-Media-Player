@@ -1,0 +1,345 @@
+import { AdminSkeleton } from "../ui";
+import { StreamingAnalytics } from "./streaming-analytics";
+import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { ResourceGraph } from "./resource-graph";
+import { useQuery } from "urql";
+
+import { ADMIN_HARDWARE_ACCELERATION_ROUTE } from "@volt/web-foundation";
+
+import { useDomainVersion, useReexecuteOnInvalidation } from "../invalidation";
+import { useHandleGraphqlError } from "../session";
+import {
+  EmptyCatalogState,
+  KeyValueList,
+  PageSection,
+  Panel,
+  StatusChip,
+  formatBytes,
+  formatTimestamp,
+} from "../ui";
+
+const OPERATIONS_DASHBOARD_QUERY = `
+  query LoadOperationsDashboard {
+    operationsDashboard {
+      generatedAtMs
+      resources {
+        cpuPercent
+        voltCpuPercent
+        voltMemoryUsedBytes
+        memoryUsedBytes
+        memoryTotalBytes
+        diskUsedBytes
+        diskTotalBytes
+        rxBytesPerSec
+        txBytesPerSec
+      }
+      requests {
+        requestsPerMinute
+        errorsPerMinute
+        p50DurationMs
+        p95DurationMs
+      }
+      health {
+        databaseOk
+        samplerHealthy
+        exporterEnabled
+        lastSamplerErrorAtMs
+        lastSuccessfulFlushAtMs
+      }
+      streaming {
+        activeDirectFileSessions
+        activeHlsRemuxSessions
+        activeHlsTranscodeSessions
+        activeHlsWorkers
+        workerLimit
+        workspaceUsageBytes
+        workspaceBudgetBytes
+        hlsWorkerReadyLatencyMs
+        transcodeStartsTotal
+        transcodeFailuresTotal
+        seekRestartsTotal
+        seekArtifactsReady
+        seekArtifactsPending
+        seekArtifactsFailed
+        seekArtifactFailuresTotal
+        workerCapacityRejectionsTotal
+        subtitleArtifactFailuresTotal
+        hlsWorkspaceCleanupsTotal
+      }
+    }
+  }
+`;
+
+const OPERATIONS_HISTORY_QUERY = `
+  query LoadOperationsHistories($input: OperationsHistoryInputType!) {
+    resourceHistory(input: $input) {
+      resolution
+      points {
+        occurredAtMs
+        cpuPercent
+        voltCpuPercent
+        voltMemoryUsedBytes
+        memoryUsedBytes
+        memoryTotalBytes
+        diskUsedBytes
+        rxBytesPerSec
+        txBytesPerSec
+      }
+    }
+    requestHistory(input: $input) {
+      resolution
+      points {
+        occurredAtMs
+        requestCount
+        errorCount
+        averageDurationMs
+        minDurationMs
+        maxDurationMs
+      }
+    }
+    searchStatus {
+      state
+      backendKind
+      activeGenerationId
+      schemaVersion
+      lastSuccessfulSyncAtMs
+      lastSuccessfulRebuildAtMs
+      lastErrorCode
+      lastErrorSummary
+    }
+  }
+`;
+
+// Queried separately so a provider-status failure never hides the rest of the page.
+const METADATA_PROVIDER_STATUS_QUERY = `
+  query LoadMetadataProviderStatus {
+    metadataProviderStatus {
+      provider
+      state
+      healthy
+      baseUrlConfigured
+      registrationSecretEmbedded
+      enrolled
+      lastRegistrationAttemptAtMs
+      lastRegistrationErrorCode
+      lastRegistrationErrorSummary
+      message
+    }
+  }
+`;
+
+type MetadataProviderStatusData = {
+  metadataProviderStatus: {
+    provider: string;
+    state: string;
+    healthy: boolean;
+    baseUrlConfigured: boolean;
+    registrationSecretEmbedded: boolean;
+    enrolled: boolean;
+    lastRegistrationAttemptAtMs: number | null;
+    lastRegistrationErrorCode: string | null;
+    lastRegistrationErrorSummary: string | null;
+    message: string;
+  };
+};
+
+type OperationsDashboardData = {
+  operationsDashboard: {
+    generatedAtMs: number;
+    resources: {
+      cpuPercent: number;
+      voltCpuPercent: number | null;
+      voltMemoryUsedBytes: number | null;
+      memoryUsedBytes: number;
+      memoryTotalBytes: number;
+      diskUsedBytes: number;
+      diskTotalBytes: number;
+      rxBytesPerSec: number;
+      txBytesPerSec: number;
+    };
+    requests: {
+      requestsPerMinute: number;
+      errorsPerMinute: number;
+      p50DurationMs: number;
+      p95DurationMs: number;
+    };
+    health: {
+      databaseOk: boolean;
+      samplerHealthy: boolean;
+      exporterEnabled: boolean;
+      lastSamplerErrorAtMs: number | null;
+      lastSuccessfulFlushAtMs: number | null;
+    };
+    streaming: {
+      activeDirectFileSessions: number;
+      activeHlsRemuxSessions: number;
+      activeHlsTranscodeSessions: number;
+      activeHlsWorkers: number;
+      workerLimit: number | null;
+      workspaceUsageBytes: number;
+      workspaceBudgetBytes: number;
+      hlsWorkerReadyLatencyMs: number | null;
+      transcodeStartsTotal: number;
+      transcodeFailuresTotal: number;
+      seekRestartsTotal: number;
+      seekArtifactsReady: number;
+      seekArtifactsPending: number;
+      seekArtifactsFailed: number;
+      seekArtifactFailuresTotal: number;
+      workerCapacityRejectionsTotal: number;
+      subtitleArtifactFailuresTotal: number;
+      hlsWorkspaceCleanupsTotal: number;
+    };
+  };
+};
+
+type OperationsHistoryData = {
+  resourceHistory: {
+    points: Array<{
+      occurredAtMs: number;
+      cpuPercent: number;
+      voltCpuPercent: number | null;
+      voltMemoryUsedBytes: number | null;
+      memoryUsedBytes: number;
+      memoryTotalBytes: number;
+      diskUsedBytes: number;
+      rxBytesPerSec: number;
+      txBytesPerSec: number;
+    }>;
+  };
+  requestHistory: {
+    resolution: string;
+    points: Array<{
+      occurredAtMs: number;
+      requestCount: number;
+      errorCount: number;
+      averageDurationMs: number;
+      minDurationMs: number;
+      maxDurationMs: number;
+    }>;
+  };
+  searchStatus: {
+    state: string;
+    backendKind: string;
+    activeGenerationId: number;
+    schemaVersion: number;
+    lastSuccessfulSyncAtMs: number | null;
+    lastSuccessfulRebuildAtMs: number | null;
+    lastErrorCode: string | null;
+    lastErrorSummary: string | null;
+  };
+};
+
+export function OperationsPage() {
+  const [hours, setHours] = useState(1);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(timer); }, []);
+  const operationsRevision = useDomainVersion("operations");
+  const searchRevision = useDomainVersion("search");
+  const input = useMemo(
+    () => ({
+      startMs: now - hours * 3_600_000,
+      endMs: now,
+    }),
+    [operationsRevision, searchRevision, now, hours],
+  );
+
+  const [dashboardResult, reexecuteDashboard] = useQuery<OperationsDashboardData>({
+    query: OPERATIONS_DASHBOARD_QUERY,
+    requestPolicy: "network-only",
+  });
+  const [historyResult, reexecuteHistory] = useQuery<OperationsHistoryData>({
+    query: OPERATIONS_HISTORY_QUERY,
+    variables: { input },
+    requestPolicy: "network-only",
+  });
+
+  const [metadataProviderResult, reexecuteMetadataProvider] = useQuery<MetadataProviderStatusData>({
+    query: METADATA_PROVIDER_STATUS_QUERY,
+    requestPolicy: "network-only",
+  });
+
+  useEffect(() => { reexecuteDashboard({ requestPolicy: "network-only" }); }, [now, reexecuteDashboard]);
+  useHandleGraphqlError(dashboardResult.error, historyResult.error);
+  useReexecuteOnInvalidation(["operations"], reexecuteMetadataProvider);
+  useReexecuteOnInvalidation(["operations"], reexecuteDashboard);
+  useReexecuteOnInvalidation(["operations", "search"], reexecuteHistory);
+
+  if (dashboardResult.fetching && !dashboardResult.data) {
+    return (
+      <PageSection
+        title="Server overview"
+        description="A live view of your audience, streaming activity, and server performance."
+      >
+        <Panel title="Loading your server">
+          <AdminSkeleton label="Loading server overview…" />
+        </Panel>
+      </PageSection>
+    );
+  }
+
+  const metadataProvider = metadataProviderResult.data?.metadataProviderStatus;
+  const dashboard = dashboardResult.data?.operationsDashboard;
+  const histories = historyResult.data;
+  if (!dashboard || !histories) {
+    return (
+      <PageSection
+        title="Server overview"
+        description="A live view of your audience, streaming activity, and server performance."
+      >
+        <EmptyCatalogState
+          title="Server statistics are unavailable"
+          body="We couldn’t load server performance just now. Try refreshing this page."
+        />
+      </PageSection>
+    );
+  }
+
+  const memoryPercent = dashboard.resources.memoryTotalBytes > 0 ? dashboard.resources.memoryUsedBytes / dashboard.resources.memoryTotalBytes * 100 : null;
+  const serverHealthy = dashboard.health.databaseOk && dashboard.health.samplerHealthy;
+  return (
+    <PageSection title="Server overview" description="Live streams and server performance." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
+      {!serverHealthy && <p role="status" className="error-card">Server monitoring needs attention.</p>}
+      <StreamingAnalytics hours={hours} systemUploadPoints={histories.resourceHistory.points}>
+        <>
+          <ResourceGraph title="Processor" value={`${dashboard.resources.cpuPercent.toFixed(1)}%`}
+            voltValue={dashboard.resources.voltCpuPercent == null ? "Collecting…" : `${dashboard.resources.voltCpuPercent.toFixed(1)}%`}
+            detail="Share of your processor’s total capacity"
+            points={histories.resourceHistory.points.map(point => ({ occurredAtMs: Number(point.occurredAtMs), value: point.cpuPercent, voltValue: point.voltCpuPercent }))} />
+          <ResourceGraph title="Memory" value={memoryPercent == null ? "Unavailable" : `${formatBytes(dashboard.resources.memoryUsedBytes)} · ${memoryPercent.toFixed(0)}%`}
+            voltValue={dashboard.resources.voltMemoryUsedBytes == null ? "Collecting…" : formatBytes(Number(dashboard.resources.voltMemoryUsedBytes))}
+            detail={`${formatBytes(dashboard.resources.memoryTotalBytes)} installed on this machine`}
+            points={histories.resourceHistory.points.filter(point => point.memoryTotalBytes > 0).map(point => ({ occurredAtMs: Number(point.occurredAtMs), value: point.memoryUsedBytes / point.memoryTotalBytes * 100, voltValue: point.voltMemoryUsedBytes == null ? null : Number(point.voltMemoryUsedBytes) / Number(point.memoryTotalBytes) * 100 }))} />
+          <article className="resource-graph storage-monitor"><h3>Storage</h3><p>{formatBytes(dashboard.resources.diskUsedBytes)} used of {formatBytes(dashboard.resources.diskTotalBytes)}</p>
+            {dashboard.resources.diskTotalBytes > 0 && <meter aria-label="Disk space used" value={dashboard.resources.diskUsedBytes} max={dashboard.resources.diskTotalBytes} />}
+            <strong>{formatBytes(Math.max(0, dashboard.resources.diskTotalBytes - dashboard.resources.diskUsedBytes))} free</strong></article>
+        </>
+        <p className="field-help resource-explanation">System includes all apps, including Volt. Volt includes the server and its media workers. Both graphs use the whole machine’s capacity; older history may not have Volt measurements.</p>
+      </StreamingAnalytics>
+      <details className="overview-technical"><summary>Server details <span>Storage, playback and diagnostics</span></summary>
+        {metadataProvider && !metadataProvider.healthy && <p className="error-card" role="status">Metadata needs attention: {metadataProvider.message}</p>}
+        <p className="field-help">Last updated {new Date(Number(dashboard.generatedAtMs)).toLocaleTimeString()}</p>
+        <div className="panel-grid panel-grid--operations">
+          <Panel title="Storage & playback"><KeyValueList items={[
+            { label: "Storage used", value: `${formatBytes(dashboard.resources.diskUsedBytes)} of ${formatBytes(dashboard.resources.diskTotalBytes)}` },
+            { label: "Playing at original quality", value: Number(dashboard.streaming.activeDirectFileSessions) + Number(dashboard.streaming.activeHlsRemuxSessions) },
+            { label: "Converting for devices", value: dashboard.streaming.activeHlsTranscodeSessions },
+            { label: "Temporary video files", value: `${formatBytes(dashboard.streaming.workspaceUsageBytes)} of ${formatBytes(dashboard.streaming.workspaceBudgetBytes)}` },
+            { label: "Playback startup failures", value: dashboard.streaming.transcodeFailuresTotal },
+            { label: "Seek preparation", value: `${dashboard.streaming.seekArtifactsReady} ready · ${dashboard.streaming.seekArtifactsPending} waiting · ${dashboard.streaming.seekArtifactsFailed} failed` },
+          ]} /><Link className="secondary-button" to={ADMIN_HARDWARE_ACCELERATION_ROUTE}>Playback & encoding settings</Link></Panel>
+          <Panel title="Services"><div className="status-strip"><StatusChip tone={dashboard.health.databaseOk ? "good" : "bad"}>Database {dashboard.health.databaseOk ? "connected" : "unavailable"}</StatusChip><StatusChip tone={dashboard.health.samplerHealthy ? "good" : "bad"}>Monitoring {dashboard.health.samplerHealthy ? "working" : "needs attention"}</StatusChip></div><KeyValueList items={[
+            { label: "Metadata", value: metadataProvider ? metadataProvider.healthy ? "Connected to SMG" : metadataProvider.message : "Status unavailable" },
+            { label: "Search", value: histories.searchStatus.state.toLowerCase().replaceAll("_", " ") },
+            { label: "Requests each minute", value: dashboard.requests.requestsPerMinute.toFixed(0) },
+            { label: "Errors each minute", value: dashboard.requests.errorsPerMinute.toFixed(0) },
+            { label: "Typical response time", value: `${dashboard.requests.p50DurationMs.toFixed(0)} ms` },
+            { label: "Last saved metrics", value: formatTimestamp(dashboard.health.lastSuccessfulFlushAtMs) },
+          ]} /></Panel>
+        </div>
+      </details>
+    </PageSection>
+  );
+}
+

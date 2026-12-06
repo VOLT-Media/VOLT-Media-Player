@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, initial-scale=1">
+  <link rel="license" href="fonts/LICENSES.txt">
+  <title>Volt for VIDAA</title>
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <main>
+    <div class="brand"><img src="volt-mark.svg" alt="">VOLT</div>
+    <h1>Your library. On your TV.</h1>
+    <p>Enter your Volt server address. Use the same address you use on your phone or computer.</p>
+    <form id="connect">
+      <label for="server">Server address</label>
+      <input id="server" type="url" inputmode="url" autocomplete="url" placeholder="http://volt.example.com:7070" required autofocus>
+      <button type="submit">Connect to Volt</button>
+    </form>
+    <p id="message" role="status" aria-live="polite"></p>
+    <p class="hint">Use the arrow keys to move, OK to select, and Back to return.</p>
+  </main>
+  <script src="launcher.js"></script>
+</body>
+</html>

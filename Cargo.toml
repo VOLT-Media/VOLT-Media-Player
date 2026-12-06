@@ -1,0 +1,70 @@
+[workspace]
+members = [
+    "xtask",
+    "shared/crates/volt-model",
+    "shared/crates/volt-test-support",
+    "server/app/volt",
+    "server/crates/volt-server-core",
+    "server/crates/volt-server-api",
+    "server/crates/volt-plugin-api",
+    "server/crates/volt-plugin-host",
+    "client/core/volt-client-core",
+    "client/bindings/native/volt-client-native",
+    "client/bindings/uniffi/volt-client-uniffi",
+    "client/bindings/wasm/volt-client-wasm",
+]
+default-members = ["server/app/volt"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.93"
+version = "0.1.0"
+
+[workspace.dependencies]
+anyhow = "1.0"
+argon2 = "0.5.3"
+async-graphql = "7.0"
+async-graphql-axum = "7.0"
+assert_cmd = "2.1"
+axum = "0.8"
+aws-lc-rs = { version = "=1.17.0", features = ["unstable"] }
+base64 = "0.22"
+blake3 = "1"
+cedar-policy = "4.9.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+clap = { version = "4.5", features = ["derive", "env"] }
+jsonwebtoken = { version = "10.3.0", default-features = false, features = ["rust_crypto"] }
+md-5 = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "sqlite", "postgres", "json", "chrono", "macros", "migrate"] }
+subtle = "2.6"
+sysinfo = "0.37"
+tempfile = "3.23"
+thiserror = "2.0"
+tokio = { version = "1.48", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+toml = "1"
+url = "2"
+uuid = { version = "1.18", features = ["js", "serde", "v5", "v7"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+parking_lot = "0.12"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+mime_guess = "2.0"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem", "arithmetic"] }
+rcgen = "0.13"
+x509-parser = "0.17"
+zstd = "0.13"

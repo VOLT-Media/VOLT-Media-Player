@@ -1,0 +1,40 @@
+/* Fallbacks for older VIDAA engines. Device identity still controls TV styling.
+   These rules are bundled only with the VIDAA hosted delivery. */
+@supports not (width: min(100px, 50vw)) {
+  [data-device="television"] { --tv-gutter: 64px; }
+  [data-device="television"] .browse-shell { --shelf-card: 340px; }
+  [data-device="television"] .browse-shell .nav-link { font-size: 24px; }
+  [data-device="television"] .home-feature-copy { width: 70%; max-width: 900px; }
+  [data-device="television"] .home-feature h2 { font: 800 72px/1.02 Inter,sans-serif; }
+  [data-device="television"] .preview-copy { width: 76%; max-width: 960px; }
+  [data-device="television"] .title-logo { width: auto; max-width: 100%; }
+  [data-device="television"] .account-selector { width: 100%; max-width: 1500px; }
+  [data-device="television"] .season-poster { flex-basis: 144px; }
+  .trailer-dialog { width: 100%; max-width: 1040px; max-height: 95vh; }
+  .trailer-overlay { padding: 24px; }
+}
+@supports not (aspect-ratio: 16 / 9) {
+  .browse-artwork, .collection-poster, .season-poster-image { position: relative; }
+  .browse-artwork::before { content: ""; display: block; padding-top: 56.25%; }
+  .browse-artwork img, .collection-poster img { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+  .mobile-poster-grid > .browse-title .browse-artwork::before,
+  .browse-shell .detail-hero > .browse-artwork::before { padding-top: 150%; }
+  .collection-poster::before, .season-poster-image::before { content: ""; display: block; padding-top: 150%; }
+  .season-poster .browse-artwork { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+  .season-poster .browse-artwork::before { display: none; }
+  .season-number { right: 0; bottom: 0; left: 0; }
+  .home-feature > .browse-artwork { top: 0; right: 0; bottom: 0; left: 22%; }
+  .preview-hero > .browse-artwork { top: 0; right: 0; bottom: 0; left: 20%; }
+  .season-hero > .browse-artwork { top: 0; right: 0; bottom: 0; left: 0; }
+  .home-feature::before, .preview-hero::before, .season-hero::after,
+  .artwork-monogram, .episode-play, .trailer-overlay { top: 0; right: 0; bottom: 0; left: 0; }
+  .home-feature > .browse-artwork::before, .preview-hero > .browse-artwork::before, .season-hero > .browse-artwork::before { display: none; }
+  .episode-skeleton-card div, .skeleton-art, .category-result-skeleton { min-height: 170px; }
+  .trailer-placeholder { min-height: 420px; }
+  [data-device="television"] .browse-shell .primary-button,
+  [data-device="television"] .browse-shell .secondary-button { min-height: 64px; padding: 16px 30px; font-size: 24px; }
+  [data-device="television"] .preview-copy h1,
+  [data-device="television"] .preview-copy h2 { font: 800 64px/1.04 Inter,sans-serif; }
+  [data-device="television"] .browse-shelf-items > * + *,
+  [data-device="television"] .season-picker > * + * { margin-left: 24px; }
+}

@@ -1,0 +1,134 @@
+import type { PlaybackProfile } from "@volt/web-foundation";
+
+// Capability APIs describe the decoder, not the speaker/receiver connected to it.
+// Never infer Dolby support from a browser name, display size or title badge.
+const PROBE_TIMEOUT_MS = 700;
+
+function decodingSupported(
+  configuration: MediaDecodingConfiguration,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!navigator.mediaCapabilities?.decodingInfo || signal?.aborted) {
+    return Promise.resolve(false);
+  }
+
+  return new Promise(resolve => {
+    const finish = (supported: boolean) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", unsupported);
+      resolve(supported);
+    };
+    const unsupported = () => finish(false);
+    const timer = setTimeout(unsupported, PROBE_TIMEOUT_MS);
+    signal?.addEventListener("abort", unsupported, { once: true });
+
+    try {
+      void navigator.mediaCapabilities.decodingInfo(configuration)
+        .then(result => finish(result.supported), unsupported);
+    } catch {
+      unsupported();
+    }
+  });
+}
+
+/** Launch the probes together, but only wait for candidates that could change the result. */
+async function highestSupported(
+  candidates: readonly number[],
+  supports: (candidate: number, signal: AbortSignal) => Promise<boolean>,
+): Promise<number | null> {
+  const controller = new AbortController();
+  const probes = candidates.map(async candidate =>
+    await supports(candidate, controller.signal) ? candidate : null);
+  try {
+    for (const probe of probes) {
+      const supported = await probe;
+      if (supported !== null) return supported;
+    }
+    return null;
+  } finally {
+    controller.abort();
+  }
+}
+
+function canPlay(contentType: string): boolean {
+  return ["maybe", "probably"].includes(document.createElement("video").canPlayType(contentType));
+}
+
+function mseSupports(contentType: string): boolean {
+  try {
+    const source = globalThis.MediaSource ??
+      (globalThis as typeof globalThis & { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource;
+    return source?.isTypeSupported(contentType) === true;
+  } catch { return false; }
+}
+
+export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Promise<PlaybackProfile> {
+  const nativeHls = profile.supportsNativeHls === true;
+  const needsMse = !nativeHls && profile.supportsManagedHls === true;
+  const type = needsMse ? "media-source" : "file";
+  // Both direct-file and the selected HLS backend must accept an advertised codec.
+  const routeSupports = (contentType: string) => canPlay(contentType) && (!needsMse || mseSupports(contentType));
+  const displayHdr = typeof window.matchMedia === "function" &&
+    (window.matchMedia("(video-dynamic-range: high)").matches || window.matchMedia("(dynamic-range: high)").matches);
+  const main10Type = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
+  const main10 = routeSupports(main10Type);
+
+  const audioCandidates = [
+    ...profile.supportedAudioCodecs.map(codec => ({
+      codec: codec.codec,
+      contentType: ({ aac: 'audio/mp4; codecs="mp4a.40.2"', mp3: "audio/mpeg",
+        opus: 'audio/webm; codecs="opus"', vorbis: 'audio/webm; codecs="vorbis"' } as Record<string, string>)[codec.codec],
+      channels: codec.codec === "mp3" ? [2] : [8, 6, 2],
+      baseline: true,
+    })),
+    { codec: "ac3", contentType: 'audio/mp4; codecs="ac-3"', channels: [6, 2], baseline: false },
+    { codec: "eac3", contentType: 'audio/mp4; codecs="ec-3"', channels: [8, 6, 2], baseline: false },
+  ];
+
+  const [audio, hdr, dolby] = await Promise.all([
+    Promise.all(audioCandidates.map(async candidate => {
+      if (!candidate.contentType || !routeSupports(candidate.contentType)) {
+        return candidate.baseline ? { codec: candidate.codec, maxChannels: 2 } : null;
+      }
+      const channels = await highestSupported(candidate.channels, (channels, signal) =>
+        decodingSupported({ type, audio: {
+          contentType: candidate.contentType, channels: String(channels),
+          bitrate: channels > 2 ? 768_000 : 256_000, samplerate: 48_000,
+        } }, signal),
+      );
+      return channels ? { codec: candidate.codec, maxChannels: channels }
+        : candidate.baseline ? { codec: candidate.codec, maxChannels: 2 } : null;
+    })),
+    displayHdr && main10 ? decodingSupported({ type, video: {
+      contentType: main10Type, width: 3840, height: 2160, bitrate: 30_000_000, framerate: 30,
+      colorGamut: "rec2020", transferFunction: "pq", hdrMetadataType: "smpteSt2086",
+    } }) : false,
+    // Limit DV to the native HLS/file backend. Managed HLS Dolby signaling needs
+    // separate platform validation; an HEVC decoder alone is insufficient.
+    Promise.all([5, 8].map(async profileNumber => {
+      if (!displayHdr || !nativeHls || !main10) return null;
+      const maxLevel = await highestSupported([9, 6], async (level, signal) => {
+        const contentType = `video/mp4; codecs="dvh1.${String(profileNumber).padStart(2, "0")}.${String(level).padStart(2, "0")}"`;
+        return routeSupports(contentType) && await decodingSupported({ type: "file", video: {
+          contentType, width: 3840, height: 2160, bitrate: 40_000_000, framerate: level === 9 ? 60 : 24,
+          colorGamut: "rec2020", transferFunction: "pq",
+        } }, signal);
+      });
+      return maxLevel ? { profile: profileNumber, maxLevel } : null;
+    })),
+  ]);
+  const dolbyProfiles = dolby.filter(value => value !== null);
+  return {
+    ...profile,
+    supportedVideoCodecs: profile.supportedVideoCodecs.filter(codec => codec.codec !== "hevc" ||
+      routeSupports('video/mp4; codecs="hvc1.1.6.L123.B0"') || main10).map(codec =>
+      codec.codec === "hevc" ? { ...codec, profiles: main10 ? ["main", "main10"] : ["main"] } : codec),
+    supportedAudioCodecs: audio.filter(value => value !== null),
+    supportsHdr: hdr || dolbyProfiles.length > 0,
+    supportsDolbyVision: dolbyProfiles.length > 0,
+    supportedDolbyVisionProfiles: dolbyProfiles,
+    // The probe above validates 4K decode; a phone's CSS screen size must not
+    // force a Dolby source through SDR conversion simply to fit the viewport.
+    ...(hdr || dolbyProfiles.length > 0 ? { maxWidth: 3840, maxHeight: 2160 } : {}),
+  };
+}

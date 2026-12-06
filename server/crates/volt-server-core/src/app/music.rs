@@ -1,0 +1,441 @@
+use super::{ActorContext, App, LibraryId, SessionId};
+use crate::library::model::{LibraryScanReport, LibraryWalkProgress, LibraryWalkSummary};
+use crate::library::service::{LibraryScanExecutionReport, LibraryScanObserver};
+use anyhow::{Result, anyhow, bail};
+use lofty::{
+    file::{AudioFile, TaggedFileExt},
+    prelude::{Accessor, ItemKey},
+    probe::Probe,
+};
+use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+#[derive(Debug, Clone)]
+pub struct Track {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: Option<i64>,
+    pub bitrate_kbps: Option<u32>,
+    pub format: String,
+    pub lyrics: Option<String>,
+    pub stream_url: String,
+}
+#[derive(Debug, Clone)]
+pub struct Album {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub artwork_url: Option<String>,
+    pub tracks: Vec<Track>,
+}
+#[derive(Debug, Default)]
+struct Index {
+    albums: Vec<Album>,
+    files: HashMap<String, PathBuf>,
+}
+type CachedIndex = Arc<Mutex<Option<(Instant, Arc<Index>)>>>;
+#[derive(Debug, Clone)]
+struct Grant {
+    session: SessionId,
+    root: LibraryId,
+    directory: PathBuf,
+    index: Arc<Index>,
+    expires: Instant,
+}
+#[derive(Debug, Default)]
+pub(crate) struct MusicCatalog {
+    directories: Mutex<HashMap<PathBuf, CachedIndex>>,
+    grants: Mutex<HashMap<Uuid, Grant>>,
+}
+impl MusicCatalog {
+    fn cache(&self, dir: &Path) -> CachedIndex {
+        self.directories
+            .lock()
+            .entry(dir.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    fn index(&self, dir: &Path) -> Result<Arc<Index>> {
+        let cache = self.cache(dir);
+        let mut entry = cache.lock();
+        if let Some((when, index)) = &*entry
+            && when.elapsed() < Duration::from_secs(120)
+        {
+            return Ok(index.clone());
+        }
+        let index = Arc::new(scan(dir, &mut LibraryWalkProgress::default(), &mut |_| {
+            Ok(())
+        })?);
+        *entry = Some((Instant::now(), index.clone()));
+        Ok(index)
+    }
+    pub(crate) fn refresh(
+        &self,
+        root_id: LibraryId,
+        paths: &[String],
+        observer: &mut impl LibraryScanObserver,
+    ) -> Result<LibraryScanExecutionReport> {
+        let mut progress = LibraryWalkProgress::default();
+        let mut discovered = 0;
+        let mut unchanged = 0;
+        let mut unavailable = 0;
+        for path in paths {
+            let dir = fs::canonicalize(path)?;
+            let cache = self.cache(&dir);
+            let mut entry = cache.lock();
+            let index = scan(&dir, &mut progress, &mut |progress| {
+                if observer.is_cancel_requested()? {
+                    bail!("library scan cancelled");
+                }
+                observer.on_progress(progress)
+            })?;
+            let previous = entry.as_ref().map(|(_, index)| index);
+            for track in index.albums.iter().flat_map(|a| &a.tracks) {
+                if previous.is_some_and(|old| old.files.contains_key(&track.id)) {
+                    unchanged += 1;
+                } else {
+                    discovered += 1;
+                }
+            }
+            if let Some(old) = previous {
+                unavailable += old
+                    .albums
+                    .iter()
+                    .flat_map(|a| &a.tracks)
+                    .filter(|t| !index.files.contains_key(&t.id))
+                    .count() as u32;
+            }
+            *entry = Some((Instant::now(), Arc::new(index)));
+        }
+        Ok(LibraryScanExecutionReport {
+            walk_summary: LibraryWalkSummary {
+                directories_visited: progress.directories_visited,
+                files_examined: progress.files_examined,
+                candidates_accepted: progress.candidates_accepted,
+                items_ignored: progress.items_ignored,
+                unreadable_directories: progress.unreadable_directories,
+                depth_cap_hits: 0,
+            },
+            report: LibraryScanReport {
+                root_id,
+                discovered_sources: discovered,
+                unchanged_sources: unchanged,
+                unavailable_sources: unavailable,
+                changed_sources: 0,
+                moved_sources: 0,
+                pending_probe_sources: 0,
+                ambiguous_move_fallbacks_attempted: 0,
+                ambiguous_move_fallbacks_resolved: 0,
+            },
+        })
+    }
+
+    fn issue(
+        &self,
+        session: SessionId,
+        root: LibraryId,
+        directory: PathBuf,
+        index: Arc<Index>,
+    ) -> Result<Uuid> {
+        let mut grants = self.grants.lock();
+        let now = Instant::now();
+        grants.retain(|_, grant| grant.expires > now);
+        let expires = now + Duration::from_secs(12 * 3600);
+        if let Some((id, grant)) = grants
+            .iter_mut()
+            .find(|(_, g)| g.root == root && g.session == session && g.directory == directory)
+        {
+            grant.expires = expires;
+            grant.index = index;
+            return Ok(*id);
+        }
+        if grants.len() >= 8192 {
+            bail!("Too many active music sessions");
+        }
+        let mut bytes = [0u8; 16];
+        aws_lc_rs::rand::fill(&mut bytes).map_err(|_| anyhow!("Cannot issue music grant"))?;
+        let id = Uuid::from_bytes(bytes);
+        grants.insert(
+            id,
+            Grant {
+                session,
+                root,
+                directory,
+                index,
+                expires,
+            },
+        );
+        Ok(id)
+    }
+}
+
+fn file_id(path: &Path) -> String {
+    format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))
+}
+pub(crate) fn is_audio(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "flac" | "mp3" | "m4a" | "aac" | "ogg" | "opus" | "wav" | "aiff" | "aif" | "mp4a"
+    )
+}
+fn basename(p: &Path) -> &str {
+    p.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+}
+fn scan(
+    root: &Path,
+    progress: &mut LibraryWalkProgress,
+    observe: &mut impl FnMut(&LibraryWalkProgress) -> Result<()>,
+) -> Result<Index> {
+    let mut index = Index::default();
+    let mut grouped: BTreeMap<(String, String), Vec<(u32, u32, PathBuf, Track)>> = BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        observe(progress)?;
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if dir == root => return Err(error.into()),
+            Err(_) => {
+                progress.unreadable_directories += 1;
+                continue;
+            }
+        };
+        progress.directories_visited += 1;
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            progress.files_examined += 1;
+            if progress.files_examined % 16 == 0 {
+                observe(progress)?;
+            }
+            if !kind.is_file() || !is_audio(&path) {
+                progress.items_ignored += 1;
+                continue;
+            }
+            progress.candidates_accepted += 1;
+            let media = Probe::open(&path).ok().and_then(|p| {
+                p.options(lofty::config::ParseOptions::new().read_cover_art(false))
+                    .read()
+                    .ok()
+            });
+            let tag = media
+                .as_ref()
+                .and_then(|f| f.primary_tag().or_else(|| f.first_tag()));
+            let folder_artist = dir
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            let artist = tag
+                .and_then(Accessor::artist)
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|| folder_artist.into());
+            let album_artist = tag
+                .and_then(|t| t.get_string(&ItemKey::AlbumArtist))
+                .unwrap_or(&artist)
+                .to_owned();
+            let album = tag
+                .and_then(Accessor::album)
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|| basename(&dir).into());
+            let title = tag
+                .and_then(Accessor::title)
+                .map(|s| s.into_owned())
+                .unwrap_or_else(|| {
+                    path.file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                });
+            let id = file_id(&path);
+            let duration_ms = media
+                .as_ref()
+                .map(|m| m.properties().duration().as_millis() as i64)
+                .filter(|v| *v > 0);
+            let track = Track {
+                id: id.clone(),
+                title,
+                artist,
+                duration_ms,
+                bitrate_kbps: media.as_ref().and_then(|f| f.properties().audio_bitrate()),
+                format: path
+                    .extension()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or_default()
+                    .to_uppercase(),
+                lyrics: tag
+                    .and_then(|t| t.get_string(&ItemKey::Lyrics))
+                    .map(str::to_owned),
+                stream_url: id.clone(),
+            };
+            index.files.insert(id, path.clone());
+            grouped.entry((album_artist, album)).or_default().push((
+                tag.and_then(Accessor::disk).unwrap_or(1),
+                tag.and_then(Accessor::track).unwrap_or(0),
+                path,
+                track,
+            ));
+        }
+    }
+    for ((artist, title), mut tracks) in grouped {
+        tracks.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
+        let album_dir = tracks[0].2.parent().unwrap_or(root);
+        let artwork_url = [
+            "cover.jpg",
+            "cover.png",
+            "folder.jpg",
+            "folder.png",
+            "front.jpg",
+        ]
+        .iter()
+        .map(|name| album_dir.join(name))
+        .find(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+        .map(|p| {
+            let id = file_id(&p);
+            index.files.insert(id.clone(), p);
+            id
+        });
+        let identity = format!("{}\0{artist}\0{title}", file_id(root));
+        index.albums.push(Album {
+            id: format!("{:x}", Sha256::digest(identity.as_bytes())),
+            artist,
+            title,
+            artwork_url,
+            tracks: tracks.into_iter().map(|(_, _, _, t)| t).collect(),
+        });
+    }
+    observe(progress)?;
+    Ok(index)
+}
+
+impl App {
+    pub fn library_music_inventory(
+        &self,
+        actor: &ActorContext,
+        root_id: LibraryId,
+    ) -> Result<Vec<Album>> {
+        self.authz
+            .can_manage_library_roots(actor)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        let roots = self.library_roots(actor)?;
+        if !roots
+            .iter()
+            .any(|root| root.id == root_id && root.collection_type.as_deref() == Some("music"))
+        {
+            bail!("Music library unavailable");
+        }
+        let mut albums = Vec::new();
+        for path in self.library_root_paths(actor, root_id)? {
+            albums.extend(
+                self.library
+                    .music
+                    .index(&fs::canonicalize(path)?)?
+                    .albums
+                    .iter()
+                    .cloned(),
+            );
+        }
+        albums.sort_by(|a, b| (&a.artist, &a.title, &a.id).cmp(&(&b.artist, &b.title, &b.id)));
+        albums.dedup_by(|a, b| a.id == b.id);
+        Ok(albums)
+    }
+
+    pub fn music_albums(&self, actor: &ActorContext) -> Result<Vec<Album>> {
+        let session = actor
+            .session_id()
+            .ok_or_else(|| anyhow!("Sign in to browse music"))?;
+        if !self.content_filter_for_actor(actor)?.allows(None) {
+            return Ok(Vec::new());
+        }
+        let mut albums = Vec::new();
+        for root in self.library_roots(actor)? {
+            if !root.enabled
+                || root.collection_type.as_deref() != Some("music")
+                || self.authz.can_play_library(actor, root.id).is_err()
+            {
+                continue;
+            }
+            for folder in self.library_root_paths(actor, root.id)? {
+                let dir = fs::canonicalize(&folder)
+                    .map_err(|e| anyhow!("Cannot open music folder {folder}: {e}"))?;
+                let index = self.library.music.index(&dir)?;
+                let ticket = self
+                    .library
+                    .music
+                    .issue(session, root.id, dir, index.clone())?;
+                for mut album in index.albums.clone() {
+                    let url = |id: &str| format!("/media/music/{ticket}/{id}");
+                    album.artwork_url = album.artwork_url.map(|id| url(&id));
+                    for track in &mut album.tracks {
+                        track.stream_url = url(&track.id);
+                    }
+                    albums.push(album);
+                }
+            }
+        }
+        albums.sort_by(|a, b| (&a.artist, &a.title, &a.id).cmp(&(&b.artist, &b.title, &b.id)));
+        albums.dedup_by(|a, b| a.id == b.id);
+        Ok(albums)
+    }
+    pub fn music_asset(&self, ticket: Uuid, asset: &str, remote: bool) -> Result<PathBuf> {
+        let grant = self
+            .library
+            .music
+            .grants
+            .lock()
+            .get(&ticket)
+            .filter(|g| g.expires > Instant::now())
+            .cloned()
+            .ok_or_else(|| anyhow!("Music session expired"))?;
+        let actor = self
+            .identity
+            .actor_for_active_session(grant.session, remote)?;
+        self.authz
+            .can_play_library(&actor, grant.root)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        if !self.content_filter_for_actor(&actor)?.allows(None)
+            || !self.library_roots(&actor)?.iter().any(|r| {
+                r.id == grant.root && r.enabled && r.collection_type.as_deref() == Some("music")
+            })
+            || !self
+                .library_root_paths(&actor, grant.root)?
+                .iter()
+                .filter_map(|p| fs::canonicalize(p).ok())
+                .any(|p| p == grant.directory)
+        {
+            bail!("Music library unavailable");
+        }
+        let file = grant
+            .index
+            .files
+            .get(asset)
+            .ok_or_else(|| anyhow!("Unknown music asset"))?;
+        let resolved = fs::canonicalize(file)?;
+        if resolved != *file || !resolved.starts_with(&grant.directory) {
+            bail!("Music asset moved");
+        }
+        Ok(resolved)
+    }
+}

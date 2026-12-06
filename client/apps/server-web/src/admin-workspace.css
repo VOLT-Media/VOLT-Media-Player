@@ -1,0 +1,147 @@
+/* Desktop workspace and the compact rail used across all administration routes. */
+#root .app-shell {
+  --admin-surface: var(--graphite);
+  --admin-border: var(--steel);
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  background: #101010;
+  align-items: start;
+}
+#root .app-shell .admin-rail {
+  display: flex; flex-direction: column; gap: 22px;
+  align-self: start; padding: 24px 16px 16px;
+  height: 100dvh; min-height: 0; overflow: auto;
+  border: 0; border-right: 1px solid var(--steel); border-radius: 0;
+  background: #101010; backdrop-filter: none; box-shadow: none;
+}
+#root .admin-rail .admin-brand { display: inline-flex; gap: 12px; align-items: center; padding: 0 14px; margin: 0; text-decoration: none; }
+.admin-rail .admin-brand img { width: 26px; height: 30px; }
+.admin-brand > span, .admin-server-state { display: grid; gap: 2px; }
+#root .admin-rail .admin-brand strong { font: 800 18px/1.1 var(--font-display,Unbounded),sans-serif; letter-spacing: -.03em; }
+.admin-brand small,.admin-server-state small,.stream-facts dt { color:var(--fog); font:500 11px/1.45 var(--font-mono); letter-spacing:.045em; }
+.admin-brand small,.stream-facts dt { text-transform:uppercase; }
+.admin-rail-content { display:flex; flex:1; min-width:0; flex-direction:column; gap:24px; }
+#root .admin-rail .nav-list { display:grid; gap:4px; }
+#root .admin-rail .nav-link { display:flex; align-items:center; min-height:44px; padding:9px 14px; border:1px solid transparent; border-radius:10px; font:600 14px/1.45 var(--font-body); color:var(--paper); }
+#root .admin-rail .nav-link.current { background:var(--graphite); color:var(--primary); border-color:transparent; box-shadow:none; }
+#root .admin-rail .nav-link:hover { background:var(--graphite); }
+.admin-rail-footer { margin-top:auto; display:grid; grid-template-columns: 1fr auto; align-items:center; gap:4px 8px; }
+#root .admin-rail-footer .admin-browse-link { grid-column:1/-1; min-height:32px; padding:4px 12px; }
+#root .admin-rail-footer :is(.admin-appearance,.secondary-button--sidebar) { margin:0; padding:4px 10px; min-height:32px; color:var(--fog); font-size:12px; background:transparent; border:0; }
+#root .admin-rail-footer .admin-appearance[open] { grid-column:1/-1; }
+#root .admin-server-state { grid-column:1/-1; border-top:1px solid var(--steel); margin-top:8px; padding:12px 14px 0; overflow-wrap:anywhere; }
+.admin-server-state strong { display:flex; align-items:center; gap:8px; font-weight:600; }
+.admin-server-state i { flex:none; width:8px; height:8px; border-radius:50%; background:var(--spark); }
+.admin-server-state i[data-online=true] { background:var(--primary); }
+.admin-menu-toggle { display:none; }
+#root .app-shell .main-column { min-width:0; width:100%; }
+#root .app-shell .page-wrap { width:100%; max-width:1740px; margin:auto; padding:36px clamp(22px,2.8vw,48px) 48px; }
+#root .app-shell .page-section { gap:20px; min-width:0; }
+#root .app-shell .page-section__header { display:flex; justify-content:space-between; align-items:flex-end; gap:18px; margin:0 0 6px; padding:0; }
+#root .app-shell .page-section__header h1 { margin:0 0 7px; font:800 clamp(26px,2.65vw,40px)/1.15 var(--font-display,Unbounded),sans-serif; letter-spacing:-.03em; }
+#root .app-shell .page-section__header p { font-size:14px; color:var(--fog); }
+.page-actions { flex-shrink:0; }
+.page-actions .spec-filters { margin:0; gap:4px; }
+.page-actions .spec-filters button { min-height:40px; }
+#root .app-shell :is(.stat-tile,.panel-card,.resource-graph,.upload-chart,.stream-card,.tv-settings-card,.encoding-status,.encoding-form,.my-account-identity,.user-history-detail) {
+  border:1px solid var(--steel); background:var(--graphite); box-shadow:none; border-radius:16px;
+}
+#root .app-shell .stat-tile__value { font-family:var(--font-display,Unbounded),sans-serif; font-weight:800; letter-spacing:-.03em; }
+#root .app-shell .admin-section-link { display:inline-block; width:fit-content; color:var(--primary); font-weight:600; margin-top:8px; }
+#root .app-shell :is(.overview-summary,.summary-strip--library) { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; }
+#root .app-shell .summary-strip--library { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.admin-monitor-grid,.admin-stream-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:stretch; }
+.admin-monitor-grid > * { min-width:0; }
+.admin-monitor-grid .resource-explanation { grid-column:1/-1; margin:0; }
+.admin-monitor-grid .storage-monitor { display:flex; flex-direction:column; justify-content:center; gap:8px; }
+.storage-monitor meter { width:100%; height:18px; accent-color:var(--primary); }
+.storage-monitor h3,.storage-monitor p { margin:0; }
+.admin-stream-grid .quiet-streams { grid-column:1/-1; }
+#root .app-shell .admin-stream-grid .stream-card { padding:20px; display:grid; gap:12px; }
+.stream-facts { border-top:1px solid var(--steel); padding-top:14px; margin:2px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.stream-facts dd { margin:3px 0 0; overflow-wrap:anywhere; }
+#root .app-shell .admin-stream-list .stream-card { display:grid; align-items:center; grid-template-columns:1.3fr 1fr 1fr; gap:12px; padding:12px 0; border:0; border-bottom:1px solid var(--steel); border-radius:0; }
+.admin-stream-list .stream-card h3,.admin-stream-list .stream-card p { margin:0; }
+.admin-stream-list .stream-progress { display:none; }
+#root .app-shell .panel-grid--clients { grid-template-columns:minmax(0,1fr); }
+.pending-device-cards,.pending-device-cards tbody { display:block; width:100%; }
+.pending-device-cards thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.pending-device-cards tbody { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr)); gap:12px; padding:12px; }
+#root .app-shell .pending-device-cards tbody tr { display:grid; align-content:start; gap:8px; padding:16px; border:1px solid var(--steel); border-radius:12px; background:#101116; }
+#root .app-shell .pending-device-cards td { display:block; padding:0; border:0; }
+.pending-device-cards .pairing-code { color:var(--primary); padding:7px 10px; }
+.my-account-identity,.user-history-detail { padding:20px; }
+#root .app-shell :is(.manage-user-choice,.viewer-row)[aria-pressed=true] { background:var(--graphite); border-color:var(--primary); }
+#root .app-shell .users-history-split { grid-template-columns:minmax(0,.86fr) minmax(0,1fr); gap:16px; }
+#root .app-shell .manage-users-layout { grid-template-columns:minmax(180px,.32fr) minmax(0,1fr); gap:16px; }
+.library-type-tabs { display:flex; overflow-x:auto; gap:6px; padding-bottom:3px; }
+.library-type-tabs button { background:var(--graphite); color:var(--paper); border:1px solid var(--steel); border-radius:999px; min-height:40px; padding:7px 15px; white-space:nowrap; }
+.library-type-tabs button[aria-pressed=true] { background:var(--paper); color:var(--ink); }
+.library-type-tabs small { margin-left:6px; font:500 11px var(--font-mono); }
+@media(max-width:1150px) {
+  #root .app-shell :is(.overview-summary,.summary-strip--library) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #root .app-shell .page-section__header { flex-wrap:wrap; }
+}
+@media(max-width:950px) {
+  #root .app-shell { grid-template-columns:185px minmax(0,1fr); }
+  #root .app-shell .users-history-split { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:720px) {
+  #root .app-shell { display:block; }
+  #root .app-shell .admin-rail { position:relative; display:grid; grid-template-columns:1fr auto; gap:0 12px; height:auto; min-height:0; padding:10px 16px; border:0; border-bottom:1px solid var(--steel); }
+  #root .admin-rail .admin-brand { padding:0; }
+  .admin-menu-toggle { display:block; min-height:44px; padding:7px 16px; color:var(--paper); background:var(--graphite); border:1px solid var(--steel); border-radius:24px; }
+  .admin-rail-content { grid-column:1/-1; padding-top:12px; }
+  .admin-rail[data-open=false] .admin-rail-content { display:none; }
+  #root .admin-rail .nav-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:0; margin:0; overflow:visible; }
+  #root .admin-rail .nav-link { white-space:normal; }
+  #root .app-shell .page-wrap { padding:24px 16px 38px; }
+  #root .app-shell .page-section__header { display:grid; gap:10px; }
+  .page-actions { min-width:0; }
+  .admin-monitor-grid,.admin-stream-grid,#root .app-shell .manage-users-layout { grid-template-columns:minmax(0,1fr); }
+  #root .app-shell :is(.overview-summary,.summary-strip--library) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #root .app-shell .admin-stream-list .stream-card { grid-template-columns:1fr; }
+  .pending-device-cards td::before { display:none; }
+  .pending-device-cards tbody { padding:0; }
+}
+.kodi-columns { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(245px,.8fr); grid-template-areas:"catalogue repositories"; gap:18px; align-items:start; }
+.kodi-repository-tools { grid-area:repositories; display:grid; gap:12px; }
+.kodi-catalogue { grid-area:catalogue; display:grid; gap:16px; }
+.kodi-cards,.kodi-counts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.kodi-counts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.kodi-cards h4 { grid-column:1/-1; }
+.kodi-card,.kodi-counts > div,.kodi-selection { display:grid; gap:8px; padding:16px; border-radius:12px; border:1px solid var(--steel); background:#101116; }
+.kodi-card-title { color:var(--paper); background:transparent; border:0; padding:0; text-align:left; }
+.kodi-card:has([aria-pressed=true]) { border-color:var(--primary); }
+.kodi-counts strong { font:800 24px var(--font-display); }
+.kodi-card small,.kodi-selection p,.account-device-list small { color:var(--fog); }
+.account-device-list { list-style:none; padding:0; margin:0 0 16px; }
+.account-device-list li { padding:12px 0; display:flex; justify-content:space-between; border-bottom:1px solid var(--steel); gap:12px; }
+.account-device-list small { display:block; margin-top:4px; }
+#root .app-shell .tv-tuners { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px; }
+#root .app-shell .tv-tuners article { display:grid; padding:16px; background:#101116; border:1px solid var(--steel); border-radius:12px; }
+@media(max-width:1000px) {
+  .kodi-columns { grid-template-columns:minmax(0,1fr); grid-template-areas:"catalogue" "repositories"; }
+}
+@media(max-width:620px) {
+  .kodi-counts,.kodi-cards { grid-template-columns:minmax(0,1fr); }
+}
+#root .app-shell .library-studio { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(250px,.85fr); align-items:start; gap:16px; }
+#root .app-shell .library-studio__rail { grid-column:1; grid-row:1; }
+#root .app-shell .library-attention { grid-column:2; grid-row:1; }
+#root .app-shell .library-studio__queue,#root .app-shell .library-studio__inspector { grid-column:1/-1; grid-row:auto; min-width:0; }
+.library-attention .panel-card__body > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 0; border-bottom:1px solid var(--steel); }
+.library-attention .panel-card__body > div > strong { margin-left:auto; }
+.library-attention .panel-card__body > div:last-child { border:0; }
+.expected-naming { display:grid; gap:8px; margin:12px 0; }
+.expected-naming code { color:var(--fog); background:#101116; padding:12px; border-radius:8px; overflow-wrap:anywhere; }
+#root .app-shell .tv-settings-stack { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(260px,1fr); gap:16px; max-width:none; }
+.tv-settings-stack > .tv-settings-card:first-child,.tv-settings-stack > .tv-manage-tuners { grid-column:1/-1; }
+.tv-settings-stack > .tv-manage-tuners { grid-row:2; }
+.tv-settings-stack > .tv-manage-providers { grid-column:1; grid-row:3; align-self:start; }
+.tv-settings-stack > form { grid-column:2; grid-row:3; }
+.tv-settings-stack > a { width:fit-content; }
+@media(max-width:950px) {
+  #root .app-shell .library-studio,#root .app-shell .tv-settings-stack { grid-template-columns:minmax(0,1fr); }
+  #root .app-shell .library-studio > *,#root .app-shell .tv-settings-stack > * { grid-column:1; grid-row:auto; }
+}

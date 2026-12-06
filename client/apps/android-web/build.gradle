@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' version '9.0.1' }
+
+def signingProperties = new Properties()
+def signingFile = file('volt-signing.properties')
+if (signingFile.isFile()) signingFile.withInputStream { signingProperties.load(it) }
+def signingValue = { key, env -> signingProperties.getProperty(key) ?: System.getenv(env) }
+def releaseStore = signingValue('storeFile', 'VOLT_ANDROID_STORE_FILE')
+def releasePassword = signingValue('storePassword', 'VOLT_ANDROID_STORE_PASSWORD')
+def releaseAlias = signingValue('keyAlias', 'VOLT_ANDROID_KEY_ALIAS')
+def releaseKeyPassword = signingValue('keyPassword', 'VOLT_ANDROID_KEY_PASSWORD')
+def signed = [releaseStore, releasePassword, releaseAlias, releaseKeyPassword].every { it }
+if (!signed && gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+    throw new GradleException('Configure Volt Android release signing in volt-signing.properties or the VOLT_ANDROID_* signing environment variables.')
+}
+
+android {
+    namespace 'app.volt.media'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.volt.media'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    flavorDimensions += 'device'
+    productFlavors {
+        mobile { dimension 'device'; manifestPlaceholders = [launcherCategory: 'android.intent.category.LAUNCHER'] }
+        television { dimension 'device'; applicationIdSuffix '.tv'; manifestPlaceholders = [launcherCategory: 'android.intent.category.LEANBACK_LAUNCHER'] }
+    }
+    signingConfigs {
+        if (signed) {
+            release {
+                storeFile file(releaseStore)
+                storePassword releasePassword
+                keyAlias releaseAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+    buildTypes { release { if (signed) signingConfig signingConfigs.release } }
+}
+

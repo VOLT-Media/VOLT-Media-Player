@@ -1,0 +1,23 @@
+[package]
+name = "volt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+volt-model = { path = "../../../shared/crates/volt-model" }
+volt-server-api = { path = "../../crates/volt-server-api" }
+volt-server-core = { path = "../../crates/volt-server-core" }
+
+[dev-dependencies]
+assert_cmd.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+url.workspace = true

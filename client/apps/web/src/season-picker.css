@@ -1,0 +1,25 @@
+.season-picker { display:flex; gap:16px; overflow-x:auto; padding:6px 3px 18px; scroll-snap-type:x proximity; scrollbar-width:thin; }
+.season-poster { flex:0 0 104px; min-width:0; padding:0; border:0; border-radius:8px; background:none; color:inherit; text-align:left; cursor:pointer; scroll-snap-align:start; }
+.season-poster-image { position:relative; display:block; aspect-ratio:2/3; border-radius:6px; overflow:hidden; outline:2px solid transparent; outline-offset:3px; transition:outline-color 120ms ease; }
+.season-poster .browse-artwork { height:100%; aspect-ratio:2/3; }
+.season-poster .browse-artwork img { object-fit:cover; }
+.season-poster[aria-selected="true"] .season-poster-image { outline-color:var(--primary, var(--primary)); }
+.season-poster:focus-visible { outline:3px solid var(--primary, var(--primary)); outline-offset:5px; }
+.season-poster[aria-selected="true"] strong { color:var(--primary, var(--primary)); }
+.season-number { position:absolute; inset:auto 0 0; padding:22px 10px 8px; font-size:24px; font-weight:700; color:white; background:linear-gradient(transparent, rgba(0,0,0,.9)); }
+.season-poster strong, .season-poster small { display:block; margin-top:8px; line-height:1.25; }
+.season-poster strong { font-size:13px; }
+.season-poster small { margin-top:4px; font-size:12px; opacity:.7; }
+.season-episode-status { min-height:170px; }
+.season-episode-status .shelf-heading { margin-bottom:14px; }
+.episode-skeleton { display:flex; gap:16px; overflow:hidden; }
+.episode-skeleton-card { flex:0 0 220px; }
+.episode-skeleton-card div, .episode-skeleton-card span, .episode-skeleton-card small { display:block; border-radius:5px; background:rgba(var(--tint-rgb), .1); }
+.episode-skeleton-card div { aspect-ratio:16/9; }
+.episode-skeleton-card span { height:14px; width:80%; margin-top:12px; }
+.episode-skeleton-card small { height:10px; width:30%; margin-top:8px; }
+@media (max-width:700px) { .season-picker { gap:12px; } .season-poster { flex-basis:84px; } .season-number { font-size:21px; } .episode-skeleton-card { flex-basis:180px; } }
+@media (prefers-reduced-motion:reduce) { .season-poster-image { transition:none; } }
+[data-device="television"] .season-poster { flex-basis:clamp(110px, 10vw, 160px); }
+[data-device="television"] .season-poster strong { font-size:16px; }
+[data-device="television"] .season-poster small { font-size:14px; }

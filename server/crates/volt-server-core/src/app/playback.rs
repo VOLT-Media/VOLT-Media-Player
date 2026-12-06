@@ -1,0 +1,1019 @@
+use anyhow::{Result, anyhow};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use serde_json::json;
+use volt_model::events::envelope::EventEnvelope;
+use volt_model::identity::ids::{LibraryId, MediaSourceId, PlaybackSessionId, StreamLeaseId};
+use volt_model::library::{
+    LIBRARY_SUBTITLE_ARTIFACT_DELETED_TOPIC, LIBRARY_SUBTITLE_ARTIFACT_UPLOADED_TOPIC,
+    LibrarySubtitleArtifactDeleted, LibrarySubtitleArtifactUploaded, MediaSourceAvailability,
+    MediaSourceSummary,
+};
+use volt_model::playback::{
+    PLAYBACK_BOOKMARK_UPDATED_TOPIC, PLAYBACK_ENDED_TOPIC, PLAYBACK_PROGRESS_REPORTED_TOPIC,
+    PLAYBACK_SEEKED_TOPIC, PLAYBACK_STARTED_TOPIC,
+    capability::PlaybackCapability,
+    model::{
+        EndPlaybackSessionInput, PingPlaybackSessionInput, PlaybackBookmark, PlaybackDecision,
+        PlaybackDecisionInput, PlaybackItemKind, PlaybackProgressInput, SeekPlaybackInput,
+        StartPlaybackForPlayableInput, StartPlaybackInput,
+    },
+    session::{
+        ActivePlaybackSession, PlaybackBookmarkUpdated, PlaybackEnded, PlaybackProgressReported,
+        PlaybackSeekPayload, PlaybackSeeked, PlaybackSession, PlaybackStartPayload,
+        PlaybackStarted,
+    },
+};
+
+use crate::artifacts::model::SubtitleArtifactSummary;
+use crate::artifacts::service::ExternalSubtitleUpload;
+use crate::audit::model::{
+    ActionContext, AuditActorRef, AuditCategory, AuditInsertRow, AuditOutcome, AuditResourceRef,
+    AuditTargetRef,
+};
+use crate::authz::model::ActorContext;
+use crate::personalization::model::{PersonalizedItemKind, PersonalizedItemRef};
+use crate::playback::service::{
+    DirectLeaseAccess, HlsLeaseAccess, LeaseAccessError, SubtitleLeaseAccess,
+};
+
+use super::{App, MAX_EVENT_HISTORY_LIMIT};
+
+const WATCHED_COMPLETION_NUMERATOR: u64 = 95;
+const WATCHED_COMPLETION_DENOMINATOR: u64 = 100;
+const PLAYBACK_EVENT_TOPICS: [&str; 4] = [
+    PLAYBACK_STARTED_TOPIC,
+    PLAYBACK_PROGRESS_REPORTED_TOPIC,
+    PLAYBACK_SEEKED_TOPIC,
+    PLAYBACK_ENDED_TOPIC,
+];
+const PLAYBACK_BOOKMARK_EVENT_TOPICS: [&str; 1] = [PLAYBACK_BOOKMARK_UPDATED_TOPIC];
+
+#[derive(Debug, Clone)]
+pub struct UploadSubtitleInput {
+    pub language: String,
+    pub format: String,
+    pub is_forced: bool,
+    pub is_hearing_impaired: bool,
+    pub data: String,
+}
+
+impl App {
+    pub fn subtitle_artifacts(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Vec<SubtitleArtifactSummary>> {
+        self.ensure_media_age(actor,item_id)?;
+        let sources = self.library.media_sources_for_item_id(item_id)?;
+        let mut artifacts = Vec::new();
+        for source in sources {
+            self.authz
+                .can_browse_library(actor, source.library_root_id)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            artifacts.extend(self.artifacts.subtitle_artifacts_for_source(source.id)?);
+        }
+        Ok(artifacts)
+    }
+
+    pub fn delete_subtitle_artifact(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+        stream_index: u32,
+    ) -> Result<bool> {
+        self.ensure_media_age(actor,item_id)?;
+        let sources = self.library.media_sources_for_item_id(item_id)?;
+        let mut deleted = false;
+        for source in sources {
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            deleted |= self
+                .artifacts
+                .delete_external_subtitle_artifact(source.id, stream_index)?;
+        }
+        Ok(deleted)
+    }
+
+    pub fn delete_subtitle_artifact_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        stream_index: u32,
+    ) -> Result<bool> {
+        self.ensure_media_age(actor,item_id)?;
+        let sources = self.library.media_sources_for_item_id(item_id)?;
+        let mut deleted = false;
+        for source in sources {
+            self.ensure_authorized(
+                action_context,
+                actor,
+                "delete_subtitle_artifact",
+                self.authz
+                    .can_manage_library_metadata(actor, source.library_root_id),
+            )?;
+            if !self
+                .artifacts
+                .delete_external_subtitle_artifact(source.id, stream_index)?
+            {
+                continue;
+            }
+
+            let payload = LibrarySubtitleArtifactDeleted {
+                item_id: item_id.to_string(),
+                library_root_id: source.library_root_id,
+                media_source_id: source.id,
+                stream_index,
+            };
+            let event = self.audit.record_event(
+                action_context,
+                LIBRARY_SUBTITLE_ARTIFACT_DELETED_TOPIC,
+                &payload,
+                AuditInsertRow {
+                    category: AuditCategory::Library,
+                    action: "delete_subtitle_artifact".to_string(),
+                    outcome: AuditOutcome::Succeeded,
+                    origin: action_context.origin,
+                    actor: AuditActorRef::from_actor(actor),
+                    resource: Some(AuditResourceRef {
+                        kind: "subtitle_artifact".to_string(),
+                        id: format!("{}:{stream_index}", source.id),
+                    }),
+                    target: actor.session_id().map(|session_id| AuditTargetRef {
+                        kind: "session".to_string(),
+                        id: session_id.to_string(),
+                    }),
+                    summary_json: json!({
+                        "item_id": item_id,
+                        "library_root_id": source.library_root_id.to_string(),
+                        "media_source_id": source.id.to_string(),
+                        "stream_index": stream_index,
+                    }),
+                },
+            )?;
+            self.event_bus.publish_committed(event)?;
+            deleted = true;
+        }
+        Ok(deleted)
+    }
+
+    pub fn upload_subtitle(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+        input: UploadSubtitleInput,
+    ) -> Result<bool> {
+        let action_context = ActionContext::system();
+        self.upload_subtitle_with_action(&action_context, actor, item_id, input)
+    }
+
+    pub fn upload_subtitle_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        input: UploadSubtitleInput,
+    ) -> Result<bool> {
+        let data = BASE64_STANDARD.decode(input.data.as_bytes())?;
+        let Some(source) = self
+            .library
+            .media_sources_for_item_id(item_id)?
+            .into_iter()
+            .find(|source| source.availability == MediaSourceAvailability::Available)
+        else {
+            return Ok(false);
+        };
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "upload_subtitle",
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id),
+        )?;
+        let stream_index = self
+            .artifacts
+            .upload_external_subtitle(ExternalSubtitleUpload {
+                media_source_id: source.id,
+                source_path: source.path,
+                language: input.language,
+                format: input.format,
+                is_forced: input.is_forced,
+                is_sdh: input.is_hearing_impaired,
+                bytes: data,
+            })?;
+        let payload = LibrarySubtitleArtifactUploaded {
+            item_id: item_id.to_string(),
+            library_root_id: source.library_root_id,
+            media_source_id: source.id,
+            stream_index,
+        };
+        let event = self.audit.record_event(
+            action_context,
+            LIBRARY_SUBTITLE_ARTIFACT_UPLOADED_TOPIC,
+            &payload,
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "upload_subtitle".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "subtitle_artifact".to_string(),
+                    id: format!("{}:{stream_index}", source.id),
+                }),
+                target: actor.session_id().map(|session_id| AuditTargetRef {
+                    kind: "session".to_string(),
+                    id: session_id.to_string(),
+                }),
+                summary_json: json!({
+                    "item_id": item_id,
+                    "library_root_id": source.library_root_id.to_string(),
+                    "media_source_id": source.id.to_string(),
+                    "stream_index": stream_index,
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(true)
+    }
+
+    pub fn lyric_media_sources(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Vec<MediaSourceSummary>> {
+        self.ensure_media_age(actor,item_id)?;
+        let sources = self.library.media_sources_for_item_id(item_id)?;
+        for source in &sources {
+            self.authz
+                .can_browse_library(actor, source.library_root_id)
+                .map_err(|error| anyhow!(error.to_string()))?;
+        }
+        Ok(sources
+            .into_iter()
+            .filter(|source| source.availability == MediaSourceAvailability::Available)
+            .collect())
+    }
+
+    pub fn subtitle_artifact_vtt(
+        &self,
+        actor: &ActorContext,
+        media_source_id: MediaSourceId,
+        stream_index: u32,
+    ) -> Result<Option<String>> {
+        self.ensure_source_age(actor,media_source_id)?;
+        let Some(source) = self.library.media_source(media_source_id)? else {
+            return Ok(None);
+        };
+        if source.availability != MediaSourceAvailability::Available {
+            return Ok(None);
+        }
+        self.authz
+            .can_browse_library(actor, source.library_root_id)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        self.artifacts
+            .subtitle_vtt(media_source_id, stream_index, 0, false, None, false)
+    }
+
+    pub fn playback_media_source(
+        &self,
+        actor: &ActorContext,
+        media_source_id: MediaSourceId,
+    ) -> Result<Option<MediaSourceSummary>> {
+        self.ensure_source_age(actor,media_source_id)?;
+        let Some(source) = self.library.media_source(media_source_id)? else {
+            return Ok(None);
+        };
+        if source.availability != MediaSourceAvailability::Available {
+            return Ok(None);
+        }
+        self.authz
+            .can_browse_library(actor, source.library_root_id)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        Ok(Some(source))
+    }
+
+    pub fn file_media_source(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+    ) -> Result<Option<MediaSourceSummary>> {
+        self.media_source_for_resolved_item(actor, media_id, |app, actor, library_id| {
+            app.authz
+                .can_browse_library(actor, library_id)
+                .map_err(|error| anyhow!(error.to_string()))
+        })
+    }
+
+    pub fn playback_stream_media_source(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+    ) -> Result<Option<MediaSourceSummary>> {
+        self.media_source_for_resolved_item(actor, media_id, |app, actor, library_id| {
+            app.authz
+                .can_start_playback(actor)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            app.authz
+                .can_play_library(actor, library_id)
+                .map_err(|error| anyhow!(error.to_string()))
+        })
+    }
+
+    pub fn download_media_source(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+    ) -> Result<Option<MediaSourceSummary>> {
+        self.media_source_for_resolved_item(actor, media_id, |app, actor, library_id| {
+            app.authz
+                .can_download_library(actor, library_id)
+                .map_err(|error| anyhow!(error.to_string()))
+        })
+    }
+
+    fn media_source_for_resolved_item(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+        authorize: impl FnOnce(&Self, &ActorContext, LibraryId) -> Result<()>,
+    ) -> Result<Option<MediaSourceSummary>> {
+        self.ensure_media_age(actor,media_id)?;
+        let item = match self.playback.resolve_item(media_id) {
+            Ok(item) => item,
+            Err(error) if error.to_string() == "media item not found" => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        authorize(self, actor, item.library_root_id)?;
+        let Some(source) = item.media_sources.into_iter().next() else {
+            return Ok(None);
+        };
+        let Some(source) = self.library.media_source(source.id)? else {
+            return Ok(None);
+        };
+        if source.availability != MediaSourceAvailability::Available {
+            return Ok(None);
+        }
+        Ok(Some(source))
+    }
+
+    pub fn playback_capabilities(&self, actor: &ActorContext) -> Result<Vec<PlaybackCapability>> {
+        self.authz
+            .ensure_authenticated(actor)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        Ok(self.playback.capabilities())
+    }
+
+    pub fn playback_bookmark(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+    ) -> Result<Option<PlaybackBookmark>> {
+        let action_context = self.system_action_context();
+        self.ensure_authorized(
+            &action_context,
+            actor,
+            "playback_bookmark",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.ensure_media_age(actor,media_id)?;
+        let item = self.playback.resolve_item(media_id)?;
+        self.authz
+            .can_play_library(actor, item.library_root_id)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        let user_id = actor
+            .user_id()
+            .ok_or_else(|| anyhow!("authenticated user required for playback"))?;
+        self.playback.bookmark_for_item(user_id, &item)
+    }
+
+    pub fn playback_bookmark_for_playable(
+        &self,
+        actor: &ActorContext,
+        playable_ref: &str,
+    ) -> Result<Option<PlaybackBookmark>> {
+        let Some(playable) = self.player_playable(actor, playable_ref.trim())? else {
+            return Ok(None);
+        };
+        self.playback_bookmark(actor, &playable.media_id)
+    }
+
+    pub fn set_playback_bookmark_position(
+        &self,
+        actor: &ActorContext,
+        media_id: &str,
+        position_ms: u64,
+    ) -> Result<Option<PlaybackBookmark>> {
+        let action_context = self.system_action_context();
+        self.set_playback_bookmark_position_with_action(
+            &action_context,
+            actor,
+            media_id,
+            position_ms,
+        )
+    }
+
+    pub fn set_playback_bookmark_position_for_playable_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        playable_ref: &str,
+        position_ms: u64,
+    ) -> Result<Option<PlaybackBookmark>> {
+        let Some(playable) = self.player_playable(actor, playable_ref.trim())? else {
+            return Ok(None);
+        };
+        self.set_playback_bookmark_position_with_action(
+            action_context,
+            actor,
+            &playable.media_id,
+            position_ms,
+        )
+    }
+
+    pub fn set_playback_bookmark_position_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        media_id: &str,
+        position_ms: u64,
+    ) -> Result<Option<PlaybackBookmark>> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "set_playback_bookmark_position",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.ensure_media_age(actor,media_id)?;
+        let item = self.playback.resolve_item(media_id)?;
+        self.authz
+            .can_play_library(actor, item.library_root_id)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        let user_id = actor
+            .user_id()
+            .ok_or_else(|| anyhow!("authenticated user required for playback"))?;
+        let bookmark = self
+            .playback
+            .set_bookmark_position(user_id, &item, position_ms)?;
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_BOOKMARK_UPDATED_TOPIC,
+            &PlaybackBookmarkUpdated {
+                user_id,
+                library_root_id: item.library_root_id,
+                item_kind: item.item_kind,
+                item_id: item.item_id.clone(),
+                position_ms,
+                runtime_ms: bookmark.as_ref().and_then(|bookmark| bookmark.runtime_ms),
+                resumable: bookmark.as_ref().is_some_and(|bookmark| bookmark.resumable),
+            },
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "set_playback_bookmark_position".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "media".to_string(),
+                    id: item.item_id.clone(),
+                }),
+                target: actor.session_id().map(|session_id| AuditTargetRef {
+                    kind: "session".to_string(),
+                    id: session_id.to_string(),
+                }),
+                summary_json: json!({
+                    "item_kind": item.item_kind.as_str(),
+                    "item_id": item.item_id,
+                    "position_ms": position_ms,
+                    "resumable": bookmark.as_ref().is_some_and(|bookmark| bookmark.resumable),
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(bookmark)
+    }
+
+    pub fn start_playback(
+        &self,
+        actor: &ActorContext,
+        input: &StartPlaybackInput,
+    ) -> Result<PlaybackStartPayload> {
+        let action_context = self.system_action_context();
+        self.start_playback_with_action(&action_context, actor, input)
+    }
+
+    pub fn start_playback_for_playable_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: StartPlaybackForPlayableInput,
+    ) -> Result<Option<PlaybackStartPayload>> {
+        let Some(playable) = self.player_playable(actor, input.playable_ref.trim())? else {
+            return Ok(None);
+        };
+        let decision = self.playback_decision_with_action(
+            action_context,
+            actor,
+            &PlaybackDecisionInput {
+                media_id: playable.media_id,
+                playback_profile: input.playback_profile,
+                selected_audio_track_index: input.selected_audio_track_index,
+                selected_subtitle_track_index: input.selected_subtitle_track_index,
+            },
+        )?;
+        let start_input = StartPlaybackInput {
+            decision_id: decision.id,
+            start_position_ms: input.start_position_ms,
+        };
+        self.start_playback_with_action(action_context, actor, &start_input)
+            .map(Some)
+    }
+
+    pub fn playback_decision(
+        &self,
+        actor: &ActorContext,
+        input: &PlaybackDecisionInput,
+    ) -> Result<PlaybackDecision> {
+        let action_context = self.system_action_context();
+        self.playback_decision_with_action(&action_context, actor, input)
+    }
+
+    pub fn active_playback_sessions(
+        &self,
+        actor: &ActorContext,
+        current_device_only: bool,
+        active_within_ms: Option<u64>,
+    ) -> Result<Vec<ActivePlaybackSession>> {
+        let action_context = self.system_action_context();
+        self.ensure_authorized(
+            &action_context,
+            actor,
+            "active_playback_sessions",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.playback
+            .active_playback_sessions(actor, current_device_only, active_within_ms)
+    }
+
+    pub fn active_playback_sessions_for_playable(
+        &self,
+        actor: &ActorContext,
+        playable_ref: &str,
+        current_device_only: bool,
+        active_within_ms: Option<u64>,
+    ) -> Result<Vec<ActivePlaybackSession>> {
+        let Some(playable) = self.player_playable(actor, playable_ref.trim())? else {
+            return Ok(Vec::new());
+        };
+        let item_kind = playable.item_kind;
+        let media_id = playable.media_id;
+        Ok(self
+            .active_playback_sessions(actor, current_device_only, active_within_ms)?
+            .into_iter()
+            .filter(|session| {
+                session.session.item_kind == item_kind && session.session.item_id == media_id
+            })
+            .collect())
+    }
+
+    pub fn ensure_playback_event_access(
+        &self,
+        actor: &ActorContext,
+        current_device_only: bool,
+    ) -> Result<()> {
+        let action_context = self.system_action_context();
+        self.ensure_authorized(
+            &action_context,
+            actor,
+            "playback_events",
+            self.authz.can_start_playback(actor),
+        )?;
+        if current_device_only && actor.device_id().is_none() {
+            anyhow::bail!("device-bound session required for current-device playback events");
+        }
+        Ok(())
+    }
+
+    pub fn can_view_playback_session(
+        &self,
+        actor: &ActorContext,
+        playback_session_id: PlaybackSessionId,
+        current_device_only: bool,
+    ) -> Result<bool> {
+        self.ensure_playback_event_access(actor, current_device_only)?;
+        self.playback
+            .can_actor_view_session(actor, playback_session_id, current_device_only)
+    }
+
+    pub fn playback_event_history(
+        &self,
+        actor: &ActorContext,
+        current_device_only: bool,
+        after_sequence: u64,
+        limit: u32,
+    ) -> Result<Vec<EventEnvelope>> {
+        self.ensure_playback_event_access(actor, current_device_only)?;
+        if limit == 0 {
+            anyhow::bail!("event history limit must be positive");
+        }
+        if limit > MAX_EVENT_HISTORY_LIMIT {
+            anyhow::bail!("event history limit must be at most {MAX_EVENT_HISTORY_LIMIT}");
+        }
+        self.datastore.event_log_store().list_events_after_topics(
+            after_sequence,
+            &PLAYBACK_EVENT_TOPICS,
+            limit,
+        )
+    }
+
+    pub fn playback_bookmark_event_history(
+        &self,
+        actor: &ActorContext,
+        after_sequence: u64,
+        limit: u32,
+    ) -> Result<Vec<EventEnvelope>> {
+        self.ensure_playback_event_access(actor, false)?;
+        if limit == 0 {
+            anyhow::bail!("event history limit must be positive");
+        }
+        if limit > MAX_EVENT_HISTORY_LIMIT {
+            anyhow::bail!("event history limit must be at most {MAX_EVENT_HISTORY_LIMIT}");
+        }
+        self.datastore.event_log_store().list_events_after_topics(
+            after_sequence,
+            &PLAYBACK_BOOKMARK_EVENT_TOPICS,
+            limit,
+        )
+    }
+
+    pub fn playback_session(
+        &self,
+        actor: &ActorContext,
+        playback_session_id: PlaybackSessionId,
+        current_device_only: bool,
+    ) -> Result<Option<PlaybackSession>> {
+        self.ensure_playback_event_access(actor, current_device_only)?;
+        self.playback
+            .playback_session(actor, playback_session_id, current_device_only)
+    }
+
+    pub fn playback_decision_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &PlaybackDecisionInput,
+    ) -> Result<PlaybackDecision> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "playback_decision",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.ensure_media_age(actor,&input.media_id)?;
+        let item = self.playback.resolve_item(&input.media_id)?;
+        self.authz
+            .can_play_library(actor, item.library_root_id)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        self.playback.playback_decision(actor, input)
+    }
+
+    pub fn start_playback_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &StartPlaybackInput,
+    ) -> Result<PlaybackStartPayload> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "start_playback",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.ensure_item_age(actor,&self.playback.decision_item_for_actor(actor,&input.decision_id)?)?;
+        let payload = self.playback.start_playback(actor, input)?;
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_STARTED_TOPIC,
+            &PlaybackStarted {
+                playback_session_id: payload.session.id,
+                position_ms: payload.session.position_ms,
+                item_kind: payload.session.item_kind,
+                item_id: payload.session.item_id.clone(),
+                media_source_id: payload.session.media_source_id,
+                method: payload.session.selected_method,
+            },
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "start_playback".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "media".to_string(),
+                    id: payload.session.item_id.clone(),
+                }),
+                target: actor.session_id().map(|session_id| AuditTargetRef {
+                    kind: "session".to_string(),
+                    id: session_id.to_string(),
+                }),
+                summary_json: json!({
+                    "playback_session_id": payload.session.id.to_string(),
+                    "item_kind": payload.session.item_kind.as_str(),
+                    "item_id": payload.session.item_id,
+                    "media_source_id": payload.session.media_source_id.to_string(),
+                    "method": payload.session.selected_method.as_str(),
+                    "lease_id": payload.lease.id.to_string(),
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(payload)
+    }
+
+    pub fn report_playback_progress(
+        &self,
+        actor: &ActorContext,
+        input: &PlaybackProgressInput,
+    ) -> Result<PlaybackSession> {
+        let action_context = self.system_action_context();
+        self.report_playback_progress_with_action(&action_context, actor, input)
+    }
+
+    pub fn report_playback_progress_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &PlaybackProgressInput,
+    ) -> Result<PlaybackSession> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "report_playback_progress",
+            self.authz.can_start_playback(actor),
+        )?;
+        // Heartbeats can arrive every few seconds while a browser tab is open. We keep
+        // them out of the audit log to avoid turning routine playback liveness into
+        // audit noise; start/stop remain the durable operator-visible milestones.
+        let session = self.playback.report_playback_progress(actor, input)?;
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_PROGRESS_REPORTED_TOPIC,
+            &PlaybackProgressReported {
+                playback_session_id: session.id,
+                position_ms: session.position_ms,
+                state: Some(session.state),
+                is_paused: Some(session.is_paused),
+                is_muted: Some(session.is_muted),
+                volume_level: session.volume_level,
+            },
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "report_playback_progress".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "media".to_string(),
+                    id: session.item_id.clone(),
+                }),
+                target: Some(AuditTargetRef {
+                    kind: "playback_session".to_string(),
+                    id: session.id.to_string(),
+                }),
+                summary_json: json!({
+                    "playback_session_id": session.id.to_string(),
+                    "position_ms": session.position_ms,
+                    "state": session.state.as_str(),
+                    "is_paused": session.is_paused,
+                    "is_muted": session.is_muted,
+                    "volume_level": session.volume_level,
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(session)
+    }
+
+    pub fn ping_playback_session(
+        &self,
+        actor: &ActorContext,
+        input: &PingPlaybackSessionInput,
+    ) -> Result<PlaybackSession> {
+        let action_context = self.system_action_context();
+        self.ping_playback_session_with_action(&action_context, actor, input)
+    }
+
+    pub fn ping_playback_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &PingPlaybackSessionInput,
+    ) -> Result<PlaybackSession> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "ping_playback_session",
+            self.authz.can_start_playback(actor),
+        )?;
+        self.playback.ping_playback_session(actor, input)
+    }
+
+    pub fn seek_playback_session(
+        &self,
+        actor: &ActorContext,
+        input: &SeekPlaybackInput,
+    ) -> Result<PlaybackSeekPayload> {
+        let action_context = self.system_action_context();
+        self.seek_playback_session_with_action(&action_context, actor, input)
+    }
+
+    pub fn seek_playback_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &SeekPlaybackInput,
+    ) -> Result<PlaybackSeekPayload> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "seek_playback_session",
+            self.authz.can_start_playback(actor),
+        )?;
+        let payload = self.playback.seek_playback_session(actor, input)?;
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_SEEKED_TOPIC,
+            &PlaybackSeeked {
+                playback_session_id: payload.session.id,
+                position_ms: payload.session.position_ms,
+            },
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "seek_playback_session".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "media".to_string(),
+                    id: payload.session.item_id.clone(),
+                }),
+                target: Some(AuditTargetRef {
+                    kind: "playback_session".to_string(),
+                    id: payload.session.id.to_string(),
+                }),
+                summary_json: json!({
+                    "playback_session_id": payload.session.id.to_string(),
+                    "item_kind": payload.session.item_kind.as_str(),
+                    "item_id": payload.session.item_id,
+                    "position_ms": payload.session.position_ms,
+                    "lease_id": payload.lease.id.to_string(),
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(payload)
+    }
+
+    pub fn end_playback_session(
+        &self,
+        actor: &ActorContext,
+        input: &EndPlaybackSessionInput,
+    ) -> Result<PlaybackSession> {
+        let action_context = self.system_action_context();
+        self.end_playback_session_with_action(&action_context, actor, input)
+    }
+
+    pub fn end_playback_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        input: &EndPlaybackSessionInput,
+    ) -> Result<PlaybackSession> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "end_playback_session",
+            self.authz.can_start_playback(actor),
+        )?;
+        let session = self.playback.end_playback_session(actor, input)?;
+        if playback_session_is_complete(&session) {
+            let item = personalized_item_ref_for_playback_session(&session);
+            let commit = self.personalization.set_played_with_action(
+                action_context,
+                AuditActorRef::from_actor(actor),
+                session.user_id,
+                &item,
+                true,
+                None,
+            )?;
+            self.publish_action_commit(&commit)?;
+        }
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_ENDED_TOPIC,
+            &PlaybackEnded {
+                playback_session_id: session.id,
+                position_ms: session.position_ms,
+            },
+            AuditInsertRow {
+                category: AuditCategory::Library,
+                action: "end_playback_session".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "media".to_string(),
+                    id: session.item_id.clone(),
+                }),
+                target: Some(AuditTargetRef {
+                    kind: "playback_session".to_string(),
+                    id: session.id.to_string(),
+                }),
+                summary_json: json!({
+                    "playback_session_id": session.id.to_string(),
+                    "position_ms": session.position_ms,
+                }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(session)
+    }
+
+    pub fn lease_file_access(
+        &self,
+        lease_id: &StreamLeaseId,
+    ) -> Result<DirectLeaseAccess, LeaseAccessError> {
+        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.playback.lease_file_access(lease_id)
+    }
+
+    pub fn lease_hls_access(
+        &self,
+        lease_id: &StreamLeaseId,
+    ) -> Result<HlsLeaseAccess, LeaseAccessError> {
+        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.playback.lease_hls_access(lease_id)
+    }
+
+    pub async fn lease_hls_manifest_access(
+        &self,
+        lease_id: &StreamLeaseId,
+    ) -> Result<HlsLeaseAccess, LeaseAccessError> {
+        match self.lease_hls_access(lease_id) {
+            Err(LeaseAccessError::WorkerStarting) => {
+                self.playback.wait_for_hls_startup(lease_id).await;
+                self.lease_hls_access(lease_id)
+            }
+            result => result,
+        }
+    }
+
+    pub async fn lease_native_vod_segment(
+        &self,
+        lease_id: &StreamLeaseId,
+        segment_id: &str,
+    ) -> Result<std::path::PathBuf, LeaseAccessError> {
+        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.playback.lease_native_vod_segment(lease_id, segment_id).await
+    }
+
+    pub fn lease_subtitle_access(
+        &self,
+        lease_id: &StreamLeaseId,
+        stream_index: u32,
+        range_ms: Option<std::ops::Range<u64>>,
+        copy_timestamps: bool,
+        add_vtt_time_map: bool,
+    ) -> Result<SubtitleLeaseAccess, LeaseAccessError> {
+        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.playback.lease_subtitle_access(
+            lease_id,
+            stream_index,
+            range_ms,
+            copy_timestamps,
+            add_vtt_time_map,
+        )
+    }
+}
+
+fn playback_session_is_complete(session: &PlaybackSession) -> bool {
+    let Some(runtime_ms) = session.runtime_ms.filter(|runtime_ms| *runtime_ms > 0) else {
+        return false;
+    };
+    session
+        .position_ms
+        .saturating_mul(WATCHED_COMPLETION_DENOMINATOR)
+        >= runtime_ms.saturating_mul(WATCHED_COMPLETION_NUMERATOR)
+}
+
+fn personalized_item_ref_for_playback_session(session: &PlaybackSession) -> PersonalizedItemRef {
+    PersonalizedItemRef {
+        kind: match session.item_kind {
+            PlaybackItemKind::Movie => PersonalizedItemKind::Movie,
+            PlaybackItemKind::Episode => PersonalizedItemKind::Episode,
+        },
+        item_id: session.item_id.clone(),
+    }
+}

@@ -1,0 +1,30 @@
+@import "./fonts/faces.css";
+
+:root {
+  --font-body: Inter, Arial, sans-serif;
+  --font-display: Unbounded, Inter, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+}
+body { font-family: var(--font-body); font-weight: 400; }
+#root input, #root textarea, #root select { font-family: var(--font-body); font-weight: 400; }
+#root button, #root summary, #root .nav-link, #root strong, #root b,
+#root .primary-button, #root .secondary-button { font-family: var(--font-body); font-weight: 600; }
+#root h1, #root h2, #root h3, #root h4,
+#root .browse-brand, #root .admin-brand strong, #root .auth-flow-brand,
+#root .stat-tile__value, #root .season-number {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -.03em;
+}
+#root .browse-brand, #root .auth-flow-brand { flex-shrink: 0; }
+#root .browse-caption, #root .preview-facts, #root .settings-row { font-family: var(--font-body); }
+#root label, #root legend, #root dt, #root th, #root code, #root pre, #root kbd, #root time,
+#root .tech-value, #root .eyebrow, #root .catalog-kicker, #root .dialog-kicker, #root .stat-tile__label,
+#root .format-badge, #root .pairing-code, #root .episode-title small,
+#root .watch-transport-time, #root .watch-transport-time strong, #root .watch-debug-stats dd,
+#root .technical-metadata dd, #root .technical-metadata li {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#root .eyebrow, #root .catalog-kicker { letter-spacing: .05em; }

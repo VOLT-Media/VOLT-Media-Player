@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "bundle_version": "modern-core-v1",
+  "bundle_digest": "ac4dd691fd39e35a5b9f81097670cd52d95b83c663b34a0805208194b160d44b",
+  "fixtures": [
+    {
+      "key": "h264_8bit",
+      "relative_path": "h264_8bit.mp4",
+      "codec": "h264",
+      "profile": "high",
+      "bit_depth": 8,
+      "container": "mp4",
+      "duration_ms": 1208,
+      "width": 320,
+      "height": 180,
+      "file_size_bytes": 23107,
+      "sha256": "4d74e060c39c4b7e5a47703873c159e990019146fb8eef5e40b88a2e43af96eb",
+      "audio_codec": "aac"
+    },
+    {
+      "key": "hevc_8bit",
+      "relative_path": "hevc_8bit.mkv",
+      "codec": "hevc",
+      "profile": "main",
+      "bit_depth": 8,
+      "container": "matroska",
+      "duration_ms": 1221,
+      "width": 320,
+      "height": 180,
+      "file_size_bytes": 20410,
+      "sha256": "fb6ac5e567aa213d2a0e762b1af703b66696f01f7d159aa7ceec6e7729ac9be5",
+      "audio_codec": "aac"
+    },
+    {
+      "key": "hevc_10bit",
+      "relative_path": "hevc_10bit.mkv",
+      "codec": "hevc",
+      "profile": "main_10",
+      "bit_depth": 10,
+      "container": "matroska",
+      "duration_ms": 1221,
+      "width": 320,
+      "height": 180,
+      "file_size_bytes": 20983,
+      "sha256": "97a53993feb214f9e92c9cc18515bd9e7b41eb9e7fcca3a607132ff94f3fccb2",
+      "audio_codec": "aac"
+    },
+    {
+      "key": "vp9_profile0_8bit",
+      "relative_path": "vp9_profile0_8bit.webm",
+      "codec": "vp9",
+      "profile": "profile_0",
+      "bit_depth": 8,
+      "container": "webm",
+      "duration_ms": 1209,
+      "width": 320,
+      "height": 180,
+      "file_size_bytes": 35824,
+      "sha256": "a879056c867b21b7f98121313ea233fedfd6ad86afc528b6bfa18dbd3fd66a63",
+      "audio_codec": "opus"
+    },
+    {
+      "key": "av1_main_8bit",
+      "relative_path": "av1_main_8bit.mkv",
+      "codec": "av1",
+      "profile": "main",
+      "bit_depth": 8,
+      "container": "matroska",
+      "duration_ms": 1221,
+      "width": 320,
+      "height": 180,
+      "file_size_bytes": 45288,
+      "sha256": "1370c4880d3c33e39f3ee57050ca2d0d656b2253797de65d6d675ed7f69158d6",
+      "audio_codec": "aac"
+    }
+  ]
+}

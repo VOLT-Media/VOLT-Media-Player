@@ -1,0 +1,424 @@
+using System.Runtime.InteropServices;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Volt.Windows;
+
+internal sealed class PlayerWindow : Form
+{
+    private readonly string dataDirectory;
+    private readonly string settingsPath;
+    private readonly bool configureOnStart;
+    private readonly WebView2 browser = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly VoltTitleBar titleBar;
+    private readonly Button chooseServer = new() { Text = "Change server…", AutoSize = true };
+    private readonly Button openPlayer = new() { Text = "Retry", AutoSize = true };
+    private readonly Panel statusPanel = new() { Dock = DockStyle.Fill };
+    private readonly Label statusMessage = new()
+    {
+        Dock = DockStyle.Fill,
+        Padding = new Padding(20),
+        TextAlign = ContentAlignment.MiddleCenter,
+    };
+    private Uri? playerUrl;
+    private bool openingPlayer;
+    private ulong activeNavigation;
+    private FormWindowState? beforeFullscreen;
+    private readonly Icon? productIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+
+    internal PlayerWindow(string dataDirectory, string settingsPath, Uri? playerUrl, bool configureOnStart)
+    {
+        this.dataDirectory = dataDirectory;
+        this.settingsPath = settingsPath;
+        this.playerUrl = playerUrl;
+        this.configureOnStart = configureOnStart;
+
+        Text = "Volt";
+        Icon = productIcon;
+        FormBorderStyle = FormBorderStyle.None;
+        ClientSize = new Size(1200, 760);
+        MinimumSize = new Size(600, 400);
+        StartPosition = FormStartPosition.CenterScreen;
+        titleBar = new VoltTitleBar(
+            () => WindowState = FormWindowState.Minimized,
+            () => WindowState = WindowState == FormWindowState.Maximized
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized,
+            Close)
+        {
+            Dock = DockStyle.Top,
+        };
+
+        chooseServer.Click += async (_, _) => await SelectServerAsync();
+        openPlayer.Click += async (_, _) => await OpenPlayerAsync();
+        browser.KeyDown += (_, key) =>
+        {
+            if (HandlePlayerShortcut(key.KeyData))
+                key.SuppressKeyPress = true;
+        };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(12) };
+        actions.Controls.Add(chooseServer);
+        actions.Controls.Add(openPlayer);
+        statusPanel.Controls.Add(statusMessage);
+        statusPanel.Controls.Add(actions);
+        Controls.Add(browser);
+        Controls.Add(statusPanel);
+        Controls.Add(titleBar);
+        UpdateFrameLayout();
+        ShowStatus("Choose a server to connect to Volt.");
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int caption = 0x00C00000;
+            const int systemMenu = 0x00080000;
+            const int sizingFrame = 0x00040000;
+            const int minimizeBox = 0x00020000;
+            const int maximizeBox = 0x00010000;
+            var parameters = base.CreateParams;
+            parameters.Style |= caption | systemMenu | sizingFrame | minimizeBox | maximizeBox;
+            return parameters;
+        }
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        const int getMinMaxInfo = 0x0024;
+        const int calculateNonClientArea = 0x0083;
+        const int hitTest = 0x0084;
+
+        switch (message.Msg)
+        {
+            case calculateNonClientArea:
+                // Allocate the entire HWND to our client controls while keeping the native window commands.
+                if (IsZoomed(message.HWnd))
+                {
+                    // Windows may extend a maximized sizing frame outside the monitor's work area.
+                    var frame = Marshal.PtrToStructure<NativeRectangle>(message.LParam);
+                    var clientBounds = Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom);
+                    var display = Screen.FromRectangle(clientBounds);
+                    clientBounds.Intersect(beforeFullscreen is null ? display.WorkingArea : display.Bounds);
+                    Marshal.StructureToPtr(new NativeRectangle(clientBounds), message.LParam, fDeleteOld: false);
+                }
+                message.Result = 0;
+                return;
+            case getMinMaxInfo:
+                base.WndProc(ref message);
+                var monitor = Screen.FromHandle(message.HWnd);
+                var bounds = beforeFullscreen is null ? monitor.WorkingArea : monitor.Bounds;
+                var limits = Marshal.PtrToStructure<WindowLimits>(message.LParam);
+                limits.MaxPosition = new Point(bounds.Left - monitor.Bounds.Left, bounds.Top - monitor.Bounds.Top);
+                limits.MaxSize = bounds.Size;
+                Marshal.StructureToPtr(limits, message.LParam, fDeleteOld: false);
+                return;
+            case hitTest:
+                var coordinates = message.LParam.ToInt64();
+                var screenPoint = new Point(unchecked((short)coordinates), unchecked((short)(coordinates >> 16)));
+                var clientPoint = PointToClient(screenPoint);
+                if (ClientRectangle.Contains(clientPoint))
+                {
+                    message.Result = (nint)HitTestFrame(clientPoint);
+                    return;
+                }
+                break;
+        }
+
+        base.WndProc(ref message);
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(nint window);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRectangle(Rectangle bounds)
+    {
+        public int Left = bounds.Left;
+        public int Top = bounds.Top;
+        public int Right = bounds.Right;
+        public int Bottom = bounds.Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowLimits
+    {
+        public Point Reserved;
+        public Size MaxSize;
+        public Point MaxPosition;
+        public Size MinTrackSize;
+        public Size MaxTrackSize;
+    }
+
+    private enum FrameHit
+    {
+        Client = 1,
+        Caption = 2,
+        Left = 10,
+        Right = 11,
+        Top = 12,
+        TopLeft = 13,
+        TopRight = 14,
+        Bottom = 15,
+        BottomLeft = 16,
+        BottomRight = 17,
+    }
+
+    private FrameHit HitTestFrame(Point point)
+    {
+        var grip = Padding.Left;
+        if (grip > 0)
+        {
+            var left = point.X < grip;
+            var right = point.X >= ClientSize.Width - grip;
+            if (point.Y < grip)
+                return left ? FrameHit.TopLeft : right ? FrameHit.TopRight : FrameHit.Top;
+            if (point.Y >= ClientSize.Height - grip)
+                return left ? FrameHit.BottomLeft : right ? FrameHit.BottomRight : FrameHit.Bottom;
+            if (left)
+                return FrameHit.Left;
+            if (right)
+                return FrameHit.Right;
+        }
+
+        return titleBar is { Visible: true } && titleBar.Bounds.Contains(point) ? FrameHit.Caption : FrameHit.Client;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateFrameLayout();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        UpdateFrameLayout();
+    }
+
+    private void UpdateFrameLayout()
+    {
+        var resizable = beforeFullscreen is null && WindowState == FormWindowState.Normal;
+        Padding = resizable ? new Padding(LogicalToDeviceUnits(6)) : Padding.Empty;
+        titleBar?.SetMaximized(WindowState == FormWindowState.Maximized);
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys keys) =>
+        HandlePlayerShortcut(keys) || base.ProcessCmdKey(ref message, keys);
+
+    private bool HandlePlayerShortcut(Keys keys)
+    {
+        if (openingPlayer)
+            return false;
+        if (keys == (Keys.Control | Keys.L))
+            BeginInvoke(new Action(async () => await SelectServerAsync()));
+        else if (keys == (Keys.Control | Keys.R) && playerUrl is not null)
+            BeginInvoke(new Action(async () => await OpenPlayerAsync()));
+        else
+            return false;
+        return true;
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        if (playerUrl is null || configureOnStart)
+        {
+            await SelectServerAsync(openCurrentOnCancel: true);
+            return;
+        }
+
+        await OpenPlayerAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+            productIcon?.Dispose();
+    }
+
+    private async Task SelectServerAsync(bool openCurrentOnCancel = false)
+    {
+        var selected = Program.PromptForServer(this, playerUrl);
+        if (selected is null && !openCurrentOnCancel)
+            return;
+
+        if (selected is not null)
+        {
+            try
+            {
+                Program.SaveServer(settingsPath, selected);
+                playerUrl = selected;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, error.Message, "VOLT", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+        }
+
+        if (playerUrl is not null)
+            await OpenPlayerAsync();
+    }
+
+    private async Task OpenPlayerAsync()
+    {
+        if (playerUrl is null || openingPlayer)
+            return;
+
+        openingPlayer = true;
+        chooseServer.Enabled = false;
+        openPlayer.Enabled = false;
+        ShowStatus("Opening VOLT…");
+        try
+        {
+            var view = browser.CoreWebView2;
+            if (view is null)
+            {
+                var environment = await CoreWebView2Environment.CreateAsync(
+                    userDataFolder: Path.Combine(dataDirectory, "WebView2"));
+                if (IsDisposed)
+                    return;
+
+                await browser.EnsureCoreWebView2Async(environment);
+                if (IsDisposed)
+                    return;
+
+                view = browser.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not initialize.");
+                ConfigureBrowser(view);
+            }
+
+            view.Navigate(playerUrl.AbsoluteUri);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            ShowStatus("Install the Microsoft Edge WebView2 Runtime, then choose Retry.");
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            ShowStatus($"VOLT could not open the embedded player.\nChoose Retry to reconnect.\n\n{error.Message}");
+        }
+        finally
+        {
+            openingPlayer = false;
+            if (!IsDisposed)
+            {
+                chooseServer.Enabled = true;
+                openPlayer.Enabled = true;
+            }
+        }
+    }
+
+    private void ConfigureBrowser(CoreWebView2 view)
+    {
+        view.Settings.AreHostObjectsAllowed = false;
+        view.Settings.IsWebMessageEnabled = false;
+        view.Settings.AreDevToolsEnabled = false;
+        view.NavigationStarting += (_, navigation) =>
+        {
+            if (Uri.TryCreate(navigation.Uri, UriKind.Absolute, out var target)
+                && target.Scheme is "http" or "https")
+            {
+                activeNavigation = navigation.NavigationId;
+                return;
+            }
+
+            navigation.Cancel = true;
+        };
+        view.NavigationCompleted += (_, navigation) =>
+        {
+            if (navigation.NavigationId != activeNavigation)
+                return;
+
+            if (navigation.IsSuccess && navigation.HttpStatusCode < 400)
+            {
+                statusPanel.Hide();
+                browser.Show();
+            }
+            else if (navigation.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+            {
+                var reason = navigation.HttpStatusCode >= 400
+                    ? $"HTTP {navigation.HttpStatusCode}"
+                    : navigation.WebErrorStatus.ToString();
+                ShowStatus($"VOLT could not load the page ({reason}).\nChoose Retry or change servers.");
+            }
+        };
+        view.NewWindowRequested += (_, request) =>
+        {
+            request.Handled = true;
+            if (request.IsUserInitiated && Uri.TryCreate(request.Uri, UriKind.Absolute, out var target)
+                && target.Scheme is "http" or "https")
+            {
+                view.Navigate(target.AbsoluteUri);
+            }
+        };
+        view.ContainsFullScreenElementChanged += (_, _) => SetFullscreen(view.ContainsFullScreenElement);
+    }
+
+    private void ShowStatus(string message)
+    {
+        if (IsDisposed)
+            return;
+
+        statusMessage.Text = message;
+        browser.Hide();
+        statusPanel.Show();
+        openPlayer.Enabled = playerUrl is not null && !openingPlayer;
+    }
+
+    private enum FrameAttribute
+    {
+        UseImmersiveDarkMode = 20,
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, FrameAttribute attribute, in int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyWindowColors();
+    }
+
+    protected override void OnSystemColorsChanged(EventArgs e)
+    {
+        base.OnSystemColorsChanged(e);
+        if (IsHandleCreated)
+            ApplyWindowColors();
+    }
+
+    private void ApplyWindowColors()
+    {
+        var highContrast = SystemInformation.HighContrast;
+        var surface = highContrast ? SystemColors.Window : Color.FromArgb(11, 12, 18);
+        BackColor = surface;
+        statusMessage.ForeColor = highContrast ? SystemColors.WindowText : Color.WhiteSmoke;
+        browser.DefaultBackgroundColor = surface;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+        {
+            int dark = highContrast ? 0 : 1;
+            DwmSetWindowAttribute(Handle, FrameAttribute.UseImmersiveDarkMode, dark, sizeof(int));
+        }
+    }
+
+    private void SetFullscreen(bool fullscreen)
+    {
+        if (fullscreen && beforeFullscreen is null)
+        {
+            beforeFullscreen = WindowState;
+            titleBar.Hide();
+            if (WindowState == FormWindowState.Maximized)
+                WindowState = FormWindowState.Normal;
+            WindowState = FormWindowState.Maximized;
+        }
+        else if (!fullscreen && beforeFullscreen is { } previousState)
+        {
+            beforeFullscreen = null;
+            WindowState = FormWindowState.Normal;
+            titleBar.Show();
+            WindowState = previousState;
+        }
+    }
+}

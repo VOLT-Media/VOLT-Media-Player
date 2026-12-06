@@ -1,0 +1,214 @@
+use std::{future::Future, sync::Arc};
+
+use anyhow::{Context, Result};
+use axum::body::{Body, to_bytes};
+use axum::extract::connect_info::MockConnectInfo;
+use axum::http::header::AUTHORIZATION;
+use axum::http::{Method, Request, StatusCode};
+use serde_json::Value;
+use tempfile::tempdir;
+use tower::ServiceExt;
+use volt_model::identity::access::AssignableRole;
+use volt_server_api::build_router;
+use volt_server_core::app::App;
+use volt_server_core::config::AppConfig;
+use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
+use volt_server_core::persistence::datastore::DatastoreEngine;
+
+fn test_config(root: &std::path::Path) -> AppConfig {
+    let mut config = AppConfig::default();
+    config.database_path = root.join("volt.sqlite3");
+    config.search_data_dir = root.join("search-data");
+    config
+}
+
+fn router(app: Arc<App>) -> axum::Router {
+    build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        8096,
+    ))))
+}
+
+fn access_token(app: &App, username: &str, client_device_id: &str) -> Result<String> {
+    let auth = app.sign_in(SignInCommand {
+        username: username.to_string(),
+        password: "secret-password".to_string(),
+        device: DeviceRegistration {
+            client_device_id: client_device_id.to_string(),
+            name: "Dashboard Compat Client".to_string(),
+            platform: "web".to_string(),
+        },
+        request_is_remote: false,
+    })?;
+    Ok(auth.access_token)
+}
+
+fn owner_access_token(app: &App) -> Result<String> {
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    access_token(app, "owner", "dashboard-compat-owner")
+}
+
+fn viewer_access_token(app: &App) -> Result<String> {
+    app.create_user(CreateUserCommand {
+        username: "viewer".to_string(),
+        display_name: "Viewer".to_string(),
+        password: "secret-password".to_string(),
+        role: AssignableRole::User,
+    })?;
+    access_token(app, "viewer", "dashboard-compat-viewer")
+}
+
+async fn get_json(
+    router: axum::Router,
+    uri: &str,
+    token: Option<&str>,
+) -> Result<(StatusCode, Value)> {
+    let mut builder = Request::builder().method(Method::GET).uri(uri);
+    if let Some(token) = token {
+        builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
+    }
+
+    let response = router.oneshot(builder.body(Body::empty())?).await?;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await?;
+    let value = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&body)?
+    };
+    Ok((status, value))
+}
+
+async fn get_status(router: axum::Router, uri: &str, token: Option<&str>) -> Result<StatusCode> {
+    let mut builder = Request::builder().method(Method::GET).uri(uri);
+    if let Some(token) = token {
+        builder = builder.header(AUTHORIZATION, format!("Bearer {token}"));
+    }
+
+    Ok(router.oneshot(builder.body(Body::empty())?).await?.status())
+}
+
+#[tokio::test]
+async fn dashboard_configuration_pages_should_require_elevation() -> Result<()> {
+    run_datastore_case(|config, expected_engine| async move {
+        dashboard_configuration_pages_require_elevation_case(config, expected_engine).await
+    })
+    .await
+}
+
+async fn dashboard_configuration_pages_require_elevation_case(
+    config: AppConfig,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    assert_eq!(app.datastore().engine(), expected_engine);
+    let owner_token = owner_access_token(&app)?;
+    let viewer_token = viewer_access_token(&app)?;
+    let router = router(app);
+
+    let unauthenticated = get_status(router.clone(), "/web/ConfigurationPages", None).await?;
+    assert_eq!(unauthenticated, StatusCode::UNAUTHORIZED);
+
+    let forbidden = get_status(
+        router.clone(),
+        "/web/ConfigurationPages",
+        Some(&viewer_token),
+    )
+    .await?;
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+
+    let (status, body) = get_json(
+        router,
+        "/web/ConfigurationPages?EnableInMainMenu=true",
+        Some(&owner_token),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().map(Vec::len), Some(0));
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn dashboard_configuration_page_should_report_missing_page() -> Result<()> {
+    run_datastore_case(|config, expected_engine| async move {
+        dashboard_configuration_page_missing_case(config, expected_engine).await
+    })
+    .await
+}
+
+async fn dashboard_configuration_page_missing_case(
+    config: AppConfig,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    assert_eq!(app.datastore().engine(), expected_engine);
+    let router = router(app);
+
+    let status = get_status(router, "/web/ConfigurationPage?Name=plugins.html", None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    Ok(())
+}
+
+async fn run_datastore_case<F, Fut>(case: F) -> Result<()>
+where
+    F: Fn(AppConfig, DatastoreEngine) -> Fut + Copy,
+    Fut: Future<Output = Result<()>>,
+{
+    let temp = tempdir()?;
+    case(test_config(temp.path()), DatastoreEngine::Sqlite).await?;
+    run_postgres_case(case).await
+}
+
+async fn run_postgres_case<F, Fut>(case: F) -> Result<()>
+where
+    F: FnOnce(AppConfig, DatastoreEngine) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let Some(raw_url) = std::env::var("VOLT_TEST_POSTGRES_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    else {
+        eprintln!("skipping PostgreSQL dashboard compat smoke; VOLT_TEST_POSTGRES_URL is not set");
+        return Ok(());
+    };
+
+    let admin_pool = sqlx::PgPool::connect(&raw_url)
+        .await
+        .context("connect to postgres admin URL")?;
+    let schema = format!(
+        "volt_api_dashboard_compat_{}",
+        uuid::Uuid::now_v7().simple()
+    );
+
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&admin_pool)
+        .await
+        .context("create postgres test schema")?;
+
+    let result: Result<()> = async {
+        let temp = tempdir()?;
+        let mut config = test_config(temp.path());
+        config.datastore_url = Some(postgres_url_with_search_path(&raw_url, &schema)?);
+        case(config, DatastoreEngine::Postgres).await
+    }
+    .await;
+
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP SCHEMA IF EXISTS {schema} CASCADE"
+    )))
+    .execute(&admin_pool)
+    .await
+    .context("drop postgres test schema")?;
+
+    result
+}
+
+fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> {
+    let mut url = url::Url::parse(raw_url).context("parse postgres URL")?;
+    url.query_pairs_mut()
+        .append_pair("options", &format!("-csearch_path={schema}"));
+    Ok(url.to_string())
+}

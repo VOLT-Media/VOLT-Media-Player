@@ -1,0 +1,266 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { createPortal } from "react-dom";
+import { resolveBrowserEndpoint, type AuthSnapshot } from "@volt/web-foundation";
+import { BrowserTransportAdapter } from "./runtime/adapters";
+import { MusicArtwork } from "./music-artwork";
+import { MusicTransport } from "./music-transport";
+import "./music-studio.css";
+import { BrowseSkeleton } from "./loading";
+
+export type Track = { id: string; title: string; artist: string; durationMs: number | null; streamUrl: string; format: string; bitrateKbps: number | null; lyrics: string | null };
+export type Album = { id: string; title: string; artist: string; artworkUrl: string | null; tracks: Track[] };
+const query = "query MusicAlbums { musicAlbums { id title artist artworkUrl tracks { id title artist durationMs streamUrl format bitrateKbps lyrics } } }";
+
+function time(milliseconds: number | null) {
+  if (milliseconds == null) return "—";
+  const seconds = Math.floor(milliseconds / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+type SavedMusic = { likes: string[]; playlists: Record<string,string[]> };
+const emptySaved: SavedMusic = { likes: [], playlists: {} };
+
+export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visible?: boolean }) {
+  const location = useLocation();
+  const [homeSlot,setHomeSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (location.pathname.replace(/\/$/,"") !== "/player" || !window.matchMedia) { setHomeSlot(null); return; }
+    const media = window.matchMedia("(max-width: 700px)");
+    const update = () => setHomeSlot(media.matches ? document.getElementById("home-music-slot") : null);
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body,{subtree:true,childList:true});
+    media.addEventListener?.("change",update);
+    return () => { observer.disconnect(); media.removeEventListener?.("change",update); };
+  },[location.pathname]);
+  const [albums, setAlbums] = useState<Album[] | null>(null);
+  const [selected, setSelected] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState("");
+  const [queue, setQueue] = useState<Track[]>([]);
+  const [index, setIndex] = useState(0);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
+  const [expanded, setExpanded] = useState(false);
+  const [section, setSection] = useState<"Home" | "Artists" | "Albums" | "Songs" | "Liked songs" | "Playlist" | "Album">("Album");
+  const [artist, setArtist] = useState<string | null>(null);
+  const [activePlaylist, setActivePlaylist] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const playlistInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (creating) playlistInput.current?.focus(); }, [creating]);
+  useEffect(() => { if (!visible) { setExpanded(false); setQueueOpen(false); } }, [visible]);
+  const opened = visible || Boolean(homeSlot);
+  const [playlistName, setPlaylistName] = useState("");
+  const storageKey = "volt.music.v1/" + auth.viewer?.profile.id;
+  const [saved, setSaved] = useState<SavedMusic>(() => {
+    try {
+      const value = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      return Array.isArray(value?.likes) && value?.playlists && typeof value.playlists === "object" ? value : emptySaved;
+    } catch { return emptySaved; }
+  });
+  const audio = useRef<HTMLAudioElement>(null);
+  const album = albums?.find(item => item.id === selected) ?? albums?.[0];
+  const track = queue[index];
+  const tracksById = useMemo(() => new Map(albums?.flatMap(item => item.tracks.map(t => [t.id,t] as const))), [albums]);
+  const albumByTrack = useMemo(() => new Map(albums?.flatMap(item => item.tracks.map(t => [t.id,item] as const))), [albums]);
+  const isPhone = () => window.matchMedia?.("(max-width: 700px)")?.matches ?? false;
+  function like(id: string) {
+    save({...saved, likes: saved.likes.includes(id) ? saved.likes.filter(value => value !== id) : [...saved.likes, id]});
+  }
+  function chooseAlbum(item: Album) {
+    setSelected(item.id); setSection("Album"); setExpanded(false); setLibraryOpen(false);
+  }
+  function save(next: SavedMusic) {
+    setSaved(next);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
+    catch { setError("The selection is available for this session. Device storage could not be updated."); }
+  }
+  function playSaved(ids: string[]) {
+    const tracks = ids.flatMap(id => tracksById.get(id) ?? []);
+    if (tracks.length) playAlbum(tracks, 0);
+  }
+  function advance() {
+    if (index + 1 < queue.length) setIndex(index + 1);
+    else if (repeat === "all") { setIndex(0); if (queue.length === 1) { audio.current!.currentTime = 0; void audio.current!.play().catch(() => {}); } }
+  }
+  function shuffleUpcoming() {
+    const pending = queue.slice(index + 1);
+    for (let i = pending.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pending[i], pending[j]] = [pending[j], pending[i]];
+    }
+    setQueue([...queue.slice(0, index + 1), ...pending]);
+
+  }
+  useEffect(() => {
+    let current = true;
+    if (!opened) return;
+    setError("");
+    const transport = new BrowserTransportAdapter(resolveBrowserEndpoint());
+    void transport.execute({ query, access_token: auth.access_token, variables: {} })
+      .then(raw => {
+        const result = raw as {data?: {musicAlbums: Album[]}; errors?: unknown[]};
+        if (!Array.isArray(result.data?.musicAlbums) || result.errors?.length) throw new Error("Music unavailable");
+        if (current) {
+          const loaded = result.data.musicAlbums;
+          setAlbums(loaded);
+          const updated = new Map(loaded.flatMap(item => item.tracks.map(t => [t.id,t] as const)));
+          setQueue(existing => existing.map((item,position) => {
+            if (position === index && audio.current && !audio.current.error) return item;
+            return updated.get(item.id) ?? item;
+          }));
+        }
+      })
+      .catch(() => { if (current) setError("Your music library could not load."); });
+    return () => { current = false; };
+  }, [auth.access_token, retry, opened, visible]);
+  function playAlbum(tracks: Track[], start: number) {
+    if (!tracks[start]) return;
+    if (visible && isPhone()) setExpanded(true);
+    if (track?.id === tracks[start]?.id && audio.current) {
+      audio.current.currentTime = 0;
+      void audio.current.play().catch(() => setError("Press play in the audio controls to continue."));
+    }
+    setQueue(tracks); setIndex(start); setError("");
+  }
+  const homeMusic = homeSlot && albums?.length ? createPortal(<section className="home-albums" aria-label="Your music"><h2>Your music</h2>
+    {albums.slice(0,3).map(item => <div key={item.id}><MusicArtwork album={item}/><Link to="/player/music" onClick={() => chooseAlbum(item)}><strong>{item.title}</strong><small>{item.artist}</small></Link>
+      {item.tracks.length > 0 && <button aria-label={`Play album ${item.title}`} onClick={() => { setSelected(item.id); playAlbum(item.tracks,0); }}>▶</button>}</div>)}</section>,homeSlot) : null;
+  const playingAlbum = track ? albumByTrack.get(track.id) : undefined;
+  const allAlbums = albums ?? [];
+  const list = section === "Liked songs" ? saved.likes : saved.playlists[activePlaylist] ?? [];
+  const rows = section === "Songs" ? [...tracksById.values()]
+    : section === "Liked songs" || section === "Playlist" ? list.flatMap(id => tracksById.get(id) ?? [])
+    : album?.tracks ?? [];
+  const collectionTitle = section === "Playlist" ? activePlaylist : section;
+  const gallery = section === "Home" || section === "Albums" || section === "Artists";
+  const artists = [...new Set(allAlbums.map(item => item.artist))].sort((a,b) => a.localeCompare(b));
+  const [playing, setPlaying] = useState(false);
+  const queuePanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!queueOpen) return;
+    queuePanel.current?.focus();
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setQueueOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [queueOpen]);
+
+  function startShuffled() {
+    const shuffled = [...rows];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    playAlbum(shuffled, 0);
+  }
+  function albumTiles(items: Album[]) {
+    return <div className="studio-albums">{items.map(item =>
+      <button key={item.id} onClick={() => chooseAlbum(item)}>
+        <MusicArtwork album={item}/><strong>{item.title}</strong><small>{item.artist}</small>
+      </button>
+    )}</div>;
+  }
+  const navSections = ["Home", "Artists", "Albums", "Songs", "Liked songs"] as const;
+  const playlists = Object.entries(saved.playlists);
+  if (!visible && !track) return homeMusic;
+  return <section aria-label="Music player" className={visible ? "music-studio" : "studio-floating"}>
+    {visible && <>
+      <nav className={`studio-nav${libraryOpen ? " open" : ""}`} aria-label="Music library">
+        <button className="studio-library-toggle" aria-expanded={libraryOpen} aria-controls="music-library-choices"
+          onClick={() => setLibraryOpen(value => !value)}>Music library <span aria-hidden="true">⌄</span></button>
+        <div id="music-library-choices">
+        <div className="studio-library-links">{navSections.map(name =>
+          <button key={name} aria-current={section === name || (section === "Album" && name === "Albums") ? "page" : undefined}
+            onClick={() => { setSection(name); setArtist(null); setLibraryOpen(false); }}>{name}</button>
+        )}</div>
+        <div className="studio-playlists"><h2>Playlists</h2>
+          {playlists.map(([name, ids]) => <div className="studio-playlist-link" key={name}>
+            <button aria-current={section === "Playlist" && activePlaylist === name ? "page" : undefined}
+              onClick={() => { setActivePlaylist(name); setSection("Playlist"); setLibraryOpen(false); }}><i aria-hidden="true"/>{name}</button>
+            <button className="studio-mini-play" aria-label={`Play ${name}`} disabled={!ids.some(id => tracksById.has(id))} onClick={() => playSaved(ids)}>▶</button>
+          </div>)}
+          <button className="studio-new-playlist" onClick={() => setCreating(value => !value)}>＋ New playlist</button>
+        </div>
+        {creating && <form className="studio-save open" onSubmit={event => {
+          event.preventDefault();
+          const name = playlistName.trim();
+          if (!name || Object.hasOwn(saved.playlists,name)) return;
+          save({...saved, playlists: {...saved.playlists,[name]:queue.map(item => item.id)}});
+          setPlaylistName(""); setCreating(false);
+        }}>
+          <label>{queue.length ? "Save queue as playlist" : "Playlist name"}<input ref={playlistInput} maxLength={80} value={playlistName} onChange={e => setPlaylistName(e.target.value)}/></label>
+          <button disabled={!playlistName.trim() || Object.hasOwn(saved.playlists,playlistName.trim())}>Save playlist</button>
+        </form>}</div>
+      </nav>
+
+      <section className="music-catalog" aria-label="Music collection">
+        {!albums && !error && <BrowseSkeleton label="Loading music"/>}
+        {error && <div role="alert" className="studio-alert">{error} <button onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
+        {albums && !allAlbums.length && <div className="studio-empty"><MusicArtwork/><div>
+          <small>Music library</small><h1>Your music library is empty</h1><p>Albums appear here after your server scans a music folder.</p>
+          <button className="studio-pill primary" onClick={() => setRetry(value => value + 1)}>Refresh music</button>
+          {auth.viewer?.profile.role === "admin" && <a href="/admin/library">Manage libraries</a>}
+        </div></div>}
+        {album && (gallery ? <>
+          <header className="studio-browse-heading"><small>Music library</small><h1>{section === "Artists" && artist ? artist : section === "Home" ? "Your music" : section}</h1></header>
+          {section === "Artists" && !artist ? <div className="studio-artists">{artists.map(name => <button key={name} onClick={() => setArtist(name)}>
+            <MusicArtwork album={allAlbums.find(item => item.artist === name)}/><strong>{name}</strong></button>)}</div>
+            : albumTiles(section === "Artists" ? allAlbums.filter(item => item.artist === artist) : allAlbums)}
+        </> : <>
+          {section === "Album" ? <header className="studio-album-head"><MusicArtwork album={album}/><div>
+            <small>Album</small><h1>{album.title}</h1><p><b>{album.artist}</b><span>{album.tracks.length} tracks</span>
+              {album.tracks.some(t => t.durationMs) && <span>{Math.round(album.tracks.reduce((sum,t) => sum + (t.durationMs ?? 0),0)/60000)} min</span>}
+              {album.tracks[0]?.format && <code>{album.tracks[0].format}</code>}</p>
+            <div className="studio-actions">
+              <button className="studio-pill primary" aria-label="▶ Play album" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>▶　Play</button>
+              <button className="studio-pill" disabled={rows.length < 2} onClick={startShuffled}>Shuffle</button>
+              <button className="studio-circle" aria-label="Add album to queue" disabled={!rows.length} onClick={() => setQueue(q => [...q,...rows])}>＋</button>
+            </div></div></header> : <header className="studio-browse-heading"><small>Music library</small><h1>{collectionTitle}</h1>
+              <div className="studio-actions"><button className="studio-pill primary" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>▶　Play</button>
+              {section === "Playlist" && <button className="studio-pill" onClick={() => {
+                const next = {...saved.playlists}; delete next[activePlaylist]; save({...saved, playlists:next}); setSection("Albums");
+              }}>Remove playlist</button>}</div></header>}
+          <div className="studio-track-heading" aria-hidden="true"><span>#</span><span>Title</span><span>Time</span></div>
+          <ol className="studio-tracks" aria-label={section === "Album" ? "Album tracks" : collectionTitle}>{rows.map((item,position) =>
+            <li key={item.id+":"+position} className={track?.id === item.id ? "current" : undefined}>
+              <button className="studio-track" aria-current={track?.id === item.id || undefined} onClick={() => playAlbum(rows,position)}>
+                <span className="studio-track-number">{track?.id === item.id && playing ? "▥" : position+1}</span>
+                <span><strong>{item.title}</strong><small>{item.artist}</small></span>
+              </button>
+              <button className="studio-like" aria-label={`Like ${item.title}`} aria-pressed={saved.likes.includes(item.id)} onClick={() => like(item.id)}>{saved.likes.includes(item.id) ? "♥" : "♡"}</button>
+              <button className="studio-enqueue" aria-label={`Add ${item.title} to queue`} onClick={() => setQueue(q => [...q,item])}>＋</button>
+              <time>{time(item.durationMs)}</time>
+            </li>)}</ol>
+          {!rows.length && <p className="studio-muted">{section === "Liked songs" ? "Heart a song to add it here." : "No tracks in this collection."}</p>}
+          {section === "Album" && allAlbums.length > 1 && <section className="studio-more"><h2>More albums</h2>{albumTiles(allAlbums.filter(item => item.id !== album.id))}</section>}
+        </>)}
+      </section>
+
+      <aside className={`studio-queue${queueOpen ? " open" : ""}`} aria-label="Up next" ref={queuePanel} tabIndex={-1}>
+        <div className="studio-queue-head"><h2>Up next</h2>
+          {queue.length > index+1 && <button onClick={() => setQueue(q => q.slice(0,index+1))}>Clear</button>}
+          <button className="studio-close-queue" onClick={() => setQueueOpen(false)} aria-label="Close queue">×</button>
+        </div>
+        {queue.length <= index+1 && <p className="studio-muted">Your queue is empty.</p>}
+        <ol>{queue.slice(index+1).map((item,i) => <li key={index+1+i}><button onClick={() => setIndex(index+1+i)}>
+          <MusicArtwork album={albumByTrack.get(item.id)}/>
+          <span><strong>{item.title}</strong><small>{item.artist}</small></span><time>{time(item.durationMs)}</time>
+        </button></li>)}</ol>
+      </aside>
+    </>}
+    {homeMusic}
+    {track && <audio ref={audio} key={index + ":" + track.id} src={track.streamUrl} autoPlay loop={repeat === "one"}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={advance}
+      onError={() => setError("This track could not be played. Check the server connection and audio format.")}/>}
+    <MusicTransport track={track} album={playingAlbum ?? album} audio={audio} visible={visible} expanded={expanded} onExpand={setExpanded}
+      onPlay={() => playAlbum(rows,0)} onPrevious={() => setIndex(i => Math.max(0,i-1))}
+      onNext={() => setIndex(i => Math.min(queue.length-1,i+1))} canPrevious={index>0} canNext={index+1<queue.length}
+      onShuffle={shuffleUpcoming} canShuffle={queue.length-index>2} repeat={repeat}
+      onRepeat={() => setRepeat(repeat === "off" ? "all" : repeat === "all" ? "one" : "off")}
+      liked={!!track && saved.likes.includes(track.id)} onLike={() => track && like(track.id)}
+      onQueue={() => { setQueueOpen(value => !value); }} onStop={() => {setQueue([]);setIndex(0);setExpanded(false);setPlaying(false);}}
+      onError={setError}/>
+  </section>;
+}

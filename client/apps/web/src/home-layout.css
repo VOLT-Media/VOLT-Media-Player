@@ -1,0 +1,133 @@
+.tablet-home-heading, .compact-browse-links, .tv-info-label, #home-music-slot:empty { display: none; }
+.home-layout .hero-charge {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  width: min(420px, 100%);
+}
+.home-layout .hero-charge .progress-meter { grid-column: 1 / -1; width: 100%; }
+.home-layout .hero-charge .remaining { text-align: end; }
+.home-continue .shelf-heading { display: flex; align-items: baseline; justify-content: space-between; }
+.home-shelf-toggle { background: none; border: 0; color: var(--primary); cursor: pointer; padding: 8px; }
+
+@media (min-width: 701px) {
+  #root [data-device="standard"] .browse-shell.is-home {
+    --browse-gutter: clamp(24px, 2.78vw, 60px);
+    --shelf-card: calc((100% - 3 * clamp(10px, 1.12vw, 22px)) / 4);
+  }
+  #root [data-device="standard"] .is-home .home-feature[aria-label] {
+    min-height: clamp(420px, 41.2vw, 740px);
+    align-items: flex-end;
+  }
+  #root [data-device="standard"] .is-home .home-feature-copy {
+    padding: 32px var(--browse-gutter);
+    width: min(740px, 65%);
+  }
+  .home-layout .home-continue .browse-shelf-items { gap: clamp(10px, 1.12vw, 22px); }
+  #root .home-layout .continue-play { background: transparent; border-color: transparent; }
+  #root .home-layout .continue-artwork { border-radius: 12px; }
+  .home-layout .continue-play .browse-caption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .home-layout .continue-play .browse-caption > strong { min-width: 0; }
+  #root [data-device="standard"] .sidebar .nav-link.current {
+    border-radius: 999px; background: var(--paper); color: var(--ink);
+  }
+}
+
+@media (min-width: 701px) and (pointer: fine) {
+  #root [data-device="standard"] .browse-shell .sidebar { height: 76px; min-height: 76px; }
+  #root [data-device="standard"] .home-layout .home-feature + :is(.home-continue,.recent-grid) { margin-top: 30px; }
+}
+
+@media (max-width: 700px) {
+  #root [data-device="standard"] .browse-shell .sidebar {
+    position: sticky; inset: 0 0 auto; margin: 0; height: auto; min-height: 64px;
+    padding: max(8px,env(safe-area-inset-top)) 20px 8px; flex-wrap: nowrap;
+    background: var(--ink); border: 0;
+  }
+  #root [data-device="standard"] .browse-shell .sidebar .nav-list { display: none; }
+  .compact-browse-links { display: grid; }
+  #root [data-device="standard"] .browse-shell .browse-side-rail {
+    inset: auto 0 0; width: 100%; border-radius: 0; margin: 0; border-inline: 0;
+    background: var(--graphite);
+  }
+  #root [data-device="standard"] .browse-shell.is-home .page-wrap { padding: 8px 20px calc(90px + env(safe-area-inset-bottom)); }
+  #root [data-device="standard"] .browse-shell.is-home .home-layout { display: flex; flex-direction: column; gap: 24px; }
+  #root [data-device="standard"] .browse-shell.is-home .home-feature {
+    margin: 0; min-height: 0; aspect-ratio: 1.17; border-radius: 18px; align-items: flex-end; padding: 0;
+  }
+  #root [data-device="standard"] .browse-shell.is-home .home-feature-copy {
+    width: 100%; padding: 15px 16px; display: grid; grid-template-columns: 1fr auto; gap: 5px 8px;
+  }
+  .home-layout .home-feature-copy > :is(.eyebrow,h2,.hero-charge,p) { grid-column: 1 / -1; }
+  #root .home-layout .home-feature h2 { margin: 0; font-size: clamp(24px,7vw,38px); }
+  #root .home-layout .home-feature-copy .preview-facts,
+  #root .home-layout .hero-charge .elapsed { display: none; }
+  .home-layout .hero-charge { margin: 3px 0 0; }
+  #root .home-layout .hero-charge .remaining { text-align: start; align-self: center; grid-column: 1; padding-top: 5px; }
+  #root .home-layout .preview-actions { grid-column: 2; margin: 0; justify-content: flex-end; }
+  #root .home-layout .hero-charge + .preview-actions { margin-top: -26px; }
+  #root .home-layout .home-feature .preview-actions > :not(.primary-button) { display: none; }
+  #root .home-layout .home-feature:not(:has(.preview-actions .primary-button)) .hero-info { display: inline-grid; }
+  #root .home-layout .home-feature .primary-button { min-width: 96px; flex: none; }
+  .home-layout .recent-grid { order: 1; min-width: 0; }
+  .home-layout #home-music-slot { order: 2; }
+  .home-layout .home-continue { order: 3; }
+  .home-layout .discovery-shelves { order: 4; }
+  #root .home-layout .recent-grid .browse-shelf-items { gap: 12px; scroll-snap-type: x proximity; }
+  #root .home-layout .recent-grid .browse-shelf-items > .browse-title { flex: 0 0 min(62%, 230px); scroll-snap-align: start; }
+}
+
+[data-device="television"] .home-layout { position: relative; }
+.tv-home-clock { position: absolute; z-index: 1; top: 1vh; right: 0; font: 500 1.2rem var(--font-mono); }
+.tv-home-hints { display: flex; align-items: center; gap: 1.5em; font: 500 1rem var(--font-mono); color: var(--fog); }
+.tv-home-hints kbd { color: var(--paper); border: 1px solid var(--steel); border-radius: 4px; padding: 2px 5px; }
+[data-device="television"] .home-layout .hero-charge .elapsed { display: none; }
+#root [data-device="television"] .is-home .home-layout .home-feature {
+  min-height: 59svh;
+  align-items: center;
+}
+#root [data-device="television"] .home-feature .preview-actions > button.secondary-button,
+#root [data-device="television"] .home-feature-copy > p { display: none; }
+#root [data-device="television"] .home-feature .hero-info {
+  display: inline-flex; justify-content: center; align-items: center; min-height: 54px;
+  width: auto; padding-inline: 18px; border: 0; font-size: 0;
+}
+#root [data-device="television"] .home-feature .hero-info > [aria-hidden] { display: none; }
+#root [data-device="television"] .tv-info-label { display: inline; font: 600 20px var(--font-body); }
+#root [data-device="television"] .home-layout .home-continue { --shelf-card: clamp(210px, 21vw, 560px); }
+#root [data-device="television"] .home-layout .home-continue .continue-play { position: relative; }
+#root [data-device="television"] .home-layout .continue-play .browse-caption {
+  position: absolute; inset: auto 0 0; padding: 44px 18px 20px;
+  background: linear-gradient(transparent,#08090de8); pointer-events: none;
+}
+#root [data-device="television"] .home-layout .continue-artwork .progress-meter { z-index: 1; }
+#root .home-layout .continue-artwork .continue-play-icon { opacity: 0; }
+#root .home-layout .continue-play:is(:hover,:focus-visible) .continue-play-icon { opacity: 1; }
+
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 701px) and (max-width: 1260px) {
+  #root [data-device="standard"] .browse-shell .sidebar {
+    position: fixed; inset: 0 auto 0 0; width: 84px; height: 100dvh; padding: 16px 8px;
+    flex-direction: column; align-items: center; gap: 12px; border-right: 1px solid var(--steel);
+  }
+  #root [data-device="standard"] .browse-shell .browse-side-rail { display: none; }
+  #root [data-device="standard"] .sidebar .browse-brand > span,
+  #root [data-device="standard"] .sidebar .sidebar-profile-name,
+  #root [data-device="standard"] .sidebar .browse-profile > summary::after { display: none; }
+  #root [data-device="standard"] .sidebar .nav-list { flex: 1; display: flex; flex-direction: column; overflow-y: auto; }
+  #root [data-device="standard"] .sidebar .nav-link { flex: none; justify-content: center; font-size: 0; min-height: 46px; width: 54px; }
+  #root [data-device="standard"] .sidebar .sidebar-symbol { display: inline-flex; }
+  #root [data-device="standard"] .sidebar .nav-link svg { display: block; width: 23px; height: 23px; }
+  #root [data-device="standard"] .sidebar .browse-profile > summary { width: 44px; }
+  #root [data-device="standard"] .sidebar .browse-profile > div { inset: auto auto 0 calc(100% + 8px); }
+  #root [data-device="standard"] .browse-shell .main-column { margin-left: 84px; }
+  #root [data-device="standard"] .is-home .page-wrap { padding-top: 40px; }
+  .tablet-home-heading { display: block; }
+  .tablet-home-heading h2 { margin: 0; }
+  #root [data-device="standard"] .browse-shell.is-home .home-feature {
+    margin: 0; min-height: 180px; border-radius: 18px; align-items: center;
+  }
+  #root [data-device="standard"] .is-home .home-feature-copy { padding: 16px 28px; }
+  #root [data-device="standard"] .is-home .home-feature-copy h2 { font-size: 36px; margin-block: 6px; }
+  .home-layout .home-feature-copy > :is(p,.preview-facts) { display: none; }
+  .home-layout .hero-charge .tech-value { display: none; }
+}

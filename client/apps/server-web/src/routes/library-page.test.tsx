@@ -1,0 +1,440 @@
+import type { ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+afterEach(cleanup);
+
+import type { AuthSnapshot } from "@volt/web-foundation";
+
+const useQueryMock = vi.fn();
+const mutation = vi.fn();
+
+vi.mock("urql", () => ({
+  useQuery: useQueryMock,
+}));
+
+vi.mock("../session", () => ({
+  useSessionClient: () => ({
+    mutation,
+  }),
+  useHandleGraphqlError: () => {},
+}));
+
+vi.mock("../invalidation", () => ({
+  useInvalidation: () => ({ invalidate: vi.fn() }),
+  useJobEvents: () => {},
+  useReexecuteOnInvalidation: () => {},
+}));
+
+vi.mock("@volt/web-ui", () => ({
+  EmptyCatalogState: ({ title, body }: { title: string; body: string }) => (
+    <div>
+      <h3>{title}</h3>
+      <p>{body}</p>
+    </div>
+  ),
+  FullPageMessage: ({ title, body }: { title: string; body: string }) => (
+    <div>
+      <h1>{title}</h1>
+      <p>{body}</p>
+    </div>
+  ),
+  PageSection: ({
+    title,
+    description,
+    children,
+  }: {
+    title: string;
+    description: string;
+    children: ReactNode;
+  }) => (
+    <section>
+      <h1>{title}</h1>
+      <p>{description}</p>
+      {children}
+    </section>
+  ),
+  Panel: ({ title, children }: { title: string; children: ReactNode }) => (
+    <section>
+      <h2>{title}</h2>
+      {children}
+    </section>
+  ),
+}));
+
+function queryResult(data: unknown) {
+  return [{ data, error: undefined, fetching: false }, vi.fn()] as const;
+}
+
+function setQueryMap(map: {
+  rootSummaries: ReturnType<typeof queryResult>;
+  candidates: ReturnType<typeof queryResult>;
+  jobs: ReturnType<typeof queryResult>;
+  jobRuns: ReturnType<typeof queryResult>;
+}) {
+  useQueryMock.mockImplementation((options: { query: string }) => {
+    if (options.query.includes("libraryRootPipelineSummaries")) {
+      return map.rootSummaries;
+    }
+    if (options.query.includes("libraryIngestCandidates")) {
+      return map.candidates;
+    }
+    if (options.query.includes("jobRuns")) {
+      return map.jobRuns;
+    }
+    return map.jobs;
+  });
+}
+
+const libraryAdminAuth: AuthSnapshot = {
+  is_authenticated: true,
+  viewer: {
+    profile: {
+      id: "user-1",
+      username: "library-admin",
+      display_name: "Library Admin",
+      role: "operator",
+      disabled: false,
+    },
+    policy: {
+      remote_access_allowed: true,
+      playback_allowed: true,
+      download_allowed: true,
+      transcoding_allowed: true,
+      max_active_sessions: null,
+    },
+  },
+  access: {
+    global: ["library_admin"],
+    libraries: [],
+    devices: [],
+    sessions: [],
+  },
+  session: {
+    id: "session-1",
+    user_id: "user-1",
+    device_id: "browser",
+    authentication_method: "local_password",
+    last_seen_at: Date.now(),
+    revoked: false,
+  },
+  access_token: "token",
+  access_token_expires_at_ms: Date.now() + 10_000,
+};
+
+const operationsAuth: AuthSnapshot = {
+  ...libraryAdminAuth,
+  access: {
+    ...libraryAdminAuth.access,
+    global: ["library_admin", "operations_read", "operations_manage"],
+  },
+};
+
+describe("LibraryPage", () => {
+  beforeEach(() => {
+    useQueryMock.mockReset();
+  });
+
+  it("distinguishes a pending request and server error from an empty library", async () => {
+    useQueryMock.mockReturnValue([{ data: undefined, fetching: true }, vi.fn()]);
+    const { LibraryPage } = await import("./library-page");
+    const view = render(<LibraryPage auth={libraryAdminAuth} />);
+    expect(screen.getByText("Loading library status…")).toBeVisible();
+    expect(screen.queryByText("No library roots")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Ingest state")).toBeInTheDocument();
+    expect(screen.queryByText(/1-0 of 0/)).not.toBeInTheDocument();
+    useQueryMock.mockReturnValue([{ data: undefined, fetching: false, error: { message: "Server unavailable" } }, vi.fn()]);
+    view.rerender(<LibraryPage auth={libraryAdminAuth} />);
+    expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Server unavailable");
+    expect(screen.queryByText("No library roots")).not.toBeInTheDocument();
+  });
+
+  it("renders the ingest studio in read-only mode for library admins without operations access", async () => {
+    setQueryMap({
+      rootSummaries: queryResult({
+        libraryRootPipelineSummaries: [
+          {
+            root: {
+              id: "root-1",
+              name: "Movies",
+              path: "/srv/media/movies",
+              enabled: true,
+              scanJobId: "library.scan_root.root-1",
+            },
+            ingestCounts: {
+              total: 1,
+              discovered: 1,
+              resolved: 0,
+              unavailable: 0,
+            },
+            metadataCounts: {
+              pending: 1,
+              complete: 0,
+              failed: 0,
+            },
+            probeCounts: {
+              pending: 1,
+              ready: 0,
+              failed: 0,
+            },
+            seekArtifactCounts: {
+              ready: 0,
+              pending: 0,
+              failed: 0,
+            },
+          },
+        ],
+      }),
+      candidates: queryResult({
+        libraryIngestCandidates: {
+          totalCount: 1,
+          nodes: [
+            {
+              id: "candidate-1",
+              libraryRootId: "root-1",
+              ingestStatus: "DISCOVERED",
+              metadataStatus: "PENDING",
+              discoveredAtMs: 1,
+              updatedAtMs: 2,
+              unavailableAtMs: null,
+              mediaSource: {
+                id: "source-1",
+                ownerKind: null,
+                ownerId: null,
+                path: "/srv/media/movies/Arrival (2016).mp4",
+                relativePath: "Arrival (2016).mp4",
+                displayName: "Arrival (2016)",
+                fileSizeBytes: 1024,
+                modifiedAtMs: 3,
+                sourceSignatureScheme: "test",
+                sourceSignatureValue: "abc123",
+                availability: "AVAILABLE",
+                probeStatus: "PENDING",
+                probeError: null,
+                technicalDetails: null,
+              },
+            },
+          ],
+        },
+      }),
+      jobs: queryResult(undefined),
+      jobRuns: queryResult(undefined),
+    });
+
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={libraryAdminAuth} />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Movies").length).toBeGreaterThan(0);
+    });
+
+    expect(screen.getAllByText("Arrival (2016)").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Job controls require operations visibility on this account."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ffprobe has not completed for this source yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:/^TV shows$/}));
+    expect(screen.getByText("No folder is configured for this section.")).toBeVisible();
+    expect(screen.queryByText("Arrival (2016)")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:/^Movies$/}));
+    expect(screen.getAllByText("Arrival (2016)").length).toBeGreaterThan(0);
+  });
+
+  it.each([false, true])("shows music tracks with a pre-inventory server: %s", async (legacy) => {
+    const root = { id: "music", name: "My music", path: "/music", collectionType: "music", enabled: true, scanJobId: "library.scan_root.music" };
+    useQueryMock.mockImplementation(({ query }: { query: string }) => {
+      if (query.includes("libraryRootPipelineSummaries")) return queryResult({
+        libraryRootPipelineSummaries: [{ root, ingestCounts: { total: 0, discovered: 0 }, metadataCounts: { failed: 0 }, probeCounts: { failed: 0 }, seekArtifactCounts: { pending: 0 } }],
+      });
+      if (legacy && query.includes("libraryMusicTracks")) {
+        const message = 'Unknown field "libraryMusicTracks" on type "QueryRoot".';
+        return [{ error: { message, graphQLErrors: [{ message }] }, fetching: false }, vi.fn()];
+      }
+      if (query.includes("AdminMusicAlbumCatalog")) return queryResult({
+        musicAlbums: [{ title: "Singles", tracks: [{ id: "track", title: "ALONE", artist: "Witt Lowry", format: "OPUS" }] }],
+      });
+      if (query.includes("libraryMusicTracks")) return queryResult({
+        libraryMusicTracks: [{ id: "track", title: "ALONE", artist: "Witt Lowry", album: "Singles", format: "OPUS" }],
+      });
+      return queryResult({ jobs: { nodes: [] }, libraryIngestCandidates: { nodes: [], totalCount: 0 } });
+    });
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={libraryAdminAuth} />);
+    expect(await screen.findByText("ALONE")).toBeVisible();
+    expect(screen.getByRole("heading", { name: legacy ? "Player music catalog" : "Music tracks" })).toBeVisible();
+    expect(screen.queryByLabelText("Ingest state")).not.toBeInTheDocument();
+  });
+
+  it("renders pipeline jobs and technical inspector details when operations access is available", async () => {
+    setQueryMap({
+      rootSummaries: queryResult({
+        libraryRootPipelineSummaries: [
+          {
+            root: {
+              id: "root-1",
+              name: "Movies",
+              path: "/srv/media/movies",
+              enabled: true,
+              scanJobId: "library.scan_root.root-1",
+            },
+            ingestCounts: {
+              total: 1,
+              discovered: 0,
+              resolved: 1,
+              unavailable: 0,
+            },
+            metadataCounts: {
+              pending: 0,
+              complete: 1,
+              failed: 0,
+            },
+            probeCounts: {
+              pending: 0,
+              ready: 1,
+              failed: 0,
+            },
+            seekArtifactCounts: {
+              ready: 0,
+              pending: 1,
+              failed: 0,
+            },
+          },
+        ],
+      }),
+      candidates: queryResult({
+        libraryIngestCandidates: {
+          totalCount: 1,
+          nodes: [
+            {
+              id: "candidate-1",
+              libraryRootId: "root-1",
+              ingestStatus: "RESOLVED",
+              metadataStatus: "COMPLETE",
+              discoveredAtMs: 1,
+              updatedAtMs: 2,
+              unavailableAtMs: null,
+              mediaSource: {
+                id: "source-1",
+                ownerKind: "MOVIE",
+                ownerId: "movie-1",
+                path: "/srv/media/movies/Arrival (2016).mp4",
+                relativePath: "Arrival (2016).mp4",
+                displayName: "Arrival (2016)",
+                fileSizeBytes: 1024,
+                modifiedAtMs: 3,
+                sourceSignatureScheme: "test",
+                sourceSignatureValue: "abc123",
+                availability: "AVAILABLE",
+                probeStatus: "READY",
+                probeError: null,
+                technicalDetails: {
+                  durationMs: 1000,
+                  container: "mp4",
+                  videoCodec: "h264",
+                  videoProfile: "High",
+                  videoLevel: "4.1",
+                  videoBitDepth: 8,
+                  videoRefFrames: 4,
+                  videoIsInterlaced: false,
+                  videoRotationDegrees: null,
+                  videoSampleAspectRatio: "1:1",
+                  videoDisplayAspectRatio: "16:9",
+                  videoIsAnamorphic: false,
+                  videoChromaSubsampling: "4:2:0",
+                  width: 1920,
+                  height: 1080,
+                  frameRate: 23.976,
+                  bitrateBps: 2_500_000,
+                  audioTracks: [
+                    {
+                      streamIndex: 1,
+                      codec: "aac",
+                      language: "eng",
+                      channels: 2,
+                      bitrateBps: 192_000,
+                      sampleRateHz: 48_000,
+                      bitDepth: 16,
+                      channelLayout: "stereo",
+                      isDefault: true,
+                      title: "Stereo",
+                    },
+                  ],
+                  subtitleTracks: [
+                    {
+                      streamIndex: 2,
+                      codec: "subrip",
+                      language: "eng",
+                      isDefault: false,
+                      isForced: false,
+                      isSdh: false,
+                      title: "English",
+                      deliveryKind: "EXTERNAL_TEXT",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      }),
+      jobs: queryResult({
+        jobs: {
+          nodes: [
+            {
+              id: "library.probe_pending_sources",
+              displayName: "Probe pending sources",
+              description: "Probe",
+              enabled: true,
+              deferredUntilMs: null,
+              nextRunAtMs: null,
+              lastRunId: "run-1",
+              lastRunState: "RUNNING",
+              lastRunStartedAtMs: null,
+              lastRunFinishedAtMs: null,
+              lastRunErrorCode: null,
+              supportsCancellation: true,
+              registrationState: "REGISTERED",
+            },
+          ],
+        },
+      }),
+      jobRuns: queryResult({
+        jobRuns: {
+          nodes: [
+            {
+              id: "run-1",
+              state: "RUNNING",
+              queuedAtMs: 1,
+              startedAtMs: 2,
+              finishedAtMs: null,
+              progressPercent: 50,
+              progressMessage: "Halfway through probe batch",
+              resultSummaryJson: { attemptedSources: 10, succeededSources: 5 },
+              errorCode: null,
+              errorMessage: null,
+              supportsCancellation: true,
+            },
+          ],
+        },
+      }),
+    });
+
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={operationsAuth} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Probe pending sources")).toBeInTheDocument();
+    });
+
+    mutation.mockReturnValue({ toPromise: async () => ({ data: { runJobNow: { disposition: "RETURNED_ACTIVE" } } }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Scan Movies" }));
+    expect(mutation).toHaveBeenCalledWith(expect.stringContaining("runJobNow"), { id: "library.scan_root.root-1" });
+    expect(await screen.findByText("A scan is already active for Movies.")).toBeInTheDocument();
+
+    expect(screen.getByText("Run now")).toBeInTheDocument();
+    expect(screen.getByText("Audio tracks")).toBeInTheDocument();
+    expect(screen.getAllByText(/aac/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/external_text/i).length).toBeGreaterThan(0);
+    expect(screen.getByText("Seek artifacts are still pending for this library root.")).toBeInTheDocument();
+  });
+});

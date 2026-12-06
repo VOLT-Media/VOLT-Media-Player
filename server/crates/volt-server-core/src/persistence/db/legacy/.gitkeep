@@ -1,0 +1,4 @@
+# build.rs reads this directory when compiling the migration bundle.
+# Git does not track empty directories, so without this placeholder a fresh
+# clone fails to build with:
+#   failed to compile migration bundle: failed to read .../db/legacy (os error 3)

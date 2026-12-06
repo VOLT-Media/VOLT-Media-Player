@@ -1,0 +1,142 @@
+import SwiftUI
+import WebKit
+
+@MainActor
+final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+    @Published private(set) var hasServer = false
+    @Published private(set) var canGoBack = false
+    @Published private(set) var isLoading = false
+    @Published private(set) var error: String?
+    var openExternalURL: ((URL) -> Void)?
+
+    @Published private(set) var webView: WKWebView
+    private let websiteDataStore: WKWebsiteDataStore
+    private var server: ServerAddress?
+    private var navigation: WKNavigation?
+    private var backObservation: NSKeyValueObservation?
+
+    init(websiteDataStore: WKWebsiteDataStore) {
+        self.websiteDataStore = websiteDataStore
+        webView = Self.makeWebView(websiteDataStore: websiteDataStore)
+        super.init()
+        configureWebView()
+    }
+
+    private static func makeWebView(websiteDataStore: WKWebsiteDataStore) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = websiteDataStore
+        #if os(iOS)
+        configuration.allowsInlineMediaPlayback = true
+        configuration.allowsPictureInPictureMediaPlayback = true
+        #endif
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.preferences.isElementFullscreenEnabled = true
+        return WKWebView(frame: .zero, configuration: configuration)
+    }
+
+    private func configureWebView() {
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        backObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.refreshBackState()
+            }
+        }
+    }
+
+    func connect(to server: ServerAddress) {
+        guard server != self.server else { return }
+        if self.server != nil {
+            webView.navigationDelegate = nil
+            webView.uiDelegate = nil
+            webView.stopLoading()
+            webView = Self.makeWebView(websiteDataStore: websiteDataStore)
+            configureWebView()
+        }
+        self.server = server
+        hasServer = true
+        canGoBack = false
+        load(URLRequest(url: server.player))
+    }
+
+    func reload() {
+        guard let server else { return }
+        if error == nil, let current = webView.url, server.contains(current) {
+            navigation = webView.reload()
+        } else {
+            load(URLRequest(url: server.player, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
+    }
+
+    func goBack() {
+        guard let previous = webView.backForwardList.backItem,
+              server?.contains(previous.url) == true else { return }
+        navigation = webView.go(to: previous)
+    }
+
+    private func load(_ request: URLRequest) {
+        error = nil
+        isLoading = true
+        navigation = webView.load(request)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if action.targetFrame?.isMainFrame == false || server?.contains(url) == true {
+            decisionHandler(.allow)
+            return
+        }
+        if action.navigationType == .linkActivated, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            openExternalURL?(url)
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if action.targetFrame == nil, let url = action.request.url, server?.contains(url) == true {
+            load(action.request)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        self.navigation = navigation
+        error = nil
+        isLoading = true
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard self.navigation === navigation else { return }
+        isLoading = false
+        refreshBackState()
+    }
+
+    private func refreshBackState() {
+        canGoBack = webView.backForwardList.backItem.map { server?.contains($0.url) == true } ?? false
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showFailure(error, for: navigation)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showFailure(error, for: navigation)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isLoading = false
+        error = "The web player closed unexpectedly."
+    }
+
+    private func showFailure(_ error: Error, for navigation: WKNavigation?) {
+        guard self.navigation === navigation else { return }
+        isLoading = false
+        self.error = error.localizedDescription
+    }
+}

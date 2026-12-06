@@ -1,0 +1,6 @@
+dist/
+node_modules/
+pkg/
+.agents/
+test-results/
+skills-lock.json
