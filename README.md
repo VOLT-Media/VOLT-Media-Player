@@ -1,37 +1,33 @@
-# Volt
+![VOLT features include movies and TV shows, continue watching, personalised recommendations, live TV and DVR, adaptive playback, and music.](resources/brand/marketing/volt-social-preview.png)
 
-Volt is a Rust-first media system with one authoritative server product and one shared client core.
+# VOLT Media Player
 
-This repository is intentionally scaffolded around the rules in [ARCHITECTURE.md](ARCHITECTURE.md) and [SCAFFOLD.md](SCAFFOLD.md).
+VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Server** on the Windows PC that can access your media, then watch in a browser or connect the **VOLT Player** app. If someone in your household already runs a server, skip straight to [Connect to a server](#connect-to-a-server).
 
-## Local Setup
+## Downloads
 
-Prerequisites: Rust via `rustup` (the pinned toolchain installs itself), Node.js with npm, and
-ffmpeg on `PATH`. On Windows, also install the Visual Studio Build Tools with the
-"Desktop development with C++" workload.
+**The first public release has yet to be published.** When it’s available, open the release and look under **Assets** for the package you need. [View VOLT releases on GitHub](https://github.com/VOLT-Media/VOLT-Media-Player/releases)
 
-From the repository root:
+| What you want to do | Windows download |
+| --- | --- |
+| Host your library and watch in a browser | `Volt-Windows-Server.zip` |
+| Watch through the desktop app using an existing server | `Volt-Windows-Client.zip` |
 
-```sh
-cargo xtask setup
-cargo xtask serve
-```
+## Set up your library on Windows
 
-`setup` downloads the pinned Meilisearch binary and builds the player and admin web bundles
-(installing npm dependencies on first run). The server listens on `http://127.0.0.1:7070`, with
-the player at `/player/` and the admin UI at `/admin/`. Run `serve` from the repository root.
+1. Extract the entire server ZIP to a folder and open `Volt_Server.exe`. The server runs in the Windows notification area, near the clock.
+2. Right-click the VOLT icon and select **Open server settings**. On the first visit, choose a username and password and select **Create owner**.
+3. Open **Libraries** and select **+ Add library**. Choose the media type, give the library a name, enter the path to its folder on the server PC and select **Add library**. VOLT starts scanning automatically.
+4. To watch your first movie or episode, right-click the tray icon and select **Open Volt player**. Sign in, open **Library**, choose a title and select **Play**.
 
-## Native players
+If the server package lacks FFmpeg and FFprobe, configure their locations in server settings before scanning your library or playing files that need transcoding.
 
-The desktop, phone, and Android TV players load the same interface served at `/player/`. See the [platform build and launch instructions](client/apps/README.md).
+## Connect to a server
 
-## Developer Tasks
+Keep the server PC running while you watch. On another device, join the same home network and use the server PC’s local address. The examples below use `192.168.1.50`. Replace it with your server PC’s address.
 
-Common workspace automation lives in `xtask`.
-
-Examples:
-
-- `cargo xtask dev`
-- `cargo xtask check --all-targets`
-- `cargo xtask serve`
-- `cargo xtask release`
+| Where you’re watching | How to connect |
+| --- | --- |
+| Browser on the server PC | Open [the local VOLT player](http://127.0.0.1:7070/player/). |
+| Browser on another device | Open `http://192.168.1.50:7070/player/`. |
+| Windows desktop app | Extract the client ZIP and open `Volt.exe`. Enter `http://127.0.0.1:7070` for a server on this PC or the server PC’s address (for example, `http://192.168.1.50:7070`). Select **Connect** and sign in. |
