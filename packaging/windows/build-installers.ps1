@@ -47,7 +47,7 @@ foreach ($product in $products) {
     if ($LASTEXITCODE -ne 0) { throw "WiX failed for $($product.Name)." }
     Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction SilentlyContinue
 
-    & $iscc /Qp "/DProductName=$($product.Name)" "/DExeName=$($product.Exe)" "/DAppId=$($product.AppId)" `
+    & $iscc /Qp "/DProductName=$($product.Name)" "/DExeName=$($product.Exe)" "/DAppId={{$($product.AppId)}" `
         "/DSourceDir=$source" "/DAppVersion=$FileVersion" "/DIconFile=$icon" `
         "/DOutputDir=$OutputDirectory" "/DOutputName=$($product.File)-$FileVersion-x64-setup" `
         (Join-Path $here 'volt.iss')

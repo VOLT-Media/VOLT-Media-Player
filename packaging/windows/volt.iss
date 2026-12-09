@@ -1,13 +1,13 @@
 ; One Inno Setup definition for both VOLT Windows apps. build-installers.ps1 passes
 ; /DProductName /DExeName /DAppId /DSourceDir /DAppVersion /DIconFile /DOutputDir /DOutputName.
-; AppId is fixed per product. Never change it, or upgrades break.
+; AppId is fixed per product and arrives already escaped as {{GUID}. Never change it, or upgrades break.
 
 #ifndef ProductName
   #error ProductName is required
 #endif
 
 [Setup]
-AppId={{#AppId}}
+AppId={#AppId}
 AppName={#ProductName}
 AppVersion={#AppVersion}
 AppVerName={#ProductName} {#AppVersion}
