@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { playerTitleRoute, type PlayerTitleCard } from "@volt/web-foundation";
+import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 
 export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" }) {
   const paths = {
@@ -46,6 +47,7 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
 }) {
   return <Link className={`browse-title${selected ? " is-selected" : ""}`} to={playerTitleRoute(librarySlug, item.titleSlug)}
     aria-expanded={onSelect ? !!selected : undefined}
+    {...televisionPlayAttributes(televisionPlayTarget(item))}
     onClick={(event) => {
       if (onSelect && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault(); onSelect(event.currentTarget);

@@ -3058,3 +3058,74 @@ describe("Volt browser player", () => {
     expect(screen.queryByText("Starting stream…")).not.toBeInTheDocument();
   });
 });
+
+describe("Android TV remote", () => {
+  const TV_AGENT = "Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Android TV";
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); window.sessionStorage.clear(); });
+
+  async function renderTelevisionWatch() {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(TV_AGENT);
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    renderApp(runtime, "/player/watch/movie:movie-1");
+    const playPause = await screen.findByRole("button", { name: "Pause" });
+    const stage = document.querySelector<HTMLElement>(".watch-stage.watch-tv")!;
+    return { runtime, playPause, stage };
+  }
+
+  it("pauses and focuses Play/Pause when OK is pressed on the picture", async () => {
+    const { runtime, playPause, stage } = await renderTelevisionWatch();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "Enter" });
+    expect(runtime.togglePause).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(playPause).toHaveFocus());
+    expect(await screen.findByRole("button", { name: "Play" })).toBe(playPause);
+  });
+
+  it("seeks in ten-second steps and commits shortly after the remote is released", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    const from = runtime.playbackControllerSnapshot().logicalPositionMs;
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "ArrowRight" });
+    expect(runtime.beginScrub).toHaveBeenCalledWith(from + 10_000);
+    fireEvent.keyDown(document.activeElement ?? stage, { key: "ArrowRight" });
+    expect(runtime.updateScrub).toHaveBeenLastCalledWith(from + 20_000);
+    expect(screen.getByText("+0:20")).toBeInTheDocument();
+    fireEvent.keyUp(document.activeElement ?? stage, { key: "ArrowRight" });
+    expect(runtime.commitScrub).not.toHaveBeenCalled();
+    await waitFor(() => expect(runtime.commitScrub).toHaveBeenCalledTimes(1), { timeout: 1000 });
+  });
+
+  it("cancels a seek with Back instead of leaving playback", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement ?? stage, { key: "Escape" });
+    expect(runtime.cancelScrub).toHaveBeenCalledTimes(1);
+    expect(runtime.commitScrub).not.toHaveBeenCalled();
+    expect(window.location.pathname).toMatch(/^\/player\/watch\//);
+    expect(document.documentElement.dataset.voltBackHandled).toBe("true");
+  });
+
+  it("opens audio and subtitles over the video and returns focus to its button on Back", async () => {
+    const { runtime } = await renderTelevisionWatch();
+    const button = screen.getByRole("button", { name: "Audio and subtitles" });
+    fireEvent.click(button);
+    const panel = await screen.findByRole("menu", { name: "Audio and subtitles" });
+    expect(within(panel).getByRole("menuitemradio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    expect(runtime.togglePause).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Audio and subtitles" })).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+  });
+
+  it("hides the controls on Back, then leaves playback on the next Back", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    runtime.showChrome();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(runtime.hideChrome).toHaveBeenCalled();
+    expect(window.location.pathname).toMatch(/^\/player\/watch\//);
+    fireEvent.keyDown(stage, { key: "Escape" });
+    await waitFor(() => expect(window.location.pathname).not.toMatch(/^\/player\/watch\//));
+  });
+});

@@ -6,6 +6,9 @@ import { BrowseArtwork, BrowseIcon } from "./browse";
 import { BrowseSkeleton } from "./loading";
 import { ExpandableTitles } from "./title-preview";
 import { reportInteraction } from "./recommendations";
+import { isTelevision } from "./device";
+import { TelevisionKeyboard } from "./tv-keyboard";
+import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 
 type SearchResults = { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[]; totalCount: number }[] };
 const PAGE_SIZE = 24;
@@ -14,6 +17,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   runtime: VoltRuntimeLike; favoritesOnly?: boolean; revision?: number;
 }) {
   const [params, setParams] = useSearchParams();
+  const television = isTelevision(navigator.userAgent);
   const navigate = useNavigate();
   const query = params.get("q") ?? "";
   const libraryView = !favoritesOnly && params.get("view") === "libraries";
@@ -74,11 +78,16 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const groups = result?.libraries.filter(({library}) => !libraryFilter || library.id === libraryFilter) ?? [];
   const topGroup = !favoritesOnly && query.trim() && offset === 0 ? groups.find(group => group.items.length) : undefined;
   const top = topGroup?.items[0];
-  return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}`}>
+  const setQuery = (value: string) => { const next = new URLSearchParams(params); value ? next.set("q", value) : next.delete("q"); setOffset(0); setParams(next, { replace: true }); };
+  // On TV the remote types on an on-screen keyboard; the field only shows what was typed.
+  const keyboard = television && !libraryView && !favoritesOnly;
+  return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}${keyboard ? " tv-search" : ""}`}>
     <h1>{favoritesOnly ? "My List" : libraryView ? "Library" : "Search"}</h1>
+    {keyboard && <TelevisionKeyboard value={query} onChange={setQuery} />}
     {!libraryView && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
       <input type="search" value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
-        onChange={event => { const next = new URLSearchParams(params); event.target.value ? next.set("q", event.target.value) : next.delete("q"); setOffset(0); setParams(next, { replace: true }); }} />
+        readOnly={keyboard} tabIndex={keyboard ? -1 : undefined}
+        onChange={event => setQuery(event.target.value)} />
     </label>}
     {libraryView && phone && activeLibrary && <><div role="group" aria-label="Choose library" className="spec-filters">
       {libraries.map(item => item.kind?.toLowerCase() === "music" ? <Link key={item.id} to="/player/music">{item.name}</Link> :
@@ -96,7 +105,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     {result && result.libraries.length > 1 && <div className="spec-filters" role="group" aria-label="Filter matching libraries">
       <button aria-pressed={!libraryFilter} onClick={() => setLibraryFilter("")}>All ({result.totalCount})</button>
       {result.libraries.map(({library, totalCount}) => <button key={library.id} aria-pressed={libraryFilter === library.id} onClick={() => setLibraryFilter(library.id)}>{library.name} ({totalCount})</button>)}</div>}
-    {top && topGroup && <section className="search-top"><h2>Top result</h2><Link to={playerTitleRoute(topGroup.library.slug,top.titleSlug)}>
+    {top && topGroup && <section className="search-top"><h2>Top result</h2><Link to={playerTitleRoute(topGroup.library.slug,top.titleSlug)} {...televisionPlayAttributes(televisionPlayTarget(top))}>
       <BrowseArtwork url={top.posterUrl ?? top.backdropUrl} title={top.title}/><span><small>{topGroup.library.name}</small><strong>{top.title}</strong>{top.subtitle && <small>{top.subtitle}</small>}{top.summary && <p>{top.summary}</p>}</span></Link></section>}
     {groups.map(group => ({...group,items:group === topGroup ? group.items.slice(1) : group.items})).filter(group => group.items.length).map(({ library, items }) => <section key={library.id} className="mobile-results" aria-label={library.name}>
       <h2>{library.name}</h2><ExpandableTitles items={items} librarySlug={library.slug} title={library.name} runtime={runtime} grid portrait

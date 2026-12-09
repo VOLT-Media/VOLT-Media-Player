@@ -7,6 +7,7 @@ import { episodePlayLabel } from "./episode-label";
 import { BrowseArtwork, BrowseShelf, ShelfRail } from "./browse";
 import { BrowseSkeleton } from "./loading";
 import { InlineTitleGrid, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection } from "./title-preview";
+import { TELEVISION_PLAY_EVENT, televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 import "./categories.css";
 
 export type RecommendationItem = {
@@ -343,6 +344,29 @@ export function RecommendationCard({ item, page, position, runtime, onSelect, po
     observer.observe(ref.current);
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, [page.requestId, item.itemRef]);
+  const button = useRef<HTMLButtonElement>(null);
+  // On TV, OK plays the title straight away; holding OK opens details instead.
+  useEffect(() => {
+    const node = button.current;
+    if (!node) return;
+    const play = () => void (async () => {
+      if (opening) return;
+      impression(); reportInteraction(runtime, { ...context, kind: "click" });
+      setOpening(true); setError(null);
+      try {
+        const data = await runtime.loadRecommendationTarget(item.itemRef) as { recommendationTarget: { librarySlug: string; titleSlug: string } };
+        const target = data.recommendationTarget;
+        const result = await runtime.loadPlayerTitle(target.librarySlug, target.titleSlug) as { playerTitle: PlayerTitleDetail };
+        const playable = televisionPlayTarget(result.playerTitle);
+        if (playable) navigate(playerWatchRoute(playable.playableRef), { state: { autostart: true, startMode: playable.resume ? "resume" : "beginning",
+          launchToken: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` } });
+        else navigate(playerTitleRoute(target.librarySlug, target.titleSlug));
+      } catch { setError("This title couldn’t play. Try again."); }
+      finally { setOpening(false); }
+    })();
+    node.addEventListener(TELEVISION_PLAY_EVENT, play);
+    return () => node.removeEventListener(TELEVISION_PLAY_EVENT, play);
+  });
   async function open(trigger: HTMLButtonElement) {
     if (opening) return;
     impression(); reportInteraction(runtime, { ...context, kind: "click" });
@@ -360,7 +384,7 @@ export function RecommendationCard({ item, page, position, runtime, onSelect, po
   const kindLabel = mediaKindLabels[item.kind.toLowerCase()];
   const metadata = [item.year, kindLabel].filter(Boolean).join(" · ");
   return <article ref={ref} className="recommendation-card">
-    <button className="browse-title recommendation-open" onClick={event => void open(event.currentTarget)} disabled={opening} aria-label={`Open ${item.title}`}>
+    <button ref={button} {...televisionPlayAttributes("deferred")} className="browse-title recommendation-open" onClick={event => void open(event.currentTarget)} disabled={opening} aria-label={`Open ${item.title}`}>
       <BrowseArtwork url={item.backdropUrl ?? item.posterUrl} mobileUrl={portraitOnPhone ? item.posterUrl : undefined} title={item.title} />
       <div className="browse-caption"><strong>{item.title}</strong>{metadata && <span>{metadata}</span>}</div>
     </button>

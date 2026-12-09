@@ -83,6 +83,19 @@ import { useWatchMediaBridge } from "./watch-media-bridge";
 import { toggleVideoFullscreen, type WebkitVideo } from "./native-playback";
 import { episodeCoordinates, isTelevision, PlayerIcon, PlayerTitleIdentity } from "./player-controls";
 import { DiscoverPage } from "./discover-page";
+import {
+  TELEVISION_CHROME_HIDE_MS,
+  TelevisionBuffering,
+  TelevisionNextUp,
+  TelevisionPlaybackError,
+  TelevisionSeekHints,
+  TelevisionSeekPreview,
+  TelevisionTracksPanel,
+  clock as televisionClock,
+  introChapterAt,
+  remainingLabel,
+  useTelevisionPlaybackKeys,
+} from "./tv-playback";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
 import { readActiveAccount, writeActiveAccount } from "./auth/session";
@@ -637,7 +650,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
               {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.playableRef === next.playableRef))
                 .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
             </BrowseShelf></div>}
-          {television && <div className="tv-home-hints"><span><kbd>OK</kbd> Select</span><span><kbd>◀ ▶</kbd> Browse</span><span><kbd>Back</kbd> Return</span></div>}
+          {television && <div className="tv-home-hints" aria-hidden="true"><span><kbd>OK</kbd> Play</span><span><kbd>Hold OK</kbd> Details</span><span><kbd>◀ ▶ ▲ ▼</kbd> Move</span></div>}
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>
             <section className="browse-shelf recent-grid" key={library.id} aria-label={`Recently added to ${library.name}`}>
@@ -1195,6 +1208,16 @@ function ModernWatchPage({
         backHref={backHref}
         controller={controller}
         loadError={loadError}
+        onExit={() => {
+          if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+          else navigate(backHref, { replace: true });
+        }}
+        onRetry={(quality) => {
+          setLoadError(null);
+          void runtime.stopPlayback().catch(() => undefined)
+            .then(() => runtime.loadWatch(playable.playableRef, "resume", quality ?? initialQuality(runtime.authSnapshot().viewer?.profile.id)))
+            .catch((caught) => setLoadError(String(caught)));
+        }}
         onPlayNext={(nextPlayableRef) =>
           navigate(playerWatchRoute(nextPlayableRef), {
             replace: true,
@@ -1212,14 +1235,18 @@ function ModernWatchPlaybackSurface({
   backHref,
   controller,
   loadError,
+  onExit,
   onPlayNext,
+  onRetry,
   playable,
   runtime,
 }: {
   backHref: string;
   controller: PlaybackControllerSnapshot;
   loadError: string | null;
+  onExit: () => void;
   onPlayNext: (playableRef: string) => void;
+  onRetry: (quality?: string) => void;
   playable: PlayerPlayable;
   runtime: VoltRuntimeLike;
 }) {
@@ -1227,6 +1254,11 @@ function ModernWatchPlaybackSurface({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tvControls, setTvControls] = useState(() => isTelevision(navigator.userAgent));
   const [showDebug, setShowDebug] = useState(false);
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const tracksButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsRef = useRef<HTMLDetailsElement>(null);
+  const playButtonRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const [qualityPending, setQualityPending] = useState(false);
   const [qualityError, setQualityError] = useState<string | null>(null);
   const controlsHoveredRef = useRef(false);
@@ -1300,7 +1332,7 @@ function ModernWatchPlaybackSurface({
     if (
       !playback ||
       controller.paused ||
-      controller.chromePinned || settingsOpen || controlsHoveredRef.current || controlsFocusedRef.current ||
+      controller.chromePinned || settingsOpen || tracksOpen || controlsHoveredRef.current || controlsFocusedRef.current ||
       controller.phase === "failed" ||
       controller.phase === "stopped"
     ) {
@@ -1308,7 +1340,7 @@ function ModernWatchPlaybackSurface({
     }
     chromeHideTimerRef.current = window.setTimeout(() => {
       void runtime.hideChrome();
-    }, 2400);
+    }, tvControls ? TELEVISION_CHROME_HIDE_MS : 2400);
   });
 
   const showChrome = useEffectEvent(() => {
@@ -1386,7 +1418,7 @@ function ModernWatchPlaybackSurface({
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if (!playback || shouldIgnorePlaybackShortcut(event)) {
+      if (tvControls || !playback || shouldIgnorePlaybackShortcut(event)) {
         return;
       }
       noteControlInteraction();
@@ -1459,7 +1491,54 @@ function ModernWatchPlaybackSurface({
     playable.chapters.length,
     runtime,
     timelineMaxMs,
+    tvControls,
   ]);
+
+  const closeTracks = () => {
+    setTracksOpen(false);
+    runtime.setChromePinned(false);
+    tracksButtonRef.current?.focus({ preventScroll: true });
+    scheduleChromeHide();
+  };
+  const closeSettings = () => {
+    if (settingsRef.current) settingsRef.current.open = false;
+    setSettingsOpen(false);
+    runtime.setChromePinned(false);
+    settingsRef.current?.querySelector("summary")?.focus({ preventScroll: true });
+  };
+  const { seek: televisionSeek } = useTelevisionPlaybackKeys({
+    enabled: tvControls,
+    stageRef,
+    playButtonRef,
+    railRef,
+    controller,
+    runtime,
+    timelineMaxMs,
+    tracksOpen,
+    closeTracks,
+    settingsOpen,
+    closeSettings,
+    togglePlayback: () => togglePlayback(),
+    noteInteraction: () => noteControlInteraction(),
+    onExit,
+  });
+
+  // Hidden controls must not keep an invisible focus ring.
+  useEffect(() => {
+    if (!tvControls || controller.chromeVisible || controller.paused || tracksOpen || settingsOpen) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== stageRef.current && active.closest(".watch-osd")) {
+      stageRef.current?.focus({ preventScroll: true });
+    }
+  }, [tvControls, controller.chromeVisible, controller.paused, tracksOpen, settingsOpen]);
+
+  useEffect(() => {
+    if (tvControls && document.activeElement === document.body) stageRef.current?.focus({ preventScroll: true });
+  }, [tvControls]);
+
+  const introChapter = introChapterAt(playable.chapters ?? [], controller.logicalPositionMs);
+  const televisionBuffering = tvControls && !controller.paused && !terminalErrorMessage
+    && (controller.phase === "starting" || controller.phase === "seeking" || controller.phase === "recovering");
 
   useEffect(() => {
     const playableRef = controller.playable?.playableRef ?? null;
@@ -1488,202 +1567,12 @@ function ModernWatchPlaybackSurface({
     playNextFromController,
   ]);
 
-  return (
-    <div
-      ref={stageRef}
-      className={`watch-stage volt-cinema${tvControls ? " watch-tv" : ""}${!controller.chromeVisible ? " chrome-hidden" : ""}`}
-      onMouseMove={(event) => handleStagePointerMove(event)}
-      onPointerDown={(event) => {
-        lastStagePointerRef.current = {
-          x: event.clientX,
-          y: event.clientY,
-        };
-        showChrome();
-      }}
-    >
-      <div className={`watch-osd watch-osd-top ${controller.chromeVisible ? "is-visible" : ""}`}>
-        <div className="watch-osd-gradient" />
-        <div className="watch-osd-content">
-          <Link className="watch-back-button" to={backHref} aria-label="Back to browse" title="Back to browse">
-            <PlayerIcon name="back" />
-          </Link>
-          <div className="watch-title-stack">
-            <h1><PlayerTitleIdentity key={playable.titleRef} playable={playable} runtime={runtime} /></h1>
-            {playable.itemKind === "EPISODE" ? <>
-              <p className="watch-episode-name">{playable.displayTitle}</p>
-              {episodeCoordinates(playable) ? <p className="watch-episode-coordinates">{episodeCoordinates(playable)}</p> : null}
-            </> : null}
-          </div>
-
-        </div>
-      </div>
-
-      <div className="watch-video-stage">
-        <video
-          {...videoBindings}
-          autoPlay={!controller.paused}
-          playsInline
-          className="direct-player watch-video"
-          ref={videoRef}
-          onVolumeChange={(event) => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
-        >
-          {activeSubtitleTrack?.deliveryUrl ? (
-            <track
-              default
-              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}`}
-              kind="subtitles"
-              label={subtitleTrackLabel(activeSubtitleTrack)}
-              src={resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}
-              srcLang={subtitleTrackLanguage(activeSubtitleTrack.language)}
-            />
-          ) : null}
-        </video>
-        <div className="watch-center-overlay">
-          {controller.nextUpVisible && nextUpEntry ? (
-            <div className="watch-next-up-overlay">
-              <span className="catalog-kicker">Up next</span>
-              <strong>{nextUpEntry.playableTitle}</strong>
-              <p>{nextUpEntry.title}</p>
-              <p>
-                {controller.autoplayNextEnabled
-                  ? controller.autoplayNextCanceled
-                    ? "Autoplay canceled for this episode."
-                    : nextUpCountdownSeconds !== null
-                      ? `Playing next in ${nextUpCountdownSeconds}s`
-                      : "Ready when you are."
-                  : "Autoplay is off for this browser."}
-              </p>
-              <div className="card-actions watch-next-up-actions">
-                <button
-                  className="primary-button"
-                  onClick={() => {
-                    noteControlInteraction();
-                    void playNextFromController();
-                  }}
-                  type="button"
-                >
-                  {episodePlayLabel(nextUpEntry.playableRef, {entry: nextUpEntry, fallback: "Play next"})}
-                </button>
-                {controller.autoplayNextEnabled && !controller.autoplayNextCanceled && controller.nextUpCountdownMs !== null ? (
-                  <button
-                    className="secondary-button"
-                    onClick={() => {
-                      noteControlInteraction();
-                      runtime.dismissNextUpForCurrentPlayable();
-                    }}
-                    type="button"
-                  >
-                    Cancel autoplay
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-          {centerControlsVisible ? (
-            <div className="watch-center-transport">
-              <button
-                aria-label="Rewind 10 seconds"
-                className="watch-center-button"
-                onClick={() => {
-                  noteControlInteraction();
-                  void runtime.seekRelative(-LONG_REWIND_MS);
-                }}
-                type="button"
-              >
-                <WatchSeekGlyph direction="backward" />
-                <span className="watch-center-button-caption">10</span>
-              </button>
-              <button
-                aria-label={
-                  controller.playbackActionRequired
-                    ? "Start stream"
-                    : controller.paused
-                      ? "Resume playback"
-                      : "Pause playback"
-                }
-                className="watch-center-button watch-center-button-primary"
-                onClick={() => {
-                  togglePlayback();
-                }}
-                type="button"
-              >
-                {controller.paused || controller.playbackActionRequired ? <WatchPlayGlyph /> : <WatchPauseGlyph />}
-              </button>
-              <button
-                aria-label="Forward 10 seconds"
-                className="watch-center-button"
-                onClick={() => {
-                  noteControlInteraction();
-                  void runtime.seekRelative(SHORT_FORWARD_MS);
-                }}
-                type="button"
-              >
-                <WatchSeekGlyph direction="forward" />
-                <span className="watch-center-button-caption">10</span>
-              </button>
-            </div>
-          ) : null}
-          {controller.playbackActionRequired && !terminalErrorMessage ? (
-            <button className="primary-button watch-start-prompt" type="button" onClick={() => togglePlayback()}>
-              Tap to play
-            </button>
-          ) : null}
-          {terminalErrorMessage || surfaceError ? (
-            <div className="error-card watch-center-error">{terminalErrorMessage ?? surfaceError}</div>
-          ) : null}
-        </div>
-      </div>
-
-      <div className={`watch-osd watch-osd-bottom ${controller.chromeVisible || controller.paused || controller.playbackActionRequired ? "is-visible" : ""}`}>
-        <div className="watch-osd-gradient watch-osd-gradient-bottom" />
-        <div className="watch-osd-content watch-osd-content-bottom"
-          onMouseEnter={() => { controlsHoveredRef.current = true; clearChromeHideTimer(); runtime.setChromePinned(true); }}
-          onMouseLeave={() => { controlsHoveredRef.current = false; runtime.setChromePinned(settingsOpen || controlsFocusedRef.current); scheduleChromeHide(); }}
-          onFocusCapture={event => { if (event.target.matches(":focus-visible")) { controlsFocusedRef.current = true; runtime.setChromePinned(true); } }}
-          onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { controlsFocusedRef.current = false; runtime.setChromePinned(settingsOpen || controlsHoveredRef.current); scheduleChromeHide(); } }}
-        >
-
-
-          <ModernWatchRail
-            bufferedPercent={bufferPercent}
-            chapters={playable.chapters}
-            currentPositionMs={displayedTimelinePositionMs}
-            maxPositionMs={timelineMaxMs}
-            onCommit={(positionMs) => {
-              noteControlInteraction();
-              runtime.beginScrub(positionMs);
-              runtime.updateScrub(positionMs);
-              return runtime.commitScrub();
-            }}
-            progressPercent={progressPercent}
-          />
-
-          <div className="watch-transport-row">
-            <div className="watch-volume">
-              <button className="watch-icon-button" type="button" aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
-                title={muted || volume === 0 ? "Unmute" : "Mute"} onClick={() => {
-                  if (videoRef.current) {
-                    const silent = videoRef.current.muted || videoRef.current.volume === 0;
-                    if (silent && videoRef.current.volume === 0) videoRef.current.volume = 1;
-                    videoRef.current.muted = !silent;
-                  }
-                  noteControlInteraction();
-                }}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
-              <div className="watch-volume-popup">
-                <input aria-label="Volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} onChange={event => {
-                  if (videoRef.current) { videoRef.current.volume = Number(event.currentTarget.value); videoRef.current.muted = false; }
-                  noteControlInteraction();
-                }} />
-              </div>
-            </div>
-            <div className="watch-transport-time">
-              <strong>{formatPlaybackClock(displayedTimelinePositionMs)}</strong>
-              <span>/ {formatPlaybackClock(timelineMaxMs)}</span>
-            </div>
-            <div className="watch-action-cluster">
-          <details className="watch-settings" open={settingsOpen} onToggle={event => {
+  const settingsMenu = (
+          <details ref={settingsRef} className="watch-settings" open={settingsOpen} onToggle={event => {
             const open = event.currentTarget.open; setSettingsOpen(open); runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current);
             if (!open) scheduleChromeHide();
+            // A remote has no pointer: move focus into the menu it just opened.
+            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.querySelector<HTMLElement>(".watch-controls-inline select:not([disabled]), .watch-controls-inline button")?.focus({ preventScroll: true })); }
           }}>
             <summary aria-label="Playback settings" title="Playback settings"><PlayerIcon name="settings" /></summary>
             <div className="watch-controls-inline">
@@ -1790,6 +1679,274 @@ function ModernWatchPlaybackSurface({
               </details>
             </div>
           </details>
+  );
+
+  return (
+    <div
+      ref={stageRef}
+      className={`watch-stage volt-cinema${tvControls ? " watch-tv" : ""}${!controller.chromeVisible ? " chrome-hidden" : ""}`}
+      tabIndex={-1}
+      aria-label={tvControls ? "Video. Press OK for controls." : undefined}
+      onMouseMove={(event) => handleStagePointerMove(event)}
+      onPointerDown={(event) => {
+        lastStagePointerRef.current = {
+          x: event.clientX,
+          y: event.clientY,
+        };
+        showChrome();
+      }}
+    >
+      <div className={`watch-osd watch-osd-top ${controller.chromeVisible ? "is-visible" : ""}`}>
+        <div className="watch-osd-gradient" />
+        <div className="watch-osd-content">
+          <Link className="watch-back-button" to={backHref} aria-label="Back to browse" title="Back to browse">
+            <PlayerIcon name="back" />
+          </Link>
+          <div className="watch-title-stack">
+            <h1><PlayerTitleIdentity key={playable.titleRef} playable={playable} runtime={runtime} /></h1>
+            {playable.itemKind === "EPISODE" ? <>
+              <p className="watch-episode-name">{playable.displayTitle}</p>
+              {episodeCoordinates(playable) ? <p className="watch-episode-coordinates">{episodeCoordinates(playable)}</p> : null}
+            </> : null}
+          </div>
+
+        </div>
+      </div>
+
+      <div className="watch-video-stage">
+        <video
+          {...videoBindings}
+          autoPlay={!controller.paused}
+          playsInline
+          className="direct-player watch-video"
+          ref={videoRef}
+          onVolumeChange={(event) => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
+        >
+          {activeSubtitleTrack?.deliveryUrl ? (
+            <track
+              default
+              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}`}
+              kind="subtitles"
+              label={subtitleTrackLabel(activeSubtitleTrack)}
+              src={resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}
+              srcLang={subtitleTrackLanguage(activeSubtitleTrack.language)}
+            />
+          ) : null}
+        </video>
+        <div className="watch-center-overlay">
+          {tvControls && controller.nextUpVisible && nextUpEntry && !terminalErrorMessage ? (
+            <TelevisionNextUp
+              title={nextUpEntry.playableTitle}
+              label={nextUpEntry.subtitle ?? nextUpEntry.title}
+              autoplay={controller.autoplayNextEnabled && !controller.autoplayNextCanceled}
+              countdownSeconds={nextUpCountdownSeconds}
+              takeFocus={!televisionSeek && !tracksOpen && !settingsOpen && !controller.chromeVisible}
+              onPlay={() => { noteControlInteraction(); void playNextFromController(); }}
+              onWatchCredits={() => { runtime.dismissNextUpForCurrentPlayable(); stageRef.current?.focus({ preventScroll: true }); }}
+            />
+          ) : null}
+          {!tvControls && controller.nextUpVisible && nextUpEntry ? (
+            <div className="watch-next-up-overlay">
+              <span className="catalog-kicker">Up next</span>
+              <strong>{nextUpEntry.playableTitle}</strong>
+              <p>{nextUpEntry.title}</p>
+              <p>
+                {controller.autoplayNextEnabled
+                  ? controller.autoplayNextCanceled
+                    ? "Autoplay canceled for this episode."
+                    : nextUpCountdownSeconds !== null
+                      ? `Playing next in ${nextUpCountdownSeconds}s`
+                      : "Ready when you are."
+                  : "Autoplay is off for this browser."}
+              </p>
+              <div className="card-actions watch-next-up-actions">
+                <button
+                  className="primary-button"
+                  onClick={() => {
+                    noteControlInteraction();
+                    void playNextFromController();
+                  }}
+                  type="button"
+                >
+                  {episodePlayLabel(nextUpEntry.playableRef, {entry: nextUpEntry, fallback: "Play next"})}
+                </button>
+                {controller.autoplayNextEnabled && !controller.autoplayNextCanceled && controller.nextUpCountdownMs !== null ? (
+                  <button
+                    className="secondary-button"
+                    onClick={() => {
+                      noteControlInteraction();
+                      runtime.dismissNextUpForCurrentPlayable();
+                    }}
+                    type="button"
+                  >
+                    Cancel autoplay
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {centerControlsVisible ? (
+            <div className="watch-center-transport">
+              <button
+                aria-label="Rewind 10 seconds"
+                className="watch-center-button"
+                onClick={() => {
+                  noteControlInteraction();
+                  void runtime.seekRelative(-LONG_REWIND_MS);
+                }}
+                type="button"
+              >
+                <WatchSeekGlyph direction="backward" />
+                <span className="watch-center-button-caption">10</span>
+              </button>
+              <button
+                aria-label={
+                  controller.playbackActionRequired
+                    ? "Start stream"
+                    : controller.paused
+                      ? "Resume playback"
+                      : "Pause playback"
+                }
+                className="watch-center-button watch-center-button-primary"
+                onClick={() => {
+                  togglePlayback();
+                }}
+                type="button"
+              >
+                {controller.paused || controller.playbackActionRequired ? <WatchPlayGlyph /> : <WatchPauseGlyph />}
+              </button>
+              <button
+                aria-label="Forward 10 seconds"
+                className="watch-center-button"
+                onClick={() => {
+                  noteControlInteraction();
+                  void runtime.seekRelative(SHORT_FORWARD_MS);
+                }}
+                type="button"
+              >
+                <WatchSeekGlyph direction="forward" />
+                <span className="watch-center-button-caption">10</span>
+              </button>
+            </div>
+          ) : null}
+          {controller.playbackActionRequired && !terminalErrorMessage ? (
+            <button className="primary-button watch-start-prompt" type="button" onClick={() => togglePlayback()}>
+              {tvControls ? "Press OK to play" : "Tap to play"}
+            </button>
+          ) : null}
+          {televisionBuffering ? <TelevisionBuffering /> : null}
+          {tvControls && terminalErrorMessage ? (
+            <TelevisionPlaybackError
+              message={terminalErrorMessage}
+              positionMs={controller.logicalPositionMs}
+              onRetry={() => onRetry()}
+              onLowerQuality={() => onRetry("720")}
+              onBack={onExit}
+            />
+          ) : terminalErrorMessage || surfaceError ? (
+            <div className="error-card watch-center-error">{terminalErrorMessage ?? surfaceError}</div>
+          ) : null}
+        </div>
+      </div>
+
+      {tvControls && tracksOpen ? <>
+        <TelevisionTracksPanel
+          trackOptions={trackOptions}
+          selectedAudio={controller.selectedAudioTrackIndex}
+          selectedSubtitle={controller.selectedSubtitleTrackIndex}
+          onAudio={(index) => { noteControlInteraction(); void runtime.setAudioTrack(index); }}
+          onSubtitle={(index) => { noteControlInteraction(); void runtime.setSubtitleTrack(index); }}
+          onMore={() => {
+            setTracksOpen(false);
+            setSettingsOpen(true);
+            runtime.setChromePinned(true);
+            window.requestAnimationFrame(() => settingsRef.current?.querySelector<HTMLElement>("select,button")?.focus({ preventScroll: true }));
+          }}
+          onClose={closeTracks}
+        />
+        <div className="tv-key-hints tv-tracks-hints" aria-hidden="true"><span><kbd>OK</kbd>Choose</span><span><kbd>▲ ▼</kbd>Move</span><span><kbd>Back</kbd>Close</span></div>
+      </> : null}
+      <div className={`watch-osd watch-osd-bottom ${controller.chromeVisible || controller.paused || controller.playbackActionRequired ? "is-visible" : ""}`}>
+        <div className="watch-osd-gradient watch-osd-gradient-bottom" />
+        <div className="watch-osd-content watch-osd-content-bottom"
+          onMouseEnter={() => { controlsHoveredRef.current = true; clearChromeHideTimer(); runtime.setChromePinned(true); }}
+          onMouseLeave={() => { controlsHoveredRef.current = false; runtime.setChromePinned(settingsOpen || controlsFocusedRef.current); scheduleChromeHide(); }}
+          onFocusCapture={event => { if (!tvControls && event.target.matches(":focus-visible")) { controlsFocusedRef.current = true; runtime.setChromePinned(true); } }}
+          onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) { controlsFocusedRef.current = false; runtime.setChromePinned(settingsOpen || controlsHoveredRef.current); scheduleChromeHide(); } }}
+        >
+
+
+          {tvControls ? <div className="tv-skip-row">
+            {introChapter?.endPositionMs != null ? <button type="button" className="tv-skip-intro" tabIndex={-1}
+              onClick={() => { noteControlInteraction(); void runtime.seekTo(introChapter.endPositionMs ?? 0); }}>Skip intro</button> : null}
+          </div> : null}
+          <div ref={railRef} className={tvControls ? "tv-timeline" : "watch-timeline"}>
+          {tvControls && televisionSeek ? <TelevisionSeekPreview seek={televisionSeek} maxMs={timelineMaxMs} /> : null}
+          <ModernWatchRail
+            bufferedPercent={bufferPercent}
+            chapters={playable.chapters}
+            currentPositionMs={displayedTimelinePositionMs}
+            maxPositionMs={timelineMaxMs}
+            onCommit={(positionMs) => {
+              noteControlInteraction();
+              runtime.beginScrub(positionMs);
+              runtime.updateScrub(positionMs);
+              return runtime.commitScrub();
+            }}
+            progressPercent={progressPercent}
+          />
+          {tvControls && televisionSeek && timelineMaxMs > 0 ? <span className="tv-seek-target" aria-hidden="true" style={{
+            left: `${Math.min(televisionSeek.originMs, televisionSeek.targetMs) / timelineMaxMs * 100}%`,
+            width: `${Math.abs(televisionSeek.targetMs - televisionSeek.originMs) / timelineMaxMs * 100}%`,
+          }} /> : null}
+          {tvControls ? <div className="tv-timeline-times"><span>{televisionClock(televisionSeek?.originMs ?? controller.logicalPositionMs)}</span>
+            <span>{remainingLabel(displayedTimelinePositionMs, timelineMaxMs)}</span></div> : null}
+          </div>
+          {tvControls && televisionSeek ? <TelevisionSeekHints /> : null}
+          {tvControls && !televisionSeek ? <div className="tv-transport">
+            <span aria-hidden="true" />
+            <div className="tv-transport-centre">
+              <button type="button" className="tv-round" aria-label="Back 10 seconds"
+                onClick={() => { noteControlInteraction(); void runtime.seekRelative(-LONG_REWIND_MS); }}><WatchSeekGlyph direction="backward" /></button>
+              <button ref={playButtonRef} type="button" className="tv-round tv-round-primary"
+                aria-label={controller.playbackActionRequired ? "Start stream" : controller.paused ? "Play" : "Pause"}
+                onClick={() => togglePlayback()}>{controller.paused || controller.playbackActionRequired ? <WatchPlayGlyph /> : <WatchPauseGlyph />}</button>
+              <button type="button" className="tv-round" aria-label="Forward 10 seconds"
+                onClick={() => { noteControlInteraction(); void runtime.seekRelative(SHORT_FORWARD_MS); }}><WatchSeekGlyph direction="forward" /></button>
+            </div>
+            <div className="tv-transport-side">
+              <button ref={tracksButtonRef} type="button" className="tv-round" aria-label="Audio and subtitles" aria-expanded={tracksOpen}
+                onClick={() => { noteControlInteraction(); runtime.setChromePinned(true); setTracksOpen(true); }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 13h4M13 13h4M7 16h7" /></svg>
+              </button>
+              {settingsMenu}
+            </div>
+          </div> : null}
+
+          <div className="watch-transport-row">
+            <div className="watch-volume">
+              <button className="watch-icon-button" type="button" aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
+                title={muted || volume === 0 ? "Unmute" : "Mute"} onClick={() => {
+                  if (videoRef.current) {
+                    const silent = videoRef.current.muted || videoRef.current.volume === 0;
+                    if (silent && videoRef.current.volume === 0) videoRef.current.volume = 1;
+                    videoRef.current.muted = !silent;
+                  }
+                  noteControlInteraction();
+                }}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
+              <div className="watch-volume-popup">
+                <input aria-label="Volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} onChange={event => {
+                  if (videoRef.current) { videoRef.current.volume = Number(event.currentTarget.value); videoRef.current.muted = false; }
+                  noteControlInteraction();
+                }} />
+              </div>
+            </div>
+            <div className="watch-transport-time">
+              <strong>{formatPlaybackClock(displayedTimelinePositionMs)}</strong>
+              <span>/ {formatPlaybackClock(timelineMaxMs)}</span>
+            </div>
+            <div className="watch-action-cluster">
+          {tvControls ? null : settingsMenu}
               <button className="watch-icon-button" type="button" aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
                 title={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={() => {
                   noteControlInteraction(); setSurfaceError(null);

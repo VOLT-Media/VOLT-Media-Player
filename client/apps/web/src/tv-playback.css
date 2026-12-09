@@ -1,0 +1,152 @@
+/* Ten-foot playback, from the TV · Playback boards in the design spec.
+   One focused item per screen: cyan ring, slight scale, no glow. */
+.volt-presentation .volt-cinema.watch-tv {
+  --tv-ink: #0b0c12;
+  --tv-paper: #f4f5f0;
+  --tv-cyan: #5fd3d0;
+  --tv-muted: #a6aab8;
+  --tv-soft: #d4d6de;
+  --tv-panel: #16181f;
+  --tv-line: #2a2d38;
+  --tv-key: #3a3e4c;
+  --tv-edge: clamp(48px, 5vw, 96px);
+  font-family: Inter, var(--font-body, sans-serif);
+}
+.volt-presentation .volt-cinema.watch-tv:focus { outline: none; }
+.volt-presentation .volt-cinema.watch-tv :is(button, summary, input):focus-visible { outline: 4px solid var(--tv-cyan); outline-offset: 5px; box-shadow: none; }
+
+/* Title, top left. The back arrow is for pointers; the remote uses Back. */
+.volt-presentation .volt-cinema.watch-tv .watch-back-button { display: none; }
+.volt-presentation .volt-cinema.watch-tv .watch-osd-top .watch-osd-content { padding: 64px var(--tv-edge) 0; }
+.volt-presentation .volt-cinema.watch-tv .watch-title-stack h1 { font-size: 30px; font-weight: 700; }
+.volt-presentation .volt-cinema.watch-tv .watch-title-stack :is(.watch-episode-name, .watch-episode-coordinates) { font-size: 22px; color: var(--tv-soft); }
+
+/* Centre transport moves into the bottom row on TV. */
+.volt-presentation .volt-cinema.watch-tv .watch-center-transport { display: none; }
+.volt-presentation .volt-cinema.watch-tv .watch-osd-content-bottom { padding: 0 var(--tv-edge) 64px; display: flex; flex-direction: column; gap: 30px; }
+.volt-presentation .volt-cinema.watch-tv .watch-transport-row { display: none; }
+.volt-presentation .volt-cinema.watch-tv .watch-osd-content-bottom { display: flex; width: 100%; box-sizing: border-box; align-items: stretch; }
+
+.tv-skip-row { display: flex; justify-content: flex-end; min-height: 60px; }
+.tv-skip-intro {
+  display: inline-flex; align-items: center; height: 60px; padding: 0 28px; border-radius: 999px;
+  background: rgba(22, 24, 31, .85); border: 2px solid rgba(244, 245, 240, .35); color: var(--tv-paper);
+  font: 700 22px Inter, sans-serif; cursor: pointer;
+}
+.tv-skip-intro:focus-visible { background: var(--tv-paper); color: var(--tv-ink); transform: scale(1.04); }
+
+.tv-timeline { position: relative; display: flex; flex-direction: column; gap: 14px; width: 100%; }
+.tv-timeline { --tv-rail-top: 10px; }
+.volt-presentation .volt-cinema.watch-tv .tv-timeline .watch-rail-shell { width: 100%; padding: 10px 0; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-shell { --watch-rail-proximity: 1; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-track { height: 8px; border-radius: 8px; background: rgba(166, 170, 184, .35); }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-buffer { background: rgba(244, 245, 240, .3); border-radius: 8px; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-progress { background: var(--tv-cyan); border-radius: 8px; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-thumb { width: 24px; height: 24px; margin-left: -12px; background: var(--tv-cyan); border: 4px solid var(--tv-ink); box-sizing: border-box; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-shell:focus-within .watch-rail-track { height: 12px; outline: 4px solid var(--tv-cyan); outline-offset: 8px; }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-shell:focus-within .watch-rail-thumb { width: 28px; height: 28px; margin-left: -14px; background: var(--tv-paper); border-color: var(--tv-cyan); }
+.volt-presentation .volt-cinema.watch-tv .watch-rail-input:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+.tv-seek-target {
+  position: absolute; top: var(--tv-rail-top, 0); height: 12px; pointer-events: none; border-radius: 12px;
+  background: repeating-linear-gradient(90deg, rgba(95, 211, 208, .55) 0 6px, transparent 6px 10px);
+}
+.tv-timeline-times { display: flex; justify-content: space-between; font: 500 20px "JetBrains Mono", ui-monospace, monospace; color: var(--tv-soft); }
+.tv-seek-preview {
+  position: absolute; bottom: calc(100% + 18px); transform: translateX(-50%); display: flex; gap: 12px; align-items: baseline;
+  padding: 10px 18px; border-radius: 14px; background: rgba(22, 24, 31, .92); border: 2px solid var(--tv-paper);
+  font: 700 26px "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; pointer-events: none;
+}
+.tv-seek-preview span { color: var(--tv-cyan); }
+
+.tv-transport { display: grid; grid-template-columns: 280px 1fr 280px; align-items: center; }
+.tv-transport-centre { display: flex; justify-content: center; align-items: center; gap: 36px; }
+.tv-transport-side { display: flex; justify-content: flex-end; gap: 22px; }
+.tv-round {
+  display: grid; place-items: center; width: 76px; height: 76px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(22, 24, 31, .7); color: var(--tv-paper); cursor: pointer; transition: transform 150ms;
+}
+.tv-round svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tv-round .watch-glyph { width: 34px; height: 34px; }
+.tv-round-primary { width: 104px; height: 104px; background: rgba(244, 245, 240, .92); color: var(--tv-ink); }
+.tv-round-primary svg, .tv-round-primary .watch-glyph { width: 44px; height: 44px; }
+.tv-round:focus-visible { transform: scale(1.06); background: var(--tv-paper); color: var(--tv-ink); }
+.tv-round-caption { position: absolute; font: 700 13px Inter, sans-serif; }
+.volt-presentation .volt-cinema.watch-tv .watch-settings > summary { width: 76px; height: 76px; border-radius: 50%; background: rgba(22, 24, 31, .7); }
+.volt-presentation .volt-cinema.watch-tv .watch-settings > summary:focus-visible { background: var(--tv-paper); color: var(--tv-ink); transform: scale(1.06); }
+.volt-presentation .volt-cinema.watch-tv .watch-settings .watch-controls-inline { right: 0; bottom: 96px; width: 600px; }
+
+.tv-key-hints { display: flex; gap: 30px; font-size: 19px; color: var(--tv-muted); }
+.tv-key-hints > span { display: flex; align-items: center; gap: 10px; }
+.tv-key-hints kbd {
+  font: 500 17px "JetBrains Mono", ui-monospace, monospace; padding: 3px 10px; border: 2px solid var(--tv-key);
+  border-radius: 6px; color: var(--tv-paper); background: none;
+}
+
+/* Audio and subtitles: a side panel over the video, which keeps playing. */
+.tv-tracks-panel {
+  position: absolute; z-index: 6; right: 0; top: 0; bottom: 0; width: 640px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 14px; padding: 64px 48px; overflow-y: auto;
+  background: rgba(11, 12, 18, .94); border-left: 1px solid var(--tv-line); color: var(--tv-paper);
+}
+.tv-tracks-heading { font: 500 17px "JetBrains Mono", ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--tv-muted); }
+.tv-tracks-heading:not(:first-child) { margin-top: 24px; }
+.tv-tracks-empty { margin: 0; font-size: 20px; color: var(--tv-muted); }
+.tv-track-option {
+  display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 8px 20px; border: 0; border-radius: 14px;
+  background: transparent; color: inherit; text-align: left; cursor: pointer; flex: none;
+}
+.tv-track-option:disabled { opacity: .45; }
+.tv-track-option:focus-visible { background: var(--tv-paper); color: var(--tv-ink); outline-offset: 3px; }
+.tv-track-check { flex: 0 0 26px; height: 26px; }
+.tv-track-check svg { width: 26px; height: 26px; fill: none; stroke: var(--tv-cyan); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tv-track-option:focus-visible .tv-track-check svg { stroke: var(--tv-ink); }
+.tv-track-copy { display: flex; flex-direction: column; gap: 2px; }
+.tv-track-copy strong { font-size: 23px; }
+.tv-track-copy small { font-size: 17px; color: var(--tv-muted); }
+.tv-track-option:focus-visible small { color: var(--tv-line); }
+.tv-tracks-more {
+  margin-top: auto; flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 0 20px;
+  border: 0; border-radius: 14px; background: var(--tv-panel); color: var(--tv-paper); font: 600 21px Inter, sans-serif; cursor: pointer;
+}
+.tv-tracks-more:focus-visible { background: var(--tv-paper); color: var(--tv-ink); }
+.tv-tracks-hints { position: absolute; z-index: 6; left: var(--tv-edge); bottom: 56px; }
+
+/* Pills shared by next episode and error. */
+.tv-pill {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 26px; border: 0; border-radius: 999px;
+  background: rgba(22, 24, 31, .78); color: var(--tv-paper); font: 700 22px Inter, sans-serif; cursor: pointer; transition: transform 150ms;
+}
+.tv-pill svg { width: 24px; height: 24px; fill: currentColor; }
+.tv-pill-primary { background: rgba(244, 245, 240, .92); color: var(--tv-ink); }
+.tv-pill:focus-visible { background: var(--tv-paper); color: var(--tv-ink); transform: scale(1.04); }
+
+.tv-next-up {
+  position: absolute; z-index: 5; right: var(--tv-edge); bottom: var(--tv-edge); width: 620px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 10px; padding: 26px; border-radius: 22px;
+  background: rgba(22, 24, 31, .96); border: 1px solid var(--tv-line); color: var(--tv-paper); pointer-events: auto;
+}
+.tv-next-up-kicker { font: 500 16px "JetBrains Mono", ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--tv-cyan); }
+.tv-next-up strong { font-size: 26px; }
+.tv-next-up-label { font-size: 19px; color: var(--tv-muted); }
+.tv-next-up-actions { display: flex; gap: 18px; margin-top: 10px; }
+
+.tv-playback-error {
+  position: absolute; z-index: 7; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(820px, 90vw); box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 22px; padding: 52px; border-radius: 28px;
+  background: var(--tv-panel); border: 1px solid var(--tv-line); color: var(--tv-paper); pointer-events: auto;
+}
+.tv-playback-error-icon { width: 48px; height: 48px; fill: none; stroke: #f2a65a; stroke-width: 2; stroke-linecap: round; }
+.tv-playback-error h2 { margin: 0; font: 800 40px/1.1 Unbounded, var(--font-display, sans-serif); letter-spacing: -.02em; }
+.tv-playback-error p { margin: 0; font-size: 23px; line-height: 1.5; color: var(--tv-soft); }
+.tv-playback-error-actions { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 14px; }
+.tv-playback-error-details { padding: 6px 0; border: 0; background: none; color: var(--tv-muted); font: 18px Inter, sans-serif; cursor: pointer; }
+.tv-playback-error-details:focus-visible { color: var(--tv-paper); }
+.tv-playback-error-technical { max-width: 100%; margin: 0; white-space: pre-wrap; font: 16px "JetBrains Mono", ui-monospace, monospace; color: var(--tv-muted); }
+
+.tv-buffering {
+  position: absolute; left: 50%; top: 50%; width: 88px; height: 88px; margin: -44px 0 0 -44px; box-sizing: border-box;
+  border-radius: 50%; border: 6px solid rgba(244, 245, 240, .25); border-top-color: var(--tv-cyan);
+  animation: tv-spin 900ms linear infinite;
+}
+@keyframes tv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tv-buffering { animation-duration: 3s; } }

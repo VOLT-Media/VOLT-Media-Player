@@ -1,0 +1,36 @@
+/* Ten-foot browse screens from the TV boards: search keyboard, settings, key hints. */
+[data-device="television"] .tv-search {
+  display: grid; grid-template-columns: 560px minmax(0, 1fr); column-gap: 64px; row-gap: 24px; align-items: start;
+  max-width: none; margin: 0;
+}
+[data-device="television"] .tv-search > h1 { grid-column: 1 / -1; font-size: 44px; margin: 0; }
+[data-device="television"] .tv-search > .tv-keyboard { grid-column: 1; grid-row: 2 / span 20; position: sticky; top: 32px; }
+[data-device="television"] .tv-search > :not(h1, .tv-keyboard) { grid-column: 2; min-width: 0; }
+[data-device="television"] .tv-search .mobile-search { min-height: 72px; font-size: 30px; border-radius: 16px; }
+[data-device="television"] .tv-search .mobile-search:focus-within { outline: none; }
+[data-device="television"] .tv-search .mobile-search svg { width: 30px; height: 30px; }
+
+.tv-keyboard { display: flex; flex-direction: column; gap: 12px; }
+.tv-keyboard-keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.tv-keyboard-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tv-key {
+  min-height: 72px; padding: 0; border: 0; border-radius: 14px; background: #16181f; color: #f4f5f0;
+  font: 600 26px Inter, sans-serif; cursor: pointer; transition: transform 120ms;
+}
+.tv-key-wide { font-size: 22px; }
+.tv-key[aria-disabled="true"] { color: #6e7280; }
+[data-device="television"] .tv-key:is(:focus, :focus-visible) { background: #f4f5f0; color: #0b0c12; transform: scale(1.06); outline: 4px solid #5fd3d0; outline-offset: 3px; }
+
+/* Settings: large rows a remote can reach, one focused item at a time. */
+[data-device="television"] .mobile-settings { max-width: 1400px; font-size: 24px; }
+[data-device="television"] .mobile-settings h1 { font-size: 44px; }
+[data-device="television"] .mobile-settings h2 { font-size: 30px; }
+[data-device="television"] .mobile-settings .settings-sections button { min-height: 60px; padding: 12px 22px; font-size: 24px; border-radius: 12px; }
+[data-device="television"] .mobile-settings .settings-row { min-height: 76px; font-size: 24px; padding-inline: 24px; }
+[data-device="television"] .mobile-settings .settings-row input[role="switch"] { transform: scale(1.4); transform-origin: right center; }
+[data-device="television"] .mobile-settings .stream-quality legend { font-size: 20px; }
+[data-device="television"] .mobile-settings .stream-quality button { min-height: 60px; padding: 12px 24px; font-size: 24px; border-radius: 12px; }
+[data-device="television"] .mobile-settings dl, [data-device="television"] .mobile-settings .settings-profile { font-size: 22px; }
+
+/* Remote hints sit at the foot of the screen, as on the TV home board. */
+[data-device="television"] .tv-home-hints kbd { font: 500 17px "JetBrains Mono", ui-monospace, monospace; padding: 3px 10px; border: 2px solid #3a3e4c; border-radius: 6px; color: #f4f5f0; background: none; }
