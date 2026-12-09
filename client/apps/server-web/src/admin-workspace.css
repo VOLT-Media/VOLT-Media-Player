@@ -145,3 +145,13 @@
   #root .app-shell .library-studio,#root .app-shell .tv-settings-stack { grid-template-columns:minmax(0,1fr); }
   #root .app-shell .library-studio > *,#root .app-shell .tv-settings-stack > * { grid-column:1; grid-row:auto; }
 }
+/* Add-ons: repository links, installed cards and home-screen switches. */
+.kodi-add { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto; gap:12px; align-items:end; }
+.kodi-add .kodi-help { grid-column:1/-1; margin:0; color:var(--fog); }
+.kodi-status { color:var(--fog); }
+.kodi-switch { align-items:flex-start; min-height:44px; }
+.kodi-switch small { color:var(--fog); }
+.kodi-repository { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:12px 0; border-bottom:1px solid var(--steel); }
+.kodi-repository span { display:grid; gap:2px; }
+.kodi-repository small { color:var(--fog); }
+@media(max-width:620px) { .kodi-add { grid-template-columns:minmax(0,1fr); } }

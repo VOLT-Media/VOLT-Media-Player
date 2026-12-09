@@ -79,7 +79,7 @@ class AdapterTest(unittest.TestCase):
             runtime = Runtime(Path(folder) / "host")
             try:
                 with runtime.repo.db() as db:
-                    db.execute("INSERT INTO installed VALUES(?,?,?,?,?,?)",
+                    db.execute("INSERT INTO installed(id,name,version,kind,path,visible) VALUES(?,?,?,?,?,?)",
                                (ident, "Demo", "1", "video", str(package), 1))
                 menus = Menus(runtime.browse, runtime.repo.allowed)
                 root = menus.listing("root")[0]["id"]

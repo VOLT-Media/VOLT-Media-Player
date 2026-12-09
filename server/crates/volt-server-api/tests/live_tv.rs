@@ -493,7 +493,7 @@ else:
         ),
     )
     .await?;
-    sqlx::query("INSERT INTO installed VALUES('plugin.video.fixture','Fixture','1','video',?,1)")
+    sqlx::query("INSERT INTO installed(id,name,version,kind,path,visible) VALUES('plugin.video.fixture','Fixture','1','video',?,1)")
         .bind(package.to_string_lossy().as_ref())
         .execute(&db)
         .await?;
@@ -518,6 +518,20 @@ else:
     .await??;
     assert_eq!(live.as_array().unwrap().len(), 1);
     assert_eq!(live[0]["name"], "Sample");
+    // Published add-ons also offer their first page as a home screen row.
+    let home = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let home = tokio::task::block_in_place(|| app.kodi_menu(&viewer, kodi_id, "home"))?;
+            if home.as_array().is_some_and(|rows| !rows.is_empty()) {
+                return Ok::<_, anyhow::Error>(home);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await??;
+    assert_eq!(home[0]["group"], "Fixture");
+    assert_eq!(home[0]["name"], "Sample");
+    assert_eq!(home[0]["groupId"], entries[0]["id"]);
     let selected = format!("kodi:{kodi_id}:{}", live[0]["id"].as_str().unwrap());
     let session = tokio::task::block_in_place(|| app.start_live_tv(&viewer, &selected))?;
     let manifest = router
@@ -545,7 +559,10 @@ else:
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let sample = directory.path().join("kodi-output.ts");
-    std::fs::write(&sample, to_bytes(response.into_body(), 5 * 1024 * 1024).await?)?;
+    std::fs::write(
+        &sample,
+        to_bytes(response.into_body(), 5 * 1024 * 1024).await?,
+    )?;
     let decoded = std::process::Command::new(config.media_ffmpeg_path.as_ref().unwrap())
         .args(["-v", "error", "-i"])
         .arg(sample)

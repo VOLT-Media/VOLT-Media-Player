@@ -122,7 +122,7 @@ class LiveChannelTest(unittest.TestCase):
         runtime = Runtime(root / "host")
         self.addCleanup(runtime.close)
         with runtime.repo.db() as db:
-            db.execute("INSERT INTO installed VALUES(?,?,?,?,?,?)",
+            db.execute("INSERT INTO installed(id,name,version,kind,path,visible) VALUES(?,?,?,?,?,?)",
                        (ident, "Fixture", "1.0", "video", str(package), 1))
         tuner = Tuner(0, "fixture", runtime.resolve, lambda: ffmpeg,
                       Menus(runtime.browse, runtime.repo.allowed))

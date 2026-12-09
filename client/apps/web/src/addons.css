@@ -1,0 +1,14 @@
+/* Add-on rows on Home and the add-on folder page. Cards are links, so the
+   remote's arrow keys, OK and Back work as they do on library shelves. */
+.addon-home-rows { display: grid; gap: var(--shelf-gap, 1.5rem); }
+.addon-open-link { color: inherit; opacity: .8; }
+.addon-open-link:hover, .addon-open-link:focus-visible { opacity: 1; }
+.addon-card { position: relative; }
+.addon-card .browse-caption strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.addon-kind { position: absolute; top: .5rem; left: .5rem; padding: .15rem .5rem; border-radius: 999px; font-size: .7rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: rgb(11 12 18 / .8); color: #f4f5f0; }
+.addon-page { display: grid; gap: 1.25rem; padding-block: 1rem 3rem; }
+.addon-page h1 { margin: 0; }
+.addon-page .error-card { display: grid; gap: .75rem; justify-items: start; }
+.addon-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.addon-card:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+@media (min-width: 1600px) { .addon-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); } }

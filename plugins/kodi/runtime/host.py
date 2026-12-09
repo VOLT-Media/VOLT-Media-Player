@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bridge import Tuner
+from home_rows import HomeRows
 from menus import Menus
 from repositories import Repositories, clean_label
 
@@ -154,31 +155,47 @@ class Runtime:
             pass
         return "", attempt[1], "resolve-failed"
 
+    def start(self, action, work):
+        with self.jobs:
+            if self.working:
+                raise ValueError("Another repository operation is running")
+            self.working = True
+            self.message = {
+                "add": "Adding repository and loading its add-ons…",
+                "load": "Loading the repository's add-ons…",
+                "install": "Installing add-on…",
+                "update": "Updating add-on…",
+            }.get(action, "Checking repositories for updates…")
+
+        def job():
+            try:
+                message = work()
+            except Exception as exc:
+                message = (
+                    str(exc)[:240]
+                    if isinstance(exc, ValueError)
+                    else "Repository operation failed: " + type(exc).__name__
+                )
+            with self.jobs:
+                self.working, self.message = False, message
+
+        threading.Thread(target=job, daemon=True).start()
+
     def manage(self, action, value):
-        if action in ("install", "refresh"):
+        if action == "add" and not value.startswith("https://"):
+            # A manifest from an uploaded ZIP registers at once; its add-ons
+            # then load in the background.
             with self.jobs:
                 if self.working:
-                    raise ValueError("Another repository operation is running")
-                self.working = True
-                self.message = (
-                    "Installing add-onâ€¦"
-                    if action == "install"
-                    else "Refreshing repositoriesâ€¦"
-                )
-
-            def job():
-                try:
-                    message = self.repo.manage(action, value)["message"]
-                except Exception as exc:
-                    message = (
-                        str(exc)[:240]
-                        if isinstance(exc, ValueError)
-                        else "Repository operation failed: " + type(exc).__name__
-                    )
-                with self.jobs:
-                    self.working, self.message = False, message
-
-            threading.Thread(target=job, daemon=True).start()
+                    raise ValueError("Wait for the current repository operation")
+                ident = self.repo.add(value)
+            self.start("load", lambda: self.repo.refresh_one(ident))
+        elif action == "add":
+            # Links are fetched by the server, so sites that block browser
+            # downloads still work.
+            self.start(action, lambda: self.repo.refresh_one(self.repo.add(value)))
+        elif action in ("install", "update", "refresh"):
+            self.start(action, lambda: self.repo.manage(action, value)["message"])
         elif action != "state":
             with self.jobs:
                 if self.working:
@@ -213,6 +230,7 @@ def main():
         Menus(runtime.browse, runtime.repo.allowed),
     ) as server:
         server.repositories = runtime
+        server.home = HomeRows(server.menus, runtime.repo.home)
         server.resolve_choice = runtime.resolve_choice
 
         def watch_parent():
