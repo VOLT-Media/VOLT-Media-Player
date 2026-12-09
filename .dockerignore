@@ -12,6 +12,9 @@ data
 .tools
 resources/web
 client/apps/web/test-results
-**/*.sqlite*
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.sqlite3-*
 .env
 .env.*
