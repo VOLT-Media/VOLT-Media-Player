@@ -1,28 +1,17 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { manifestFromAddress, readRepository } from "./kodi-repositories";
+import { readRepository, repositoryLink } from "./kodi-repositories";
 
-afterEach(() => vi.unstubAllGlobals());
-
-it("adds the Team Crew source without a browser download", async () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  const xml = await manifestFromAddress("https://team-crew.github.io");
-  expect(xml).toContain('id="repository.thecrew"');
-  expect(xml).toContain("thecrewwh/zips/master/matrix/_zip/addons.xml");
-  expect(fetch).not.toHaveBeenCalled();
+it("sends pasted repository links to the server unchanged", () => {
+  expect(repositoryLink("  https://example.org/repo/  ")).toBe("https://example.org/repo/");
+  expect(() => repositoryLink("http://example.org/")).toThrow("https://");
+  expect(() => repositoryLink("example.org")).toThrow("full repository link");
+  expect(() => repositoryLink("https://user:pass@example.org/")).toThrow("https://");
 });
 
-it("imports a repository linked by a Kodi source page", async () => {
-  const manifest = '<addon id="repository.thecrew"/>';
-  const zip = zipSync({"repository.thecrew/addon.xml":new Uint8Array(strToU8(manifest))});
-  const download = vi.fn()
-    .mockResolvedValueOnce(new Response('<a href="repository.thecrew-0.3.8.zip">The Crew</a>'))
-    .mockResolvedValueOnce(new Response(new Uint8Array(zip)));
-  vi.stubGlobal("fetch", download);
-  expect(await manifestFromAddress("https://example.org/")).toBe(manifest);
-  expect(download.mock.calls.map(call => call[0].href)).toEqual([
-    "https://example.org/", "https://example.org/repository.thecrew-0.3.8.zip"]);
+it("reads the manifest from a repository ZIP chosen on this device", () => {
+  const manifest = '<addon id="repository.example"/>';
+  expect(readRepository(zipSync({"repository.example/addon.xml": new Uint8Array(strToU8(manifest))}))).toBe(manifest);
 });
 
 it("rejects video package ZIPs at the repository importer", () => {

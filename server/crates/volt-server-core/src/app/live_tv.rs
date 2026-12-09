@@ -251,8 +251,20 @@ impl App {
     pub fn live_tv_guide(&self, actor: &ActorContext, with_programs: bool) -> Result<Value> {
         let allowed = self.live_access(actor)?;
         let settings = self.live_settings()?;
-        if !settings.enabled || !allowed {
+        let kodi_sources: Vec<_> = settings
+            .sources
+            .iter()
+            .filter(|s| s.kind == "kodi")
+            .map(|s| json!({"id":s.id,"name":s.name}))
+            .collect();
+        if !allowed {
             return Ok(json!({"enabled":false,"channels":[],"provider":null}));
+        }
+        if !settings.enabled {
+            // Hosted add-ons appear on the home screen without the TV guide.
+            return Ok(
+                json!({"enabled":false,"channels":[],"provider":null,"kodiSources":kodi_sources}),
+            );
         }
         let mut channels = Vec::new();
         let now = chrono::Utc::now().timestamp_millis();
@@ -291,12 +303,6 @@ impl App {
         });
         let provider = live_tv::official_provider(&settings.free_provider)
             .map(|(name, url)| json!({"name":name,"url":url}));
-        let kodi_sources: Vec<_> = settings
-            .sources
-            .iter()
-            .filter(|s| s.kind == "kodi")
-            .map(|s| json!({"id":s.id,"name":s.name}))
-            .collect();
         Ok(
             json!({"enabled":true,"dvrSupported":true,"channels":channels,"provider":provider,"serverTime":now,"kodiSources":kodi_sources}),
         )
@@ -308,7 +314,7 @@ impl App {
     }
     pub fn kodi_menu(&self, actor: &ActorContext, source_id: &str, folder: &str) -> Result<Value> {
         let settings = self.live_settings()?;
-        if !self.live_access(actor)? || !settings.enabled {
+        if !self.live_access(actor)? {
             bail!("Kodi browsing is unavailable for this profile");
         }
         let source = settings
@@ -366,7 +372,7 @@ impl App {
             live_tv::refresh_due(&self.configuration, live_tv::RefreshMode::Playback)?;
         }
         let settings = self.live_settings()?;
-        if !settings.enabled {
+        if !settings.enabled && !id.starts_with("kodi:") {
             bail!("Live TV is disabled");
         }
         for mut source in settings.sources {

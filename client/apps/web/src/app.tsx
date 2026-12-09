@@ -3,6 +3,7 @@ import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvNavigation, LiveTvRoute} from "./live-tv";
+import { ADDONS_ROUTE, AddonHomeShelves, AddonRoute } from "./addons";
 import { isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
 import { BrowseNavigationSupport } from "./navigation";
@@ -357,6 +358,7 @@ function ProtectedBrowseShell({
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} />} />
+            <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route
               path={`${PLAYER_ROOT_ROUTE}/:librarySlug/:titleSlug/season/:seasonSlug`}
@@ -637,6 +639,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
               {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.playableRef === next.playableRef))
                 .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
             </BrowseShelf></div>}
+          <AddonHomeShelves runtime={runtime} />
           {television && <div className="tv-home-hints"><span><kbd>OK</kbd> Select</span><span><kbd>◀ ▶</kbd> Browse</span><span><kbd>Back</kbd> Return</span></div>}
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>

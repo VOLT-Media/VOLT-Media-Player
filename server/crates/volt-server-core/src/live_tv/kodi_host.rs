@@ -36,6 +36,7 @@ const FILES: &[(&str, &[u8])] = &[
     host_file!("runner.py"),
     host_file!("compat.py"),
     host_file!("menus.py"),
+    host_file!("home_rows.py"),
     host_file!("live_channels.py"),
     host_file!("repositories.py"),
     host_file!("bridge.py"),

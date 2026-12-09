@@ -312,7 +312,18 @@ pub fn kodi_item_id(value: &str) -> bool {
 pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> {
     if !matches!(
         action,
-        "state" | "add" | "remove" | "enable" | "disable" | "refresh" | "install" | "show" | "hide"
+        "state"
+            | "add"
+            | "remove"
+            | "enable"
+            | "disable"
+            | "refresh"
+            | "install"
+            | "update"
+            | "show"
+            | "hide"
+            | "home-on"
+            | "home-off"
     ) || value.len() > if action == "add" { 1_400_000 } else { 120 }
     {
         bail!("Invalid Kodi repository request");
@@ -350,15 +361,21 @@ pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> 
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KodiEntry {
     pub id: String,
     pub name: String,
     pub folder: bool,
+    /// Home rows name the add-on each entry came from and its top menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 
 pub fn kodi_menu(source: &Source, folder: &str) -> Result<Vec<KodiEntry>> {
     let id = folder.strip_prefix("cached-").unwrap_or(folder);
-    if folder != "live" && id != "root" && !kodi_item_id(id) {
+    if folder != "live" && folder != "home" && id != "root" && !kodi_item_id(id) {
         bail!("Invalid Kodi folder");
     }
     let url = Url::parse(&source.url)?.join(&format!("menu/{folder}"))?;
@@ -368,9 +385,12 @@ pub fn kodi_menu(source: &Source, folder: &str) -> Result<Vec<KodiEntry>> {
         Duration::from_secs(45),
     )?)?;
     if entries.len() > 2000
-        || entries
-            .iter()
-            .any(|e| !kodi_item_id(&e.id) || e.name.len() > 960)
+        || entries.iter().any(|e| {
+            !kodi_item_id(&e.id)
+                || e.name.len() > 960
+                || e.group.as_ref().is_some_and(|g| g.len() > 960)
+                || e.group_id.as_ref().is_some_and(|g| !kodi_item_id(g))
+        })
     {
         bail!("Invalid Kodi menu response");
     }

@@ -75,6 +75,7 @@ class Tuner(ThreadingHTTPServer):
         self.live = LiveChannels(menus)
         self.resolve_choice = None
         self.repositories = None
+        self.home = None
         self.health = StreamHealth(menus.allowed)
         self.menus.health = self.health
         self.health.thread.start()
@@ -134,7 +135,12 @@ class Handler(BaseHTTPRequestHandler):
             action, ident = key.split("/", 1)
             try:
                 if action == "menu":
-                    rows = server.live.listing() if ident == "live" else server.menus.listing(ident)
+                    if ident == "live":
+                        rows = server.live.listing()
+                    elif ident == "home":
+                        rows = server.home.listing() if server.home else []
+                    else:
+                        rows = server.menus.listing(ident)
                     body = json.dumps(rows).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
