@@ -1,0 +1,491 @@
+# Builds every VOLT release package. Nothing is published unless a maintainer
+# asks for it:
+#
+#   pull request / manual run  build and smoke-test everything, upload as workflow artifacts
+#   push a tag such as v0.1.0  also create a DRAFT GitHub release holding the packages
+#   publish that draft release push the Docker image to ghcr.io
+#
+# See docs/release/README.md for the secrets and the release checklist.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp on the packages, for example 0.1.0. Builds only; nothing is published.
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .dockerignore
+      - Dockerfile
+      - packaging/**
+      - tools/fetch-meilisearch.py
+      - tools/package-platforms.ps1
+      - client/apps/android-web/build.gradle
+      - client/apps/windows-web/build.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "22"
+  DOTNET_VERSION: "10.0.x"
+  WIX_VERSION: "5.0.2"
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      numeric: ${{ steps.v.outputs.numeric }}
+      android_code: ${{ steps.v.outputs.android_code }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      build_packages: ${{ steps.v.outputs.build_packages }}
+      draft_release: ${{ steps.v.outputs.draft_release }}
+      push_image: ${{ steps.v.outputs.push_image }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          cargo_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          build_packages=true; draft_release=false; push_image=false
+          case "$GITHUB_EVENT_NAME" in
+            push)    version="${GITHUB_REF_NAME#v}"; draft_release=true ;;
+            release) version="${RELEASE_TAG#v}"; build_packages=false; push_image=true ;;
+            *)       version="${INPUT_VERSION#v}"; version="${version:-$cargo_version-ci.$GITHUB_RUN_NUMBER}" ;;
+          esac
+          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-([0-9A-Za-z.-]+))?$ ]]; then
+            echo "::error::'$version' is not a semantic version such as 0.1.0 or 0.2.0-beta.1"; exit 1
+          fi
+          major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}; patch=${BASH_REMATCH[3]}; pre=${BASH_REMATCH[5]}
+          if (( major > 255 || minor > 99 || patch > 99 )); then
+            echo "::error::Keep major <= 255 and minor, patch <= 99 so MSI and Android version codes stay ordered"; exit 1
+          fi
+          # Android versionCode: MMmmpp + two digits that order pre-releases before the final build.
+          if [[ -n "$pre" ]]; then
+            prerelease=true
+            suffix=$(grep -oE '[0-9]+$' <<<"$pre" || echo 0); suffix=$((10#$suffix)); (( suffix > 98 )) && suffix=98
+          else
+            prerelease=false; suffix=99
+          fi
+          android_code=$(( (major * 10000 + minor * 100 + patch) * 100 + suffix ))
+          numeric="$major.$minor.$patch"
+          if [[ "$numeric" != "$cargo_version" ]]; then
+            echo "::warning::Version $version differs from the Cargo workspace version $cargo_version"
+          fi
+          {
+            echo "version=$version"; echo "numeric=$numeric"; echo "android_code=$android_code"
+            echo "prerelease=$prerelease"; echo "build_packages=$build_packages"
+            echo "draft_release=$draft_release"; echo "push_image=$push_image"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  web:
+    name: Web bundles
+    needs: version
+    if: needs.version.outputs.build_packages == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            client/apps/web/package-lock.json
+            client/apps/server-web/package-lock.json
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: cargo xtask web build
+      - uses: actions/upload-artifact@v5
+        with:
+          name: web-bundle
+          path: resources/web
+          if-no-files-found: error
+
+  windows:
+    name: Windows (ZIP, MSI, EXE)
+    needs: [version, web]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      NUMERIC: ${{ needs.version.outputs.numeric }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: web-bundle
+          path: resources/web
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+      - name: Build server
+        env:
+          VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+        run: cargo build --release --locked --package volt
+      - name: Package portable ZIPs
+        shell: pwsh
+        run: |
+          ./tools/package-platforms.ps1 -Target WindowsClient,WindowsServer -UseExistingServerBuild `
+            -Version $env:NUMERIC -OutputDirectory dist/windows
+      - name: Smoke test the packaged server
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'volt-smoke'
+          New-Item -ItemType Directory -Path $data -Force | Out-Null
+          $env:VOLT_DATABASE_PATH = Join-Path $data 'volt.sqlite3'
+          $env:VOLT_SEARCH_DATA_DIR = Join-Path $data 'search'
+          $env:VOLT_PLAYBACK_HLS_ROOT_DIR = Join-Path $data 'hls'
+          $server = Start-Process -FilePath dist/windows/Volt-Windows-Server/volt.exe -ArgumentList 'serve','--listen','127.0.0.1:7070' `
+            -WorkingDirectory $data -PassThru -RedirectStandardOutput "$data/out.log" -RedirectStandardError "$data/err.log"
+          try {
+            $ok = $false
+            foreach ($attempt in 1..60) {
+              if ($server.HasExited) { break }
+              try { if ((Invoke-WebRequest http://127.0.0.1:7070/player/ -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $ok = $true; break } } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (!$ok) { Get-Content "$data/out.log","$data/err.log" -ErrorAction SilentlyContinue; throw 'Packaged server did not serve /player/' }
+            Write-Output 'Packaged server served /player/'
+          } finally { if (!$server.HasExited) { Stop-Process -Id $server.Id -Force } }
+      - name: Install WiX and Inno Setup
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix extension add --global "WixToolset.UI.wixext/$env:WIX_VERSION"
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build MSI and EXE installers
+        shell: pwsh
+        run: |
+          ./packaging/windows/build-installers.ps1 -Version $env:NUMERIC -FileVersion $env:VERSION `
+            -PlayerDirectory dist/windows/Volt-Windows-Client -ServerDirectory dist/windows/Volt-Windows-Server `
+            -OutputDirectory dist/windows/installers
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist/upload -Force | Out-Null
+          Copy-Item dist/windows/*.zip, dist/windows/installers/*.msi, dist/windows/installers/*.exe -Destination dist/upload
+          Get-ChildItem dist/upload | Format-Table Name, Length
+      - uses: actions/upload-artifact@v5
+        with:
+          name: packages-windows
+          path: dist/upload/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (DMG, server)
+    needs: [version, web]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: web-bundle
+          path: resources/web
+      - run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+      - name: Build universal server
+        env:
+          VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+        run: |
+          cargo build --release --locked --package volt --target aarch64-apple-darwin
+          cargo build --release --locked --package volt --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/volt \
+            target/aarch64-apple-darwin/release/volt target/x86_64-apple-darwin/release/volt
+          lipo -archs target/universal/volt
+      - name: Import signing certificate
+        id: signing
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [[ -z "$MACOS_CERTIFICATE_P12_BASE64" || -z "$MACOS_SIGN_IDENTITY" ]]; then
+            echo "No Developer ID certificate configured; the app will be ad-hoc signed."; exit 0
+          fi
+          keychain="$RUNNER_TEMP/volt-signing.keychain-db"; password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "identity=$MACOS_SIGN_IDENTITY" >> "$GITHUB_OUTPUT"
+      - name: Build DMG and server archive
+        env:
+          MACOS_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: packaging/macos/build-macos.sh "$VERSION" "${{ needs.version.outputs.android_code }}" dist/macos
+      - uses: actions/upload-artifact@v5
+        with:
+          name: packages-macos
+          path: dist/macos/*
+          if-no-files-found: error
+
+  android:
+    name: Android phone and TV
+    needs: version
+    if: needs.version.outputs.build_packages == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      VERSION_CODE: ${{ needs.version.outputs.android_code }}
+    defaults:
+      run:
+        working-directory: client/apps/android-web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Prepare signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DRAFT_RELEASE: ${{ needs.version.outputs.draft_release }}
+        run: |
+          store="$RUNNER_TEMP/volt-release.jks"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$store"
+            {
+              echo "VOLT_ANDROID_STORE_FILE=$store"
+              echo "VOLT_ANDROID_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "VOLT_ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "VOLT_ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "SIGNING_LABEL=" >> "$GITHUB_ENV"
+          elif [[ "$DRAFT_RELEASE" == "true" ]]; then
+            echo "::error::Set the ANDROID_KEYSTORE_* secrets before tagging a release; see docs/release/README.md"; exit 1
+          else
+            # Throwaway key so pull requests can prove the release build works.
+            # These APKs cannot upgrade a release install.
+            password="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$store" -storepass "$password" -keypass "$password" \
+              -alias ci -keyalg RSA -keysize 2048 -validity 1 -dname "CN=VOLT CI" -noprompt
+            echo "::add-mask::$password"
+            {
+              echo "VOLT_ANDROID_STORE_FILE=$store"
+              echo "VOLT_ANDROID_STORE_PASSWORD=$password"
+              echo "VOLT_ANDROID_KEY_ALIAS=ci"
+              echo "VOLT_ANDROID_KEY_PASSWORD=$password"
+              echo "SIGNING_LABEL=-ci-test-key"
+            } >> "$GITHUB_ENV"
+          fi
+      - name: Build APKs and app bundles
+        run: |
+          ./gradlew --no-daemon \
+            assembleMobileRelease assembleTelevisionRelease \
+            bundleMobileRelease bundleTelevisionRelease \
+            -PvoltVersionName="$VERSION" -PvoltVersionCode="$VERSION_CODE"
+      - name: Collect release files
+        run: |
+          out="$GITHUB_WORKSPACE/dist/android"; mkdir -p "$out"
+          for flavor in mobile television; do
+            label=$([[ $flavor == mobile ]] && echo Phone || echo TV)
+            apks=(build/outputs/apk/$flavor/release/*.apk)
+            aabs=(build/outputs/bundle/${flavor}Release/*.aab)
+            [[ ${#apks[@]} == 1 && -f "${apks[0]}" ]] || { echo "Expected one $flavor APK"; exit 1; }
+            [[ ${#aabs[@]} == 1 && -f "${aabs[0]}" ]] || { echo "Expected one $flavor bundle"; exit 1; }
+            cp "${apks[0]}" "$out/Volt-Android-$label-$VERSION$SIGNING_LABEL.apk"
+            cp "${aabs[0]}" "$out/Volt-Android-$label-$VERSION$SIGNING_LABEL.aab"
+          done
+          ls -l "$out"
+      - name: Check the TV build is a Leanback app
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)aapt2"
+          apk=$(ls "$GITHUB_WORKSPACE"/dist/android/Volt-Android-TV-*.apk)
+          "$aapt2" dump badging "$apk" | tee badging.txt | grep -E "^(package|leanback-launchable-activity|uses-feature)"
+          grep -q "leanback-launchable-activity" badging.txt
+          grep -q "package: name='app.volt.media.tv'" badging.txt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: packages-android
+          path: dist/android/*
+          if-no-files-found: error
+
+  docker:
+    name: Docker (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: volt:smoke
+          secrets: |
+            smg_secret=${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
+      - name: Smoke test the image
+        run: |
+          docker run -d --name volt -p 7070:7070 volt:smoke
+          for attempt in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:7070/player/; then
+              echo "Container served /player/"; docker logs volt 2>&1 | tail -n 20; exit 0
+            fi
+            sleep 1
+          done
+          docker logs volt; exit 1
+      - name: Log in to GitHub Container Registry
+        if: needs.version.outputs.push_image == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push image by digest
+        id: push
+        if: needs.version.outputs.push_image == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          secrets: |
+            smg_secret=${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          cache-from: type=gha,scope=docker-${{ matrix.arch }}
+      - name: Record digest
+        if: needs.version.outputs.push_image == 'true'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v5
+        if: needs.version.outputs.push_image == 'true'
+        with:
+          name: docker-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+
+  docker-manifest:
+    name: Docker multi-arch tag
+    needs: [version, docker]
+    if: needs.version.outputs.push_image == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: docker-digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the multi-arch image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          NUMERIC: ${{ needs.version.outputs.numeric }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tags=(-t "$image:$VERSION")
+          if [[ "$PRERELEASE" == false ]]; then
+            tags+=(-t "$image:${NUMERIC%.*}" -t "$image:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" $(printf "$image@sha256:%s " *)
+          docker buildx imagetools inspect "$image:$VERSION"
+
+  release:
+    name: Draft GitHub release
+    needs: [version, windows, macos, android, docker]
+    if: needs.version.outputs.draft_release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          | Platform | Download |
+          | --- | --- |
+          | Windows server | \`Volt-Server-$VERSION-x64.msi\`, \`Volt-Server-$VERSION-x64-setup.exe\` or \`Volt-Windows-Server.zip\` |
+          | Windows player | \`Volt-Player-$VERSION-x64.msi\`, \`Volt-Player-$VERSION-x64-setup.exe\` or \`Volt-Windows-Client.zip\` |
+          | macOS player | \`Volt-Player-$VERSION-macOS-universal.dmg\` |
+          | macOS server | \`Volt-Server-$VERSION-macOS-universal.tar.gz\` |
+          | Android phone and tablet | \`Volt-Android-Phone-$VERSION.apk\` |
+          | Android TV | \`Volt-Android-TV-$VERSION.apk\` |
+          | Docker (published with this release) | \`docker pull $image:$VERSION\` |
+
+          Check downloads against \`SHA256SUMS.txt\`.
+          EOF
+          flags=(--draft --verify-tag --title "VOLT $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes)
+          [[ "$PRERELEASE" == true ]] && flags+=(--prerelease)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" -- *

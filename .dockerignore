@@ -1,0 +1,17 @@
+.git
+.github
+**/target
+**/node_modules
+**/dist
+**/pkg
+**/build
+**/.gradle
+.tmp
+tmp
+data
+.tools
+resources/web
+client/apps/web/test-results
+**/*.sqlite*
+.env
+.env.*

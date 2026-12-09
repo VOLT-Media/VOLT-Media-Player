@@ -6,12 +6,19 @@ param(
     [string]$MediaToolsDirectory,
     [string]$TrailerToolsDirectory,
     [switch]$DevelopmentSigned,
-    [switch]$UseExistingServerBuild
+    [switch]$UseExistingServerBuild,
+    # Stamped on the Windows executables, for example 0.1.0.
+    [string]$Version,
+    # Defaults to a new timestamped folder under .tmp/packages.
+    [string]$OutputDirectory,
+    # Skip downloading the pinned Meilisearch binary into the server package.
+    [switch]$SkipSearchEngine
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$output = Join-Path $repo ".tmp\packages\$stamp"
+$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $repo ".tmp\packages\$stamp" }
+$versionArguments = if ($Version) { @("-p:Version=$Version") } else { @() }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 function Run([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
@@ -29,7 +36,7 @@ Push-Location $repo
 try {
     if ($Target -contains 'WindowsClient') {
         $destination = Join-Path $output 'Volt-Windows-Client'
-        & ./client/apps/windows-web/build.ps1 -OutputDirectory $destination
+        & ./client/apps/windows-web/build.ps1 -OutputDirectory $destination -Version $Version
         if (!(Test-Path -LiteralPath (Join-Path $destination 'Volt.exe'))) { throw 'Missing Windows player' }
         ZipFolder $destination
     }
@@ -37,10 +44,15 @@ try {
         if (!$UseExistingServerBuild) { Run 'cargo' @('xtask','release','--skip-checks') }
         if (!(Test-Path 'target/release/volt.exe')) { throw 'Build the server with cargo xtask release first.' }
         $destination = Join-Path $output 'Volt-Windows-Server'
-        Run 'dotnet' @('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination)
+        Run 'dotnet' (@('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination) + $versionArguments)
         Copy-Item -LiteralPath 'target/release/volt.exe' -Destination $destination
         CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
         CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
+        if (!$SkipSearchEngine) {
+            # volt.exe looks for tools/meilisearch/<pinned asset> next to itself.
+            $python = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'py' }
+            Run $python @('-I', 'tools/fetch-meilisearch.py', 'windows-x86_64', (Join-Path $destination 'tools/meilisearch'))
+        }
         if ($MediaToolsDirectory) {
             foreach ($tool in @('ffmpeg.exe','ffprobe.exe')) {
                 if (!(Test-Path (Join-Path $MediaToolsDirectory $tool))) { throw "Missing $tool in the requested media tools folder" }
