@@ -45,7 +45,7 @@ try {
         if (!$UseExistingServerBuild) { Run 'cargo' @('xtask','release','--skip-checks') }
         if (!(Test-Path 'target/release/volt.exe')) { throw 'Build the server with cargo xtask release first.' }
         $destination = Join-Path $output 'Volt-Windows-Server'
-        Run 'dotnet' (@('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination) + @($versionArguments))
+        Run 'dotnet' (@('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination) + $versionArguments.ToArray())
         Copy-Item -LiteralPath 'target/release/volt.exe' -Destination $destination
         CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
         CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
