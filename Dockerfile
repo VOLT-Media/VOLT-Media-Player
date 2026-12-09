@@ -22,10 +22,10 @@ WORKDIR /src
 COPY rust-toolchain.toml ./
 # rust-toolchain.toml pins the compiler and the wasm32 target.
 RUN rustup toolchain install
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install wasm-pack --version 0.15.1 --locked
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=volt-web-target \
     cargo xtask web build
 
@@ -39,7 +39,7 @@ WORKDIR /src
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=volt-server-target \
     --mount=type=secret,id=smg_secret,env=VOLT_SMG_REGISTRATION_SECRET \
     cargo build --release --locked --package volt \
