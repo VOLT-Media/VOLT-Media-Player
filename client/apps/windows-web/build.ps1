@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'Volt.Windows.csproj'
 $selfContained = if ($FrameworkDependent) { 'false' } else { 'true' }
-$versionArguments = if ($Version) { @("-p:Version=$Version") } else { @() }
+$versionArguments = [System.Collections.Generic.List[string]]::new()
+if ($Version) { $versionArguments.Add("-p:Version=$Version") }
 & dotnet publish $project -c Release -r $Runtime --self-contained $selfContained -o $OutputDirectory @versionArguments
 if ($LASTEXITCODE -ne 0) { throw "VOLT Windows publish failed with exit code $LASTEXITCODE." }

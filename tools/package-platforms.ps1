@@ -18,7 +18,8 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $repo ".tmp\packages\$stamp" }
-$versionArguments = if ($Version) { @("-p:Version=$Version") } else { @() }
+$versionArguments = [System.Collections.Generic.List[string]]::new()
+if ($Version) { $versionArguments.Add("-p:Version=$Version") }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 function Run([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
@@ -44,7 +45,7 @@ try {
         if (!$UseExistingServerBuild) { Run 'cargo' @('xtask','release','--skip-checks') }
         if (!(Test-Path 'target/release/volt.exe')) { throw 'Build the server with cargo xtask release first.' }
         $destination = Join-Path $output 'Volt-Windows-Server'
-        Run 'dotnet' (@('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination) + $versionArguments)
+        Run 'dotnet' (@('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination) + @($versionArguments))
         Copy-Item -LiteralPath 'target/release/volt.exe' -Destination $destination
         CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
         CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
