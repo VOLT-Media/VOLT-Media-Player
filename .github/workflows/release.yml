@@ -63,7 +63,8 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          cargo_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          # Cargo.toml is checked out with CRLF line endings, so strip \r first.
+          cargo_version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)
           build_packages=true; draft_release=false; push_image=false
           case "$GITHUB_EVENT_NAME" in
             push)    version="${GITHUB_REF_NAME#v}"; draft_release=true ;;
