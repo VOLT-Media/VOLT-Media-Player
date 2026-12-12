@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -51,6 +52,27 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 const warnedUnknownRoles = new Set<string>();
 const warnedUnknownAuthenticationMethods = new Set<string>();
+
+function shouldRestoreBrowserSession(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_SESSION_HINT_KEY) === "1";
+  } catch {
+    // The HTTP-only cookie may still be available when local storage is denied.
+    return true;
+  }
+}
+
+function updateBrowserSessionHint(signedIn: boolean): void {
+  try {
+    if (signedIn) {
+      window.localStorage.setItem(STORAGE_SESSION_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(STORAGE_SESSION_HINT_KEY);
+    }
+  } catch {
+    // The hint is optional. Browser auth still uses the cookie and in-memory token.
+  }
+}
 
 function warnUnknownValueOnce(seen: Set<string>, value: string, message: string): void {
   const normalized = value.trim() === "" ? "<empty>" : value.trim().toUpperCase();
@@ -151,6 +173,8 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState<AuthSnapshot>(DEFAULT_AUTH);
   const [connection, setConnection] = useState<ConnectionSnapshot>(DEFAULT_CONNECTION);
+  const initialRestore = useRef<Promise<void> | null>(null);
+  const sessionRevision = useRef(0);
   const { recheck: recheckClientAuthorization } = useClientAuthorization();
   const client = useMemo(
     () => createVoltGraphqlClient(endpoint, auth.access_token),
@@ -161,7 +185,8 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
   const refreshClient = useMemo(() => createVoltGraphqlClient(endpoint, null), [endpoint]);
 
   const applyBrowserSession = useCallback((payload: BrowserSessionPayload) => {
-    window.localStorage.setItem(STORAGE_SESSION_HINT_KEY, "1");
+    sessionRevision.current += 1;
+    updateBrowserSessionHint(true);
     setAuth(toAuthSnapshot(payload));
     setConnection(
       normalizeConnectionSnapshot({
@@ -174,7 +199,8 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
 
   const clearBrowserSession = useCallback(
     (state: ConnectionSnapshot["state"] = "signed_out", message: string | null = null) => {
-      window.localStorage.removeItem(STORAGE_SESSION_HINT_KEY);
+      sessionRevision.current += 1;
+      updateBrowserSessionHint(false);
       setAuth(DEFAULT_AUTH);
       setConnection(
         normalizeConnectionSnapshot({
@@ -215,6 +241,7 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
   );
 
   const refreshBrowserSession = useCallback(async () => {
+    const revision = sessionRevision.current;
     setConnection(
       normalizeConnectionSnapshot({
         state: "restoring",
@@ -239,10 +266,15 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
           )
           .toPromise(),
       );
+      if (revision !== sessionRevision.current) {
+        throw new Error("The browser session changed while it was being refreshed.");
+      }
       applyBrowserSession(data.refreshBrowserSession);
       return toAuthSnapshot(data.refreshBrowserSession);
     } catch (error) {
-      clearBrowserSession("error", graphqlErrorMessage(error as Error));
+      if (revision === sessionRevision.current) {
+        clearBrowserSession("error", graphqlErrorMessage(error as Error));
+      }
       throw error;
     }
   }, [applyBrowserSession, clearBrowserSession, refreshClient]);
@@ -276,25 +308,23 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    let active = true;
-    const hasSessionHint = window.localStorage.getItem(STORAGE_SESSION_HINT_KEY) === "1";
-
-    if (!hasSessionHint) {
+    if (!shouldRestoreBrowserSession()) {
       setReady(true);
       return;
     }
 
-    void (async () => {
-      try {
-        await refreshBrowserSession();
-      } catch (error) {
+    let active = true;
+    initialRestore.current ??= refreshBrowserSession().then(
+      () => {},
+      (error) => {
         console.error("Failed to restore browser session", error);
-      } finally {
-        if (active) {
-          setReady(true);
-        }
+      },
+    );
+    void initialRestore.current.then(() => {
+      if (active) {
+        setReady(true);
       }
-    })();
+    });
 
     return () => {
       active = false;

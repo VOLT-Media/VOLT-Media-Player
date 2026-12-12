@@ -671,12 +671,15 @@ impl App {
             "playback_decision",
             self.authz.can_start_playback(actor),
         )?;
-        self.ensure_media_age(actor,&input.media_id)?;
         let item = self.playback.resolve_item(&input.media_id)?;
+        self.ensure_item_age(
+            actor,
+            &format!("{}:{}", item.item_kind.as_str(), item.item_id),
+        )?;
         self.authz
             .can_play_library(actor, item.library_root_id)
             .map_err(|error| anyhow!(error.to_string()))?;
-        self.playback.playback_decision(actor, input)
+        self.playback.playback_decision_for_item(actor, input, item)
     }
 
     pub fn start_playback_with_action(

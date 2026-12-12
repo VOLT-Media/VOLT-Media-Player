@@ -1002,6 +1002,7 @@ fn update_and_stop_playback_keep_session_state_consistent_and_revoke_media_acces
     assert!(paused.is_paused);
     assert!(paused.is_muted);
     assert_eq!(paused.volume_level, Some(42));
+    assert!(app.lease_file_access(&started.lease.id).is_ok());
 
     let recovered = app.active_playback_sessions(&actor, true, None)?;
     assert_eq!(recovered.len(), 1);
@@ -1566,7 +1567,8 @@ fn hls_seek_rotates_generation_and_preserves_requested_position_case(
             selected_subtitle_track_index: None,
         },
     )?;
-    let runtime = tokio::runtime::Runtime::new()?;
+    // Keep the scheduled worker pending so both startup phases can be exercised.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let _guard = runtime.enter();
     let started = app.start_playback(
         &actor,
@@ -1575,6 +1577,17 @@ fn hls_seek_rotates_generation_and_preserves_requested_position_case(
             start_position_ms: Some(10_000),
         },
     )?;
+
+    let progress = PlaybackProgressInput {
+        playback_session_id: started.session.id,
+        position_ms: 10_000,
+        is_paused: Some(true),
+        is_muted: None,
+        volume_level: None,
+    };
+    let paused = app.report_playback_progress(&actor, &progress)?;
+    assert!(paused.is_paused);
+    assert_eq!(paused.state, PlaybackState::Starting);
 
     let seeked = app.seek_playback_session(
         &actor,
@@ -1587,6 +1600,13 @@ fn hls_seek_rotates_generation_and_preserves_requested_position_case(
     assert_eq!(seeked.lease.media_time_origin_ms.0, 120_000);
     assert_eq!(seeked.lease.requested_position_ms.0, 125_000);
     assert_eq!(seeked.client_start_offset_ms, 5_000);
+    let resumed = app.report_playback_progress(&actor, &PlaybackProgressInput {
+        position_ms: 125_000,
+        is_paused: Some(false),
+        ..progress
+    })?;
+    assert!(!resumed.is_paused);
+    assert_eq!(resumed.state, PlaybackState::Seeking);
 
     let (current_generation, requested_position_ms, media_time_origin_ms, stream_generation) =
         playback_hls_generation_rows(&app, started.session.id, seeked.lease.id)?;

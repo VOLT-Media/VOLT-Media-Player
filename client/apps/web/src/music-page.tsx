@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { resolveBrowserEndpoint, type AuthSnapshot } from "@volt/web-foundation";
@@ -21,7 +21,11 @@ function time(milliseconds: number | null) {
 type SavedMusic = { likes: string[]; playlists: Record<string,string[]> };
 const emptySaved: SavedMusic = { likes: [], playlists: {} };
 
-export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visible?: boolean }) {
+export function MusicPage({ auth, visible = true, audioRef }: {
+  auth: AuthSnapshot;
+  visible?: boolean;
+  audioRef?: RefObject<HTMLAudioElement | null>;
+}) {
   const location = useLocation();
   const [homeSlot,setHomeSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -39,7 +43,7 @@ export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visibl
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<Track[]>([]);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(-1);
   const [queueOpen, setQueueOpen] = useState(false);
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
   const [expanded, setExpanded] = useState(false);
@@ -60,7 +64,8 @@ export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visibl
       return Array.isArray(value?.likes) && value?.playlists && typeof value.playlists === "object" ? value : emptySaved;
     } catch { return emptySaved; }
   });
-  const audio = useRef<HTMLAudioElement>(null);
+  const localAudio = useRef<HTMLAudioElement>(null);
+  const audio = audioRef ?? localAudio;
   const album = albums?.find(item => item.id === selected) ?? albums?.[0];
   const track = queue[index];
   const tracksById = useMemo(() => new Map(albums?.flatMap(item => item.tracks.map(t => [t.id,t] as const))), [albums]);
@@ -119,7 +124,7 @@ export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visibl
   function playAlbum(tracks: Track[], start: number) {
     if (!tracks[start]) return;
     if (visible && isPhone()) setExpanded(true);
-    if (track?.id === tracks[start]?.id && audio.current) {
+    if (index === start && track?.id === tracks[start]?.id && audio.current) {
       audio.current.currentTime = 0;
       void audio.current.play().catch(() => setError("Press play in the audio controls to continue."));
     }
@@ -254,13 +259,13 @@ export function MusicPage({ auth, visible = true }: { auth: AuthSnapshot; visibl
     {track && <audio ref={audio} key={index + ":" + track.id} src={track.streamUrl} autoPlay loop={repeat === "one"}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={advance}
       onError={() => setError("This track could not be played. Check the server connection and audio format.")}/>}
-    <MusicTransport track={track} album={playingAlbum ?? album} audio={audio} visible={visible} expanded={expanded} onExpand={setExpanded}
-      onPlay={() => playAlbum(rows,0)} onPrevious={() => setIndex(i => Math.max(0,i-1))}
+    <MusicTransport track={track} album={playingAlbum ?? album} audio={audio} visible={visible} expanded={expanded} onExpand={setExpanded} hasQueue={queue.length > 0}
+      onPlay={() => queue.length ? setIndex(0) : playAlbum(rows,0)} onPrevious={() => setIndex(i => Math.max(0,i-1))}
       onNext={() => setIndex(i => Math.min(queue.length-1,i+1))} canPrevious={index>0} canNext={index+1<queue.length}
       onShuffle={shuffleUpcoming} canShuffle={queue.length-index>2} repeat={repeat}
       onRepeat={() => setRepeat(repeat === "off" ? "all" : repeat === "all" ? "one" : "off")}
       liked={!!track && saved.likes.includes(track.id)} onLike={() => track && like(track.id)}
-      onQueue={() => { setQueueOpen(value => !value); }} onStop={() => {setQueue([]);setIndex(0);setExpanded(false);setPlaying(false);}}
+      onQueue={() => { setQueueOpen(value => !value); }} onStop={() => {setQueue([]);setIndex(-1);setExpanded(false);setPlaying(false);}}
       onError={setError}/>
   </section>;
 }

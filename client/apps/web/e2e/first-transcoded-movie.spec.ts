@@ -69,7 +69,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await expect(page).toHaveURL(/\/admin\/operations$/);
 
   await page.goto("/admin/library");
-  await expect(page.getByRole("heading", { name: "Libraries", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Library setup", level: 1 })).toBeVisible();
   await expect.poll(() => (graphqlAuthHeader ? 1 : 0)).toBeGreaterThan(0);
 
   await page.getByRole("button", { name: "+ Add library" }).click();
@@ -80,14 +80,14 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.getByRole("button", { name: "Add library", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await expect(page.getByRole("button", { name: /Fixtures/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Fixtures\b/, pressed: true })).toBeVisible();
   // No manual job triggers: discovery, ffprobe, metadata and seek artifacts must progress automatically.
   await expect.poll(async () => {
     const summary = await loadRootSummary(page, graphqlAuthHeader!, "Fixtures");
     return `${summary?.ingestCounts.resolved ?? -1}:${summary?.metadataCounts.complete ?? -1}:${summary?.seekArtifactCounts.ready ?? -1}`;
   }, { timeout: 90_000 }).toBe("1:1:1");
 
-  await page.getByRole("link", { name: "Back to Volt", exact: true }).click();
+  await page.getByRole("link", { name: /Back to Volt$/ }).click();
   await ensurePlayerSignedIn(page);
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await expect(page.getByRole("heading", {name:"Next Up", exact:true})).toHaveCount(0);
@@ -151,10 +151,12 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.getByLabel("Show playback statistics").check();
   await expect(page.getByLabel("Playback statistics", { exact: true })).toContainText("HLS_TRANSCODE");
   await page.getByLabel("TV controls", { exact: true }).check();
+  await expect(page.locator(".watch-stage")).toHaveClass(/\bwatch-tv\b/);
   await expect(page.locator(".watch-center-transport")).toBeVisible();
   await expect(page.locator(".watch-lower-transport")).toHaveCount(0);
   await page.getByLabel("TV controls", { exact: true }).uncheck();
-  await expect(page.locator(".watch-center-transport")).toHaveCount(0);
+  await expect(page.locator(".watch-stage")).not.toHaveClass(/\bwatch-tv\b/);
+  await expect(page.locator(".watch-center-transport")).toBeVisible();
   await page.getByLabel("Playback settings", { exact: true }).click();
   await page.getByRole("button", { name: "Resume playback" }).click();
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.paused && element.currentTime > 1)).toBe(true);
@@ -198,16 +200,21 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
     }).toBeLessThan(2);
   }
   await page.mouse.up();
-  await expect
-    .poll(() =>
-      graphqlBodies.some(
-        (body) =>
-          body.includes('"seekPlaybackSession"') && Math.abs((Number(body.match(/"positionMs":(\d+)/)?.[1]) || 0)-65000)<100,
-      )
-        ? 1
-        : 0,
-    )
-    .toBeGreaterThan(0);
+  // A buffered seek can complete without a new server lease.
+  await expect.poll(async () => {
+    const leases = graphqlBodies.flatMap(body => {
+      try {
+        const data = JSON.parse(body).data;
+        const lease = data?.seekPlaybackSession?.lease ?? data?.startPlayback?.lease;
+        return lease ? [lease] : [];
+      } catch {
+        return [];
+      }
+    });
+    const originMs = Number(leases.at(-1)?.mediaTimeOriginMs ?? 0);
+    const currentTime = await video.evaluate((element: HTMLVideoElement) => element.currentTime);
+    return Math.abs(currentTime * 1000 + originMs - 65_000);
+  }).toBeLessThan(1_500);
 
   await page.mouse.move(360, 260);
   await page.getByRole("link", { name: "Back to browse" }).click();
@@ -238,14 +245,15 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto("/admin/operations");
   await expect(page.getByRole("heading", { name: "Server overview" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Users overview" })).toBeVisible();
-  await page.getByRole("button", { name: "View Admin watch history" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Arrival");
-  await page.getByRole("button", { name: "Close user history" }).click();
   await expect(page.locator(".upload-chart .chart-line--system").first()).toBeVisible();
   await expect(page.locator(".upload-chart .chart-line--volt").first()).toBeVisible();
   await expect(page.getByRole("img", { name: /Server upload/ })).toBeVisible();
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/admin-overview-e2e.png"), fullPage: true });
+  await page.getByRole("navigation", { name: "Server navigation" })
+    .getByRole("link", { name: "Users & history" }).click();
+  await expect(page.getByRole("heading", { name: "Users overview" })).toBeVisible();
+  await page.getByRole("button", { name: "View Admin watch history" }).click();
+  await expect(page.getByRole("region", { name: "Admin", exact: true })).toContainText("Arrival");
   await page.goto("/admin/library");
   await page.getByRole("button", { name: "+ Add library" }).click();
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/admin-library-modal-e2e.png") });
@@ -259,18 +267,24 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   }, { timeout: 60_000 }).toBe("2:2");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/operations");
-  await expect(page.getByRole("heading", { name: "Users overview" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-  const serverNavigation = page.getByRole("navigation", { name: "Server navigation" });
-  expect(await serverNavigation.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(85);
+  await expect(page.getByRole("heading", { name: "Server overview" })).toBeVisible();
+  const adminHeader = page.getByRole("complementary").filter({
+    has: page.getByRole("link", { name: "Volt player" }),
+  });
+  await expect(adminHeader.getByRole("button", { name: "Menu", exact: true })).toBeVisible();
+  expect(await adminHeader.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(85);
   await expect.poll(() => page.getByRole("img", { name: /Server upload/ }).evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThan(80);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/admin-mobile-e2e.png"), fullPage: true });
-  await page.getByRole("link", { name: "Users", exact: true }).click();
-  await expect(page.getByRole("checkbox", { name: "Disable admin" })).toBeDisabled();
+  await adminHeader.getByRole("button", { name: "Menu", exact: true }).click();
+  await expect(adminHeader.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Server navigation" })
+    .getByRole("link", { name: "Manage users", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Disable admin" })).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "Role for admin" })).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("Invalid Date");
-  await page.getByRole("link", { name: "Back to Volt", exact: true }).click();
+  await adminHeader.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("link", { name: /Back to Volt$/ }).click();
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await verifyMobileBrowse(page);
   await verifyDesktopAndTelevisionDesign(page);
@@ -324,18 +338,16 @@ async function verifyDesktopAndTelevisionDesign(page: import("@playwright/test")
   await page.goto("/player/");
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await expect(page.locator(".volt-presentation")).toHaveAttribute("data-device", "standard");
-  const rail = page.locator(".browse-shell .sidebar");
-  await page.mouse.move(600, 400);
-  await expect(rail).toHaveCSS("width", "64px");
-  await rail.hover();
-  await expect.poll(async () => (await rail.boundingBox())?.width ?? 0).toBeGreaterThan(160);
-  await expect(rail.getByRole("link", { name: "Library", exact: true })).toBeVisible();
-  await page.mouse.move(600, 400);
+  const header = page.locator(".browse-shell .sidebar");
+  const desktopNav = header.getByRole("navigation", { name: "Main navigation" });
+  await expect(header).toHaveCSS("height", "76px");
+  await expect(desktopNav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/web-desktop-design.png"), animations: "disabled" });
   await page.setViewportSize({ width: 3840, height: 2160 });
   await expect(page.locator(".volt-presentation")).toHaveAttribute("data-device", "standard");
-  await expect(rail).toHaveCSS("width", "64px");
+  await expect(header).toHaveCSS("height", "76px");
+  await expect(desktopNav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   const television = await page.context().newPage();
   try {
     await television.addInitScript(() => Object.defineProperty(navigator, "userAgent", {
@@ -345,7 +357,7 @@ async function verifyDesktopAndTelevisionDesign(page: import("@playwright/test")
     await television.goto("/player/");
     await expect(television.getByRole("region", { name: "Featured title" })).toBeVisible();
     await expect(television.locator(".volt-presentation")).toHaveAttribute("data-device", "television");
-    await expect(television.getByRole("heading", { name: "Continue Watching", exact: true })).toHaveCSS("font-size", "32px");
+    await expect(television.getByRole("heading", { name: "Up next for you", exact: true })).toHaveCSS("font-size", "32px");
     await expect(television.locator(".continue-card .browse-caption strong").first()).toHaveCSS("font-size", "24px");
     expect(await television.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const heroPlay = television.getByRole("region", { name: "Featured title" }).getByRole("button", { name: /^(▶ )?(Resume|Play)$/ });
@@ -361,39 +373,43 @@ async function verifyMobileBrowse(page: import("@playwright/test").Page) {
   await expect(nav.getByRole("link")).toHaveCount(5);
   await nav.getByRole("link", { name: "Search titles" }).click();
   await page.getByRole("searchbox", { name: "Search your library" }).fill("Arrival");
-  await page.getByRole("link", { name: /Arrival/ }).click();
   await expect(page).toHaveURL(/\/player\/discover\?q=Arrival$/);
-  const preview = page.getByRole("region", { name: "Arrival details" });
-  await expect(preview.getByRole("heading", { name: "Arrival", exact: true })).toBeVisible();
-  await expect(preview.getByRole("button", { name: "Resume", exact: true })).toBeEnabled();
+  await page.getByRole("link", { name: /Arrival/ }).click();
+  await expect(page).toHaveURL(/\/player\/fixtures\/arrival$/);
+  const title = page.getByRole("region", { name: "Arrival details" });
+  await expect(title.getByRole("heading", { name: "Arrival", exact: true })).toBeVisible();
+  await expect(title.getByRole("link", { name: /Resume at/ })).toBeEnabled();
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const closeBox = await preview.getByRole("button", { name: "Close title details" }).boundingBox();
-    expect(closeBox?.width).toBeGreaterThanOrEqual(44);
+    const backLink = await page.getByRole("link", { name: "Back to library" }).boundingBox();
+    expect(backLink?.width).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: resolve(workspaceRoot, `_ci/mobile-inline-title-${width}.png`), animations: "disabled", fullPage: true });
   }
-  await preview.getByRole("button", { name: "Close title details" }).click();
-  await expect(preview).toHaveCount(0);
+  await page.goBack();
+  await expect(title).toHaveCount(0);
   await expect(page.getByRole("searchbox", { name: "Search your library" })).toHaveValue("Arrival");
-  await expect(page.getByRole("link", { name: /Arrival/ })).toBeFocused();
+  await expect(page.getByRole("link", { name: /Arrival/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await nav.getByRole("link", { name: "Saved titles" }).click();
   await expect(page.getByRole("heading", { name: "My List", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Arrival/ })).toBeVisible();
-  await nav.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Account menu", { exact: true }).click();
+  await page.getByRole("link", { name: "Account & playback settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/mobile-web-settings.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await nav.getByRole("link", { name: "Browse libraries" }).click();
-  await expect(page.getByRole("link", { name: "Fixtures", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Choose library" })
+    .getByRole("button", { name: "Fixtures", exact: true, pressed: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Browse all Fixtures", exact: true })).toBeVisible();
 }
 
 async function verifyNativeVod(page: import("@playwright/test").Page, watchUrl: string, bodies: string[]) {
   // Exercise the exact server delivery selected for Safari. Chromium/hls.js can
   // validate the real HLS fragments and seek behavior, but is not an iOS emulator.
-  await page.route("**/graphql", async route => {
+  const routeSafariPlayback = async (route: import("@playwright/test").Route) => {
     const request = route.request();
     const payload = request.postDataJSON();
     const profile = payload?.variables?.input?.playbackProfile;
@@ -403,7 +419,8 @@ async function verifyNativeVod(page: import("@playwright/test").Page, watchUrl: 
       profile.supportsManagedHls = false;
       await route.continue({ postData: JSON.stringify(payload) });
     } else { await route.continue(); }
-  });
+  };
+  await page.route("**/graphql", routeSafariPlayback);
   await page.goto(`${watchUrl.split("?")[0]}?from=beginning`);
   await page.getByRole("button", {name:"Tap to play", exact:true}).click();
   const video = page.locator("video");
@@ -449,6 +466,7 @@ async function verifyNativeVod(page: import("@playwright/test").Page, watchUrl: 
   expect(await video.evaluate((v: HTMLVideoElement) => v.duration)).toBeGreaterThan(89);
   await page.goto("/player/");
   await expect.poll(async () => (await page.request.get(`${base}vod_00012.m4s`)).status()).not.toBe(200);
+  await page.unroute("**/graphql", routeSafariPlayback);
 }
 
 async function ensurePlayerSignedIn(page: import("@playwright/test").Page) {

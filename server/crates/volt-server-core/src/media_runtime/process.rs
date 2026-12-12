@@ -307,7 +307,6 @@ impl TrickplayArtifactBackend for FfmpegTrickplayArtifactBackend {
 pub struct FfmpegStreamWorkerBackend {
     ffmpeg: ResolvedMediaTool,
     status: MediaBackendStatus,
-    hls_segment_duration_secs: u64,
     hardware_acceleration: MediaHardwareAcceleration,
     hardware_encoding_enabled: bool,
     hardware_tonemapping_enabled: bool,
@@ -333,7 +332,6 @@ impl FfmpegStreamWorkerBackend {
         Self {
             ffmpeg,
             status,
-            hls_segment_duration_secs: 4,
             hardware_acceleration: config.media_hardware_acceleration,
             hardware_encoding_enabled: config.media_hardware_encoding_enabled,
             hardware_tonemapping_enabled: config.media_hardware_tonemapping_enabled,
@@ -380,9 +378,13 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             bail!("HLS worker compilation only supports hls_remux and hls_transcode");
         }
 
-        // HLS outputs are emitted relative to the worker current_dir, which is already the
-        // lease work directory. Using work_dir-prefixed relative paths here would duplicate
-        // the work directory segment and point ffmpeg at a nonexistent nested path.
+        let segment_duration_secs: u64 = if plan.method == PlaybackMethod::HlsTranscode {
+            // A player can start as soon as the first encoded segment is published.
+            2
+        } else {
+            4
+        };
+        // The worker already runs in the lease directory.
         let segment_pattern = PathBuf::from("segment_%05d.m4s");
         let variant_manifest = PathBuf::from("variant.m3u8");
         let mut args = vec![
@@ -483,7 +485,7 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             OsString::from("-max_delay"),
             OsString::from("5000000"),
             OsString::from("-hls_time"),
-            OsString::from(self.hls_segment_duration_secs.to_string()),
+            OsString::from(segment_duration_secs.to_string()),
             OsString::from("-hls_playlist_type"),
             OsString::from("event"),
             OsString::from("-hls_list_size"),
@@ -513,7 +515,7 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             segment_pattern.clone().into_os_string(),
             OsString::from("-start_number"),
             OsString::from(
-                hls_start_number(plan.start_position_ms, self.hls_segment_duration_secs)
+                hls_start_number(plan.start_position_ms, segment_duration_secs)
                     .to_string(),
             ),
         ]);
@@ -559,7 +561,7 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
                 args.extend(encoder_options);
                 args.extend(hls_video_keyframe_args(
                     video_encoder,
-                    self.hls_segment_duration_secs,
+                    segment_duration_secs,
                     plan.source_video
                         .as_ref()
                         .and_then(|source_video| source_video.frame_rate_millihz),
@@ -1692,7 +1694,9 @@ fn format_seconds(position_ms: u64) -> String {
 
 fn hls_start_number(start_position_ms: u64, segment_duration_secs: u64) -> u64 {
     let segment_duration_ms = segment_duration_secs.saturating_mul(1000).max(1);
-    start_position_ms / segment_duration_ms
+    // hls.js waits a full reload interval if its first playlist ends at sequence zero.
+    // Starting EVENT sequences at one enables blocking reload from the first segment.
+    (start_position_ms / segment_duration_ms).saturating_add(1)
 }
 
 fn transcode_path_hardware_acceleration(

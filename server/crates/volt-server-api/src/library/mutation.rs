@@ -27,11 +27,14 @@ impl LibraryMutation {
         &self,
         ctx: &Context<'_>,
         root_id: String,
-        title: String,
+        title: Option<String>,
         url: String,
     ) -> Result<crate::library::external_videos::ExternalVideoType> {
         let root_id = crate::library::external_videos::root_id(&root_id)?;
-        app_context(ctx).app.add_library_youtube_video(request_actor(ctx), root_id, &title, &url)
+        app_context(ctx)
+            .app
+            .add_library_youtube_video(request_actor(ctx), root_id, title.as_deref().unwrap_or_default(), &url)
+            .await
             .map(Into::into)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
@@ -44,6 +47,40 @@ impl LibraryMutation {
     ) -> Result<bool> {
         let root_id = crate::library::external_videos::root_id(&root_id)?;
         app_context(ctx).app.remove_library_youtube_video(request_actor(ctx), root_id, &video_id)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))
+    }
+
+    async fn configure_library_root(
+        &self,
+        ctx: &Context<'_>,
+        input: crate::library::types::ConfigureLibraryRootInput,
+    ) -> Result<LibraryRootType> {
+        let id = input
+            .id
+            .as_deref()
+            .map(crate::library::external_videos::root_id)
+            .transpose()?;
+        app_context(ctx)
+            .app
+            .configure_library_root(
+                request_action(ctx),
+                request_actor(ctx),
+                volt_server_core::library::commands::ConfigureLibraryRoot {
+                    id,
+                    name: input.name,
+                    paths: input.paths,
+                    collection_type: input.collection_type,
+                },
+            )
+            .map(Into::into)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))
+    }
+
+    async fn delete_library_root(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
+        let id = crate::library::external_videos::root_id(&id)?;
+        app_context(ctx)
+            .app
+            .remove_library_root_by_id(request_action(ctx), request_actor(ctx), id)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
 

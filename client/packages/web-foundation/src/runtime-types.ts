@@ -474,6 +474,7 @@ export type PlayerLibrary = {
   name: string;
   slug: string;
   kind: PlayerLibraryKind;
+  collectionType?: string | null;
 };
 
 export type PlayerTitleCard = {
@@ -543,8 +544,16 @@ export type PlayerHome = {
   recentRails: PlayerRecentRail[];
 };
 
+export type LibraryExternalVideo = {
+  id: string;
+  title: string;
+  url: string;
+  channel?: string | null;
+  thumbnailUrl?: string | null;
+};
+
 export type PlayerLibraryPage = {
-  externalVideos?: { id: string; title: string; url: string }[];
+  externalVideos?: LibraryExternalVideo[];
   library: PlayerLibrary;
   items: PlayerTitleCard[];
   totalCount: number;

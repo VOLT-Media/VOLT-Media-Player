@@ -235,6 +235,7 @@ export type VoltRuntimeLike = {
   seekToChapter(chapterIndex: number): Promise<unknown>;
   setPlaybackRate(rate: number): Promise<unknown>;
   setPlaybackQuality(quality: string): Promise<unknown>;
+  recoverPlaybackLease(leaseId: string, positionMs: number): Promise<unknown>;
   setAutoplayNextEnabled(enabled: boolean): Promise<unknown>;
   dismissNextUpForCurrentPlayable(): void;
   playNextPlayable(): Promise<unknown>;

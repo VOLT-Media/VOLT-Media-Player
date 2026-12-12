@@ -152,6 +152,39 @@ describe("browser auth flow", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("finishes signing in when the active account hint cannot be saved", async () => {
+    const runtime = new FakeAuthRuntime();
+    const store = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key === "volt.browser.active_account") throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+      store.call(this, key, value);
+    });
+    const user = userEvent.setup();
+    renderFlow(runtime);
+    await user.type(await screen.findByLabelText("Username"), "alex");
+    await user.type(screen.getByLabelText("Password"), "fixture-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Home for alex" })).toBeInTheDocument();
+    expect(setItem).toHaveBeenCalledWith("volt.browser.active_account", expect.any(String));
+  });
+
+  it("finishes signing out when the active account hint cannot be removed", async () => {
+    window.localStorage.setItem("volt.browser.active_account", JSON.stringify({ serverId: "srv_1", userId: "u1" }));
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Storage denied", "SecurityError");
+    });
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("u1", "Alex")];
+    const user = userEvent.setup();
+    renderFlow(runtime);
+    await user.click(await screen.findByRole("button", { name: "Options for Alex" }));
+    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    expect(runtime.signOutBrowser).toHaveBeenCalledWith("session-u1");
+    expect(removeItem).toHaveBeenCalledWith("volt.browser.active_account");
   });
 
   it("accepts a recovery code separately from the account PIN", async () => {

@@ -271,7 +271,7 @@ impl LibraryQuery {
             let mut result: PlayerSeasonDetailType = season.into();
             for episode in &mut result.episodes {
                 episode.image_url = metadata["episodes"][format!("{}:{}", result.season_number, episode.episode_number)]
-                    .as_str().map(str::to_string);
+                    .as_str().map(str::to_string).or_else(|| Some(format!("/artwork/local/episode/{}", episode.episode_id)));
             }
             result
         }))

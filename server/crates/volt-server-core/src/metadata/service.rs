@@ -19,6 +19,7 @@ pub struct MetadataService<R, Resolver = LocalMetadataResolver> {
     repository: R,
     resolver: Resolver,
     provider: Option<Arc<dyn MetadataEnrichmentProvider>>,
+    local_video: Option<super::local_video::LocalVideoMetadata>,
 }
 
 impl<R> MetadataService<R, LocalMetadataResolver>
@@ -30,6 +31,7 @@ where
             repository,
             resolver: LocalMetadataResolver,
             provider: None,
+            local_video: None,
         }
     }
 
@@ -41,6 +43,7 @@ where
             repository,
             resolver: LocalMetadataResolver,
             provider,
+            local_video: None,
         }
     }
 }
@@ -59,7 +62,25 @@ where
             repository,
             resolver,
             provider,
+            local_video: None,
         }
+    }
+
+    pub fn with_local_video(mut self, config: &crate::config::AppConfig) -> Self {
+        self.local_video = Some(super::local_video::LocalVideoMetadata::new(config));
+        self
+    }
+
+    fn local_poster(&self, source: crate::library::record::MediaSourceRecord) -> Option<String> {
+        let local = self.local_video.as_ref()?;
+        let source = crate::library::service::media_source_summary_from_record(source);
+        local
+            .thumbnail(&source)
+            .inspect_err(|error| {
+                tracing::debug!(source_id = %source.id, %error, "local video artwork unavailable");
+            })
+            .ok()
+            .map(|_| format!("/artwork/local/source/{}", source.id))
     }
 
     pub fn queue_periodic_hydration(&self) -> Result<u64> {
@@ -93,10 +114,52 @@ where
         let mut movie_pending = Vec::new();
         let mut episode_pending = Vec::new();
 
+        let mut youtube_roots = std::collections::HashMap::new();
         for candidate in pending {
             report.attempted_candidates += 1;
             report.last_candidate_id = Some(candidate.candidate.id);
 
+            let id = candidate.source.library_root_id;
+            let youtube = match youtube_roots.entry(id) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(
+                    self.repository
+                        .get_root(id)?
+                        .is_some_and(|root| root.collection_type.as_deref() == Some("youtube")),
+                ),
+            };
+            if youtube {
+                let info = self
+                    .local_video
+                    .as_ref()
+                    .map(|local| local.download_info(&candidate.source.path))
+                    .unwrap_or_default();
+                let seed = super::model::MovieSeed {
+                    release_year: info.release_year(),
+                    title: info
+                        .title
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| candidate.source.display_name.clone()),
+                };
+                let mut metadata = self.resolver.resolve_movie_fallback(&candidate, &seed)?;
+                metadata.studio = info.channel;
+                metadata.summary = info.description;
+                metadata.provider = Some("local-youtube".into());
+                metadata.poster_url = self.local_poster(candidate.source);
+                if self
+                    .repository
+                    .resolve_movie_candidate(candidate.candidate.id, &metadata)
+                    .is_ok()
+                {
+                    report.resolved_movies += 1;
+                    report.local_fallback_movies += 1;
+                } else {
+                    self.repository
+                        .mark_metadata_failed(candidate.candidate.id)?;
+                    report.failed_candidates += 1;
+                }
+                continue;
+            }
             match self.resolver.extract_seed(&candidate) {
                 Ok(MetadataSeed::Movie(seed)) => movie_pending.push((candidate, seed)),
                 Ok(MetadataSeed::Episode(seed)) => episode_pending.push((candidate, seed)),
@@ -110,7 +173,7 @@ where
 
         let movie_outcomes = self.enrich_movies(&movie_pending, &mut report)?;
         for ((candidate, seed), outcome) in movie_pending.into_iter().zip(movie_outcomes) {
-            let metadata = match outcome {
+            let mut metadata = match outcome {
                 Some(EnrichmentOutcome::Enriched(metadata)) => {
                     report.resolved_movies += 1;
                     report.smg_enriched_movies += 1;
@@ -141,6 +204,9 @@ where
                 }
             };
 
+            if metadata.poster_url.is_none() {
+                metadata.poster_url = self.local_poster(candidate.source);
+            }
             if self
                 .repository
                 .resolve_movie_candidate(candidate.candidate.id, &metadata)
@@ -160,7 +226,7 @@ where
 
         let episode_outcomes = self.enrich_episodes(&episode_pending, &mut report)?;
         for ((candidate, seed), outcome) in episode_pending.into_iter().zip(episode_outcomes) {
-            let metadata = match outcome {
+            let mut metadata = match outcome {
                 Some(EnrichmentOutcome::Enriched(metadata)) => {
                     report.resolved_episodes += 1;
                     report.smg_enriched_episodes += 1;
@@ -191,6 +257,9 @@ where
                 }
             };
 
+            if metadata.series.poster_url.is_none() {
+                metadata.series.poster_url = self.local_poster(candidate.source);
+            }
             if self
                 .repository
                 .resolve_episode_candidate(candidate.candidate.id, &metadata)

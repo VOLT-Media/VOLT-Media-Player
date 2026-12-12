@@ -4,7 +4,46 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_AUTH } from "@volt/web-foundation";
 import { MusicPage } from "./music-page";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
+
+it.each([["Android TV", false], ["Windows NT 10.0", true]])("keeps music controls available with the appropriate volume controls on %s", async (userAgent, hasVolume) => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  const tracks = [{ id: "one", title: "One", durationMs: 60_000, streamUrl: "/music/one" }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    data: { musicAlbums: [{ id: "album", title: "Album", artist: "Artist", tracks }] },
+  })));
+  render(<MemoryRouter><MusicPage auth={DEFAULT_AUTH} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "▶ Play album" }));
+
+  const transport = within(screen.getByRole("complementary", { name: "Music player" }));
+  expect(transport.getByRole("button", { name: /^(Play|Pause)$/ })).toBeEnabled();
+  expect(transport.getByRole("slider", { name: "Seek" })).toBeEnabled();
+  expect(transport.getByRole("button", { name: "Queue" })).toBeEnabled();
+  if (hasVolume) {
+    expect(transport.getByRole("slider", { name: "Volume" })).toBeEnabled();
+    expect(transport.getByRole("button", { name: "Mute" })).toBeEnabled();
+  } else {
+    expect(transport.queryByRole("slider", { name: "Volume" })).toBeNull();
+    expect(transport.queryByRole("button", { name: "Mute" })).toBeNull();
+  }
+});
+
+it("queues the first track without playing and lets the listener start it from Up next", async () => {
+  const tracks = ["One", "Two"].map(title => ({
+    id: title, title, artist: "Artist", durationMs: 60_000, streamUrl: `/music/${title}`,
+    format: "FLAC", bitrateKbps: null, lyrics: null,
+  }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    data: { musicAlbums: [{ id: "album", title: "Album", artist: "Artist", tracks }] },
+  })));
+  const view = render(<MemoryRouter><MusicPage auth={DEFAULT_AUTH} /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Add Two to queue" }));
+  expect(view.container.querySelector("audio")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  const upcoming = within(screen.getByRole("complementary", { name: "Up next" }));
+  fireEvent.click(upcoming.getByRole("button", { name: /Two/ }));
+  expect(view.container.querySelector("audio")).toHaveAttribute("src", "/music/Two");
+});
 
 it("browses by artist and album without interrupting the current queue", async () => {
   const albums = ["North", "South"].map((title, i) => ({

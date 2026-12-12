@@ -251,6 +251,7 @@ pub fn build_router(app: Arc<App>) -> Router {
             "/artwork/cache/{key}/{variant}",
             get(cached_artwork_handler),
         )
+        .route("/artwork/local/{kind}/{id}", get(local_video_artwork_handler))
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
         .route("/media/live-tv/{ticket}/{file}", get(crate::live_tv::stream))
         .route("/media/trailers/{ticket}/trailer.mp4", get(crate::trailers::stream).head(crate::trailers::stream))
@@ -929,20 +930,90 @@ fn hls_quote_attribute(value: &str) -> String {
 async fn hls_variant_manifest_handler(
     State(state): State<ApiState>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, false).await
+    hls_variant_manifest_response(state, lease_id, query, false).await
 }
 
 async fn hls_variant_manifest_head_handler(
     State(state): State<ApiState>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, true).await
+    hls_variant_manifest_response(state, lease_id, query, true).await
+}
+
+#[derive(Default, serde::Deserialize)]
+struct HlsReloadQuery {
+    #[serde(rename = "_HLS_msn")]
+    msn: Option<String>,
+    #[serde(rename = "_HLS_part")]
+    part: Option<String>,
+}
+
+enum PlaylistReload {
+    Ordinary,
+    Available,
+    Wait(Duration),
+}
+
+fn playlist_reload(contents: &str, query: &HlsReloadQuery) -> Result<PlaylistReload, StatusCode> {
+    if !contents
+        .lines()
+        .any(|line| line == "#EXT-X-PLAYLIST-TYPE:EVENT")
+    {
+        return Ok(PlaylistReload::Ordinary);
+    }
+    if contents.lines().any(|line| line == "#EXT-X-ENDLIST") {
+        return Ok(PlaylistReload::Available);
+    }
+    // This worker publishes whole segments only.
+    if query.part.is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let Some(raw_msn) = query.msn.as_deref() else {
+        return Ok(PlaylistReload::Available);
+    };
+    if !raw_msn.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let msn = raw_msn
+        .parse::<u64>()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let first = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:"))
+        .unwrap_or("0")
+        .parse::<u64>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let count = contents
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .count() as u64;
+    let next = first
+        .checked_add(count)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    if msn < next {
+        return Ok(PlaylistReload::Available);
+    }
+    if msn > next.saturating_add(1) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let target = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("#EXT-X-TARGETDURATION:"))
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(PlaylistReload::Wait(Duration::from_secs(
+        target.saturating_mul(3).min(30),
+    )))
 }
 
 async fn hls_variant_manifest_response(
     state: ApiState,
     lease_id: String,
+    query: HlsReloadQuery,
     head_only: bool,
 ) -> Response {
     let access = match resolve_hls_manifest(&state.app, &lease_id).await {
@@ -950,27 +1021,58 @@ async fn hls_variant_manifest_response(
         Err(response) => return response,
     };
     let manifest_path = access.work_directory.join("variant.m3u8");
-    match tokio::fs::read_to_string(manifest_path).await {
-        Ok(contents) => match rewrite_hls_variant_manifest(&contents) {
-            Ok(rewritten) => {
-                let mut response = if head_only {
-                    Response::new(Body::empty())
-                } else {
-                    Response::new(Body::from(rewritten.clone()))
-                };
-                *response.status_mut() = StatusCode::OK;
-                let headers = response.headers_mut();
-                let _ = insert_header(headers, CONTENT_TYPE, "application/vnd.apple.mpegurl");
-                let _ = insert_header(headers, CONTENT_LENGTH, &rewritten.len().to_string());
-                response
+    let started_at = Instant::now();
+    let mut waited = false;
+    let (contents, blocking) = loop {
+        let contents = match tokio::fs::read_to_string(&manifest_path).await {
+            Ok(contents) => contents,
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        };
+        if access.native_vod {
+            break (contents, false);
+        }
+        match playlist_reload(&contents, &query) {
+            Ok(PlaylistReload::Ordinary) => break (contents, false),
+            Ok(PlaylistReload::Available) => break (contents, true),
+            Ok(PlaylistReload::Wait(limit)) if started_at.elapsed() < limit => {
+                waited = true;
+                // FFmpeg atomically replaces append-only EVENT playlists. Poll their size
+                // so a slow encoder does not cause repeated reads of a full film's index.
+                let size = contents.len() as u64;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    match tokio::fs::metadata(&manifest_path).await {
+                        Ok(metadata) if metadata.len() != size => break,
+                        Ok(_) if started_at.elapsed() < limit => continue,
+                        Ok(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
             }
-            Err(error) => {
-                warn!(lease_id, %error, "refusing to serve invalid HLS variant manifest");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            }
-        },
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+            Ok(PlaylistReload::Wait(_)) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Err(status) => return status.into_response(),
+        }
+    };
+    if waited && let Err(response) = resolve_hls_lease(&state.app, &lease_id) {
+        return response;
     }
+    let rewritten = match rewrite_hls_variant_manifest(&contents, blocking) {
+        Ok(rewritten) => rewritten,
+        Err(error) => {
+            warn!(lease_id, %error, "refusing to serve invalid HLS variant manifest");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let length = rewritten.len();
+    let mut response = if head_only {
+        Response::new(Body::empty())
+    } else {
+        Response::new(Body::from(rewritten))
+    };
+    let headers = response.headers_mut();
+    let _ = insert_header(headers, CONTENT_TYPE, "application/vnd.apple.mpegurl");
+    let _ = insert_header(headers, CONTENT_LENGTH, &length.to_string());
+    response
 }
 
 async fn hls_segment_handler(
@@ -1632,7 +1734,7 @@ fn valid_segment_identity(segment_id: &str) -> bool {
         && !segment_id.contains("..")
 }
 
-fn rewrite_hls_variant_manifest(contents: &str) -> Result<String, String> {
+fn rewrite_hls_variant_manifest(contents: &str, blocking: bool) -> Result<String, String> {
     let mut rewritten = Vec::new();
     for line in contents.lines() {
         if line.starts_with("#EXT-X-MAP:") {
@@ -1650,6 +1752,9 @@ fn rewrite_hls_variant_manifest(contents: &str) -> Result<String, String> {
             continue;
         }
         rewritten.push(line.to_string());
+        if blocking && line == "#EXT-X-PLAYLIST-TYPE:EVENT" {
+            rewritten.push("#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES".to_owned());
+        }
     }
     Ok(rewritten.join("\n"))
 }
@@ -2209,6 +2314,49 @@ mod tests {
     use super::rewrite_hls_variant_manifest;
 
     #[test]
+    fn blocking_event_reload_uses_complete_segment_sequence_numbers() {
+        use super::{HlsReloadQuery, PlaylistReload, StatusCode, playlist_reload};
+        let event = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:12\n#EXTINF:2,\nsegment_00012.m4s\n";
+        let query = |msn: &str| HlsReloadQuery {
+            msn: Some(msn.to_owned()),
+            part: None,
+        };
+        assert!(matches!(
+            playlist_reload(event, &query("12")),
+            Ok(PlaylistReload::Available)
+        ));
+        for msn in ["13", "14"] {
+            assert!(
+                matches!(playlist_reload(event, &query(msn)), Ok(PlaylistReload::Wait(limit)) if limit.as_secs() == 6)
+            );
+        }
+        for msn in ["15", "-1", "", "abc"] {
+            assert!(matches!(
+                playlist_reload(event, &query(msn)),
+                Err(StatusCode::BAD_REQUEST)
+            ));
+        }
+        let invalid_part = HlsReloadQuery {
+            msn: None,
+            part: Some("0".into()),
+        };
+        assert!(matches!(
+            playlist_reload(event, &invalid_part),
+            Err(StatusCode::BAD_REQUEST)
+        ));
+        let ended = format!("{event}#EXT-X-ENDLIST\n");
+        assert!(matches!(
+            playlist_reload(&ended, &invalid_part),
+            Ok(PlaylistReload::Available)
+        ));
+        assert!(
+            rewrite_hls_variant_manifest(event, true)
+                .unwrap()
+                .contains("#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES")
+        );
+    }
+
+    #[test]
     fn socket_authorization_rejects_changed_roles_and_revoked_clients() -> anyhow::Result<()> {
         use super::*;
         use volt_server_core::clients::model::{ClientAuthorizationRequestCommand, ClientSelector};
@@ -2261,7 +2409,7 @@ mod tests {
             "segment_00000.m4s\n",
         );
 
-        let rewritten = rewrite_hls_variant_manifest(manifest).expect("manifest should rewrite");
+        let rewritten = rewrite_hls_variant_manifest(manifest, false).expect("manifest should rewrite");
 
         assert!(rewritten.contains("URI=\"segments/init.mp4\",BYTERANGE=\"720@0\""));
         assert!(rewritten.contains("segments/segment_00000.m4s"));
@@ -2271,7 +2419,7 @@ mod tests {
     fn variant_manifest_rewrite_should_reject_invalid_segment_identity() {
         let manifest = "#EXTM3U\n#EXTINF:4.0,\n../segment_00000.m4s\n";
 
-        let error = rewrite_hls_variant_manifest(manifest).expect_err("manifest should fail");
+        let error = rewrite_hls_variant_manifest(manifest, false).expect_err("manifest should fail");
 
         assert!(error.contains("invalid HLS segment identity"));
     }
@@ -2280,9 +2428,55 @@ mod tests {
     fn variant_manifest_rewrite_should_reject_invalid_init_identity() {
         let manifest = "#EXTM3U\n#EXT-X-MAP:URI=\"../init.mp4\"\n";
 
-        let error = rewrite_hls_variant_manifest(manifest).expect_err("manifest should fail");
+        let error = rewrite_hls_variant_manifest(manifest, false).expect_err("manifest should fail");
 
         assert!(error.contains("invalid HLS init segment identity"));
+    }
+}
+
+async fn local_video_artwork_handler(
+    State(state): State<ApiState>,
+    AxumPath((kind, id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let source = match kind.as_str() {
+        "source" => match id.parse::<MediaSourceId>() {
+            Ok(id) => state.app.playback_media_source(&actor, id),
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        },
+        "episode" => state.app.file_media_source(&actor, &id),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let source = match source {
+        Ok(Some(source)) => source,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return bad_request_or_forbidden_response(error.to_string()),
+    };
+    let path = volt_server_core::metadata::local_video::thumbnail_path(
+        state.app.config(), source.id, &source.source_signature_value,
+    );
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        // Two encoder lanes bound CPU use and serialize requests for the same source.
+        static LANES: [tokio::sync::Mutex<()>; 2] = [const { tokio::sync::Mutex::const_new(()) }; 2];
+        let lane = usize::from(source.id.0.as_bytes()[15]) % LANES.len();
+        let guard = LANES[lane].lock().await;
+        let app = state.app.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            volt_server_core::metadata::local_video::LocalVideoMetadata::new(app.config()).thumbnail(&source)
+        }).await;
+        if !matches!(result, Ok(Ok(_))) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    }
+    match tokio::fs::read(path).await {
+        Ok(bytes) => ([(CONTENT_TYPE, "image/webp"), (CACHE_CONTROL, "private, no-cache")], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -2297,7 +2491,14 @@ async fn cached_artwork_handler(
     ) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match tokio::fs::read(path).await {
+    let bytes = match tokio::fs::read(&path).await {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && variant == "background.webp" => {
+            // Some provider releases supply only a poster. Landscape browse tiles still need an image.
+            tokio::fs::read(path.with_file_name("poster.webp")).await
+        }
+        result => result,
+    };
+    match bytes {
         Ok(bytes) => (
             [
                 (CONTENT_TYPE, "image/webp"),

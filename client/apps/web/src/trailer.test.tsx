@@ -13,8 +13,38 @@ describe("local trailers", () => {
     expect(document.querySelector("video")).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(document.querySelector("video")).toHaveAttribute("src","/media/trailers/test/trailer.mp4"));
+    expect(document.querySelector("video")).toHaveAttribute("controls");
     expect(prepareTrailer).toHaveBeenCalledWith("movie:one");expect(document.querySelector("iframe")).toBeNull();expect(container.querySelector("a")).toBeNull();
     fireEvent.keyDown(screen.getByRole("dialog"),{key:"Escape"}); expect(screen.queryByRole("dialog")).toBeNull();expect(button).toHaveFocus();
+  });
+  it("lets a TV remote play, seek, pause, and close a trailer without native controls", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const prepareTrailer = vi.fn().mockResolvedValue({ prepareTrailer: { state: "READY", streamUrl: "/media/trailers/test/trailer.mp4" } });
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    render(<TrailerButton runtime={makeRuntime(prepareTrailer)} titleRef="movie:one" title="Example" />);
+    const trigger = await screen.findByRole("button", { name: "Trailer" });
+    fireEvent.click(trigger);
+    const transport = await screen.findByRole("button", { name: "Play trailer" });
+    const close = screen.getByRole("button", { name: "Close trailer" });
+    const video = document.querySelector("video")!;
+    expect(video).not.toHaveAttribute("controls");
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "ArrowDown" });
+    expect(transport).toHaveFocus();
+    fireEvent.click(transport);
+    expect(play).toHaveBeenCalledOnce();
+
+    vi.spyOn(video, "paused", "get").mockReturnValue(false);
+    vi.spyOn(video, "duration", "get").mockReturnValue(60);
+    fireEvent.playing(video);
+    fireEvent.keyDown(transport, { key: "ArrowRight" });
+    expect(video.currentTime).toBe(10);
+    fireEvent.click(screen.getByRole("button", { name: "Pause trailer" }));
+    expect(pause).toHaveBeenCalledOnce();
+    fireEvent.keyDown(transport, { key: "BrowserBack" });
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("does not offer playback until hydration succeeds and cancels background polling on close", async () => {
     vi.useFakeTimers();

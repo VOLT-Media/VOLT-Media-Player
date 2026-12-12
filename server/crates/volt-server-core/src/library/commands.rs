@@ -1,5 +1,13 @@
 use volt_model::library::MetadataExternalRef;
 
+#[derive(Debug, Clone)]
+pub struct ConfigureLibraryRoot {
+    pub id: Option<volt_model::identity::ids::LibraryId>,
+    pub name: String,
+    pub collection_type: Option<String>,
+    pub paths: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddLibraryRoot {
     pub name: String,

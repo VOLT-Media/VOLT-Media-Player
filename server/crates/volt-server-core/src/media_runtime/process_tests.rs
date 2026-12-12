@@ -195,10 +195,11 @@ fn compile_hls_worker_starts_hls_sequence_from_seek_position() {
         .collect::<Vec<_>>();
 
     assert!(debug_args.windows(2).any(|pair| pair == ["-ss", "12.500"]));
+    assert!(debug_args.windows(2).any(|pair| pair == ["-hls_time", "2"]));
     assert!(
         debug_args
             .windows(2)
-            .any(|pair| pair == ["-start_number", "3"])
+            .any(|pair| pair == ["-start_number", "7"])
     );
 }
 
@@ -636,7 +637,7 @@ fn compile_hls_worker_aligns_software_transcode_keyframes_to_hls_segments() {
     assert!(
         debug_args
             .windows(2)
-            .any(|pair| pair == ["-force_key_frames:0", "expr:gte(t,n_forced*4)"])
+            .any(|pair| pair == ["-force_key_frames:0", "expr:gte(t,n_forced*2)"])
     );
     assert!(
         debug_args
@@ -690,16 +691,16 @@ fn compile_hls_worker_aligns_v4l2m2m_keyframes_with_forced_keyframes_and_gop_bou
         .map(|arg| arg.to_string_lossy().to_string())
         .collect::<Vec<_>>();
 
-    assert!(debug_args.windows(2).any(|pair| pair == ["-g:v:0", "96"]));
+    assert!(debug_args.windows(2).any(|pair| pair == ["-g:v:0", "48"]));
     assert!(
         debug_args
             .windows(2)
-            .any(|pair| pair == ["-keyint_min:v:0", "96"])
+            .any(|pair| pair == ["-keyint_min:v:0", "48"])
     );
     assert!(
         debug_args
             .windows(2)
-            .any(|pair| pair == ["-force_key_frames:0", "expr:gte(t,n_forced*4)"])
+            .any(|pair| pair == ["-force_key_frames:0", "expr:gte(t,n_forced*2)"])
     );
 }
 
@@ -891,7 +892,6 @@ fn tonemap_backend(
             },
             last_error_summary: None,
         },
-        hls_segment_duration_secs: 4,
         hardware_acceleration,
         hardware_encoding_enabled: hardware_acceleration != MediaHardwareAcceleration::None,
         hardware_tonemapping_enabled: hardware_acceleration != MediaHardwareAcceleration::None,
@@ -932,7 +932,6 @@ fn hardware_decode_backend(
             },
             last_error_summary: None,
         },
-        hls_segment_duration_secs: 4,
         hardware_acceleration,
         hardware_encoding_enabled: true,
         hardware_tonemapping_enabled: true,

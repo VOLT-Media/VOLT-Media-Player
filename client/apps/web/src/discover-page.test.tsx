@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserUuid } from "@volt/web-foundation";
 import { DiscoverPage } from "./discover-page";
@@ -25,6 +25,28 @@ describe("mobile discovery", () => {
     expect(api.loadPlayerSearch).not.toHaveBeenCalled();
     expect(api.loadPlayerLibrary).not.toHaveBeenCalled();
   });
+
+  it("shows downloads and saved links in the phone library's landscape grids", async () => {
+    const api = runtime();
+    const youtube = { ...library, name: "Archive", slug: "archive", kind: "MIXED", collectionType: "youtube" };
+    const url = "https://www.youtube.com/watch?v=M7lc1UVf-VE";
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+    vi.mocked(api.loadPlayerLibraries).mockResolvedValue({ playerLibraries: [youtube] });
+    vi.mocked(api.loadPlayerLibrary).mockResolvedValue({
+      playerLibrary: {
+        library: youtube, totalCount: 1,
+        items: [{ ...item, title: "Download", backdropUrl: "/artwork/backdrop.webp" }],
+        externalVideos: [{ id: "M7lc1UVf-VE", title: "Saved video", url }],
+      },
+    });
+    render(<MemoryRouter initialEntries={["/player/discover?view=libraries"]}><DiscoverPage runtime={api} /></MemoryRouter>);
+    const saved = await screen.findByRole("link", { name: "Saved video (opens on YouTube)" });
+    const download = screen.getByRole("link", { name: /Download/ });
+    expect(saved.closest("ul")).toHaveClass("library-video-grid");
+    expect(saved).toHaveAttribute("href", url);
+    expect(download.closest(".expandable-grid")).toHaveClass("library-video-grid");
+    expect(download.querySelector("img")).toHaveAttribute("src", "/artwork/backdrop.webp");
+  });
   it("pages large saved lists on the server and uses portrait artwork", async () => {
     const api = runtime();
     const { container } = render(<MemoryRouter><DiscoverPage runtime={api} favoritesOnly /></MemoryRouter>);
@@ -34,6 +56,32 @@ describe("mobile discovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(api.loadPlayerSearch).toHaveBeenLastCalledWith("", { limit: 24, offset: 24 }, true));
     expect(api.loadPlayerLibrary).not.toHaveBeenCalled();
+  });
+  it("keeps rapid edits immediate, commits the final query, and follows Back and Forward", async () => {
+    function LocationControls() {
+      const location = useLocation();
+      const navigate = useNavigate();
+      return <><output data-testid="url">{location.search}</output>
+        <button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button></>;
+    }
+    const api = runtime();
+    render(<MemoryRouter initialEntries={["/player/discover?q=prior", "/player/discover"]} initialIndex={1}>
+      <LocationControls/><DiscoverPage runtime={api}/>
+    </MemoryRouter>);
+    const input = screen.getByRole("searchbox");
+    for (const value of ["a", "ar", "arr", "arri", "arrival"]) {
+      fireEvent.change(input, {target: {value}});
+      expect(input).toHaveValue(value);
+    }
+    await screen.findByRole("link", {name: /Arrival/});
+    expect(api.loadPlayerSearch).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("url")).toHaveTextContent("?q=arrival");
+    fireEvent.change(input, {target: {value: "discard pending edit"}});
+    fireEvent.click(screen.getByText("Back"));
+    await waitFor(() => expect(input).toHaveValue("prior"));
+    fireEvent.click(screen.getByText("Forward"));
+    await waitFor(() => expect(input).toHaveValue("arrival"));
+    expect(screen.getByTestId("url")).toHaveTextContent("?q=arrival");
   });
   it("ignores an older search response and reports failures with a retry", async () => {
     const api = runtime();

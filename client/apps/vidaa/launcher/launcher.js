@@ -9,7 +9,10 @@
     try {
       var url = new URL(input.value.trim());
       if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) throw new Error('Use an http:// or https:// address without a username or password.');
-      if (/^(localhost|127\.|\[?::1\]?)/i.test(url.hostname)) throw new Error('Use your server’s network address. Localhost refers to this TV.');
+      var hostname = url.hostname.toLowerCase().replace(/\.$/, '');
+      if (/(^|\.)localhost$/.test(hostname) || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === '[::1]') {
+        throw new Error('Use your server’s network address. Localhost refers to this TV.');
+      }
       if (url.pathname !== '/' && url.pathname !== '/player' && url.pathname !== '/player/') throw new Error('Enter the server address without a page path, for example http://volt.example.com:7070.');
       try { localStorage.setItem('volt.vidaa.server', url.origin); } catch (_) { }
       window.location.assign(url.origin + '/player/');

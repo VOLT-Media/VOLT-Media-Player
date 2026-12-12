@@ -12,6 +12,8 @@ use super::App;
 pub struct ExternalVideo {
     pub id: String,
     pub title: String,
+    pub channel: Option<String>,
+    pub thumbnail_url: String,
 }
 
 const MAX_VIDEOS: usize = 500;
@@ -51,6 +53,80 @@ fn youtube_video_id(input: &str) -> Result<String> {
     }
 }
 
+#[derive(Default, serde::Deserialize)]
+struct YoutubeMetadata {
+    title: Option<String>,
+    author_name: Option<String>,
+    thumbnail_url: Option<String>,
+}
+
+fn fallback_thumbnail(id: &str) -> String {
+    format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")
+}
+
+fn metadata_text(value: Option<String>, limit: usize) -> Option<String> {
+    let value = value?;
+    let text: String = value
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(limit)
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
+async fn fetch_metadata(endpoint: &str, id: &str) -> Option<YoutubeMetadata> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    client
+        .get(endpoint)
+        .query(&[
+            ("url", format!("https://www.youtube.com/watch?v={id}")),
+            ("format", "json".to_owned()),
+        ])
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()
+}
+
+fn video_metadata(id: String, title: &str, metadata: Option<YoutubeMetadata>) -> ExternalVideo {
+    let YoutubeMetadata {
+        title: fetched,
+        author_name,
+        thumbnail_url,
+    } = metadata.unwrap_or_default();
+    let thumbnail_url = thumbnail_url
+        .filter(|value| {
+            Url::parse(value).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && matches!(url.host_str(), Some("i.ytimg.com" | "img.youtube.com"))
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.port().is_none()
+            })
+        })
+        .unwrap_or_else(|| fallback_thumbnail(&id));
+    let title = if title.is_empty() {
+        metadata_text(fetched, 160).unwrap_or_else(|| format!("YouTube video {id}"))
+    } else {
+        title.to_owned()
+    };
+    ExternalVideo {
+        id,
+        title,
+        thumbnail_url,
+        channel: metadata_text(author_name, 160),
+    }
+}
+
 impl App {
     pub fn library_external_videos(
         &self,
@@ -66,17 +142,22 @@ impl App {
         wait_for_sql(async move {
             let rows = SqlRuntime::fetch_all(
                 store.read_exec(),
-                "SELECT v.video_id, v.title FROM library_external_videos v
+                "SELECT v.video_id, v.title, v.channel, v.thumbnail_url FROM library_external_videos v
                  INNER JOIN library_roots r ON r.library_root_id = v.library_root_id
-                 WHERE v.library_root_id = {} AND r.collection_type = 'other' AND r.enabled
+                 WHERE v.library_root_id = {} AND r.collection_type IN ('other', 'youtube') AND r.enabled
                  ORDER BY LOWER(v.title), v.video_id",
                 &[SqlArg::Text(root_id.to_string())],
             )
             .await?;
             rows.iter()
                 .map(|row| {
+                    let id = row.text("video_id")?;
                     Ok(ExternalVideo {
-                        id: row.text("video_id")?,
+                        thumbnail_url: row
+                            .opt_text("thumbnail_url")?
+                            .unwrap_or_else(|| fallback_thumbnail(&id)),
+                        channel: row.opt_text("channel")?,
+                        id,
                         title: row.text("title")?,
                     })
                 })
@@ -84,7 +165,7 @@ impl App {
         })
     }
 
-    pub fn add_library_youtube_video(
+    pub async fn add_library_youtube_video(
         &self,
         actor: &ActorContext,
         root_id: LibraryId,
@@ -95,39 +176,39 @@ impl App {
             .can_manage_library_roots(actor)
             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
         let title = title.trim();
-        if title.is_empty() || title.chars().count() > 160 || title.chars().any(char::is_control) {
+        if title.chars().count() > 160 || title.chars().any(char::is_control) {
             bail!("Enter a video title of at most 160 characters.");
         }
-        let video = ExternalVideo {
-            id: youtube_video_id(url)?,
-            title: title.to_owned(),
-        };
+        let id = youtube_video_id(url)?;
+        let metadata = fetch_metadata("https://www.youtube.com/oembed", &id).await;
+        let video = video_metadata(id, title, metadata);
         let store = self.datastore.datastore();
-        let result = video.clone();
-        wait_for_sql(async move {
-            SqlRuntime::run_in_transaction(&store, "add_library_youtube_video", move |tx| {
-                let args = [
-                    SqlArg::Text(video.id.clone()), SqlArg::Text(video.title.clone()),
-                    SqlArg::Text(root_id.to_string()), SqlArg::Text(root_id.to_string()),
-                ];
-                Box::pin(async move {
-                    let inserted = SqlRuntime::execute(
-                        SqlExec::Tx(tx),
-                        "INSERT INTO library_external_videos (library_root_id, video_id, title)
-                         SELECT library_root_id, {}, {} FROM library_roots
-                         WHERE library_root_id = {} AND collection_type = 'other' AND enabled
-                         AND (SELECT COUNT(*) FROM library_external_videos WHERE library_root_id = {}) < 500
-                         ON CONFLICT (library_root_id, video_id) DO NOTHING",
-                        &args,
-                    ).await?;
-                    if inserted != 1 {
-                        bail!("The video is already added, this is not an enabled Other library, or the library has reached its {MAX_VIDEOS}-video limit.");
-                    }
-                    Ok(())
-                })
-            }).await
-        })?;
-        Ok(result)
+        SqlRuntime::run_in_transaction(&store, "add_library_youtube_video", |tx| {
+            let args = [
+                SqlArg::Text(video.id.clone()),
+                SqlArg::Text(video.title.clone()),
+                SqlArg::OptText(video.channel.clone()),
+                SqlArg::Text(video.thumbnail_url.clone()),
+                SqlArg::Text(root_id.to_string()),
+                SqlArg::Text(root_id.to_string()),
+            ];
+            Box::pin(async move {
+                let inserted = SqlRuntime::execute(
+                    SqlExec::Tx(tx),
+                    "INSERT INTO library_external_videos (library_root_id, video_id, title, channel, thumbnail_url)
+                     SELECT library_root_id, {}, {}, {}, {} FROM library_roots
+                     WHERE library_root_id = {} AND collection_type IN ('other', 'youtube') AND enabled
+                     AND (SELECT COUNT(*) FROM library_external_videos WHERE library_root_id = {}) < 500
+                     ON CONFLICT (library_root_id, video_id) DO NOTHING",
+                    &args,
+                ).await?;
+                if inserted != 1 {
+                    bail!("The video is already added, this is not an enabled YouTube or Other library, or the library has reached its {MAX_VIDEOS}-video limit.");
+                }
+                Ok(())
+            })
+        }).await?;
+        Ok(video)
     }
 
     pub fn remove_library_youtube_video(
@@ -154,7 +235,7 @@ impl App {
                     let deleted = SqlRuntime::execute(
                         SqlExec::Tx(tx),
                         "DELETE FROM library_external_videos WHERE library_root_id = {} AND video_id = {}
-                         AND EXISTS (SELECT 1 FROM library_roots WHERE library_root_id = {} AND collection_type = 'other')",
+                         AND EXISTS (SELECT 1 FROM library_roots WHERE library_root_id = {} AND collection_type IN ('other', 'youtube'))",
                         &args,
                     ).await?;
                     Ok(deleted == 1)
@@ -167,6 +248,52 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::youtube_video_id;
+
+    #[tokio::test]
+    async fn imports_oembed_metadata_and_preserves_a_custom_title() {
+        use axum::{Json, Router, routing::get};
+        let app = Router::new().route(
+            "/oembed",
+            get(
+                |axum::extract::Query(query): axum::extract::Query<
+                    std::collections::HashMap<String, String>,
+                >| async move {
+                    assert_eq!(query["url"], "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+                    Json(serde_json::json!({
+                        "title": "Public title",
+                        "author_name": "Example channel",
+                        "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+                    }))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/oembed", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for (custom, expected) in [("", "Public title"), ("My title", "My title")] {
+            let id = "dQw4w9WgXcQ";
+            let metadata = super::fetch_metadata(&endpoint, id).await;
+            let video = super::video_metadata(id.to_owned(), custom, metadata);
+            assert_eq!(video.title, expected);
+            assert_eq!(video.channel.as_deref(), Some("Example channel"));
+            assert_eq!(
+                video.thumbnail_url,
+                "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"
+            );
+        }
+        server.abort();
+    }
+
+    #[test]
+    fn offline_video_has_stable_title_and_thumbnail() {
+        let video = super::video_metadata("dQw4w9WgXcQ".into(), "", None);
+        assert_eq!(video.title, "YouTube video dQw4w9WgXcQ");
+        assert_eq!(
+            video.thumbnail_url,
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        );
+        assert_eq!(video.channel, None);
+    }
 
     #[test]
     fn accepts_individual_youtube_links() {

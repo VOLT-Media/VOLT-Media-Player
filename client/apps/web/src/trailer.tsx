@@ -36,14 +36,17 @@ export function TrailerButton({ runtime, titleRef, title, hero = false }: {runti
 }
 
 export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: VoltRuntimeLike; titleRef: string; title: string; onClose: () => void}) {
-  const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const transport = useRef<HTMLButtonElement>(null);
+  const television = isTelevision(navigator.userAgent);
   const [url, setUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
   const [message, setMessage] = useState("Getting your trailer ready…");
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    setUrl(null);setFailed(false);setMessage("Getting your trailer ready…");
+    setUrl(null);setPlaying(false);setFailed(false);setMessage("Getting your trailer ready…");
     let timer: ReturnType<typeof setTimeout> | undefined;
     const started = Date.now();
     const previousOverflow = document.body.style.overflow;
@@ -64,23 +67,32 @@ export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: Vol
     void prepare();
     return () => {active = false;clearTimeout(timer);document.body.style.overflow = previousOverflow;};
   }, [runtime, titleRef]);
-  return <div className="trailer-overlay" data-device={isTelevision(navigator.userAgent) ? "tv" : "desktop"} onClick={event => {if(event.target === event.currentTarget) onClose();}}>
-    <div ref={dialog} className="trailer-dialog" role="dialog" aria-modal="true" aria-label={`${title} trailer`} onKeyDown={event => {
-      if(event.key === "Escape" || isTelevision(navigator.userAgent) && isTelevisionBackKey(event)) {event.preventDefault();event.stopPropagation();onClose();}
-      if (isTelevision(navigator.userAgent) && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) {
-        const video = dialog.current?.querySelector("video");
+  function togglePlayback() {
+    const media = video.current;
+    if (!media) return;
+    if (media.paused) void media.play().catch(() => setPlaying(false));
+    else media.pause();
+  }
+  return <div className="trailer-overlay" data-device={television ? "tv" : "desktop"} onClick={event => {if(event.target === event.currentTarget) onClose();}}>
+    <div className="trailer-dialog" role="dialog" aria-modal="true" aria-label={`${title} trailer`} onKeyDown={event => {
+      if(event.key === "Escape" || television && isTelevisionBackKey(event)) {event.preventDefault();event.stopPropagation();onClose();}
+      if (television && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        const media = video.current;
         if (event.key === "ArrowUp") {event.preventDefault();event.stopPropagation();close.current?.focus();}
-        else if (event.key === "ArrowDown") {event.preventDefault();event.stopPropagation();video?.focus();}
-        else if (video && document.activeElement === video) {
+        else if (event.key === "ArrowDown") {event.preventDefault();event.stopPropagation();transport.current?.focus();}
+        else if (media && document.activeElement === transport.current) {
           event.preventDefault();event.stopPropagation();
-          if (event.key === "Enter") {if(video.paused) void video.play().catch(() => setMessage("Press Play to start the trailer.")); else video.pause();}
-          else if (Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + (event.key === "ArrowRight" ? 10 : -10)));
+          if (Number.isFinite(media.duration)) media.currentTime = Math.max(0, Math.min(media.duration, media.currentTime + (event.key === "ArrowRight" ? 10 : -10)));
         }
       }
-      if(event.key === "Tab") {const items = dialog.current?.querySelectorAll<HTMLElement>("button,video"); const first=items?.[0], last=items?.[items.length-1]; if (event.shiftKey && document.activeElement===first) {event.preventDefault();last?.focus();} else if(!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}}
+      if(event.key === "Tab") {const first=close.current, last=(television ? transport.current : video.current) ?? first; if (event.shiftKey && document.activeElement===first) {event.preventDefault();last?.focus();} else if(!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}}
     }}>
       <header><h2>{title}<small>Trailer</small></h2><button ref={close} className="secondary-button" aria-label="Close trailer" onClick={onClose}>×</button></header>
-      {url ? <video src={url} controls autoPlay playsInline preload="metadata" tabIndex={0} onError={() => {setUrl(null);setFailed(true);setMessage("The trailer could not play. Close this window and try again.");}} /> : <div className={`trailer-placeholder${failed ? "" : " trailer-skeleton"}`}><p role={failed ? "alert" : "status"}>{message}</p></div>}
+      {url ? <><video ref={video} src={url} controls={!television} autoPlay playsInline preload="metadata" tabIndex={television ? -1 : 0}
+        onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+        onError={() => {setUrl(null);setFailed(true);setMessage("The trailer could not play. Close this window and try again.");if (television) close.current?.focus();}} />
+        {television && <footer className="trailer-transport"><button ref={transport} type="button" className="secondary-button" onClick={togglePlayback}>{playing ? "Pause trailer" : "Play trailer"}</button></footer>}</>
+        : <div className={`trailer-placeholder${failed ? "" : " trailer-skeleton"}`}><p role={failed ? "alert" : "status"}>{message}</p></div>}
     </div>
   </div>;
 }

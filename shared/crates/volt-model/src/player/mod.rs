@@ -33,6 +33,8 @@ pub struct PlayerLibrary {
     pub name: String,
     pub slug: String,
     pub kind: PlayerLibraryKind,
+    #[serde(default)]
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

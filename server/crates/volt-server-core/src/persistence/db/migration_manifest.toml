@@ -302,6 +302,20 @@ steps = [
   { kind = "sql", file = "migrations/0041_account_viewing_policy.sql" },
 ]
 
+[[migration]]
+version = 42
+description = "youtube link metadata"
+steps = [
+  { kind = "sql", file = "migrations/0042_youtube_link_metadata.sql" },
+]
+
+[[migration]]
+version = 43
+description = "local video artwork"
+steps = [
+  { kind = "sql", file = "migrations/0043_local_video_artwork.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

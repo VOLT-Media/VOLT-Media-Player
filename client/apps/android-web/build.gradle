@@ -1,5 +1,11 @@
 plugins { id 'com.android.application' version '9.0.1' }
 
+def tvReleaseBuildId = providers.gradleProperty('voltTvReleaseBuildId').orNull
+if (tvReleaseBuildId != null && !(tvReleaseBuildId ==~ /[0-9a-f]{32}/)) {
+    throw new GradleException('Invalid Volt TV release build ID.')
+}
+
+def developmentSigned = providers.gradleProperty('voltDevelopmentSigned').orElse('false').get().toBoolean()
 def signingProperties = new Properties()
 def signingFile = file('volt-signing.properties')
 if (signingFile.isFile()) signingFile.withInputStream { signingProperties.load(it) }
@@ -9,8 +15,14 @@ def releasePassword = signingValue('storePassword', 'VOLT_ANDROID_STORE_PASSWORD
 def releaseAlias = signingValue('keyAlias', 'VOLT_ANDROID_KEY_ALIAS')
 def releaseKeyPassword = signingValue('keyPassword', 'VOLT_ANDROID_KEY_PASSWORD')
 def signed = [releaseStore, releasePassword, releaseAlias, releaseKeyPassword].every { it }
-if (!signed && gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+if (!developmentSigned && !signed && gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
     throw new GradleException('Configure Volt Android release signing in volt-signing.properties or the VOLT_ANDROID_* signing environment variables.')
+}
+
+androidComponents {
+    onVariants(selector().withFlavor('device', 'television').withBuildType('release')) { variant ->
+        variant.manifestPlaceholders.put('voltTvReleaseBuildId', tvReleaseBuildId ?: UUID.randomUUID().toString())
+    }
 }
 
 android {
@@ -29,7 +41,7 @@ android {
         television { dimension 'device'; applicationIdSuffix '.tv'; manifestPlaceholders = [launcherCategory: 'android.intent.category.LEANBACK_LAUNCHER'] }
     }
     signingConfigs {
-        if (signed) {
+        if (!developmentSigned && signed) {
             release {
                 storeFile file(releaseStore)
                 storePassword releasePassword
@@ -38,6 +50,11 @@ android {
             }
         }
     }
-    buildTypes { release { if (signed) signingConfig signingConfigs.release } }
+    buildTypes {
+        release {
+            if (developmentSigned) signingConfig signingConfigs.debug
+            else if (signed) signingConfig signingConfigs.release
+        }
+    }
 }
 
