@@ -396,6 +396,7 @@ pub(crate) fn router() -> Router<ApiState> {
             "/Sessions/{session_id}/Message",
             post(crate::sessions::remote_message_command_handler),
         )
+        .route("/socket", get(crate::sync_play_compat::socket_handler))
         .route(
             "/SyncPlay/List",
             get(crate::sync_play_compat::groups_handler),

@@ -65,7 +65,47 @@ pub(crate) struct RemoteSubtitleDownloadQuery {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct RemoteSubtitleInfoResponse {}
+struct RemoteSubtitleInfoResponse {
+    three_letter_iso_language_name: String,
+    id: String,
+    provider_name: &'static str,
+    name: String,
+    format: String,
+    author: Option<String>,
+    comment: Option<String>,
+    date_created: Option<String>,
+    community_rating: Option<f32>,
+    frame_rate: Option<f32>,
+    download_count: Option<u64>,
+    is_hash_match: bool,
+    ai_translated: bool,
+    machine_translated: bool,
+    forced: bool,
+    hearing_impaired: bool,
+}
+
+impl From<volt_server_core::remote_subtitles::RemoteSubtitle> for RemoteSubtitleInfoResponse {
+    fn from(value: volt_server_core::remote_subtitles::RemoteSubtitle) -> Self {
+        Self {
+            three_letter_iso_language_name: value.language_iso3,
+            id: value.id,
+            provider_name: volt_server_core::remote_subtitles::PROVIDER_NAME,
+            name: value.name,
+            format: value.format,
+            author: value.author,
+            comment: value.comment,
+            date_created: value.date_created,
+            community_rating: value.community_rating,
+            frame_rate: value.frame_rate,
+            download_count: value.download_count,
+            is_hash_match: value.is_hash_match,
+            ai_translated: value.ai_translated,
+            machine_translated: value.machine_translated,
+            forced: value.forced,
+            hearing_impaired: value.hearing_impaired,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,14 +167,14 @@ pub(crate) async fn remote_subtitle_search_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    AxumPath((item_id, _language)): AxumPath<(String, String)>,
+    AxumPath((item_id, language)): AxumPath<(String, String)>,
     Query(query): Query<RemoteSubtitleSearchQuery>,
 ) -> Response {
     let auth_query = SubtitleQuery {
         api_key: query.api_key,
         ..SubtitleQuery::default()
     };
-    let _is_perfect_match = query.is_perfect_match;
+    let perfect_only = query.is_perfect_match.unwrap_or(false);
     let auth = match authenticated_actor(&state, &headers, peer_addr, &auth_query) {
         Ok(auth) => auth,
         Err(response) => return response,
@@ -142,19 +182,37 @@ pub(crate) async fn remote_subtitle_search_handler(
     if let Err(response) = ensure_subtitle_item_visible(&state, &auth.actor, item_id.as_str()) {
         return response;
     }
-
-    (
-        StatusCode::OK,
-        Json(Vec::<RemoteSubtitleInfoResponse>::new()),
-    )
-        .into_response()
+    let action_context = state.app.http_action_context(is_remote_request(peer_addr));
+    let app = state.app.clone();
+    let actor = auth.actor;
+    // The provider client is blocking HTTP.
+    let result = tokio::task::spawn_blocking(move || {
+        app.search_remote_subtitles(&action_context, &actor, item_id.as_str(), language.as_str())
+    })
+    .await;
+    match result {
+        Ok(Ok(Some(results))) => {
+            let results = results
+                .into_iter()
+                .filter(|result| !perfect_only || result.is_hash_match)
+                .map(RemoteSubtitleInfoResponse::from)
+                .collect::<Vec<_>>();
+            (StatusCode::OK, Json(results)).into_response()
+        }
+        Ok(Ok(None)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => remote_subtitle_error(error),
+        Err(error) => {
+            tracing::warn!(%error, "remote subtitle search task failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 pub(crate) async fn remote_subtitle_download_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    AxumPath((item_id, _subtitle_id)): AxumPath<(String, String)>,
+    AxumPath((item_id, subtitle_id)): AxumPath<(String, String)>,
     Query(query): Query<RemoteSubtitleDownloadQuery>,
 ) -> Response {
     let auth_query = SubtitleQuery {
@@ -168,8 +226,40 @@ pub(crate) async fn remote_subtitle_download_handler(
     if let Err(response) = ensure_subtitle_item_visible(&state, &auth.actor, item_id.as_str()) {
         return response;
     }
+    let action_context = state.app.http_action_context(is_remote_request(peer_addr));
+    let app = state.app.clone();
+    let actor = auth.actor;
+    let result = tokio::task::spawn_blocking(move || {
+        app.download_remote_subtitle(&action_context, &actor, item_id.as_str(), subtitle_id.as_str())
+    })
+    .await;
+    match result {
+        Ok(Ok(true)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(false)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => remote_subtitle_error(error),
+        Err(error) => {
+            tracing::warn!(%error, "remote subtitle download task failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
 
-    StatusCode::NO_CONTENT.into_response()
+fn remote_subtitle_error(error: anyhow::Error) -> Response {
+    let message = error.to_string();
+    // Authorization failures arrive as AuthorizationError messages.
+    if matches!(message.as_str(), "forbidden" | "authentication required")
+        || message.ends_with("is not allowed")
+    {
+        return forbidden_response(message);
+    }
+    if message.contains("not configured") {
+        return (StatusCode::SERVICE_UNAVAILABLE, message).into_response();
+    }
+    if message.contains("unknown remote subtitle id") || message.contains("unsupported subtitle language") {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
+    tracing::warn!(%message, "remote subtitle provider request failed");
+    (StatusCode::BAD_GATEWAY, message).into_response()
 }
 
 pub(crate) async fn upload_subtitle_handler(

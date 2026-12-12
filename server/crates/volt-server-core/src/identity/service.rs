@@ -53,6 +53,7 @@ mod password_change;
 #[error("Change your temporary password to continue.")]
 pub struct PasswordChangeRequired;
 mod events;
+mod quick_connect;
 mod tokens;
 
 use self::tokens::{refresh_token_hash, refresh_token_id};
