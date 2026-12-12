@@ -217,8 +217,12 @@ public final class PlayerActivity extends Activity {
                     "const home = /^\\/player\\/?$/.test(location.pathname);" +
                     "const overlay = document.fullscreenElement || document.querySelector(" +
                     "'dialog[open],[role=dialog],details[open]');" +
+                    "delete document.documentElement.dataset.voltBackHandled;" +
                     "const unhandled = (document.activeElement || document).dispatchEvent(" +
                     "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));" +
+                    // Current players flag Back they used (closing the menu, leaving playback).
+                    "if (document.documentElement.dataset.voltBackHandled) {" +
+                    "delete document.documentElement.dataset.voltBackHandled; return 'handled'; }" +
                     // Earlier server players cancel Escape at home even when no overlay is open.
                     "return home && !overlay ? 'home' : unhandled ? 'history' : 'handled'; })()",
                     result -> {

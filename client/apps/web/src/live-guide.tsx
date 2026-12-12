@@ -6,6 +6,10 @@ import type { VoltRuntimeLike } from "./runtime/module";
 import "./live-guide.css";
 
 const halfHour = 1_800_000;
+/** Channel keys on remotes; Page keys stand in on keyboards. Up is the next channel. */
+export function channelStep(key: string): 1 | -1 | 0 {
+  return key === "ChannelUp" || key === "PageUp" ? 1 : key === "ChannelDown" || key === "PageDown" ? -1 : 0;
+}
 const span = 6 * halfHour;
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
 const date = (day: Date) => day.toLocaleDateString([], {weekday:"short", day:"numeric", month:"short"});
@@ -102,6 +106,21 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
     setChoice({id:channel.id,start:program?.startsAt});setWatching(null);
   }
   function play(channel:LiveChannel){setChoice({id:channel.id});setWatching(channel);}
+  // CH ▲ / CH ▼ on a remote changes channel while one is playing, in guide order.
+  useEffect(()=>{
+    if(!watching) return;
+    const onKey=(event:KeyboardEvent)=>{
+      const step=channelStep(event.key);
+      if(!step || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const list=visible.length ? visible : channels;
+      const index=list.findIndex(c=>c.id===watching.id);
+      if(index<0 || list.length<2) return;
+      event.preventDefault();
+      play(list[(index+step+list.length)%list.length]);
+    };
+    window.addEventListener("keydown",onKey);
+    return ()=>window.removeEventListener("keydown",onKey);
+  });
   function favorite(channel:LiveChannel) {
     const next=favorites.includes(channel.id)?favorites.filter(id=>id!==channel.id):[...favorites,channel.id];
     setFavorites(next);try {localStorage.setItem(key,JSON.stringify(next));}catch{/* This session retains the change. */}
