@@ -309,7 +309,7 @@ function ScanLibraryButton({ name, request }: {
 
 const libraryKinds = [
   ["movies", "Movies"], ["tvshows", "TV shows"], ["anime", "Anime"],
-  ["music", "Music"], ["youtube", "YouTube"], ["other", "Other"],
+  ["music", "Music"], ["games", "Games"], ["youtube", "YouTube"], ["other", "Other"],
 ] as const;
 const folderType = (kind: string) => kind === "youtube" ? "other" : kind;
 
@@ -552,7 +552,7 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
                         <span>{summary.root.path}</span>
                       </div>
                       <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "good"}>
-                        {summary.root.collectionType === "music" ? (summary.root.id === musicRoot?.id && tracks && folderCountKnown ? `${tracks.length} tracks` : "Music") : `${summary.ingestCounts.total} files`}
+                        {summary.root.collectionType === "music" ? (summary.root.id === musicRoot?.id && tracks && folderCountKnown ? `${tracks.length} tracks` : "Music") : summary.root.collectionType === "games" ? "Games" : `${summary.ingestCounts.total} files`}
                       </StatusChip>
                     </div>
                     {summary.root.collectionType !== "music" && <div className="root-card__metrics">

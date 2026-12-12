@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { playerTitleRoute, type PlayerTitleCard } from "@volt/web-foundation";
 import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 
-export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" }) {
+export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "games" | "live" }) {
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
@@ -17,6 +17,7 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
     collections: "M3 4h7l2 3h9v13H3z",
     server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h1m-1 11h1",
     live: "M2 6h20v15H2z M8 1l4 5 4-5m-6 9 5 3-5 3z",
+    games: "M6 8h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L15 15H9l-1.6 1.8A3 3 0 0 1 2 15v-3a4 4 0 0 1 4-4Z M7 11v3m-1.5-1.5h3M15.5 12h.01M17.5 13.5h.01",
     search: "M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0Z",
   };
   return <svg data-icon={name} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;

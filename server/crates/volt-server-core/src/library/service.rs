@@ -40,6 +40,7 @@ pub struct LibraryService<R, S = LocalFilesystemScanner, P = FfprobeMediaSourceP
     repository: R,
     scanner: S,
     pub(crate) music: Arc<crate::app::music::MusicCatalog>,
+    pub(crate) games: Arc<crate::app::games::GameCatalog>,
     prober: P,
     content_filter: crate::library::content_filter::ContentFilter,
 }
@@ -72,6 +73,7 @@ where
     pub fn with_default_ports(repository: R, config: &AppConfig) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -90,6 +92,7 @@ where
     pub fn with_media_runtime(repository: R, media_runtime: &MediaRuntimeService) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -107,6 +110,7 @@ where
     pub fn new(repository: R, scanner: S, prober: P) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner,
@@ -464,6 +468,9 @@ where
         let paths = self.root_paths(root.id)?;
         if root.collection_type.as_deref() == Some("music") {
             return self.music.refresh(root.id, &paths, observer);
+        }
+        if root.collection_type.as_deref() == Some(crate::app::games::GAMES_COLLECTION_TYPE) {
+            return self.games.refresh(root.id, &paths, observer);
         }
         let mut sink = CollectingLibraryScanSink::new(observer);
         for path in paths {

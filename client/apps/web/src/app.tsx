@@ -4,6 +4,7 @@ import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
+import { GamesPage } from "./games-page";
 import { LibraryBrowser } from "./library-browser";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { GuideReminderAlerts } from "./guide-reminders";
@@ -375,6 +376,7 @@ function ProtectedBrowseShell({
             <Route path="/player/collections" element={<CollectionsPage runtime={runtime} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
+            <Route path="/player/games" element={<GamesPage auth={auth} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
@@ -485,6 +487,7 @@ function Sidebar({
         {types.anime > 0 ? <SidebarLink to="/player/browse/anime" label="Anime" /> : null}
         <Link className="nav-link sidebar-extra" to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined}><BrowseIcon name="library" />Library</Link>
         <SidebarLink to="/player/music" label="Music" />
+        <SidebarLink to="/player/games" label="Games" />
         <SidebarLink to="/player/collections" label="Collections" />
         <SidebarLink to="/player/my-list" label="My List" />
         <Link className="nav-link sidebar-extra" to="/player/settings" aria-current={location.pathname === "/player/settings" ? "page" : undefined}><BrowseIcon name="settings" />Settings</Link>
@@ -517,6 +520,7 @@ function Sidebar({
           {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
           {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
           <Link to="/player/music">Music</Link>
+          <Link to="/player/games">Games</Link>
           <Link to="/player/collections">Collections</Link>
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
@@ -565,7 +569,7 @@ function SidebarLink({
     : location.pathname === to || location.pathname.startsWith(`${to}/`);
   return (
     <Link className={`nav-link ${current ? "current" : ""}`} to={to} aria-current={current ? "page" : undefined}>
-      <span className="sidebar-symbol"><BrowseIcon name={label === "Home" ? "home" : label === "My List" ? "heart" : label === "Movies" ? "movies" : label === "Shows" ? "shows" : label === "Anime" ? "anime" : label === "Music" ? "music" : "collections"} /></span>{label}
+      <span className="sidebar-symbol"><BrowseIcon name={label === "Home" ? "home" : label === "My List" ? "heart" : label === "Movies" ? "movies" : label === "Shows" ? "shows" : label === "Anime" ? "anime" : label === "Music" ? "music" : label === "Games" ? "games" : "collections"} /></span>{label}
     </Link>
   );
 }

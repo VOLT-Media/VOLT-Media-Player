@@ -265,6 +265,7 @@ pub fn build_router(app: Arc<App>) -> Router {
             get(cached_artwork_handler),
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
+        .route("/media/games/{ticket}/{asset}", get(crate::games::file).head(crate::games::file))
         .route("/media/live-tv/{ticket}/{file}", get(crate::live_tv::stream))
         .route("/media/trailers/{ticket}/trailer.mp4", get(crate::trailers::stream).head(crate::trailers::stream))
         .route(
