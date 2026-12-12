@@ -120,6 +120,15 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
   }, [runtime]);
 
 
+  // Play first on TV: once the title loads, focus moves from the heading to Play or Resume.
+  useEffect(() => {
+    if (!detail || !isTelevision(navigator.userAgent)) return;
+    const active = document.activeElement;
+    if (active === heading.current || active === document.body || active?.id === "browse-content") {
+      panel.current?.querySelector<HTMLElement>(".primary-button:not([disabled])")?.focus({ preventScroll: true });
+    }
+  }, [detail]);
+
   useEffect(() => {
     let active = true;
     setError(null);

@@ -1901,6 +1901,37 @@ describe("Volt browser player", () => {
     expect(link).toHaveAttribute("href", url);
     expect(link).toHaveAttribute("target", "_blank");
     expect(screen.queryByText("No titles here yet")).not.toBeInTheDocument();
+    expect(link.querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg");
+    expect(link.closest("section")).toHaveAccessibleName("YouTube videos");
+  });
+
+  it("loads the next 60 titles when remote focus reaches the last rows", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const source = runtime.playerLibrariesBySlug.films;
+    const template = source.items[0];
+    const all = Array.from({ length: 130 }, (_, index) => ({
+      ...template, titleRef: `movie:m${index}`, titleId: `m${index}`, playableRef: `movie:m${index}`,
+      title: `Film ${index}`, titleSlug: `film-${index}`,
+    }));
+    runtime.loadPlayerLibrary.mockImplementation(async (_slug: string, options?: { limit: number; offset: number }) => {
+      const { limit = 60, offset = 0 } = options ?? {};
+      return { playerLibrary: { ...source, totalCount: all.length, items: all.slice(offset, offset + limit) } };
+    });
+
+    renderApp(runtime, "/player/films");
+
+    await screen.findByRole("link", { name: /Film 59\b/ });
+    expect(screen.queryByRole("navigation", { name: "Library pages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Film 60\b/ })).not.toBeInTheDocument();
+
+    act(() => screen.getByRole("link", { name: /Film 50\b/ }).focus());
+    expect(await screen.findByRole("link", { name: /Film 60\b/ })).toBeInTheDocument();
+    expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 60 });
+
+    act(() => screen.getByRole("link", { name: /Film 119\b/ }).focus());
+    expect(await screen.findByRole("link", { name: /Film 129\b/ })).toBeInTheDocument();
+    expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 120 });
   });
 
   it("refreshes the open catalogue after an ingest event", async () => {
@@ -3056,5 +3087,76 @@ describe("Volt browser player", () => {
     expect(await screen.findByRole("button", { name: "Pause playback" })).toBeVisible();
     expect(screen.queryByText("Starting…")).not.toBeInTheDocument();
     expect(screen.queryByText("Starting stream…")).not.toBeInTheDocument();
+  });
+});
+
+describe("Android TV remote", () => {
+  const TV_AGENT = "Mozilla/5.0 (Linux; Android 12; BRAVIA 4K) AppleWebKit/537.36 Chrome/120.0 Safari/537.36 Android TV";
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); window.sessionStorage.clear(); });
+
+  async function renderTelevisionWatch() {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(TV_AGENT);
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    renderApp(runtime, "/player/watch/movie:movie-1");
+    const playPause = await screen.findByRole("button", { name: "Pause" });
+    const stage = document.querySelector<HTMLElement>(".watch-stage.watch-tv")!;
+    return { runtime, playPause, stage };
+  }
+
+  it("pauses and focuses Play/Pause when OK is pressed on the picture", async () => {
+    const { runtime, playPause, stage } = await renderTelevisionWatch();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "Enter" });
+    expect(runtime.togglePause).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(playPause).toHaveFocus());
+    expect(await screen.findByRole("button", { name: "Play" })).toBe(playPause);
+  });
+
+  it("seeks in ten-second steps and commits shortly after the remote is released", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    const from = runtime.playbackControllerSnapshot().logicalPositionMs;
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "ArrowRight" });
+    expect(runtime.beginScrub).toHaveBeenCalledWith(from + 10_000);
+    fireEvent.keyDown(document.activeElement ?? stage, { key: "ArrowRight" });
+    expect(runtime.updateScrub).toHaveBeenLastCalledWith(from + 20_000);
+    expect(screen.getByText("+0:20")).toBeInTheDocument();
+    fireEvent.keyUp(document.activeElement ?? stage, { key: "ArrowRight" });
+    expect(runtime.commitScrub).not.toHaveBeenCalled();
+    await waitFor(() => expect(runtime.commitScrub).toHaveBeenCalledTimes(1), { timeout: 1000 });
+  });
+
+  it("cancels a seek with Back instead of leaving playback", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "ArrowLeft" });
+    fireEvent.keyDown(document.activeElement ?? stage, { key: "Escape" });
+    expect(runtime.cancelScrub).toHaveBeenCalledTimes(1);
+    expect(runtime.commitScrub).not.toHaveBeenCalled();
+    expect(window.location.pathname).toMatch(/^\/player\/watch\//);
+    expect(document.documentElement.dataset.voltBackHandled).toBe("true");
+  });
+
+  it("opens audio and subtitles over the video and returns focus to its button on Back", async () => {
+    const { runtime } = await renderTelevisionWatch();
+    const button = screen.getByRole("button", { name: "Audio and subtitles" });
+    fireEvent.click(button);
+    const panel = await screen.findByRole("menu", { name: "Audio and subtitles" });
+    expect(within(panel).getByRole("menuitemradio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    expect(runtime.togglePause).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement ?? panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Audio and subtitles" })).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+  });
+
+  it("hides the controls on Back, then leaves playback on the next Back", async () => {
+    const { runtime, stage } = await renderTelevisionWatch();
+    runtime.showChrome();
+    stage.focus();
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(runtime.hideChrome).toHaveBeenCalled();
+    expect(window.location.pathname).toMatch(/^\/player\/watch\//);
+    fireEvent.keyDown(stage, { key: "Escape" });
+    await waitFor(() => expect(window.location.pathname).not.toMatch(/^\/player\/watch\//));
   });
 });
