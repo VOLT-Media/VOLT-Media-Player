@@ -8,7 +8,8 @@ import { GamesPage } from "./games-page";
 import { LibraryBrowser } from "./library-browser";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { GuideReminderAlerts } from "./guide-reminders";
-import {LiveTvNavigation, LiveTvRoute} from "./live-tv";
+import {LiveTvNavigation, LiveTvRoute, useLiveTvEnabled} from "./live-tv";
+import { usePlaybackProgressSaver } from "./playback-progress";
 import { isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
 import { BrowseNavigationSupport } from "./navigation";
@@ -79,6 +80,7 @@ import {
   subtitleTrackLabel,
   subtitleTrackLanguage,
   subtitleTrackOptionLabel,
+  isMusicLibrary,
 } from "@volt/web-foundation";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
@@ -136,6 +138,10 @@ const SHORT_REWIND_MS = 10_000;
 const SHORT_FORWARD_MS = 10_000;
 const LONG_REWIND_MS = 10_000;
 const LONG_FORWARD_MS = 30_000;
+/** Quiet time after the last skip before the batched seek is sent. */
+const SEEK_COMMIT_DELAY_MS = 450;
+const HOME_RECENT_SHELVES = ["recent"] as const;
+const SIDEBAR_EXTRAS_DELAY_MS = 1_500;
 const PLAYBACK_RATE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 function generateWatchLaunchToken(): string {
@@ -343,6 +349,7 @@ function ProtectedBrowseShell({
 }) {
   const location = useLocation();
   const catalogueRevision = useCatalogueRevision(runtime);
+  const liveTvEnabled = useLiveTvEnabled(runtime);
 
   if (!auth.is_authenticated) {
     return (
@@ -357,11 +364,11 @@ function ProtectedBrowseShell({
   return (
     <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${location.pathname.replace(/\/$/, "") === PLAYER_ROOT_ROUTE ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
-      <Sidebar auth={auth} connection={connection} runtime={runtime} />
+      <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
         <Link to={PLAYER_HOME_ROUTE} aria-current={location.pathname.replace(/\/+$/, "") === PLAYER_HOME_ROUTE ? "page" : undefined} aria-label="Home dashboard" title="Home"><BrowseIcon name="home" /><small>Home</small></Link>
         <Link to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined} aria-label="Browse libraries" title="Library"><BrowseIcon name="library" /><small>Library</small></Link>
-        <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title="Live TV"><BrowseIcon name="live" /><small>Live TV</small></Link>
+        {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title="Live TV"><BrowseIcon name="live" /><small>Live TV</small></Link> : null}
         <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label="Search titles" title="Search"><BrowseIcon name="search" /><small>Search</small></Link>
         <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label="Saved titles" title="My List"><BrowseIcon name="heart" /><small>My List</small></Link>
       </nav>
@@ -435,10 +442,12 @@ function Sidebar({
   auth,
   connection,
   runtime,
+  liveTvEnabled,
 }: {
   auth: AuthSnapshot;
   connection: ConnectionSnapshot;
   runtime: VoltRuntimeLike;
+  liveTvEnabled: boolean;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -472,6 +481,30 @@ function Sidebar({
     return () => { active = false; };
   }, [catalogueRevision, runtime, retry]);
 
+  // Links to pages that would only repeat another link (Library when Movies,
+  // Shows and Music already reach every library) or show an empty page
+  // (Collections before any exist) stay out of the menu. Checked after the
+  // page's own content has loaded, since runtime calls run one at a time.
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false });
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void runtime.loadPlayerLibraries().then(data => {
+        const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean }[] }).playerLibraries ?? [];
+        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other }));
+      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true })); });
+      void runtime.loadCollections().then(data => {
+        const count = (data as { collections?: unknown[] }).collections?.length ?? 0;
+        if (active) setExtras(current => ({ ...current, collections: count > 0 }));
+      }).catch(() => { if (active) setExtras(current => ({ ...current, collections: true })); });
+    }, SIDEBAR_EXTRAS_DELAY_MS);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [catalogueRevision, runtime]);
+  const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
+  const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
+  const showCollectionsLink = extras.collections || location.pathname === "/player/collections";
+
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
 
   return (
@@ -485,13 +518,13 @@ function Sidebar({
         {types.movies > 0 ? <SidebarLink to="/player/browse/movies" label="Movies" /> : null}
         {types.shows > 0 ? <SidebarLink to="/player/browse/shows" label="Shows" /> : null}
         {types.anime > 0 ? <SidebarLink to="/player/browse/anime" label="Anime" /> : null}
-        <Link className="nav-link sidebar-extra" to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined}><BrowseIcon name="library" />Library</Link>
+        {showLibraryLink ? <Link className="nav-link sidebar-extra" to="/player/discover?view=libraries" aria-current={onLibraries ? "page" : undefined}><BrowseIcon name="library" />Library</Link> : null}
         <SidebarLink to="/player/music" label="Music" />
         <SidebarLink to="/player/games" label="Games" />
-        <SidebarLink to="/player/collections" label="Collections" />
+        {showCollectionsLink ? <SidebarLink to="/player/collections" label="Collections" /> : null}
         <SidebarLink to="/player/my-list" label="My List" />
         <Link className="nav-link sidebar-extra" to="/player/settings" aria-current={location.pathname === "/player/settings" ? "page" : undefined}><BrowseIcon name="settings" />Settings</Link>
-        <LiveTvNavigation runtime={runtime} />
+        <LiveTvNavigation runtime={runtime} enabled={liveTvEnabled} />
         {adminRoute ? (
           <a className="nav-link" href={adminRoute}>
             <span className="sidebar-symbol"><BrowseIcon name="server" /></span>Server
@@ -521,7 +554,7 @@ function Sidebar({
           {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
           <Link to="/player/music">Music</Link>
           <Link to="/player/games">Games</Link>
-          <Link to="/player/collections">Collections</Link>
+          {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
         <Link to="/player/settings">Account & playback settings</Link>
@@ -669,7 +702,9 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
               <ExpandableTitles title={library.name} items={items} librarySlug={library.slug} runtime={runtime} onPlay={play} grid={!phone} externalHeading />
             </section>)}
           <div id="home-music-slot" />
-          <DiscoveryShelves runtime={runtime} revision={catalogueRevision} />
+          {/* Each library already has its own "Recently added" row above. */}
+          <DiscoveryShelves runtime={runtime} revision={catalogueRevision}
+            omitShelves={home.recentRails.some(rail => rail.items.length > 0) ? HOME_RECENT_SHELVES : undefined} />
         </div>
       )}
     </PageSection>
@@ -1221,6 +1256,16 @@ function ModernWatchPage({
     };
   }, [runtime, playableRef]);
 
+  // "Play from the beginning" applies once. After playback starts, a reload or a
+  // return through history should resume where the viewer got to instead.
+  useEffect(() => {
+    if (controller.phase !== "playing" || launchState?.startMode !== "beginning") return;
+    const entry = window.history.state as { usr?: WatchLaunchState } | null;
+    if (entry?.usr?.startMode === "beginning") {
+      window.history.replaceState({ ...entry, usr: { ...entry.usr, startMode: "resume" } }, "");
+    }
+  }, [controller.phase, launchState?.startMode]);
+
   const playable = controller.playable;
   const backHref =
     playable?.seasonSlug
@@ -1393,6 +1438,8 @@ function ModernWatchPlaybackSurface({
     scheduleChromeHide();
   });
 
+  usePlaybackProgressSaver(runtime, controller);
+
   const { requestPlaybackStart, videoBindings, videoRef } = useWatchMediaBridge({
     controller,
     onPlaybackActivity: noteControlInteraction,
@@ -1441,6 +1488,29 @@ function ModernWatchPlaybackSurface({
     showChrome();
   });
 
+  // Repeated skips (holding an arrow, tapping +10 several times) preview on the
+  // timeline and commit one seek, instead of restarting the stream for each press.
+  const pendingSeekRef = useRef<{ targetMs: number; timer: number } | null>(null);
+  const queueRelativeSeek = useEffectEvent((deltaMs: number) => {
+    const pending = pendingSeekRef.current;
+    const baseMs = pending?.targetMs ?? controller.scrubPreviewPositionMs ?? controller.logicalPositionMs;
+    const upperMs = timelineMaxMs > 0 ? timelineMaxMs : Number.POSITIVE_INFINITY;
+    const targetMs = Math.max(0, Math.min(upperMs, baseMs + deltaMs));
+    if (pending) window.clearTimeout(pending.timer);
+    void runtime.beginScrub(targetMs);
+    pendingSeekRef.current = {
+      targetMs,
+      timer: window.setTimeout(() => {
+        pendingSeekRef.current = null;
+        void runtime.commitScrub();
+      }, SEEK_COMMIT_DELAY_MS),
+    };
+  });
+  useEffect(() => () => {
+    if (pendingSeekRef.current) window.clearTimeout(pendingSeekRef.current.timer);
+    pendingSeekRef.current = null;
+  }, [playback?.session.id]);
+
   const playNextFromController = useEffectEvent(async () => {
     const snapshot = (await runtime.playNextPlayable()) as PlaybackControllerSnapshot;
     const nextPlayableRef = snapshot.playable?.playableRef ?? null;
@@ -1474,22 +1544,22 @@ function ModernWatchPlaybackSurface({
       }
       if (key === "ArrowLeft") {
         event.preventDefault();
-        void runtime.seekRelative(-SHORT_REWIND_MS);
+        queueRelativeSeek(-SHORT_REWIND_MS);
         return;
       }
       if (key === "ArrowRight") {
         event.preventDefault();
-        void runtime.seekRelative(SHORT_FORWARD_MS);
+        queueRelativeSeek(SHORT_FORWARD_MS);
         return;
       }
       if (key.toLowerCase() === "j") {
         event.preventDefault();
-        void runtime.seekRelative(-LONG_REWIND_MS);
+        queueRelativeSeek(-LONG_REWIND_MS);
         return;
       }
       if (key.toLowerCase() === "l") {
         event.preventDefault();
-        void runtime.seekRelative(LONG_FORWARD_MS);
+        queueRelativeSeek(LONG_FORWARD_MS);
         return;
       }
       if (key === "Home") {
@@ -1854,7 +1924,7 @@ function ModernWatchPlaybackSurface({
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
-                  void runtime.seekRelative(-LONG_REWIND_MS);
+                  queueRelativeSeek(-LONG_REWIND_MS);
                 }}
                 type="button"
               >
@@ -1882,7 +1952,7 @@ function ModernWatchPlaybackSurface({
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
-                  void runtime.seekRelative(SHORT_FORWARD_MS);
+                  queueRelativeSeek(SHORT_FORWARD_MS);
                 }}
                 type="button"
               >

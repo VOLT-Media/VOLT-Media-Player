@@ -20,7 +20,11 @@ export type RecommendationPage = {
 };
 const mediaKindLabels: Record<string, string | undefined> = { series: "Series", movie: "Movie" };
 
-type DiscoveryProps = { runtime: VoltRuntimeLike; revision?: number; kind?: string };
+type DiscoveryProps = {
+  runtime: VoltRuntimeLike; revision?: number; kind?: string;
+  /** Shelf ids the page already shows another way. */
+  omitShelves?: readonly string[];
+};
 
 function discoveryAccessSignature(runtime: VoltRuntimeLike) {
   const auth = runtime.authSnapshot?.();
@@ -54,7 +58,7 @@ export function DiscoveryShelves(props: DiscoveryProps) {
   return <ScopedDiscoveryShelves key={`${props.kind ?? "all"}:${accessKey}`} {...props} />;
 }
 
-function ScopedDiscoveryShelves({runtime, revision = 0, kind = "all"}: DiscoveryProps) {
+function ScopedDiscoveryShelves({runtime, revision = 0, kind = "all", omitShelves = []}: DiscoveryProps) {
   const navigate=useNavigate();
   const [preview,setPreview]=useState<{shelf:string;selection:BrowseSelection}|null>(null);
   const trigger=useRef<HTMLElement|null>(null);
@@ -70,7 +74,7 @@ function ScopedDiscoveryShelves({runtime, revision = 0, kind = "all"}: Discovery
   },[runtime,revision,kind,retry]);
   if(error && !shelves) return <p role="status">Your shelves couldn’t load. <button className="text-button" onClick={()=>setRetry(v=>v+1)}>Try again</button></p>;
   if(!shelves) return <BrowseSkeleton label="Finding your next watch" />;
-  const rows = shelves.map(({id,page})=><div className="expandable-shelf" key={id}><BrowseShelf title={page.label}>
+  const rows = shelves.filter(({id})=>!omitShelves.includes(id)).map(({id,page})=><div className="expandable-shelf" key={id}><BrowseShelf title={page.label}>
       {page.items.map((item,position)=><RecommendationCard key={`${page.requestId}:${item.itemRef}`} item={item} page={page} position={position} runtime={runtime}
         onSelect={(selection, element)=>{trigger.current=element;setPreview({shelf:id,selection});}} />)}
     </BrowseShelf>{preview?.shelf===id ? <TitlePreview key={preview.selection.item.titleRef} selected={preview.selection} catalogue={[]} runtime={runtime}
@@ -241,8 +245,9 @@ function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;ki
         onClose={() => { setPreview(null); trigger.current?.focus(); }}
         onPlay={(ref, resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`, { state: { autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid() } })} /> : null} />
     {!loading && !error && !data?.page.items.length ? <p>No titles in this category yet.</p>:null}
-    <div className="card-actions"><button className="secondary-button" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-48))}>Previous page</button>
-      <span>Page {Math.floor(offset/48)+1}</span><button className="secondary-button" disabled={loading||!data?.hasMore} onClick={()=>setOffset(v=>v+48)}>Next page</button></div>
+    {/* Paging controls only when there is more than one page. */}
+    {offset > 0 || data?.hasMore ? <div className="card-actions"><button className="secondary-button" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-48))}>Previous page</button>
+      <span>Page {Math.floor(offset/48)+1}</span><button className="secondary-button" disabled={loading||!data?.hasMore} onClick={()=>setOffset(v=>v+48)}>Next page</button></div> : null}
   </section></section>;
 }
 

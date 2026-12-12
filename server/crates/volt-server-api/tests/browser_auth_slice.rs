@@ -145,6 +145,8 @@ async fn browser_auth_flow_sets_rotates_and_clears_refresh_cookie_case(
     assert!(sign_in_cookie.contains("volt_refresh_token="));
     assert!(sign_in_cookie.contains("HttpOnly"));
     assert!(sign_in_cookie.contains("SameSite=Strict"));
+    // Persistent, so closing the browser keeps the viewer signed in.
+    assert!(sign_in_cookie.contains("Max-Age=15552000"));
 
     let (_, _, viewer_json) = post_graphql(
         &router,

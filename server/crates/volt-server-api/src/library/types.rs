@@ -296,6 +296,7 @@ pub struct PlayerLibraryType {
     pub name: String,
     pub slug: String,
     pub kind: PlayerLibraryKindType,
+    pub is_music: bool,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -1177,6 +1178,7 @@ impl From<volt_model::player::PlayerLibrary> for PlayerLibraryType {
             name: value.name,
             slug: value.slug,
             kind: value.kind.into(),
+            is_music: value.is_music,
         }
     }
 }

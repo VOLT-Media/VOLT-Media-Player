@@ -29,9 +29,11 @@ describe("local trailers", () => {
     unmount(); await act(async () => {await vi.advanceTimersByTimeAsync(5000);});
     expect(prepareTrailer).toHaveBeenCalledTimes(2);
   });
-  it("identifies unavailable titles before opening a player", async () => {
-    render(<TrailerButton runtime={makeRuntime(vi.fn().mockResolvedValue({prepareTrailer:{state:"UNAVAILABLE"}}))} titleRef="movie:none" title="Unavailable" />);
-    expect(await screen.findByRole("button",{name:"No trailer available"})).toBeDisabled();
+  it("hides the trailer button for titles without a trailer", async () => {
+    const prepare = vi.fn().mockResolvedValue({prepareTrailer:{state:"UNAVAILABLE"}});
+    render(<TrailerButton runtime={makeRuntime(prepare)} titleRef="movie:none" title="Unavailable" />);
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("offers a retry after a transient request error", async () => {

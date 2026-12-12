@@ -180,6 +180,7 @@ where
                         .unwrap_or_else(|| slugify_segment(&root.name, "library")),
                 ),
                 kind,
+                is_music: root.collection_type.as_deref() == Some("music"),
             });
         }
 
@@ -1633,6 +1634,7 @@ mod tests {
             name: "Movies".to_string(),
             slug: "movies".to_string(),
             kind: PlayerLibraryKind::Movies,
+            is_music: false,
         };
         let card = PlayerTitleCard {
             title_ref: "movie:1".to_string(),

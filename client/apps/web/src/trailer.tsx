@@ -26,11 +26,13 @@ export function TrailerButton({ runtime, titleRef, title, hero = false }: {runti
     void warm();
     return () => { active = false; clearTimeout(timer); };
   }, [runtime, titleRef, retry]);
-  const pending = state === "CHECKING" || state === "PREPARING";
-  const label = pending ? "Preparing trailer…" : state === "UNAVAILABLE" ? "No trailer available" : state === "ERROR" ? "Retry trailer" : "Trailer";
+  // A button that can never be pressed is noise: show it only once there is (or
+  // soon will be) a trailer to watch.
+  if (state === "CHECKING" || state === "UNAVAILABLE") return null;
+  const pending = state === "PREPARING";
+  const label = pending ? "Preparing trailer…" : state === "ERROR" ? "Retry trailer" : "Trailer";
   return <><button ref={trigger} className="secondary-button trailer-button" data-hero-trailer={hero || undefined}
-    disabled={pending || state === "UNAVAILABLE"} aria-busy={pending}
-    title={state === "UNAVAILABLE" ? "Volt will check for a trailer again automatically." : undefined}
+    disabled={pending} aria-busy={pending}
     onClick={() => state === "ERROR" ? setRetry(value => value + 1) : setOpen(true)}><span aria-hidden="true">▷</span> {label}</button>
     {open ? createPortal(<TrailerDialog key={titleRef} runtime={runtime} titleRef={titleRef} title={title} onClose={() => {setOpen(false); trigger.current?.focus();}} />, document.body) : null}</>;
 }

@@ -199,7 +199,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       <div className="preview-copy">
         <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
         <TitleFacts detail={detail} fallback={selected.item} />
-        <p className="preview-summary">{title.summary ?? "Open this title to explore what’s available in your library."}</p>
+        {title.summary ? <p className="preview-summary">{title.summary}</p> : null}
         <div className="preview-actions">
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
           <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />

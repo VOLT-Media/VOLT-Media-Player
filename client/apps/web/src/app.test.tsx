@@ -2057,6 +2057,27 @@ describe("Volt browser player", () => {
     expect(document.querySelector(".volt-presentation")).toHaveAttribute("data-device", device);
   });
 
+  it("keeps menu links that would repeat another link or open an empty page out of the way", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    renderApp(runtime, "/player");
+    const menu = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(await within(menu).findByRole("link", { name: "Movies" })).toBeInTheDocument();
+    await waitFor(() => expect(runtime.loadCollections).toHaveBeenCalled(), { timeout: 3_000 });
+    expect(within(menu).queryByRole("link", { name: "Library" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
+    cleanup();
+
+    const withExtras = new MockRuntime();
+    withExtras.restoreAuthenticated();
+    withExtras.loadCollections.mockResolvedValue({ collections: [{ id: "c1", name: "Favourites", items: [] }] } as never);
+    withExtras.playerLibraries = [...withExtras.playerLibraries, { ...withExtras.playerLibraries[0], id: "home-videos", slug: "home-videos", name: "Home videos", kind: "MIXED" }];
+    renderApp(withExtras, "/player");
+    const fullMenu = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect(await within(fullMenu).findByRole("link", { name: "Collections" }, { timeout: 3_000 })).toBeInTheDocument();
+    expect(within(fullMenu).getByRole("link", { name: "Library" })).toBeInTheDocument();
+  });
+
   it("renders home, library, title, and season flows with slug routes", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
@@ -2915,8 +2936,14 @@ describe("Volt browser player", () => {
     expect(document.querySelector(".watch-center-transport")).not.toBeNull();
     await user.click(await screen.findByRole("button", { name: "Pause playback" }));
     await user.click(await screen.findByRole("button", { name: "Resume playback" }));
-    await user.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
-    expect(runtime.seekRelative).toHaveBeenCalledWith(10_000);
+    const start = runtime.playbackControllerSnapshot().logicalPositionMs;
+    // Three quick skips preview on the timeline and become one seek.
+    for (let press = 0; press < 3; press += 1) await user.click(screen.getByRole("button", { name: "Forward 10 seconds" }));
+    expect(runtime.beginScrub).toHaveBeenLastCalledWith(start + 30_000);
+    expect(runtime.seekTo).not.toHaveBeenCalled();
+    await waitFor(() => expect(runtime.commitScrub).toHaveBeenCalledTimes(1));
+    expect(runtime.seekTo).toHaveBeenCalledTimes(1);
+    expect(runtime.seekTo).toHaveBeenCalledWith(start + 30_000);
   });
 
   it("negotiates quality and leaves a failed selection unchanged", async () => {
