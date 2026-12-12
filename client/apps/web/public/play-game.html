@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VOLT Games</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #edf7f6; font: 18px system-ui, sans-serif; overflow: hidden; }
+  #game { width: 100%; height: 100%; }
+  .message { display: grid; place-content: center; height: 100%; text-align: center; padding: 0 8vw; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script>
+// Runs the bundled EmulatorJS (GPL-3.0, see emulatorjs/LICENSE) for one game.
+// The player passes the game in the URL hash; only VOLT game files are accepted.
+(function () {
+  // A new game in the hash needs a fresh emulator.
+  window.addEventListener("hashchange", function () { location.reload(); });
+  var SYSTEMS = ["nes", "snes", "gb", "gba", "n64", "nds", "vb", "segaMS", "segaMD", "segaGG", "psx", "pce", "atari2600", "atari7800", "lynx", "ngp", "ws"];
+  var params = new URLSearchParams(location.hash.slice(1));
+  var system = params.get("system") || "";
+  var rom = params.get("rom") || "";
+  var bios = params.get("bios") || "";
+  var isGameFile = function (value) { return /^\/media\/games\/[0-9a-f-]{36}\/[0-9a-f]{64}$/.test(value); };
+  function fail(text) {
+    var box = document.getElementById("game");
+    box.className = "message";
+    box.textContent = text;
+    parent.postMessage({ type: "volt-game", status: "error", message: text }, location.origin);
+  }
+  if (SYSTEMS.indexOf(system) < 0 || !isGameFile(rom) || (bios && !isGameFile(bios))) {
+    fail("This game can't be opened.");
+    return;
+  }
+  window.EJS_player = "#game";
+  window.EJS_core = system;
+  window.EJS_gameUrl = rom;
+  if (bios) window.EJS_biosUrl = bios;
+  window.EJS_gameName = (params.get("title") || "Game").slice(0, 200);
+  window.EJS_gameID = params.get("id") || undefined;
+  window.EJS_pathtodata = "emulatorjs/data/";
+  window.EJS_startOnLoaded = true;
+  window.EJS_color = "#73cbc9";
+  window.EJS_backgroundColor = "#000000";
+  window.EJS_language = "en-US";
+  window.EJS_disableAutoLang = true;
+  // No netplay server: games stay on the home network.
+  window.EJS_Buttons = { netplay: false };
+  window.EJS_ready = function () { parent.postMessage({ type: "volt-game", status: "ready" }, location.origin); };
+  var loader = document.createElement("script");
+  loader.src = "emulatorjs/data/loader.js";
+  loader.onerror = function () { fail("The game emulator is missing from this VOLT server. Reinstall the server package to restore it."); };
+  document.body.appendChild(loader);
+})();
+</script>
+</body>
+</html>

@@ -50,7 +50,7 @@ fn player_library_kind_from_collection_type(value: &str) -> Option<PlayerLibrary
     match value {
         "movies" => Some(PlayerLibraryKind::Movies),
         "tvshows" => Some(PlayerLibraryKind::Series),
-        "other" | "mixed" | "homevideos" | "music" | "boxsets" | "books" => Some(PlayerLibraryKind::Mixed),
+        "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => Some(PlayerLibraryKind::Mixed),
         _ => None,
     }
 }

@@ -140,6 +140,7 @@ pub use external_videos::ExternalVideo;
 mod library;
 mod playback;
 mod playlists;
+pub mod games;
 pub mod music;
 mod recommendations;
 

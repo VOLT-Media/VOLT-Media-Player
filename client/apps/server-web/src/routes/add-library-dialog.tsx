@@ -23,7 +23,7 @@ export function AddLibraryDialog({ accessToken, onClose, onAdd, initialType = "m
     <div className="dialog-heading"><span className="dialog-kicker">Library folder</span>
       <button className="icon-button" type="button" aria-label="Close add library" disabled={pending} onClick={onClose}>×</button></div>
     <h2 id="add-library-title">Add a library</h2>
-    <p className="muted-copy">{draft.collectionType === "other" ? "Choose a folder for your local videos. After creating the library, you can also add individual YouTube links." : "Choose a folder on your server to scan for media."}</p>
+    <p className="muted-copy">{draft.collectionType === "other" ? "Choose a folder for your local videos. After creating the library, you can also add individual YouTube links." : draft.collectionType === "games" ? "Choose a folder of your own game files. Sort them into folders named after each console, such as NES or PlayStation, and put BIOS files in a BIOS folder. VOLT plays them in the player with its built-in emulator." : "Choose a folder on your server to scan for media."}</p>
     <form className="stack" onSubmit={async (event) => {
       event.preventDefault(); if (pending) return;
       setPending(true); setError(null);
@@ -33,7 +33,7 @@ export function AddLibraryDialog({ accessToken, onClose, onAdd, initialType = "m
     }}>
       <fieldset disabled={pending} className="dialog-fields">
         <label>Content type<select value={draft.collectionType} onChange={(event) => setDraft({ ...draft, collectionType: event.target.value })}>
-          <option value="movies">Movies</option><option value="tvshows">Series</option><option value="anime">Anime</option><option value="music">Music</option><option value="other">Other</option>
+          <option value="movies">Movies</option><option value="tvshows">Series</option><option value="anime">Anime</option><option value="music">Music</option><option value="games">Games</option><option value="other">Other</option>
         </select></label>
         <label>Library name<input ref={nameInput} required maxLength={120} placeholder="Movies" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
         <label>Folder on the server<input required placeholder="P:\Films" value={draft.path} onChange={(event) => setDraft({ ...draft, path: event.target.value })} aria-describedby="library-folder-help" /></label>
