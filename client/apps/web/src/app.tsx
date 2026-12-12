@@ -1,6 +1,7 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
+import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvNavigation, LiveTvRoute} from "./live-tv";
 import { isTelevisionBackKey } from "./device";
@@ -12,6 +13,7 @@ import {
   MouseEvent as ReactMouseEvent,
   ReactNode,
   startTransition,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -783,6 +785,8 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     runtime={runtime} onClose={() => { setPreview(null); trigger.current?.focus(); }} onSelect={setPreview} onPlay={onPlay} /> : null}</>;
 }
 
+const LIBRARY_BATCH = 60;
+
 function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   const navigate = useNavigate();
   const catalogueRevision = useCatalogueRevision(runtime);
@@ -790,9 +794,13 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   const [page, setPage] = useState<PlayerLibraryPage | null>(null);
   const [filtering, setFiltering] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [offset, setOffset] = useState(0);
-  useEffect(() => setOffset(0), [librarySlug]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scope = useRef<HTMLElement>(null);
+  const loaded = useRef(0);
+  const generation = useRef(0);
+  loaded.current = page?.library.slug === librarySlug ? page.items.length : 0;
 
   useEffect(() => {
     runtime.setPlayerShellIdle();
@@ -801,14 +809,19 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
       return;
     }
     let active = true;
+    const run = ++generation.current;
     setLoading(!page || page.library.slug !== librarySlug);
+    setLoadingMore(false);
+    setMoreFailed(false);
+    // A catalogue refresh reloads everything already scrolled into, so the grid keeps its place.
+    const limit = Math.max(LIBRARY_BATCH, loaded.current);
     void (async () => {
       try {
         const data = (await runtime.loadPlayerLibrary(librarySlug, {
-          limit: 60,
-          offset,
+          limit,
+          offset: 0,
         })) as { playerLibrary?: PlayerLibraryPage | null };
-        if (!active) return;
+        if (!active || run !== generation.current) return;
         setPage(data.playerLibrary ?? null);
         setError(null);
       } catch (caught) {
@@ -818,10 +831,40 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
       }
     })();
     return () => { active = false; };
-  }, [librarySlug, runtime, catalogueRevision, offset]);
+  }, [librarySlug, runtime, catalogueRevision]);
+
+  const hasMore = !!page && page.library.slug === librarySlug && page.items.length < page.totalCount;
+  const loadMore = useCallback(() => {
+    if (!page || loadingMore || page.items.length >= page.totalCount) return;
+    const run = generation.current;
+    const slug = page.library.slug;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    void (async () => {
+      try {
+        const data = (await runtime.loadPlayerLibrary(slug, {
+          limit: LIBRARY_BATCH,
+          offset: page.items.length,
+        })) as { playerLibrary?: PlayerLibraryPage | null };
+        if (run !== generation.current) return;
+        const next = data.playerLibrary;
+        setPage((current) => {
+          if (!current || !next || current.library.slug !== slug) return current;
+          const seen = new Set(current.items.map((item) => item.titleRef));
+          const items = [...current.items, ...next.items.filter((item) => !seen.has(item.titleRef))];
+          // An empty batch means the count was stale; stop asking for more.
+          return { ...current, items, totalCount: next.items.length === 0 ? items.length : next.totalCount };
+        });
+      } catch {
+        if (run === generation.current) setMoreFailed(true);
+      } finally {
+        if (run === generation.current) setLoadingMore(false);
+      }
+    })();
+  }, [page, loadingMore, runtime]);
 
   return (
-    <section className="library-catalog-page">
+    <section className="library-catalog-page" ref={scope}>
       <header className="library-heading"><h1>{page?.library.name ?? "Library"}</h1>
         {page && <span>{page.totalCount} {page.totalCount === 1 ? "title" : "titles"}</span>}</header>
       {error ? <div className="error-card">{error}</div> : null}
@@ -834,13 +877,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
         />
       ) : (
         <>
-        {(page.externalVideos?.length ?? 0) > 0 && <Panel title="YouTube videos">
-          <ul className="stack">
-            {page.externalVideos!.map((video) => <li key={video.id}>
-              <a href={video.url} target="_blank" rel="noreferrer">{video.title} (opens on YouTube)</a>
-            </li>)}
-          </ul>
-        </Panel>}
+        <YouTubeShelf videos={page.externalVideos ?? []} />
         <section aria-label="Browse library titles">
           {page.items.length > 0 ? (
             <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} onFiltering={setFiltering}
@@ -851,15 +888,8 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
               body="Once this library has browseable titles, they’ll show up here."
             />
           )}
-          {page.totalCount > 60 && !filtering ? (
-            <nav className="card-actions" aria-label="Library pages">
-              <button className="secondary-button" disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - 60))}>Previous</button>
-              <span>{offset + 1}–{offset + page.items.length} of {page.totalCount}</span>
-              <button className="secondary-button" disabled={offset + page.items.length >= page.totalCount}
-                onClick={() => setOffset(offset + 60)}>Next</button>
-            </nav>
-          ) : null}
+          {!filtering ? <InfiniteLoader hasMore={hasMore} loading={loadingMore} failed={moreFailed}
+            onLoadMore={loadMore} scope={scope} /> : null}
         </section>
         </>
       )}

@@ -1901,6 +1901,37 @@ describe("Volt browser player", () => {
     expect(link).toHaveAttribute("href", url);
     expect(link).toHaveAttribute("target", "_blank");
     expect(screen.queryByText("No titles here yet")).not.toBeInTheDocument();
+    expect(link.querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg");
+    expect(link.closest("section")).toHaveAccessibleName("YouTube videos");
+  });
+
+  it("loads the next 60 titles when remote focus reaches the last rows", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const source = runtime.playerLibrariesBySlug.films;
+    const template = source.items[0];
+    const all = Array.from({ length: 130 }, (_, index) => ({
+      ...template, titleRef: `movie:m${index}`, titleId: `m${index}`, playableRef: `movie:m${index}`,
+      title: `Film ${index}`, titleSlug: `film-${index}`,
+    }));
+    runtime.loadPlayerLibrary.mockImplementation(async (_slug: string, options?: { limit: number; offset: number }) => {
+      const { limit = 60, offset = 0 } = options ?? {};
+      return { playerLibrary: { ...source, totalCount: all.length, items: all.slice(offset, offset + limit) } };
+    });
+
+    renderApp(runtime, "/player/films");
+
+    await screen.findByRole("link", { name: /Film 59\b/ });
+    expect(screen.queryByRole("navigation", { name: "Library pages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Film 60\b/ })).not.toBeInTheDocument();
+
+    act(() => screen.getByRole("link", { name: /Film 50\b/ }).focus());
+    expect(await screen.findByRole("link", { name: /Film 60\b/ })).toBeInTheDocument();
+    expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 60 });
+
+    act(() => screen.getByRole("link", { name: /Film 119\b/ }).focus());
+    expect(await screen.findByRole("link", { name: /Film 129\b/ })).toBeInTheDocument();
+    expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 120 });
   });
 
   it("refreshes the open catalogue after an ingest event", async () => {
