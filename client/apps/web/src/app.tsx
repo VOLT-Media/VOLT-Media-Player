@@ -1,4 +1,5 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
+import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
@@ -1764,6 +1765,14 @@ function ModernWatchPlaybackSurface({
                   ))}
                 </ModernWatchSelect>
               ) : null}
+              <RemoteSubtitleSearch
+                itemId={playable.itemId}
+                accessToken={runtime.authSnapshot().access_token}
+                onAdded={async () => {
+                  // Re-negotiating playback picks up the new subtitle track.
+                  await runtime.setPlaybackQuality(controller.qualityPreference ?? "auto").catch(() => undefined);
+                }}
+              />
               {nextUpEntry ? (
                 <button
                   className={`watch-control-button ${controller.autoplayNextEnabled ? "watch-control-button-primary" : ""}`}

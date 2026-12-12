@@ -31,6 +31,7 @@ pub mod transcode;
 pub use app::{App, BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use config::AppConfig;
 
+pub mod remote_subtitles;
 pub mod trailers;
 
 pub mod live_tv;

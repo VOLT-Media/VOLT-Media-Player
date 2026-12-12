@@ -4,7 +4,9 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{LibraryId, MediaSourceId, PlaybackSessionId, StreamLeaseId};
+use volt_model::identity::ids::{EpisodeId, MovieId};
 use volt_model::library::{
+    LibraryItemKind,
     LIBRARY_SUBTITLE_ARTIFACT_DELETED_TOPIC, LIBRARY_SUBTITLE_ARTIFACT_UPLOADED_TOPIC,
     LibrarySubtitleArtifactDeleted, LibrarySubtitleArtifactUploaded, MediaSourceAvailability,
     MediaSourceSummary,
@@ -1015,5 +1017,127 @@ fn personalized_item_ref_for_playback_session(session: &PlaybackSession) -> Pers
             PlaybackItemKind::Episode => PersonalizedItemKind::Episode,
         },
         item_id: session.item_id.clone(),
+    }
+}
+
+impl App {
+    /// Remote subtitle search for `item_id` (Jellyfin `RemoteSearch/Subtitles`).
+    /// `Ok(None)` when the item has no playable file. Like Jellyfin this needs
+    /// permission to manage the library's metadata.
+    pub fn search_remote_subtitles(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        language_iso3: &str,
+    ) -> Result<Option<Vec<crate::remote_subtitles::RemoteSubtitle>>> {
+        let Some(query) = self.remote_subtitle_query(action_context, actor, item_id, language_iso3)?
+        else {
+            return Ok(None);
+        };
+        let config = crate::remote_subtitles::OpenSubtitlesConfig::from_env()
+            .ok_or_else(|| anyhow::anyhow!("remote subtitles are not configured: set VOLT_OPENSUBTITLES_API_KEY"))?;
+        crate::remote_subtitles::OpenSubtitlesClient::new(config)?
+            .search(&query)
+            .map(Some)
+    }
+
+    /// Downloads a search result and stores it next to the item like an upload.
+    pub fn download_remote_subtitle(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        subtitle_id: &str,
+    ) -> Result<bool> {
+        let id = crate::remote_subtitles::RemoteSubtitleId::parse(subtitle_id)
+            .ok_or_else(|| anyhow::anyhow!("unknown remote subtitle id"))?;
+        if self
+            .remote_subtitle_query(action_context, actor, item_id, &id.language_iso3)?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let config = crate::remote_subtitles::OpenSubtitlesConfig::from_env()
+            .ok_or_else(|| anyhow::anyhow!("remote subtitles are not configured: set VOLT_OPENSUBTITLES_API_KEY"))?;
+        let subtitle = crate::remote_subtitles::OpenSubtitlesClient::new(config)?.download(&id)?;
+        self.upload_subtitle_with_action(
+            action_context,
+            actor,
+            item_id,
+            UploadSubtitleInput {
+                language: subtitle.language_iso3,
+                format: subtitle.format,
+                is_forced: subtitle.forced,
+                is_hearing_impaired: subtitle.hearing_impaired,
+                data: BASE64_STANDARD.encode(subtitle.bytes),
+            },
+        )
+    }
+
+    fn remote_subtitle_query(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        language_iso3: &str,
+    ) -> Result<Option<crate::remote_subtitles::SubtitleQuery>> {
+        use crate::library::repository::LibraryRepository as _;
+        let Some(source) = self
+            .library
+            .media_sources_for_item_id(item_id)?
+            .into_iter()
+            .find(|source| source.availability == MediaSourceAvailability::Available)
+        else {
+            return Ok(None);
+        };
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "search_remote_subtitles",
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id),
+        )?;
+        let repo = self.library.repository();
+        let refs = |kind: LibraryItemKind, owner: String| {
+            repo.list_external_refs_for_owner(kind, &owner).unwrap_or_default()
+        };
+        let pick = |refs: &[crate::library::record::MetadataExternalRefRecord], ns: &str| {
+            refs.iter()
+                .find(|r| r.namespace.eq_ignore_ascii_case(ns))
+                .map(|r| r.value.clone())
+        };
+        let mut query = crate::remote_subtitles::SubtitleQuery {
+            language: language_iso3.trim().to_ascii_lowercase(),
+            file_path: Some(source.path.clone()),
+            ..Default::default()
+        };
+        let trimmed = item_id.trim();
+        if let Ok(movie_id) = trimmed.parse::<MovieId>()
+            && let Some(movie) = repo.get_movie(movie_id)?
+        {
+            let external = refs(LibraryItemKind::Movie, movie.id.to_string());
+            query.title = movie.title;
+            query.year = movie.release_year;
+            query.imdb_id = pick(&external, "imdb");
+            query.tmdb_id = pick(&external, "tmdb");
+        } else if let Ok(episode_id) = trimmed.parse::<EpisodeId>()
+            && let Some(episode) = repo.get_episode(episode_id)?
+        {
+            let external = refs(LibraryItemKind::Series, episode.series_id.to_string());
+            query.is_episode = true;
+            query.episode_number = Some(episode.episode_number);
+            query.season_number = repo.get_season(episode.season_id)?.map(|s| s.season_number);
+            if let Some(series) = repo.get_series(episode.series_id)? {
+                query.title = series.title;
+                query.year = series.year;
+            }
+            query.imdb_id = pick(&external, "imdb");
+            query.tmdb_id = pick(&external, "tmdb");
+        }
+        if query.title.trim().is_empty() {
+            query.title = source.display_name.clone();
+        }
+        Ok(Some(query))
     }
 }
