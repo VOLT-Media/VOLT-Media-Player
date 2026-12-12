@@ -250,11 +250,11 @@ struct JellyfinSessionInfoResponse {
 }
 
 #[derive(Debug, Default)]
-struct JellyfinAuthorization {
-    client: Option<String>,
-    version: Option<String>,
-    device: Option<String>,
-    device_id: Option<String>,
+pub(crate) struct JellyfinAuthorization {
+    pub(crate) client: Option<String>,
+    pub(crate) version: Option<String>,
+    pub(crate) device: Option<String>,
+    pub(crate) device_id: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -367,6 +367,70 @@ fn authenticate_username_response(
         version,
         device_name,
         device_id,
+    );
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+/// Device details a Jellyfin client sent in its `Authorization` header, with the
+/// same fallbacks password sign-in uses.
+#[derive(Debug, Clone)]
+pub(crate) struct CompatClientIdentity {
+    pub(crate) client: String,
+    pub(crate) version: String,
+    pub(crate) device_name: String,
+    pub(crate) device_id: String,
+}
+
+pub(crate) fn compat_client_identity(headers: &HeaderMap) -> CompatClientIdentity {
+    let authorization = jellyfin_authorization(headers);
+    CompatClientIdentity {
+        client: non_empty_or(authorization.client, "Jellyfin"),
+        version: non_empty_or(authorization.version, env!("CARGO_PKG_VERSION")),
+        device_name: non_empty_or(authorization.device, "Jellyfin Client"),
+        device_id: non_empty_or(authorization.device_id, "jellyfin-rest"),
+    }
+}
+
+/// Signs in the device a user approved through Quick Connect and answers with a
+/// Jellyfin `AuthenticationResult`.
+pub(crate) fn approved_device_authentication_response(
+    state: &ApiState,
+    peer_addr: SocketAddr,
+    user_id: UserId,
+    identity: CompatClientIdentity,
+) -> Response {
+    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
+    let auth = match state.app.sign_in_approved_device(
+        &action,
+        user_id,
+        DeviceRegistration {
+            client_device_id: identity.device_id.clone(),
+            name: identity.device_name.clone(),
+            platform: identity.client.clone(),
+        },
+        is_remote_request(peer_addr),
+    ) {
+        Ok(auth) => auth,
+        Err(error) => {
+            warn!(%user_id, %error, "quick connect sign-in failed");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+    };
+    let server_id = match state.app.installation_id() {
+        Ok(server_id) => server_id,
+        Err(error) => {
+            warn!(%error, "failed to load server id for quick connect authentication");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let response = authentication_result(
+        auth,
+        server_id,
+        peer_addr.ip().to_string(),
+        identity.client,
+        identity.version,
+        identity.device_name,
+        identity.device_id,
     );
     (StatusCode::OK, Json(response)).into_response()
 }
@@ -1225,7 +1289,7 @@ fn jellyfin_session_info(
     }
 }
 
-fn jellyfin_authorization(headers: &HeaderMap) -> JellyfinAuthorization {
+pub(crate) fn jellyfin_authorization(headers: &HeaderMap) -> JellyfinAuthorization {
     headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

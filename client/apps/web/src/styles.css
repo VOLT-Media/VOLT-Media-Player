@@ -649,3 +649,27 @@
 .collection-poster img { width: 100%; height: 100%; object-fit: cover; }
 
 .watch-start-prompt { pointer-events: auto; align-self: center; justify-self: center; }
+
+/* Online subtitle search in the player's settings popover. */
+.remote-subtitles summary { cursor: pointer; padding: 0.4rem 0; }
+.remote-subtitles-form { display: flex; gap: 0.5rem; align-items: center; }
+.remote-subtitles-results { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; }
+.remote-subtitles-results button { display: grid; gap: 0.15rem; width: 100%; text-align: left; padding: 0.5rem; background: transparent; color: inherit; border: 0; border-radius: 0.4rem; cursor: pointer; }
+.remote-subtitles-results button:hover, .remote-subtitles-results button:focus-visible { background: rgba(255, 255, 255, 0.1); }
+.remote-subtitles-name { overflow-wrap: anywhere; }
+
+/* Skip intro / credits: bottom-right over the video, above the controls. */
+.watch-skip-segment {
+  position: absolute; right: 3rem; bottom: 11rem; z-index: 6;
+  padding: 0.75rem 1.4rem; border-radius: 0.5rem; font: inherit; font-weight: 600;
+  color: #fff; background: rgba(20, 22, 28, 0.78); border: 1px solid rgba(255, 255, 255, 0.55);
+  cursor: pointer; backdrop-filter: blur(6px);
+}
+.watch-skip-segment:hover, .watch-skip-segment:focus-visible { background: #fff; color: #111; outline: 3px solid #5fd3d0; outline-offset: 2px; }
+
+/* Watch together (SyncPlay) in the player's settings popover. */
+.watch-together summary { cursor: pointer; padding: 0.4rem 0; }
+.watch-together-body { display: grid; gap: 0.5rem; }
+.watch-together-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.watch-together-groups button { display: grid; width: 100%; text-align: left; padding: 0.5rem; border: 0; border-radius: 0.4rem; background: rgba(255, 255, 255, 0.06); color: inherit; cursor: pointer; }
+.watch-together-groups button:hover, .watch-together-groups button:focus-visible { background: rgba(255, 255, 255, 0.14); }

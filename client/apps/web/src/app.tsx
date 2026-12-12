@@ -1,4 +1,8 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
+import { SyncPlayNavigator, useSyncPlayFollower, WatchTogetherPanel } from "./sync-play";
+import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
+import { RemoteSubtitleSearch } from "./remote-subtitles";
+import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
@@ -12,6 +16,7 @@ import {
   MouseEvent as ReactMouseEvent,
   ReactNode,
   startTransition,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -280,7 +285,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
   const effectiveAuth = state.auth;
 
   return (
-    <>{effectiveAuth.viewer && <GuideReminderAlerts key={effectiveAuth.viewer.profile.id} profile={effectiveAuth.viewer.profile.id} />}<Routes>
+    <>{effectiveAuth.viewer && <GuideReminderAlerts key={effectiveAuth.viewer.profile.id} profile={effectiveAuth.viewer.profile.id} />}<SyncPlayNavigator accessToken={effectiveAuth.is_authenticated ? effectiveAuth.access_token : null} /><Routes>
       <Route
         path={PLAYER_SIGN_IN_ROUTE}
         element={<AuthFlow runtime={state.runtime} auth={effectiveAuth} />}
@@ -358,6 +363,7 @@ function ProtectedBrowseShell({
             <Route path="/player/music" element={<></>} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
+            <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
             <Route
               path={`${PLAYER_ROOT_ROUTE}/:librarySlug/:titleSlug/season/:seasonSlug`}
               element={<PlayerSeasonPage runtime={runtime} />}
@@ -1281,6 +1287,7 @@ function ModernWatchPlaybackSurface({
   const terminalErrorMessage =
     loadError ?? (controller.error?.recoverable ? null : controller.error?.message ?? null);
   const nextUpEntry = controller.nextUpEntry;
+  const mediaSegments = useMediaSegments(playable.itemId, runtime.authSnapshot().access_token);
   const nextUpCountdownSeconds =
     controller.nextUpCountdownMs !== null ? Math.max(1, Math.ceil(controller.nextUpCountdownMs / 1000)) : null;
 
@@ -1326,6 +1333,10 @@ function ModernWatchPlaybackSurface({
     onPlaybackActivity: noteControlInteraction,
     runtime,
   });
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => { setVideoElement(videoRef.current); });
+  const seekForGroup = useCallback((positionMs: number) => runtime.seekTo(positionMs), [runtime]);
+  useSyncPlayFollower({ itemId: playable.itemId, video: videoElement, seekTo: seekForGroup });
 
   useEffect(() => {
     const video = videoRef.current as WebkitVideo | null;
@@ -1538,6 +1549,15 @@ function ModernWatchPlaybackSurface({
             />
           ) : null}
         </video>
+        <SkipSegmentButton
+          segments={mediaSegments}
+          positionMs={controller.logicalPositionMs}
+          durationMs={controller.logicalRuntimeMs ?? null}
+          hasNext={Boolean(nextUpEntry)}
+          autoFocus={tvControls}
+          onSeek={positionMs => { noteControlInteraction(); void runtime.seekTo(positionMs); }}
+          onPlayNext={() => { noteControlInteraction(); void playNextFromController(); }}
+        />
         <div className="watch-center-overlay">
           {controller.nextUpVisible && nextUpEntry ? (
             <div className="watch-next-up-overlay">
@@ -1762,6 +1782,15 @@ function ModernWatchPlaybackSurface({
                   ))}
                 </ModernWatchSelect>
               ) : null}
+              <WatchTogetherPanel itemId={playable.itemId} positionMs={controller.logicalPositionMs} title={playable.title} />
+              <RemoteSubtitleSearch
+                itemId={playable.itemId}
+                accessToken={runtime.authSnapshot().access_token}
+                onAdded={async () => {
+                  // Re-negotiating playback picks up the new subtitle track.
+                  await runtime.setPlaybackQuality(controller.qualityPreference ?? "auto").catch(() => undefined);
+                }}
+              />
               {nextUpEntry ? (
                 <button
                   className={`watch-control-button ${controller.autoplayNextEnabled ? "watch-control-button-primary" : ""}`}

@@ -133,6 +133,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
             "requestClientAuthorization"
                 | "signIn"
                 | "signInBrowser"
+                | "signInBrowserWithQuickConnect"
                 | "refreshSession"
                 | "refreshBrowserSession"
                 | "signOut"
@@ -331,6 +332,21 @@ mod tests {
         assert!(television_platform("flutter_android_tv"));
         assert!(!television_platform("flutter_android"));
     }
+    #[test]
+    fn quick_connect_sign_in_is_available_on_televisions() {
+        // The web client's TV sign-in screen sends exactly this mutation.
+        let doc = async_graphql::parser::parse_query(
+            "mutation SignInBrowserWithQuickConnect($secret:String!,$device:DeviceRegistrationInput!){signInBrowserWithQuickConnect(secret:$secret,device:$device){viewer{id}}}",
+        )
+        .unwrap();
+        assert!(doc.operations.iter().all(|(_, op)| player_selection(
+            &doc,
+            &op.node.selection_set.node,
+            op.node.ty,
+            &mut HashSet::new()
+        )));
+    }
+
     #[test]
     fn aliases_fragments_and_mutations_cannot_hide_admin_operations() {
         for query in [

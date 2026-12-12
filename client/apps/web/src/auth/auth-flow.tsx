@@ -1,6 +1,8 @@
 import { BrowserTransportAdapter } from "../runtime/adapters";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { QuickConnectCard } from "./quick-connect";
+import { isTelevision } from "../device";
 
 import {
   PLAYER_ROOT_ROUTE,
@@ -43,6 +45,7 @@ type Stage =
   | { kind: "pin"; account: SavedAccount }
   | { kind: "sign-in"; username: string; notice: string | null }
   | { kind: "create-account" }
+  | { kind: "quick-connect" }
   | { kind: "unavailable"; message: string };
 
 type ServerInfo = {
@@ -192,7 +195,9 @@ export function AuthFlow({
       }
       const saved = await loadAccounts(serverId);
       if (!mounted.current) return;
-      setStage(saved.length > 0 ? { kind: "accounts" } : { kind: "sign-in", username: "", notice: null });
+      // TVs start with code / QR sign-in: typing a password with a remote is slow.
+      const tv = typeof navigator !== "undefined" && isTelevision(navigator.userAgent);
+      setStage(saved.length > 0 ? { kind: "accounts" } : tv ? { kind: "quick-connect" } : { kind: "sign-in", username: "", notice: null });
     } catch (caught) {
       if (!mounted.current) return;
       if (isClientNotAuthorized(caught)) {
@@ -467,6 +472,19 @@ export function AuthFlow({
           onDone={switchAccount && currentUserId ? () => navigate(destination, { replace: true }) : null}
         />
       ) : null}
+      {stage.kind === "quick-connect" ? (
+        <QuickConnectCard
+          device={device}
+          onSignedIn={async () => {
+            await runtime.maybeRestoreBrowserSession();
+            await completeSignIn();
+          }}
+          onUsePassword={() => {
+            setError(null);
+            setStage({ kind: "sign-in", username: "", notice: null });
+          }}
+        />
+      ) : null}
       {stage.kind === "sign-in" ? (
         <SignInForm
           key={stage.username}
@@ -486,6 +504,10 @@ export function AuthFlow({
           onCreateAccount={() => {
             setError(null);
             setStage({ kind: "create-account" });
+          }}
+          onQuickConnect={() => {
+            setError(null);
+            setStage({ kind: "quick-connect" });
           }}
           onSubmit={(username, password, pin, twoFactorCode) =>
             run("Signing in…", async () => {
@@ -774,6 +796,7 @@ function SignInForm({
   accountCreationAllowed,
   onBack,
   onCreateAccount,
+  onQuickConnect,
   onSubmit,
 }: {
   initialUsername: string;
@@ -783,6 +806,7 @@ function SignInForm({
   accountCreationAllowed: boolean;
   onBack: (() => void) | null;
   onCreateAccount: () => void;
+  onQuickConnect?: () => void;
   onSubmit: (username: string, password: string, pin?: string, twoFactorCode?:string) => Promise<void>;
 }) {
   const [username, setUsername] = useState(initialUsername);
@@ -870,6 +894,11 @@ function SignInForm({
         {accountCreationAllowed ? (
           <button type="button" className="link-button" onClick={onCreateAccount}>
             Create account
+          </button>
+        ) : null}
+        {onQuickConnect ? (
+          <button type="button" className="link-button" onClick={onQuickConnect}>
+            Use a code from your phone instead
           </button>
         ) : null}
       </div>
