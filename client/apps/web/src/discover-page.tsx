@@ -1,11 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { browserUuid, playerLibraryRoute, playerTitleRoute, type PlayerLibrary, type PlayerTitleCard } from "@volt/web-foundation";
+import { browserUuid, isMusicLibrary, playerLibraryRoute, playerTitleRoute, type PlayerLibrary, type PlayerTitleCard } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseArtwork, BrowseIcon } from "./browse";
 import { BrowseSkeleton } from "./loading";
 import { ExpandableTitles } from "./title-preview";
 import { reportInteraction } from "./recommendations";
+import { isTelevision } from "./player-controls";
+
+function libraryIcon(kind: string | undefined) {
+  switch (kind?.toUpperCase()) {
+    case "MOVIES": return "movies";
+    case "SERIES": return "shows";
+    case "MUSIC": return "music";
+    default: return "library";
+  }
+}
 
 type SearchResults = { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[]; totalCount: number }[] };
 const PAGE_SIZE = 24;
@@ -43,7 +53,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   },[]);
   const activeLibrary = libraries.find(item => item.slug === selectedLibrary) ?? libraries[0];
   useEffect(() => {
-    if (!phone || !libraryView || !activeLibrary || activeLibrary.kind?.toLowerCase() === "music") return;
+    if (!phone || !libraryView || !activeLibrary || isMusicLibrary(activeLibrary)) return;
     let current = true;
     setPhoneItems(null);
     void runtime.loadPlayerLibrary(activeLibrary.slug,{limit:24,offset:0}).then(raw => {
@@ -77,17 +87,19 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}`}>
     <h1>{favoritesOnly ? "My List" : libraryView ? "Library" : "Search"}</h1>
     {!libraryView && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
-      <input type="search" value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
+      <input type="search" value={query} maxLength={256}
+        // Opening Search should let the viewer type straight away (TV opens its own keyboard).
+        autoFocus={!favoritesOnly && !isTelevision(navigator.userAgent)} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
         onChange={event => { const next = new URLSearchParams(params); event.target.value ? next.set("q", event.target.value) : next.delete("q"); setOffset(0); setParams(next, { replace: true }); }} />
     </label>}
     {libraryView && phone && activeLibrary && <><div role="group" aria-label="Choose library" className="spec-filters">
-      {libraries.map(item => item.kind?.toLowerCase() === "music" ? <Link key={item.id} to="/player/music">{item.name}</Link> :
+      {libraries.map(item => isMusicLibrary(item) ? <Link key={item.id} to="/player/music">{item.name}</Link> :
         <button key={item.id} aria-pressed={item.slug===activeLibrary.slug} onClick={() => {setError(null);setSelectedLibrary(item.slug);}}>{item.name}</button>)}</div>
       {phoneItems?.length ? <div className="phone-library-titles"><ExpandableTitles grid portrait librarySlug={activeLibrary.slug} title={activeLibrary.name} items={phoneItems} runtime={runtime}
         onPlay={(ref,resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`,{state:{autostart:true,startMode:resume ? "resume" : "beginning",launchToken:browserUuid()}})}/></div> : phoneItems && <p>No titles in this library yet.</p>}
-      <Link to={activeLibrary.kind?.toLowerCase()==="music" ? "/player/music" : playerLibraryRoute(activeLibrary.slug)}>Browse all {activeLibrary.name}</Link></>}
+      <Link to={isMusicLibrary(activeLibrary) ? "/player/music" : playerLibraryRoute(activeLibrary.slug)}>Browse all {activeLibrary.name}</Link></>}
     {!favoritesOnly && !query.trim() && !(libraryView && phone && activeLibrary) && <div className="mobile-library-grid" aria-label="Your libraries">
-      {libraries.map(library => <Link key={library.id} to={library.kind?.toLowerCase() === "music" ? "/player/music" : playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name="library" /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
+      {libraries.map(library => <Link key={library.id} to={isMusicLibrary(library) ? "/player/music" : playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={isMusicLibrary(library) ? "music" : libraryIcon(library.kind)} /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
       {!libraries.length && !error && <p>Your libraries will appear here when they’re added to this server.</p>}
     </div>}
     {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}

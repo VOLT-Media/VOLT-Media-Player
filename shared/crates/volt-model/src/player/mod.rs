@@ -33,6 +33,10 @@ pub struct PlayerLibrary {
     pub name: String,
     pub slug: String,
     pub kind: PlayerLibraryKind,
+    /// Music libraries report `Mixed` as their title kind; clients open these in
+    /// the music player instead of a title grid.
+    #[serde(default)]
+    pub is_music: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -474,7 +474,14 @@ export type PlayerLibrary = {
   name: string;
   slug: string;
   kind: PlayerLibraryKind;
+  /** Music libraries open in the music player, not a title grid. */
+  isMusic?: boolean;
 };
+
+/** True for a library that holds music. */
+export function isMusicLibrary(library: { kind?: string | null; isMusic?: boolean }): boolean {
+  return Boolean(library.isMusic) || library.kind?.toLowerCase() === "music";
+}
 
 export type PlayerTitleCard = {
   titleRef: string;

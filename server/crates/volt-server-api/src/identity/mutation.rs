@@ -9,7 +9,7 @@ use volt_server_core::authz::model::AuthorizationError;
 use volt_server_core::clients::model::ClientAuthorizationError;
 use volt_server_core::identity::model::{
     AccountValidationError, AdminGuardError, CreateAccountCommand, CreateUserCommand,
-    IdentityAuthError,
+    IdentityAuthError, REFRESH_TOKEN_TTL_MS,
 };
 
 use crate::context::{
@@ -644,9 +644,12 @@ fn push_browser_session_cookies(
     ));
 }
 
+/// Lives as long as the refresh token itself, so closing the browser does not
+/// sign the viewer out of a session the server still honours.
 fn refresh_cookie(name: &str, refresh_token: &str, is_https: bool) -> String {
     let secure = if is_https { "; Secure" } else { "" };
-    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/{secure}")
+    let max_age = REFRESH_TOKEN_TTL_MS / 1000;
+    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}")
 }
 
 fn clear_refresh_cookie(name: &str, is_https: bool) -> String {
