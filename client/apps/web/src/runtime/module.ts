@@ -314,6 +314,43 @@ export function invalidatesBrowse(event: RuntimeEvent): boolean {
     ["identity", "library", "library_roots", "playback", "personalization", "collections", "playlists", "artifacts", "artwork"].includes(scope));
 }
 
+/** Calls that rotate the browser refresh cookie. */
+const SESSION_REFRESH_METHODS = new Set(["refreshBrowserSession", "maybeRestoreBrowserSession"]);
+/** Calls that must not trigger a renewal first: auth itself, and synchronous player bridges. */
+const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp)/;
+/** Renew this long before the access token expires, so a request never races the expiry. */
+export const SESSION_RENEW_MARGIN_MS = 5 * 60_000;
+
+/**
+ * Refresh tokens rotate on every use. Tabs that refresh at the same moment would
+ * each send the same cookie, and every tab but the first would be signed out, so
+ * refreshes take turns across tabs; each one then sends the latest cookie.
+ */
+export function withSessionRefreshLock<T>(run: () => T | Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (!locks?.request) return Promise.resolve(run());
+  return locks.request("volt-browser-session-refresh", () => run()) as Promise<T>;
+}
+
+/**
+ * Access tokens last hours while the refresh cookie lasts months. Without this, a
+ * tab left open past the access token's lifetime was signed out on its next request.
+ */
+export function sessionNeedsRenewal(auth: AuthSnapshot | undefined, now = Date.now()): auth is AuthSnapshot {
+  const expiresAt = auth?.access_token_expires_at_ms;
+  return Boolean(auth?.is_authenticated && expiresAt && expiresAt - now <= SESSION_RENEW_MARGIN_MS);
+}
+
+export async function renewExpiringSession(runtime: VoltRuntimeLike, auth: AuthSnapshot | undefined, now = Date.now()): Promise<void> {
+  if (!sessionNeedsRenewal(auth, now)) return;
+  try {
+    await withSessionRefreshLock(() => runtime.refreshBrowserSession(auth.viewer?.profile.id ?? null));
+  } catch (error) {
+    // The call that follows reports the real failure (and signs out if it must).
+    console.warn("Volt could not renew the browser session", error);
+  }
+}
+
 export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
   // Rust keeps an exclusive borrow for the entire async call. React can mount,
   // unmount and read snapshots while a request is pending, so these operations
@@ -398,9 +435,15 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
           // An ingest burst schedules at most one fresh read after the current one.
           return pending.promise.then(() => invoke(...args), () => invoke(...args));
         }
+        const name = String(property);
         const invocation = asyncInvocationQueue.then(() => {
           // A queued browse must not run using another account's credentials.
           if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
+          if (SESSION_REFRESH_METHODS.has(name)) return withSessionRefreshLock(() => value.apply(target, args));
+          const auth = snapshots.get("authSnapshot") as AuthSnapshot | undefined;
+          if (!SESSION_EXEMPT_METHOD.test(name) && sessionNeedsRenewal(auth)) {
+            return renewExpiringSession(target, auth).then(() => value.apply(target, args));
+          }
           return value.apply(target, args);
         });
         const normalized = invocation.then((resolved) => {

@@ -91,7 +91,9 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await ensurePlayerSignedIn(page);
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await expect(page.getByRole("heading", {name:"Next Up", exact:true})).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Library", exact: true }).click();
+  // Movies, Shows and Music cover every library here, so the menu has no separate Library link.
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Library", exact: true })).toHaveCount(0);
+  await page.goto("/player/discover?view=libraries");
   await expect(page.getByRole("link", { name: "Fixtures", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Fixtures", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Fixtures", exact: true })).toBeVisible();
@@ -101,7 +103,8 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   const titlePanel = page.getByRole("region", { name: "Arrival details" });
   await expect(titlePanel).toBeVisible();
   await expect(page).toHaveURL(/\/player\/fixtures$/);
-  await expect(titlePanel.getByRole("button", { name: "Trailer" })).toBeDisabled();
+  // Titles without a trailer show no trailer button.
+  await expect(titlePanel.getByRole("button", { name: /trailer/i })).toHaveCount(0);
   await titlePanel.getByRole("button", { name: "My List" }).click();
   await expect(titlePanel.getByRole("button", { name: "My List" })).toHaveAttribute("aria-pressed", "true");
   await page.reload();

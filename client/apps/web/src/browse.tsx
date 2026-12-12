@@ -6,7 +6,7 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
-    library: "M4 5h16v16H4ZM8 2v6m8-6v6M4 11h16M8 15h2m4 0h2m-8 3h2",
+    library: "M4 4h4v16H4Zm6 0h4v16h-4Zm5 1.3 3.9-1 4 15.4-3.9 1Z",
     heart: "M12 21 3.5 12.5C-2 6 6 0 12 6c6-6 14 0 8.5 6.5Z",
     settings: "m9 3 1-2h4l1 2 2 1 2-1 2 3-1 2v3l2 2-2 3-2-1-2 2v3h-4l-1-3-2-1-2 1-2-3 1-2V9L1 7l2-3 2 1 2-1ZM15 11a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
     music: "M9 17V5l11-2v12m-11 2c0 4-6 5-6 2 0-3 6-5 6-2Zm11-2c0 4-6 5-6 2 0-3 6-5 6-2Z",

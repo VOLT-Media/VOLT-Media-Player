@@ -31,7 +31,8 @@ export type LiveTvGuide = {
 };
 export type KodiEntry = {id: string; name: string; folder: boolean};
 
-export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
+/** Whether this server has Live TV switched on, so its links show only when useful. */
+export function useLiveTvEnabled(runtime: VoltRuntimeLike) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let active = true;
@@ -54,6 +55,12 @@ export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
       window.removeEventListener("focus", refresh);
     };
   }, [runtime]);
+  return enabled;
+}
+
+export function LiveTvNavigation({ runtime, enabled: known }: { runtime: VoltRuntimeLike; enabled?: boolean }) {
+  const polled = useLiveTvEnabled(known === undefined ? runtime : NO_LIVE_TV_RUNTIME);
+  const enabled = known ?? polled;
   return enabled ? (
     <NavLink
       className={({ isActive }) => `nav-link${isActive ? " current" : ""}`}
@@ -63,6 +70,7 @@ export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
     </NavLink>
   ) : null;
 }
+const NO_LIVE_TV_RUNTIME = {} as VoltRuntimeLike;
 export function LiveTvRoute({ runtime }: { runtime: VoltRuntimeLike }) {
   const [params, setParams] = useSearchParams();
   return <LiveTvPage runtime={runtime} channelId={params.get("channel")} onChannelOpened={() => {

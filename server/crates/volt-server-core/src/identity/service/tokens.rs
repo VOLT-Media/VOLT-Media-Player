@@ -1,8 +1,9 @@
 use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use super::*;
@@ -28,7 +29,7 @@ impl IdentityService {
         session: &SessionSummary,
     ) -> Result<TokenBundle> {
         let (access_token, access_token_expires_at) = self.issue_access_token(user, session)?;
-        let refresh_token = format!("{}.{}", Uuid::now_v7(), Uuid::now_v7());
+        let refresh_token = new_refresh_token();
         Ok(TokenBundle {
             access_token,
             refresh_token,
@@ -265,8 +266,39 @@ pub(super) fn refresh_token_id(token: &str) -> Result<String> {
         .ok_or_else(|| anyhow!("invalid refresh token"))
 }
 
+/// Marks refresh-token hashes stored as SHA-256. Older rows hold Argon2 hashes.
+const SHA256_REFRESH_HASH_PREFIX: &str = "sha256$";
+
+/// A new refresh token: a public id, then 256 random bits. The secret is a random
+/// key rather than a password, so a plain SHA-256 hash protects it at rest (as for
+/// client tokens). Argon2 made every page load wait on two deliberately slow hashes.
+pub(super) fn new_refresh_token() -> String {
+    let mut secret = [0_u8; 32];
+    OsRng.fill_bytes(&mut secret);
+    let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{}.{secret}", Uuid::now_v7())
+}
+
 pub(super) fn refresh_token_hash(token: &str) -> Result<(String, String)> {
-    Ok((refresh_token_id(token)?, hash_secret(token)?))
+    let digest: String = Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok((refresh_token_id(token)?, format!("{SHA256_REFRESH_HASH_PREFIX}{digest}")))
+}
+
+/// Checks a presented refresh token against its stored hash, in either format.
+pub(super) fn verify_refresh_token(token: &str, stored_hash: &str) -> Result<()> {
+    let Some(expected) = stored_hash.strip_prefix(SHA256_REFRESH_HASH_PREFIX) else {
+        return verify_secret(token, stored_hash);
+    };
+    let (_, presented) = refresh_token_hash(token)?;
+    let presented = &presented[SHA256_REFRESH_HASH_PREFIX.len()..];
+    if bool::from(presented.as_bytes().ct_eq(expected.as_bytes())) {
+        Ok(())
+    } else {
+        Err(anyhow!("invalid refresh token"))
+    }
 }
 
 pub(super) fn authentication_method_to_label(value: AuthenticationMethod) -> &'static str {
@@ -290,4 +322,30 @@ fn access_token_issued_at(claims: &AccessTokenClaims) -> TimestampMs {
             .iat_ms
             .unwrap_or_else(|| (claims.iat as u64).saturating_mul(1000)),
     )
+}
+
+#[cfg(test)]
+mod refresh_token_tests {
+    use super::*;
+
+    #[test]
+    fn new_refresh_tokens_verify_with_the_fast_hash_and_reject_others() -> Result<()> {
+        let token = new_refresh_token();
+        let (id, hash) = refresh_token_hash(&token)?;
+        assert_eq!(token.split('.').next(), Some(id.as_str()));
+        assert_eq!(token.split('.').nth(1).map(str::len), Some(64));
+        assert!(hash.starts_with(SHA256_REFRESH_HASH_PREFIX));
+        verify_refresh_token(&token, &hash)?;
+        assert!(verify_refresh_token(&new_refresh_token(), &hash).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_tokens_stored_with_argon2_still_verify() -> Result<()> {
+        let token = new_refresh_token();
+        let legacy = hash_secret(&token)?;
+        verify_refresh_token(&token, &legacy)?;
+        assert!(verify_refresh_token("other.token", &legacy).is_err());
+        Ok(())
+    }
 }

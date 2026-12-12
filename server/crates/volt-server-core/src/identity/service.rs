@@ -55,7 +55,7 @@ pub struct PasswordChangeRequired;
 mod events;
 mod tokens;
 
-use self::tokens::{refresh_token_hash, refresh_token_id};
+use self::tokens::{refresh_token_hash, refresh_token_id, verify_refresh_token};
 pub(crate) use self::tokens::{hash_secret, verify_secret};
 use crate::identity::profile::{AgeGroup, PinChange, ProfileError, ProfileSettings};
 
@@ -718,7 +718,7 @@ impl IdentityService {
         if stored_refresh.revoked || stored_refresh.expires_at < TimestampMs::now() {
             return Err(IdentityAuthError::RefreshTokenRevokedOrExpired.into());
         }
-        verify_secret(&command.refresh_token, &stored_refresh.token_hash)
+        verify_refresh_token(&command.refresh_token, &stored_refresh.token_hash)
             .map_err(|_| IdentityAuthError::InvalidRefreshToken)?;
 
         let stored_session = self
@@ -781,7 +781,7 @@ impl IdentityService {
         if stored_refresh.revoked || stored_refresh.expires_at < TimestampMs::now() {
             return Err(IdentityAuthError::RefreshTokenRevokedOrExpired.into());
         }
-        verify_secret(&command.refresh_token, &stored_refresh.token_hash)
+        verify_refresh_token(&command.refresh_token, &stored_refresh.token_hash)
             .map_err(|_| IdentityAuthError::InvalidRefreshToken)?;
 
         let stored_session = self
