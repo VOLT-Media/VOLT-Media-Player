@@ -59,7 +59,8 @@ use volt_client_core::jobs::projection::{
 use volt_client_core::library::graphql::{
     ADD_LIBRARY_ROOT_MUTATION, LIBRARY_EVENT_HISTORY_QUERY, LOAD_LIBRARY_INGEST_CANDIDATES_QUERY,
     LOAD_LIBRARY_ROOTS_QUERY, LOAD_MOVIE_QUERY, LOAD_MOVIES_QUERY, LOAD_PLAYER_HOME_QUERY,
-    LOAD_PLAYER_LIBRARIES_QUERY, LOAD_PLAYER_SEARCH_QUERY, LOAD_WEB_PLAYER_LIBRARY_QUERY,
+    LOAD_PLAYER_LIBRARIES_QUERY, LOAD_PLAYER_LIBRARY_QUERY, LOAD_PLAYER_SEARCH_QUERY,
+    LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY, LOAD_WEB_PLAYER_LIBRARY_QUERY,
     LOAD_PLAYER_SEASON_QUERY, LOAD_PLAYER_TITLE_QUERY, LOAD_SERIES_DETAIL_QUERY,
     LOAD_SERIES_LIST_QUERY, SCAN_LIBRARY_ROOT_MUTATION, UPDATE_EPISODE_METADATA_MUTATION,
     UPDATE_MOVIE_METADATA_MUTATION, UPDATE_SEASON_METADATA_MUTATION,
@@ -2572,6 +2573,9 @@ impl VoltRuntime {
                 .await;
         }
 
+        // Decoder probing only depends on the browser. Start it while the server
+        // loads the title and its current bookmark.
+        let profile_probe = self.start_playback_profile_probe();
         let playable_envelope = js_to_json(self.load_playable_for_watch(playable_ref).await?)?;
         let playable_snapshot = PlayableForWatchSnapshot::from_graphql_data(&playable_envelope)
             .map_err(|error| js_error(error.to_string()))?;
@@ -2612,7 +2616,7 @@ impl VoltRuntime {
         }
         self.emit(RuntimeEventKind::PlaybackControllerChanged);
 
-        let playback_profile = playback_quality::profile_for_quality(self.detect_playback_profile().await?, &quality)
+        let playback_profile = playback_quality::profile_for_quality(js_to_json(profile_probe?.await?)?, &quality)
             .map_err(js_error)?;
         let selected_audio_track_index = self
             .playback_controller
@@ -2911,7 +2915,31 @@ impl VoltRuntime {
             let controller = self.playback_controller.borrow();
             (controller.snapshot.selected_audio_track_index, controller.snapshot.selected_subtitle_track_index)
         };
-        self.restart_playback_with_quality(audio, subtitle, Some(quality)).await
+        self.restart_playback_with_quality(audio, subtitle, Some(quality), None)
+            .await
+    }
+
+    #[wasm_bindgen(js_name = recoverPlaybackLease)]
+    pub async fn recover_playback_lease(
+        &mut self,
+        lease_id: String,
+        position_ms: f64,
+    ) -> Result<JsValue, JsValue> {
+        let (audio, subtitle) = {
+            let controller = self.playback_controller.borrow();
+            let snapshot = &controller.snapshot;
+            let current_lease_id = snapshot
+                .playback
+                .as_ref()
+                .and_then(|playback| json_string_at(playback, "/lease/id"));
+            if current_lease_id.as_deref() != Some(lease_id.as_str()) {
+                return to_js_value(snapshot);
+            }
+            (snapshot.selected_audio_track_index, snapshot.selected_subtitle_track_index)
+        };
+        let position_ms = self.bound_position_ms(js_position_ms(position_ms));
+        self.restart_playback_with_quality(audio, subtitle, None, Some(position_ms))
+            .await
     }
 
     #[wasm_bindgen(js_name = setAudioTrack)]
@@ -4515,11 +4543,8 @@ impl VoltRuntime {
         self.emit(RuntimeEventKind::PlaybackControllerChanged);
     }
 
-    async fn detect_playback_profile(&self) -> Result<Value, JsValue> {
-        js_to_json(
-            call_js_async_method(&self.browser, "detectPlaybackProfile", &JsValue::UNDEFINED)
-                .await?,
-        )
+    fn start_playback_profile_probe(&self) -> Result<JsFuture, JsValue> {
+        start_js_async_method(&self.browser, "detectPlaybackProfile", &JsValue::UNDEFINED)
     }
 
     async fn stored_playback_rate(&self) -> Result<f64, JsValue> {
@@ -4688,7 +4713,13 @@ impl VoltRuntime {
         selected_audio_track_index: Option<u32>,
         selected_subtitle_track_index: Option<u32>,
     ) -> Result<JsValue, JsValue> {
-        self.restart_playback_with_quality(selected_audio_track_index, selected_subtitle_track_index, None).await
+        self.restart_playback_with_quality(
+            selected_audio_track_index,
+            selected_subtitle_track_index,
+            None,
+            None,
+        )
+        .await
     }
 
     async fn restart_playback_with_quality(
@@ -4696,6 +4727,7 @@ impl VoltRuntime {
         selected_audio_track_index: Option<u32>,
         selected_subtitle_track_index: Option<u32>,
         requested_quality: Option<String>,
+        resume_position_ms: Option<u64>,
     ) -> Result<JsValue, JsValue> {
         let Some(playable) = self.playback_controller.borrow().snapshot.playable.clone() else {
             return self.playback_controller_snapshot();
@@ -4705,15 +4737,20 @@ impl VoltRuntime {
         };
         let (quality, was_paused) = {
             let controller = self.playback_controller.borrow();
-            (requested_quality.unwrap_or_else(|| controller.snapshot.quality_preference.clone()), controller.snapshot.paused)
+            (
+                requested_quality.unwrap_or_else(|| controller.snapshot.quality_preference.clone()),
+                resume_position_ms.is_none() && controller.snapshot.paused,
+            )
         };
-        let playback_profile = playback_quality::profile_for_quality(self.detect_playback_profile().await?, &quality)
+        let profile = js_to_json(self.start_playback_profile_probe()?.await?)?;
+        let playback_profile = playback_quality::profile_for_quality(profile, &quality)
             .map_err(js_error)?;
-        let logical_position_ms = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .logical_position_ms;
+        let logical_position_ms = resume_position_ms.unwrap_or_else(|| {
+            self.playback_controller
+                .borrow()
+                .snapshot
+                .logical_position_ms
+        });
         let media_id = json_string_at(&playable, "/mediaId")
             .ok_or_else(|| js_error("playable is missing mediaId"))?;
         let session_id = json_string_at(&playback, "/session/id")
@@ -4889,9 +4926,32 @@ impl VoltRuntime {
         if let Some(client_token) = self.client_token.borrow().clone() {
             request["client_token"] = json!(client_token);
         }
-        let result =
-            call_js_async_method(&self.transport, "execute", &to_js_value(&request)?).await?;
-        let envelope: GraphqlEnvelope = from_value(result)?;
+        let envelope: GraphqlEnvelope = loop {
+            let result =
+                call_js_async_method(&self.transport, "execute", &to_js_value(&request)?).await?;
+            let envelope: GraphqlEnvelope = from_value(result)?;
+            if query == LOAD_WEB_PLAYER_LIBRARY_QUERY
+                && request["query"] != LOAD_PLAYER_LIBRARY_QUERY
+                && envelope.data.is_none()
+                && let Some(errors) = &envelope.errors
+            {
+                // Installed viewer clients also connect to servers with earlier library schemas.
+                if errors.iter().any(|error| error.message.starts_with("Unknown field")
+                    && error.message.contains("externalVideos"))
+                {
+                    request["query"] = json!(LOAD_PLAYER_LIBRARY_QUERY);
+                    continue;
+                }
+                if request["query"] == LOAD_WEB_PLAYER_LIBRARY_QUERY
+                    && errors.iter().any(|error| error.message.starts_with("Unknown field")
+                        && error.message.contains("collectionType"))
+                {
+                    request["query"] = json!(LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY);
+                    continue;
+                }
+            }
+            break envelope;
+        };
         if let Some(errors) = envelope.errors
             && !errors.is_empty()
         {
@@ -5419,9 +5479,17 @@ async fn call_js_async_method(
     method_name: &str,
     arg: &JsValue,
 ) -> Result<JsValue, JsValue> {
+    start_js_async_method(target, method_name, arg)?.await
+}
+
+fn start_js_async_method(
+    target: &JsValue,
+    method_name: &str,
+    arg: &JsValue,
+) -> Result<JsFuture, JsValue> {
     let promise =
         call_js_method(target, method_name, arg, &JsValue::UNDEFINED)?.dyn_into::<Promise>()?;
-    JsFuture::from(promise).await
+    Ok(JsFuture::from(promise))
 }
 
 fn call_js_method(

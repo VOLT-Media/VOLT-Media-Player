@@ -1,38 +1,13 @@
-import { useEffect, useRef } from "react";
-import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { playerWatchRoute } from "@volt/web-foundation";
-import { isTelevision, isTelevisionBackKey, markTelevisionBackHandled } from "./device";
-import { TELEVISION_PLAY_EVENT } from "./tv-cards";
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { isTelevision, isTelevisionBackKey } from "./device";
+import { installRemoteInput, useGamepadNavigation, usingGamepad } from "./remote-input";
+import { installCardRemote } from "./card-remote";
 import "./navigation.css";
-import "./tv-browse.css";
-
-export { televisionPlayAttributes, televisionPlayTarget, TELEVISION_PLAY_EVENT } from "./tv-cards";
 
 const controls = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex="0"]';
-const TEXT_INPUTS = /^(|text|search|password|email|url|tel|number)$/i;
-const editing = (target: HTMLElement) => target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)
-  || target instanceof HTMLInputElement && (TEXT_INPUTS.test(target.type) || target.type === "range");
-
-/**
- * Whether a remote's arrow should leave a form field. Up and Down always leave a
- * single-line field; Left and Right leave only at the start or end of the text.
- */
-export function arrowLeavesField(target: HTMLElement, key: string): boolean {
-  // A closed select opens with OK; arrows move on, as with any other control.
-  if (target instanceof HTMLSelectElement) return true;
-  if (!(target instanceof HTMLInputElement)) return false;
-  if (target.readOnly) return true;
-  if (target.type === "range") return key === "ArrowUp" || key === "ArrowDown";
-  if (key === "ArrowUp" || key === "ArrowDown") return true;
-  let start: number | null = null, end: number | null = null;
-  try { start = target.selectionStart; end = target.selectionEnd; } catch { return true; }
-  if (start === null || end === null) return true;
-  return key === "ArrowLeft" ? start === 0 && end === 0 : start === target.value.length && end === target.value.length;
-}
-const OK_KEYS = ["Enter", "Select", "Accept"];
-const DETAILS_KEYS = ["Info", "ContextMenu"];
-/** Holding OK on a card opens its details instead of playing it. */
-export const TELEVISION_LONG_PRESS_MS = 550;
+const skipLink = ".browse-skip-link";
+const editing = (target: HTMLElement) => target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
 
 /** Resolve directional focus from rendered geometry, including horizontal shelves. */
 export function directionalTarget(current: HTMLElement, candidates: HTMLElement[], direction: string): HTMLElement | undefined {
@@ -40,187 +15,142 @@ export function directionalTarget(current: HTMLElement, candidates: HTMLElement[
   const horizontal = direction === "ArrowLeft" || direction === "ArrowRight";
   const sign = direction === "ArrowLeft" || direction === "ArrowUp" ? -1 : 1;
   const cx = from.left + from.width / 2, cy = from.top + from.height / 2;
-  return candidates.filter(item => item !== current).map(item => {
+  const ahead = candidates.filter(item => item !== current).map(item => {
     const rect = item.getBoundingClientRect();
     const x = rect.left + rect.width / 2 - cx, y = rect.top + rect.height / 2 - cy;
     const forward = (horizontal ? x : y) * sign;
     const cross = Math.abs(horizontal ? y : x);
     const overlap = horizontal ? rect.top < from.bottom && rect.bottom > from.top : rect.left < from.right && rect.right > from.left;
-    return { item, forward, score: forward + cross * 3 + (overlap ? 0 : 1000) };
-  }).filter(item => item.forward > 1).sort((a,b) => a.score - b.score)[0]?.item;
+    const edge = direction === "ArrowDown" ? rect.top - from.bottom : direction === "ArrowUp" ? from.top - rect.bottom :
+      direction === "ArrowRight" ? rect.left - from.right : from.left - rect.right;
+    return { item, forward, cross, edge, overlap };
+  }).filter(item => item.forward > 1 && (horizontal ? item.overlap : item.edge >= -4));
+  const nearestEdge = Math.min(...ahead.map(item => item.edge));
+  // Buttons in one row can differ slightly in height or enlarge on focus.
+  return ahead.filter(item => item.edge <= nearestEdge + 12)
+    .sort((a,b) => Number(b.overlap) - Number(a.overlap) || a.cross - b.cross || a.forward - b.forward)[0]?.item;
 }
 
-/**
- * A description of a focused control that survives a re-render or a return
- * from another page, so Back can put focus on the exact card it left.
- */
-export function focusFingerprint(element: HTMLElement): string {
-  const key = [element.tagName, element.getAttribute("href") ?? "", element.getAttribute("aria-label") ?? "",
-    (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)].join("\u0001");
-  const index = Array.from(document.querySelectorAll<HTMLElement>(element.tagName)).filter(item => sameControl(item, key)).indexOf(element);
-  return `${key}\u0002${Math.max(0, index)}`;
-}
-
-function sameControl(element: HTMLElement, key: string): boolean {
-  return [element.tagName, element.getAttribute("href") ?? "", element.getAttribute("aria-label") ?? "",
-    (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80)].join("\u0001") === key;
-}
-
-export function findFingerprint(fingerprint: string): HTMLElement | null {
-  const [key, rawIndex] = fingerprint.split("\u0002");
-  const tag = key.split("\u0001")[0];
-  if (!/^[A-Z0-9-]+$/i.test(tag)) return null;
-  const matches = Array.from(document.querySelectorAll<HTMLElement>(tag)).filter(item => sameControl(item, key));
-  return matches[Number(rawIndex)] ?? matches[0] ?? null;
-}
-
-const FOCUS_MEMORY_KEY = "volt.player.tv.focus";
-function readFocusMemory(): Record<string, string> {
-  try { return JSON.parse(window.sessionStorage.getItem(FOCUS_MEMORY_KEY) ?? "{}") as Record<string, string>; } catch { return {}; }
-}
-function rememberFocus(locationKey: string, fingerprint: string) {
-  try {
-    const memory = readFocusMemory();
-    memory[locationKey] = fingerprint;
-    const keys = Object.keys(memory);
-    for (const stale of keys.slice(0, Math.max(0, keys.length - 40))) delete memory[stale];
-    window.sessionStorage.setItem(FOCUS_MEMORY_KEY, JSON.stringify(memory));
-  } catch { /* Focus memory is a convenience; private browsing may refuse storage. */ }
-}
-
-function visibleControls(scope: ParentNode): HTMLElement[] {
-  return Array.from(scope.querySelectorAll<HTMLElement>(controls)).filter(item => {
+/** Grid cards share a row start, even when captions and focus transforms change their bounds. */
+function verticalGridTarget(current: HTMLElement, items: HTMLElement[], key: string) {
+  const grid = current.closest(".expandable-grid");
+  const card = current.closest("[data-browse-card]") ?? current;
+  if (!grid || card.parentElement !== grid || (key !== "ArrowDown" && key !== "ArrowUp")) return;
+  const from = current.getBoundingClientRect();
+  const direction = key === "ArrowDown" ? 1 : -1;
+  const rows = items.filter(item => (item.closest("[data-browse-card]") ?? item).parentElement === grid).map(item => {
     const rect = item.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && item.tabIndex >= 0 && !item.closest('[inert],[aria-hidden="true"]')
-      && (!item.closest("details:not([open])") || item.tagName === "SUMMARY")
-      && getComputedStyle(item).visibility !== "hidden";
+    return {item, distance:(rect.top - from.top) * direction, across: Math.abs(rect.left + rect.width / 2 - from.left - from.width / 2)};
+  }).filter(card => card.distance > from.height / 2);
+  const nearestRow = Math.min(...rows.map(card => card.distance));
+  return rows.filter(card => card.distance <= nearestRow + 12).sort((a,b) => a.across - b.across)[0]?.item;
+}
+
+function visible(item: HTMLElement) {
+  const rect = item.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && item.tabIndex >= 0 && !item.matches(skipLink) &&
+    !item.closest('[inert],[aria-hidden="true"],[aria-disabled="true"],[hidden]') && (!item.closest("details:not([open])") || item.tagName === "SUMMARY") &&
+    getComputedStyle(item).visibility !== "hidden";
+}
+
+// Enter the visible part of the next Home row. A short link in its heading can
+// otherwise beat every card below it, even from the opposite side of the TV.
+function homeRowTarget(current: HTMLElement, items: HTMLElement[], direction: string) {
+  if (direction !== "ArrowUp" && direction !== "ArrowDown") return;
+  const home = current.closest(".home-layout");
+  if (!home || !current.closest(".home-feature,.home-continue,.recent-grid")) return;
+  const targets = items.filter(item => {
+    if (!home.contains(item)) return false;
+    if (item.matches(".home-feature .primary-button")) return true;
+    if (!item.matches(".home-continue [data-browse-primary],.recent-grid [data-browse-primary]")) return false;
+    const rail = item.closest("[data-browse-rail]");
+    if (!rail) return true;
+    const box = item.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
+    const center = box.left + box.width / 2;
+    return center >= bounds.left && center <= bounds.right;
   });
+  return verticalGridTarget(current, targets, direction) ?? directionalTarget(current, targets, direction);
 }
 
-function focusAndReveal(element: HTMLElement, block: ScrollLogicalPosition = "nearest") {
-  element.focus({ preventScroll: true });
-  element.scrollIntoView?.({ block, inline: "nearest" });
+export function focusBrowseContent() {
+  const main = document.getElementById("browse-content");
+  if (!main) return;
+  const items = Array.from(main.querySelectorAll<HTMLElement>(controls)).filter(visible);
+  const target = items.find(item => item.matches('input[type=search]')) ??
+    items.find(item => item.matches('.primary-button,[data-browse-primary]')) ?? items[0] ?? main;
+  target.focus({preventScroll:true});
+  target.scrollIntoView?.({block:"nearest", inline:"nearest"});
 }
 
-/** Wait for a page's content to render, then place focus, giving up after a few seconds. */
-function whenReady(find: () => HTMLElement | null | undefined, apply: (element: HTMLElement) => void, fallback?: () => void, timeoutMs = 4000) {
-  let done = false;
-  const attempt = () => {
-    if (done) return;
-    const active = document.activeElement;
-    // The viewer already moved; never yank focus back.
-    if (active && active !== document.body && active.id !== "browse-content" && active.isConnected
-      && !active.closest(".sidebar,.browse-side-rail")) { finish(); return; }
-    const element = find();
-    if (element) { finish(); apply(element); }
-  };
-  const observer = typeof MutationObserver === "undefined" ? null : new MutationObserver(attempt);
-  const timer = window.setTimeout(() => { if (!done) { finish(); fallback?.(); } }, timeoutMs);
-  const retry = window.setTimeout(attempt, 800);
-  function finish() { done = true; observer?.disconnect(); window.clearTimeout(timer); window.clearTimeout(retry); }
-  observer?.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"] });
-  attempt();
-  return finish;
-}
-
-function launchState(resume: boolean) {
-  return { autostart: true, startMode: resume ? "resume" : "beginning",
-    launchToken: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` };
+function currentMenuLink(sidebar: Element) {
+  return sidebar.querySelector<HTMLElement>('.nav-list [aria-current="page"]') ??
+    sidebar.querySelector<HTMLElement>('.nav-list a[href="/player"]');
 }
 
 export function BrowseNavigationSupport() {
   const location = useLocation();
   const navigate = useNavigate();
-  const navigationType = useNavigationType();
-  const lastContentFocus = useRef<HTMLElement | null>(null);
-  const longPress = useRef<{ element: HTMLElement; timer: number; fired: boolean } | null>(null);
-
-  // Remember the focused control for this history entry, and restore it on Back.
+  const gamepad = useGamepadNavigation();
+  useEffect(installRemoteInput, []);
+  useEffect(installCardRemote, []);
   useEffect(() => {
-    if (!isTelevision(navigator.userAgent) || location.pathname.startsWith("/player/watch/")) return;
-    const onFocus = (event: FocusEvent) => {
-      const target = event.target;
-      if (!(target instanceof HTMLElement) || target === document.body) return;
-      if (target.closest("#browse-content")) lastContentFocus.current = target;
-      if (target.closest("#browse-content,.sidebar,.browse-side-rail")) rememberFocus(location.key, focusFingerprint(target));
-    };
-    document.addEventListener("focusin", onFocus);
-    const saved = navigationType === "POP" ? readFocusMemory()[location.key] : undefined;
-    const started = Date.now();
-    const primary = () => document.querySelector<HTMLElement>(
-      "#browse-content [data-tv-primary]:not([disabled]), #browse-content .primary-button:not([disabled])");
-    const cancel = saved
-      ? whenReady(() => findFingerprint(saved), element => focusAndReveal(element, "center"),
-        () => { const element = primary() ?? visibleControls(document.getElementById("browse-content") ?? document)[0]; if (element) focusAndReveal(element); })
-      : whenReady(() => primary() ?? (Date.now() - started > 700 ? visibleControls(document.getElementById("browse-content") ?? document)[0] : null),
-        element => focusAndReveal(element), () => {
-        const element = visibleControls(document.getElementById("browse-content") ?? document)[0];
-        const active = document.activeElement;
-        if (element && (!active || active === document.body || active.id === "browse-content" || active.closest(".sidebar,.browse-side-rail"))) focusAndReveal(element);
-      }, 2500);
-    return () => { cancel(); document.removeEventListener("focusin", onFocus); };
-  }, [location.key, location.pathname, navigationType]);
-
-  useEffect(() => {
-    const television = isTelevision(navigator.userAgent);
+    const tvDevice = isTelevision(navigator.userAgent);
     // Watch has its own transport shortcuts and back action.
     if (location.pathname.startsWith("/player/watch/")) return;
-    const play = (element: HTMLElement) => {
-      const ref = element.dataset.tvPlay;
-      if (!ref) return;
-      if (ref === "deferred") { element.dispatchEvent(new CustomEvent(TELEVISION_PLAY_EVENT, { bubbles: true })); return; }
-      navigate(playerWatchRoute(ref), { state: launchState(element.dataset.tvResume !== "false") });
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      const press = longPress.current;
-      if (!press || !OK_KEYS.includes(event.key)) return;
-      longPress.current = null;
-      window.clearTimeout(press.timer);
-      event.preventDefault();
-      if (!press.fired) play(press.element);
+    const titleActionOrigins = new WeakMap<Element, HTMLElement>();
+    const headerOrigins = new WeakMap<HTMLElement, HTMLElement>();
+    let fallbackOrigin: HTMLElement | undefined;
+    const clearFallback = () => { fallbackOrigin = undefined; };
+    const onFocus = (event: FocusEvent) => {
+      const origin = fallbackOrigin;
+      const target = event.target;
+      clearFallback();
+      if (!origin || !(target instanceof HTMLElement) || !target.matches(skipLink)) return;
+      // The WebView can move focus itself after an unhandled direction key.
+      // Restore focus without interfering with the key's default scrolling.
+      if (origin === document.body) target.blur();
+      else origin.focus({preventScroll:true});
     };
     const onKey = (event: KeyboardEvent) => {
+      clearFallback();
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const television = tvDevice || usingGamepad();
       const current = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
-      // OK toggles switches and checkboxes, which browsers only toggle with Space.
-      if (television && OK_KEYS.includes(event.key) && current instanceof HTMLInputElement && /^(checkbox|radio)$/.test(current.type)) {
-        event.preventDefault(); current.click(); return;
-      }
-      if (editing(current) && !(television && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key) && arrowLeavesField(current, event.key))) return;
-      if (television && current.dataset.tvPlay) {
-        if (DETAILS_KEYS.includes(event.key)) { event.preventDefault(); current.click(); return; }
-        if (OK_KEYS.includes(event.key)) {
-          event.preventDefault();
-          if (event.repeat || longPress.current) return;
-          const press = { element: current, fired: false, timer: 0 };
-          press.timer = window.setTimeout(() => { press.fired = true; current.click(); }, TELEVISION_LONG_PRESS_MS);
-          longPress.current = press;
-          return;
-        }
-      }
-      const inMenu = !!current.closest(".sidebar .nav-list, .browse-side-rail");
+      const sidebar = document.querySelector(".sidebar");
+      const inMenu = !!sidebar?.contains(current);
       if (television && isTelevisionBackKey(event)) {
-        if (document.querySelector(".browse-profile[open]")) return;
+        const profile = document.querySelector<HTMLDetailsElement>(".browse-profile[open]");
+        if (profile) {
+          event.preventDefault();
+          profile.open = false;
+          profile.querySelector("summary")?.focus();
+          return;
+        }
+        const queueClose = document.querySelector<HTMLButtonElement>(".studio-queue.open .studio-close-queue");
+        if (queueClose) {
+          event.preventDefault();
+          queueClose.click();
+          return;
+        }
         const home = location.pathname.replace(/\/$/, "") === "/player";
-        if (inMenu && home) return; // The host offers to exit from the Home menu.
-        if (inMenu) {
-          // Back closes the menu and returns to where the viewer was.
-          event.preventDefault(); markTelevisionBackHandled();
-          const back = lastContentFocus.current?.isConnected ? lastContentFocus.current : visibleControls(document.getElementById("browse-content") ?? document)[0];
-          if (back) focusAndReveal(back); else current.blur();
+        if (home && sidebar && !inMenu) {
+          event.preventDefault();
+          currentMenuLink(sidebar)?.focus();
           return;
         }
-        if (home) {
-          // On Home, Back opens the menu with focus where you are now.
-          const here = document.querySelector<HTMLElement>('.sidebar .nav-list [aria-current="page"], .browse-side-rail [aria-current="page"]');
-          if (here && visibleControls(document).includes(here)) { event.preventDefault(); markTelevisionBackHandled(); focusAndReveal(here); }
+        if (!home && inMenu) {
+          event.preventDefault();
+          focusBrowseContent();
           return;
         }
-        event.preventDefault(); markTelevisionBackHandled();
-        if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
-        else navigate("/player");
+        if (location.pathname.replace(/\/$/, "") !== "/player") {
+          event.preventDefault();
+          if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+          else navigate("/player");
+        }
         return;
       }
+      if (editing(current) && (!television || !["ArrowDown","ArrowUp"].includes(event.key))) return;
       const nav = current.closest(".nav-list");
       if (!television && nav && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
         const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>("a"));
@@ -230,28 +160,104 @@ export function BrowseNavigationSupport() {
         return;
       }
       if (!television || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
-      // Right from the menu closes it and goes back to the card the viewer left.
-      if (inMenu && event.key === "ArrowRight" && current.closest(".sidebar") && lastContentFocus.current?.isConnected
-        && visibleControls(document).includes(lastContentFocus.current)) {
-        event.preventDefault(); focusAndReveal(lastContentFocus.current); return;
-      }
       // Closed menus and offscreen vertical rows do not steal focus. Horizontal
       // shelf items can still be selected and scrolled into view with a remote.
-      const scope = current.closest("[role=dialog],.browse-profile[open]") ?? document;
-      const candidates = visibleControls(scope);
-      const next = current === document.body || current.id === "browse-content"
-        ? candidates.find(item => item.closest("#browse-content") && (item.matches(".primary-button,[data-tv-primary]")))
-          ?? candidates.find(item => item.getAttribute("aria-current") === "page") ?? candidates[0]
-        : directionalTarget(current, candidates, event.key);
+      const profile = current.closest(".browse-profile[open]");
+      const verticalMenu = sidebar && getComputedStyle(sidebar.querySelector(".nav-list") ?? sidebar).flexDirection === "column";
+      if (!profile && inMenu && verticalMenu && event.key === "ArrowRight") {
+        event.preventDefault();
+        focusBrowseContent();
+        return;
+      }
+      const modal = current.closest('dialog[open],[role=dialog],.title-preview:not(.title-page)') ??
+        Array.from(document.querySelectorAll<HTMLElement>('dialog[open],[role=dialog][aria-modal="true"]'))
+          .filter(item => item.getClientRects().length && !item.closest('[hidden],[inert]')).pop();
+      const scope = profile ?? modal ??
+        (inMenu && verticalMenu ? sidebar : document);
+      const card = current.closest('[data-browse-card]');
+      const origin = card?.querySelector<HTMLElement>('[data-browse-primary]') ?? current;
+      const headerOrigin = headerOrigins.get(current);
+      if (headerOrigin?.isConnected && (event.key === "ArrowLeft" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        headerOrigin.focus({preventScroll: true});
+        headerOrigin.scrollIntoView?.({block:"nearest",inline:"nearest"});
+        return;
+      }
+      const shelf = current.closest("[data-browse-rail]");
+      if (shelf && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        const shelfItems = Array.from(shelf.querySelectorAll<HTMLElement>(controls))
+          .filter(item => !item.matches('[data-browse-details]') && visible(item));
+        const next = directionalTarget(origin, shelfItems, event.key) ??
+          (event.key === "ArrowLeft" && verticalMenu && sidebar && scope === document ? currentMenuLink(sidebar) : undefined);
+        event.preventDefault();
+        next?.focus({preventScroll:true});
+        next?.scrollIntoView?.({block:"nearest",inline:"nearest"});
+        return;
+      }
+      const grid = current.closest(".recent-grid .expandable-grid");
+      if (grid && origin.matches("[data-browse-primary]") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        const tiles = Array.from(grid.querySelectorAll<HTMLElement>("[data-browse-primary]")).filter(visible);
+        let next = directionalTarget(origin, tiles, event.key);
+        if (!next && event.key === "ArrowRight") {
+          const index = tiles.indexOf(origin);
+          if (index >= 0) next = tiles[index + 1];
+          if (!next) {
+            next = grid.closest(".recent-grid")?.querySelector<HTMLElement>(".shelf-heading a") ?? undefined;
+            if (next) headerOrigins.set(next, origin);
+          }
+        } else if (!next && sidebar && !modal) next = currentMenuLink(sidebar) ?? undefined;
+        event.preventDefault();
+        next?.focus({preventScroll:true});
+        next?.scrollIntoView?.({block:"nearest",inline:"nearest"});
+        return;
+      }
+      const candidates = Array.from(scope.querySelectorAll<HTMLElement>(controls)).filter(item => !item.matches('[data-browse-details]') && visible(item));
+      const content = sidebar && !inMenu ? candidates.filter(item => !sidebar.contains(item)) : candidates;
+      // Keep moving through a horizontal TV menu when its next link is clipped
+      // by the scroll area and the account button is closer on screen.
+      const horizontalMenu = nav && (event.key === "ArrowLeft" || event.key === "ArrowRight")
+        && getComputedStyle(nav).flexDirection === "row";
+      const menuTarget = horizontalMenu
+        ? directionalTarget(current, candidates.filter(item => nav.contains(item)), event.key)
+        : undefined;
+      const title = current.closest(".title-preview");
+      const adjacentRow = title && (event.key === "ArrowDown" && current.closest(".preview-actions") ? ".preview-tabs" :
+        event.key === "ArrowUp" && current.closest(".preview-tabs") ? ".preview-actions" : null);
+      let rowTarget: HTMLElement | undefined;
+      if (title && adjacentRow) {
+        const rowItems = content.filter(item => item.closest(adjacentRow) && title.contains(item));
+        const origin = titleActionOrigins.get(title);
+        if (adjacentRow === ".preview-actions") {
+          rowTarget = origin && rowItems.includes(origin) ? origin : rowItems.find(item => item.matches(".primary-button"));
+          titleActionOrigins.delete(title);
+        }
+        rowTarget ??= directionalTarget(current, rowItems, event.key);
+        if (rowTarget && adjacentRow === ".preview-tabs") titleActionOrigins.set(title, current);
+      }
+      const next = current === document.body || modal && !modal.contains(current) ? content[0] :
+        rowTarget ?? menuTarget ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
+        (!modal && !inMenu && sidebar && (verticalMenu ? event.key === "ArrowLeft" : event.key === "ArrowUp") ? currentMenuLink(sidebar) : undefined);
       if (next) { event.preventDefault(); next.focus({preventScroll:true}); next.scrollIntoView?.({block:"nearest",inline:"nearest"}); }
+      else if (modal || profile) event.preventDefault();
+      else fallbackOrigin = current;
     };
+    // A menu selection can land before the destination finishes loading.
+    const main = tvDevice || gamepad ? document.getElementById("browse-content") : null;
+    const observer = main ? new MutationObserver(() => {
+      if (document.activeElement === main) focusBrowseContent();
+    }) : null;
+    if (main) observer?.observe(main, {childList:true, subtree:true});
     document.addEventListener("keydown", onKey);
-    document.addEventListener("keyup", onKeyUp);
+    if (tvDevice || gamepad) {
+      document.addEventListener("focusin", onFocus);
+      document.addEventListener("keyup", clearFallback);
+    }
     return () => {
+      observer?.disconnect();
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("keyup", onKeyUp);
-      if (longPress.current) { window.clearTimeout(longPress.current.timer); longPress.current = null; }
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("keyup", clearFallback);
     };
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, gamepad]);
   return null;
 }

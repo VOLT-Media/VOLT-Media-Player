@@ -27,6 +27,15 @@ const HOME_CONTINUE_LIMIT: u32 = 12;
 const HOME_RECENT_LIMIT: usize = 12;
 const HOME_NEXT_UP_LIMIT: usize = 12;
 
+fn movie_subtitle(provider: Option<&str>, studio: Option<&str>, year: Option<u16>) -> Option<String> {
+    if provider == Some("local-youtube") {
+        if let Some(channel) = studio.filter(|channel| !channel.is_empty()) {
+            return Some(channel.to_owned());
+        }
+    }
+    year.map(|year| year.to_string())
+}
+
 /// Authorization-aware wrapper for the library roots a player-facing request may browse.
 ///
 /// PlayerService does not perform its own actor authorization. Callers must construct this from
@@ -50,7 +59,7 @@ fn player_library_kind_from_collection_type(value: &str) -> Option<PlayerLibrary
     match value {
         "movies" => Some(PlayerLibraryKind::Movies),
         "tvshows" => Some(PlayerLibraryKind::Series),
-        "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => Some(PlayerLibraryKind::Mixed),
+        "youtube" | "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => Some(PlayerLibraryKind::Mixed),
         _ => None,
     }
 }
@@ -181,6 +190,7 @@ where
                 ),
                 kind,
                 is_music: root.collection_type.as_deref() == Some("music"),
+                collection_type: root.collection_type.clone(),
             });
         }
 
@@ -411,6 +421,9 @@ where
                 let runtime_ms = detail.runtime_ms.or_else(|| {
                     runtime_for_source(detail.media_sources.first(), bookmark.as_ref())
                 });
+                let subtitle = movie_subtitle(
+                    detail.metadata_provider.as_deref(), detail.studio.as_deref(), detail.release_year,
+                );
                 let resume_user_data = user_data.clone();
                 let resume_entry =
                     bookmark
@@ -426,7 +439,7 @@ where
                             season_slug: None,
                             title: detail.title.clone(),
                             playable_title: detail.title.clone(),
-                            subtitle: detail.release_year.map(|year| year.to_string()),
+                            subtitle: subtitle.clone(),
                             poster_url: detail.poster_url.clone(),
                             user_data: resume_user_data,
                             position_ms: bookmark.position_ms,
@@ -444,7 +457,7 @@ where
                     sort_title: detail.sort_title,
                     title_slug: title_slug.to_string(),
                     summary: detail.summary,
-                    subtitle: detail.release_year.map(|year| year.to_string()),
+                    subtitle,
                     poster_url: detail.poster_url,
                     user_data,
                     runtime_ms,
@@ -641,7 +654,9 @@ where
                     title_slug,
                     season_slug: None,
                     display_title: detail.title.clone(),
-                    subtitle: detail.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        detail.metadata_provider.as_deref(), detail.studio.as_deref(), detail.release_year,
+                    ),
                     summary: detail.summary,
                     poster_url: detail.poster_url,
                     user_data,
@@ -781,7 +796,9 @@ where
                     resume_entry: None,
                     next_up_entry: None,
                     summary: movie.summary.clone(),
-                    subtitle: movie.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        movie.metadata_provider.as_deref(), movie.studio.as_deref(), movie.release_year,
+                    ),
                     poster_url: movie.poster_url.clone(),
                     user_data: self.movie_user_data(user_id, movie.id)?,
                 },
@@ -861,7 +878,9 @@ where
                 resume_entry: None,
                 next_up_entry: None,
                 summary: movie.summary.clone(),
-                subtitle: movie.release_year.map(|year| year.to_string()),
+                subtitle: movie_subtitle(
+                    movie.metadata_provider.as_deref(), movie.studio.as_deref(), movie.release_year,
+                ),
                 poster_url: movie.poster_url.clone(),
                 user_data: self.movie_user_data(user_id, movie.id)?,
             });
@@ -1001,7 +1020,9 @@ where
                     season_slug: None,
                     title: movie.title.clone(),
                     playable_title: movie.title,
-                    subtitle: movie.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        movie.metadata_provider.as_deref(), movie.studio.as_deref(), movie.release_year,
+                    ),
                     poster_url: movie.poster_url,
                     user_data,
                     position_ms: bookmark.position_ms,
@@ -1623,6 +1644,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn downloaded_youtube_video_uses_channel_as_subtitle() {
+        assert_eq!(
+            movie_subtitle(Some("local-youtube"), Some("Creator Channel"), Some(2024)).as_deref(),
+            Some("Creator Channel"),
+        );
+        assert_eq!(
+            movie_subtitle(Some("tmdb"), Some("Film Studio"), Some(2024)).as_deref(),
+            Some("2024"),
+        );
+        assert_eq!(movie_subtitle(Some("local-youtube"), None, None), None);
+    }
+
+    #[test]
     fn normalize_search_query_collapses_whitespace() {
         assert_eq!(normalize_search_query("  the   matrix  "), "the matrix");
     }
@@ -1635,6 +1669,7 @@ mod tests {
             slug: "movies".to_string(),
             kind: PlayerLibraryKind::Movies,
             is_music: false,
+            collection_type: Some("movies".to_string()),
         };
         let card = PlayerTitleCard {
             title_ref: "movie:1".to_string(),

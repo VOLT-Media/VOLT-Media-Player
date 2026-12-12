@@ -237,6 +237,16 @@ where
         actor: &ActorContext,
         input: &PlaybackDecisionInput,
     ) -> Result<PlaybackDecision> {
+        let item = self.resolve_item(&input.media_id)?;
+        self.playback_decision_for_item(actor, input, item)
+    }
+
+    pub(crate) fn playback_decision_for_item(
+        &self,
+        actor: &ActorContext,
+        input: &PlaybackDecisionInput,
+        item: ResolvedPlaybackItem,
+    ) -> Result<PlaybackDecision> {
         self.cleanup_stale_state()?;
         self.cleanup_decisions();
         let Some(user_id) = actor.user_id() else {
@@ -249,7 +259,6 @@ where
             bail!("device-bound session required for playback");
         };
 
-        let item = self.resolve_item(&input.media_id)?;
         let selected = self.select_source(
             actor,
             &item,
@@ -578,10 +587,17 @@ where
             lease: lease.clone(),
         })?;
 
+        let workspace_usage_bytes = prepared_worker.as_ref().map(|worker| worker.workspace_usage_bytes);
         if !decision.native_vod && let Some(prepared_worker) = prepared_worker {
             self.launch_hls_worker(prepared_worker);
         }
-        let _ = self.record_runtime_snapshot();
+        if let (Some(operations), Some(usage)) = (&self.operations, workspace_usage_bytes) {
+            if let Ok(snapshot) = self.runtime_snapshot_with_workspace_usage(usage) {
+                operations.record_streaming_snapshot(snapshot);
+            }
+        } else {
+            let _ = self.record_runtime_snapshot();
+        }
 
         Ok(PlaybackStartPayload {
             session: self
@@ -970,8 +986,15 @@ where
         self.cleanup_decisions();
         let now_ms = TimestampMs::now().0;
         let idle_before_ms = now_ms.saturating_sub(self.worker_idle_ttl.as_millis() as u64);
-        for session_id in self.store.idle_worker_session_ids(idle_before_ms)? {
-            if let Some(worker) = self.state.workers.lock().get(&session_id).cloned() {
+        for (session_id, lease_id) in self.store.idle_worker_leases(idle_before_ms)? {
+            if !self.store.release_idle_worker(session_id, &lease_id, idle_before_ms, now_ms)? {
+                continue;
+            }
+            let workers = self.state.workers.lock();
+            if let Some(worker) = workers
+                .get(&session_id)
+                .filter(|worker| worker.lease_id == lease_id)
+            {
                 let _ = worker
                     .command_tx
                     .send(WorkerCommand::Stop(WorkerStopReason::Idle));
@@ -1313,6 +1336,10 @@ where
     }
 
     pub fn runtime_snapshot(&self) -> Result<StreamingSnapshot> {
+        self.runtime_snapshot_with_workspace_usage(self.hls_workspace_usage_bytes()?)
+    }
+
+    fn runtime_snapshot_with_workspace_usage(&self, workspace_usage_bytes: u64) -> Result<StreamingSnapshot> {
         let seek_artifact_counts =
             self.artifacts
                 .seek_artifact_counts(None)
@@ -1333,7 +1360,7 @@ where
                 .active_session_count_for_method(PlaybackMethod::HlsTranscode)?,
             active_hls_workers: self.state.workers.lock().len() as u64,
             worker_limit: self.max_concurrent_workers as u64,
-            workspace_usage_bytes: self.hls_workspace_usage_bytes()?,
+            workspace_usage_bytes,
             workspace_budget_bytes: self.hls_workspace_budget_bytes,
             seek_artifacts_ready: seek_artifact_counts.ready as u64,
             seek_artifacts_pending: seek_artifact_counts.pending as u64,

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecommendationCard, RecommendationShelf, type RecommendationPage } from "./recommendations";
 import type { VoltRuntimeLike } from "./runtime/module";
@@ -69,6 +69,41 @@ describe("server-owned recommendations", () => {
     fireEvent.click(trigger);
     await waitFor(() => expect(select).toHaveBeenCalledWith({ item: detail, librarySlug: "movies" }, trigger));
     expect(trigger).not.toBeDisabled();
+  });
+  it("opens the resolved detail route on TV even when the shelf offers an inline preview", async () => {
+    const userAgent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("VIDAA SmartTV");
+    try {
+      const api = runtime();
+      api.loadPlayerTitle = vi.fn();
+      const select = vi.fn();
+      render(<MemoryRouter><Routes>
+        <Route path="/" element={<RecommendationCard runtime={api} page={page} item={page.items[0]} position={0} onSelect={select} />} />
+        <Route path="/player/movies/server-ranked-first" element={<h1>Movie details</h1>} />
+      </Routes></MemoryRouter>);
+      fireEvent.click(screen.getByRole("button", { name: "Details for Server Ranked First" }));
+      expect(await screen.findByRole("heading", { name: "Movie details" })).toBeTruthy();
+      expect(api.loadRecommendationTarget).toHaveBeenCalledWith("movie:b");
+      expect(api.loadPlayerTitle).not.toHaveBeenCalled();
+      expect(select).not.toHaveBeenCalled();
+      const events = vi.mocked(api.recordRecommendationInteractions).mock.calls.flatMap(call => call[0]);
+      expect(events).toMatchObject([{ kind: "impression", requestId: page.requestId }, { kind: "click", requestId: page.requestId }]);
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+  it("resolves a TV recommendation directly to the next available episode", async () => {
+    const userAgent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    try {
+      const api = runtime();
+      api.loadPlayerTitle = vi.fn().mockResolvedValue({ playerTitle: { kind: "SERIES", nextUpEntry: { playableRef: "episode:next" } } });
+      render(<MemoryRouter><Routes>
+        <Route path="/" element={<RecommendationCard runtime={api} page={page} item={page.items[0]} position={0} />} />
+        <Route path="/player/watch/:playableRef" element={<h1>Playback</h1>} />
+      </Routes></MemoryRouter>);
+      fireEvent.click(screen.getByRole("button", { name: "Play Server Ranked First" }));
+      expect(await screen.findByRole("heading", { name: "Playback" })).toBeVisible();
+      expect(api.loadPlayerTitle).toHaveBeenCalledWith("movies", "server-ranked-first");
+    } finally { userAgent.mockRestore(); }
   });
   it("discards an earlier response after the recommendation surface changes", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);

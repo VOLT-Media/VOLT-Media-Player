@@ -396,7 +396,7 @@ impl App {
             identity,
             devices,
             clients,
-            metadata: MetadataService::with_provider(library_repository.clone(), metadata_provider),
+            metadata: MetadataService::with_provider(library_repository.clone(), metadata_provider).with_local_video(&config),
             personalization,
             notifications: NotificationService::default(),
             playback,
@@ -1125,6 +1125,59 @@ impl App {
             .playable_for_watch(VisiblePlayerRoots::new(&roots), playable_ref, user_id)
     }
 
+    pub fn managed_library_root_paths(
+        &self,
+        actor: &ActorContext,
+        id: LibraryId,
+    ) -> Result<Vec<String>> {
+        self.authz
+            .can_manage_library_roots(actor)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        self.library.root_paths(id)
+    }
+
+    pub fn configure_library_root(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<LibraryRootSummary> {
+        self.ensure_authorized(
+            action,
+            actor,
+            "configure_library_root",
+            self.authz.can_manage_library_roots(actor),
+        )?;
+        let commit =
+            self.library
+                .configure_root(action, AuditActorRef::from_actor(actor), command)?;
+        self.publish_action_commit(&commit)?;
+        self.register_library_scan_job(&commit.value)?;
+        Ok(commit.value)
+    }
+
+    pub fn remove_library_root_by_id(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        id: LibraryId,
+    ) -> Result<bool> {
+        self.ensure_authorized(
+            action,
+            actor,
+            "remove_library_root",
+            self.authz.can_manage_library_roots(actor),
+        )?;
+        if let Some(commit) =
+            self.library
+                .remove_root_by_id(action, AuditActorRef::from_actor(actor), id)?
+        {
+            self.publish_action_commit(&commit)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub fn add_library_root(
         &self,
         actor: &ActorContext,
@@ -1458,7 +1511,7 @@ impl App {
             .can_manage_library_roots(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
 
-        let roots = self.library_roots(actor)?;
+        let roots = self.library.roots()?;
         let candidates = self
             .library
             .ingest_candidates_filtered(None, &IngestCandidateFilter::default())?;

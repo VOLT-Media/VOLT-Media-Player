@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import Hls from "hls.js";
 import { withStartupPlaylistRetries } from "./hls-startup";
 import { waitForNativePlaylist } from "./native-playback";
+import { managedWatchStreams } from "./runtime/adapters";
 
 import type { PlaybackControllerSnapshot, VoltRuntimeLike } from "./runtime/module";
 
@@ -17,6 +18,7 @@ const RETRYABLE_HLS_ERROR_DETAILS = new Set([
   "audioTrackLoadTimeout",
 ]);
 const MAX_HLS_RECOVERY_ATTEMPTS = 8;
+const PLAYBACK_HEARTBEAT_MS = 15_000;
 
 function resolvePlaybackUrl(url: string): string {
   if (typeof window === "undefined") {
@@ -58,12 +60,17 @@ export function useWatchMediaBridge({
   const hlsRef = useRef<Hls | null>(null);
   const sourceReadyRef = useRef(false);
   const sourceVersionRef = useRef(0);
+  const playRequestVersionRef = useRef(0);
   const hlsRetryTimerRef = useRef<number | null>(null);
   const activePlaybackGenerationRef = useRef(controller.playbackGeneration);
   const activeMediaMountVersionRef = useRef(controller.mediaMountVersion);
   const lastMediaRecoveryAttemptRef = useRef<number | null>(null);
   const lastAudioCodecSwapAttemptRef = useRef<number | null>(null);
+  const leaseRecoveryAttemptedRef = useRef(false);
+  const deferredNetworkRecoveryRef = useRef<{ leaseId: string; positionMs: number } | null>(null);
+  const heartbeatInFlightRef = useRef(false);
   const playback = controller.playback;
+  const nativeVod = playback?.delivery.variantManifestUrl?.endsWith("/native-vod.m3u8");
 
   useEffect(() => {
     activePlaybackGenerationRef.current = controller.playbackGeneration;
@@ -76,16 +83,92 @@ export function useWatchMediaBridge({
       activeMediaMountVersionRef.current === mediaMountVersion,
   );
 
-  const requestPlaybackStart = useEffectEvent(async () => {
+  const deferPlaybackRecovery = useEffectEvent((leaseId: string) => {
+    if (!controller.paused || playback?.lease.id !== leaseId) return false;
+    if (deferredNetworkRecoveryRef.current?.leaseId !== leaseId) {
+      deferredNetworkRecoveryRef.current = { leaseId, positionMs: controller.logicalPositionMs };
+    }
+    return true;
+  });
+
+  const recoverPlaybackLease = useEffectEvent((leaseId: string, resumeRequested = false) => {
+    if ((!resumeRequested && controller.paused) || playback?.lease.id !== leaseId || leaseRecoveryAttemptedRef.current || !videoRef.current) {
+      return false;
+    }
+    const generation = controller.playbackGeneration;
+    const deferred = deferredNetworkRecoveryRef.current;
+    const positionMs = deferred?.leaseId === leaseId ? deferred.positionMs : controller.logicalPositionMs;
+    leaseRecoveryAttemptedRef.current = true;
+    runtime.bridgePlaybackRecovering("Reconnecting stream…");
+    void runtime.recoverPlaybackLease(leaseId, positionMs).catch(error => {
+      if (activePlaybackGenerationRef.current === generation && videoRef.current) {
+        leaseRecoveryAttemptedRef.current = false;
+        runtime.bridgePlaybackFatalError(String(error));
+      }
+    });
+    return true;
+  });
+
+  const reportPlayback = useEffectEvent(async (resumeRequested = false, requestIsCurrent: () => boolean = () => true) => {
+    if (!playback?.session.id || controller.phase === "stopped") return false;
+    const { id: leaseId } = playback.lease;
+    try {
+      const result = await runtime.reportPlaybackProgress({
+        playbackSessionId: playback.session.id,
+        positionMs: controller.logicalPositionMs,
+        isPaused: controller.paused && !resumeRequested,
+      }) as { reportPlaybackProgress?: { activeLeaseId?: string | null } };
+      return requestIsCurrent() && result?.reportPlaybackProgress?.activeLeaseId === null &&
+        recoverPlaybackLease(leaseId, resumeRequested);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (requestIsCurrent() &&
+          (message === "playback session has already ended" || message === "playback session not found")) {
+        return recoverPlaybackLease(leaseId, resumeRequested);
+      }
+      return false;
+    }
+  });
+
+  const playbackSessionId = playback?.session.id;
+  useEffect(() => {
+    if (!playbackSessionId) return;
+    void reportPlayback();
+  }, [playbackSessionId, controller.paused]);
+
+  useEffect(() => {
+    if (!playbackSessionId) return;
+    const timer = window.setInterval(() => {
+      if (heartbeatInFlightRef.current) return;
+      heartbeatInFlightRef.current = true;
+      void reportPlayback().finally(() => { heartbeatInFlightRef.current = false; });
+    }, PLAYBACK_HEARTBEAT_MS);
+    return () => window.clearInterval(timer);
+  }, [playbackSessionId]);
+
+  const requestPlaybackStart = useEffectEvent(async (userRequested = false) => {
     const video = videoRef.current;
-    if (!video || !sourceReadyRef.current) {
+    if (!video) {
       return;
     }
+    const failedLease = deferredNetworkRecoveryRef.current?.leaseId;
+    if (userRequested && failedLease && recoverPlaybackLease(failedLease, true)) return;
+    if (!sourceReadyRef.current) {
+      if (userRequested && controller.paused) runtime.togglePause();
+      return;
+    }
+    if (!video.paused && !userRequested) return;
     const version = sourceVersionRef.current;
+    const requestVersion = ++playRequestVersionRef.current;
+    const requestIsCurrent = () => version === sourceVersionRef.current &&
+      requestVersion === playRequestVersionRef.current;
+    // Verify sessions on explicit resume even if the browser can play buffered frames.
+    const validation = userRequested && controller.paused
+      ? reportPlayback(true, requestIsCurrent) : undefined;
     try {
       await video.play();
     } catch (error) {
-      if (version !== sourceVersionRef.current) return;
+      if (!requestIsCurrent()) return;
       const message = String(error);
       const errorName =
         typeof error === "object" &&
@@ -107,6 +190,8 @@ export function useWatchMediaBridge({
         runtime.bridgePlaybackRecovering("Starting stream…");
         return;
       }
+      if (await validation) return;
+      if (!requestIsCurrent()) return;
       runtime.bridgePlaybackFatalError(message);
     }
   });
@@ -141,6 +226,9 @@ export function useWatchMediaBridge({
       sourceVersionRef.current++;
     };
     const destroyHls = () => {
+      managedWatchStreams.delete(video);
+      sourceReadyRef.current = false;
+      playRequestVersionRef.current++;
       hlsRef.current?.destroy();
       hlsRef.current = null;
     };
@@ -211,19 +299,31 @@ export function useWatchMediaBridge({
     if (controller.attachStrategy === "native_hls") {
       video.pause();
       video.removeAttribute("src");
+      const attachNativeSource = () => {
+        if (!bridgeCurrent() || prepareAbort.signal.aborted) return false;
+        video.src = manifestUrl;
+        video.load();
+        sourceReadyRef.current = true;
+        runtime.bridgeManifestParsed();
+        return true;
+      };
+
+      // The server writes the complete native VOD playlist before returning the lease.
+      // Attach the master immediately so the browser can request its first segment.
+      if (nativeVod) {
+        attachNativeSource();
+        return invalidateSource;
+      }
+
       video.load();
       const playlistUrl = playback.delivery.variantManifestUrl
         ? resolvePlaybackUrl(playback.delivery.variantManifestUrl) : manifestUrl;
       runtime.bridgePlaybackRecovering("Preparing stream…");
       void waitForNativePlaylist(playlistUrl, prepareAbort.signal).then(() => {
-        if (!bridgeCurrent() || prepareAbort.signal.aborted) return;
-        video.src = manifestUrl;
-        video.load();
-        sourceReadyRef.current = true;
-        runtime.bridgeManifestParsed();
-        startAttachedPlayback();
+        if (attachNativeSource()) startAttachedPlayback();
       }).catch(error => {
         if (!prepareAbort.signal.aborted && bridgeCurrent()) {
+          if (deferPlaybackRecovery(playback.lease.id)) return;
           runtime.bridgePlaybackFatalError(error instanceof Error ? error.message : String(error));
         }
       });
@@ -263,6 +363,15 @@ export function useWatchMediaBridge({
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (cancelled || !bridgeCurrent()) {
+          return;
+        }
+        const expiredLease = data.response?.code === 410 ||
+          (data.response?.code === 404 && data.details === "manifestLoadError");
+        if ((expiredLease || (data.fatal && data.type === Hls.ErrorTypes.NETWORK_ERROR)) &&
+            deferPlaybackRecovery(playback.lease.id)) {
+          return;
+        }
+        if (expiredLease && recoverPlaybackLease(playback.lease.id)) {
           return;
         }
         if (!data.fatal) {
@@ -308,6 +417,7 @@ export function useWatchMediaBridge({
         runtime.bridgePlaybackFatalError(data.details || "HLS playback failed.");
       });
       hlsRef.current = hls;
+      managedWatchStreams.set(video, hls);
       hls.loadSource(manifestUrl);
       hls.attachMedia(video);
     };
@@ -337,18 +447,19 @@ export function useWatchMediaBridge({
       return;
     }
     if (controller.paused) {
+      playRequestVersionRef.current++;
       video.pause();
       return;
     }
     void requestPlaybackStart();
-  }, [controller.paused, playback?.lease.id]);
+  }, [controller.paused, controller.playbackGeneration, controller.mediaMountVersion, playback?.lease.id]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (
       !video ||
       !playback ||
-      (playback.session.selectedMethod !== "DIRECT_FILE" && !playback.delivery.variantManifestUrl?.endsWith("/native-vod.m3u8")) ||
+      (playback.session.selectedMethod !== "DIRECT_FILE" && !nativeVod) ||
       !Number.isFinite(controller.pendingDirectSeekPositionMs) ||
       controller.pendingDirectSeekPositionMs == null
     ) {
@@ -361,7 +472,7 @@ export function useWatchMediaBridge({
     video.addEventListener("seeked", handleSeeked, { once: true });
     video.currentTime = targetPositionMs / 1000;
     return () => video.removeEventListener("seeked", handleSeeked);
-  }, [controller.pendingDirectSeekPositionMs, playback?.lease.id, runtime]);
+  }, [controller.pendingDirectSeekPositionMs, nativeVod, playback?.lease.id, runtime]);
 
   const videoBindings: WatchVideoBindings = {
     onError: (event) => {
@@ -369,6 +480,8 @@ export function useWatchMediaBridge({
       const error = event.currentTarget.error;
       // hls.js supplies its own recovery and error information.
       if (!error || controller.attachStrategy === "hls_js" || error.code === 1) return;
+      if (error.code === 2 && playback && deferPlaybackRecovery(playback.lease.id)) return;
+      if (error.code === 2) void reportPlayback();
       const message = error.code === 2
         ? "The video connection was interrupted. Reopen the title to reconnect."
         : error.code === 3
@@ -402,7 +515,7 @@ export function useWatchMediaBridge({
     },
     onPause: (event) => {
       // load()/source replacement also emits pause; it must not become user intent.
-      if (!sourceReadyRef.current || event.currentTarget.readyState === 0 || event.currentTarget.error || event.currentTarget.ended) return;
+      if (!sourceReadyRef.current || !event.currentTarget.paused || event.currentTarget.readyState === 0 || event.currentTarget.error || event.currentTarget.ended) return;
       if (
         !bridgeEventIsCurrent(controller.playbackGeneration, controller.mediaMountVersion)
       ) {
@@ -426,6 +539,7 @@ export function useWatchMediaBridge({
       ) {
         return;
       }
+      leaseRecoveryAttemptedRef.current = false;
       if (controller.attachStrategy !== "direct_file" && controller.pendingClientOffsetMs !== null) {
         onPlaybackActivity();
         return;
@@ -468,7 +582,7 @@ export function useWatchMediaBridge({
   };
 
   return {
-    requestPlaybackStart,
+    requestPlaybackStart: () => requestPlaybackStart(true),
     videoBindings,
     videoRef,
   };

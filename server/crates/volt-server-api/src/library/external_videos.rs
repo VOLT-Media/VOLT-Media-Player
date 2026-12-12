@@ -9,6 +9,8 @@ pub struct ExternalVideoType {
     id: String,
     title: String,
     url: String,
+    channel: Option<String>,
+    thumbnail_url: String,
 }
 
 impl From<ExternalVideo> for ExternalVideoType {
@@ -18,6 +20,8 @@ impl From<ExternalVideo> for ExternalVideoType {
             id: video.id,
             title: video.title,
             url,
+            channel: video.channel,
+            thumbnail_url: video.thumbnail_url,
         }
     }
 }

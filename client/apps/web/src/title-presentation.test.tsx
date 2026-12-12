@@ -33,4 +33,14 @@ describe("hydrated title presentation", () => {
     expect(container.textContent).toBe("20262h 6m");
     expect(container.querySelector(".format-badge")).toBeNull();
   });
+  it("shows a downloaded video's channel before and after loading its title details", () => {
+    const fallback = { subtitle: "Creator channel", kind: "MOVIE", runtimeMs: null } as const;
+    const { rerender } = render(<TitleFacts detail={null} fallback={fallback} />);
+    expect(screen.getByText("Creator channel")).toBeVisible();
+
+    const detail = { kind: "MOVIE", subtitle: "Creator channel", metadata: { year: 2025 } } as RichTitle;
+    rerender(<TitleFacts detail={detail} fallback={{ ...fallback, subtitle: null }} />);
+    expect(screen.getByText("Creator channel")).toBeVisible();
+    expect(screen.getByText("2025")).toBeVisible();
+  });
 });

@@ -97,10 +97,13 @@ export function readActiveAccount(): ActiveAccount | null {
 }
 
 export function writeActiveAccount(account: ActiveAccount | null): void {
-  const store = storage();
-  if (!store) return;
-  if (account) store.setItem(ACTIVE_ACCOUNT_KEY, JSON.stringify(account));
-  else store.removeItem(ACTIVE_ACCOUNT_KEY);
+  try {
+    const store = storage();
+    if (account) store?.setItem(ACTIVE_ACCOUNT_KEY, JSON.stringify(account));
+    else store?.removeItem(ACTIVE_ACCOUNT_KEY);
+  } catch {
+    // The active account is a browser hint. The runtime owns the session.
+  }
 }
 
 export function isClientNotAuthorized(error: unknown): boolean {

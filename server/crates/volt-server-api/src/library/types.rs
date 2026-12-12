@@ -12,6 +12,7 @@ use volt_server_core::library::model::{
 };
 
 #[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
 pub struct LibraryRootType {
     pub id: String,
     pub name: String,
@@ -19,6 +20,25 @@ pub struct LibraryRootType {
     pub collection_type: Option<String>,
     pub enabled: bool,
     pub scan_job_id: String,
+}
+
+#[ComplexObject]
+impl LibraryRootType {
+    async fn paths(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
+        let id = crate::library::external_videos::root_id(&self.id)?;
+        app_context(ctx)
+            .app
+            .managed_library_root_paths(request_actor(ctx), id)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))
+    }
+}
+
+#[derive(InputObject)]
+pub struct ConfigureLibraryRootInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub paths: Vec<String>,
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -297,6 +317,7 @@ pub struct PlayerLibraryType {
     pub slug: String,
     pub kind: PlayerLibraryKindType,
     pub is_music: bool,
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -1179,6 +1200,7 @@ impl From<volt_model::player::PlayerLibrary> for PlayerLibraryType {
             slug: value.slug,
             kind: value.kind.into(),
             is_music: value.is_music,
+            collection_type: value.collection_type,
         }
     }
 }

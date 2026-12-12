@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { RecordingList, useDvr } from "./guide-recordings";
 import { RemindButton } from "./guide-reminders";
 import { LiveTvPlayer, type LiveChannel, type LiveProgram, type LiveTvGuide } from "./live-tv";
 import type { VoltRuntimeLike } from "./runtime/module";
+import { isTelevision, isTelevisionBackKey } from "./device";
 import "./live-guide.css";
 
 const halfHour = 1_800_000;
@@ -59,9 +61,10 @@ function channelColor(id:string) {
   return ["#5fd3d0","#ada0e4","#e6b360","#90bdc7","#a88bc4","#dda691","#9aadc6"][n%7];
 }
 
-export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOpened}:{
-  runtime:VoltRuntimeLike;guide:LiveTvGuide;refresh:number;onRefresh:()=>void;channelId?:string|null;onChannelOpened?:()=>void;
+export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOpened,onPlaying}:{
+  runtime:VoltRuntimeLike;guide:LiveTvGuide;refresh:number;onRefresh:()=>void;channelId?:string|null;onChannelOpened?:()=>void;onPlaying?:()=>void;
 }) {
+  const television = isTelevision(navigator.userAgent);
   const profile=runtime.authSnapshot?.()?.viewer?.profile.id;
   const sources=guide.kodiSources ?? sourceList;
   const snapshots=useKodiGuide(runtime,sources,refresh);
@@ -76,13 +79,18 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
   const [recordings,setRecordings]=useState(false);
   const [limit,setLimit]=useState(80);
   const [choice,setChoice]=useState<{id:string;start?:number} | null>(null);
-  const [watching,setWatching]=useState<LiveChannel | null>(null);
+  const [watchingChannel,setWatchingChannel]=useState<LiveChannel | null>(null);
+  const watching = channels.find(channel => channel.id === watchingChannel?.id) ?? watchingChannel;
+  const watchButton=useRef<HTMLButtonElement>(null);
+  const filtersButton=useRef<HTMLButtonElement>(null);
+  const recordingsButton=useRef<HTMLButtonElement>(null);
+  const playOrigin=useRef<HTMLButtonElement>(null);
   const key="volt.live.favourites/"+(profile ?? "local");
   const [favorites,setFavorites]=useState<string[]>(()=>{
     try {const items=JSON.parse(localStorage.getItem(key) ?? "[]");return Array.isArray(items)?items.filter(x=>typeof x==="string"):[];}catch{return [];}
   });
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30_000);return ()=>clearInterval(timer);},[]);
-  useEffect(()=>{if(!channelId)return;const channel=channels.find(c=>c.id===channelId);if(channel){setWatching(channel);setChoice({id:channel.id});onChannelOpened?.();}},[channelId,channels,onChannelOpened]);
+  useEffect(()=>{if(!channelId)return;const channel=channels.find(c=>c.id===channelId);if(channel){playOrigin.current=null;setWatchingChannel(channel);setChoice({id:channel.id});onChannelOpened?.();}},[channelId,channels,onChannelOpened]);
   const dvr=useDvr(runtime,!!guide.dvrSupported,profile);
   const scheduled=dvr.items.filter(r=>r.status==="scheduled" || r.status==="recording");
   const dayDate=new Date(now);
@@ -92,7 +100,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
   const base=Math.min(ceiling.getTime()-span,Math.floor(dayDate.getTime()/(2*halfHour))*2*halfHour);
   const start=Math.max(beginning.getTime(),Math.min(ceiling.getTime()-span,base+offset*span));
   const end=start+span;
-  function selectDay(value:number) {setDay(value);setOffset(0);setChoice(null);setWatching(null);setRecordings(false);}
+  function selectDay(value:number) {setDay(value);setOffset(0);setChoice(null);setWatchingChannel(null);setRecordings(false);}
   const query=filter.trim().toLowerCase();
   const visible=channels.filter(c=>(!favoritesOnly || favorites.includes(c.id)) && (!group || (c.group || c.sourceName)===group) &&
     (!query || [c.name,c.number,c.group,c.sourceName].join(" ").toLowerCase().includes(query)));
@@ -103,24 +111,39 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
   const selectedRecording=program && scheduled.find(r=>r.channelId===featured?.id && r.startsAt===program.startsAt);
   const airing=!!program && program.startsAt<=now && program.endsAt>now;
   function select(channel:LiveChannel,program?:LiveProgram) {
-    setChoice({id:channel.id,start:program?.startsAt});setWatching(null);
+    setChoice({id:channel.id,start:program?.startsAt});setWatchingChannel(null);
   }
-  function play(channel:LiveChannel){setChoice({id:channel.id});setWatching(channel);}
-  // CH ▲ / CH ▼ on a remote changes channel while one is playing, in guide order.
-  useEffect(()=>{
-    if(!watching) return;
-    const onKey=(event:KeyboardEvent)=>{
-      const step=channelStep(event.key);
-      if(!step || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      const list=visible.length ? visible : channels;
-      const index=list.findIndex(c=>c.id===watching.id);
-      if(index<0 || list.length<2) return;
-      event.preventDefault();
-      play(list[(index+step+list.length)%list.length]);
-    };
-    window.addEventListener("keydown",onKey);
-    return ()=>window.removeEventListener("keydown",onKey);
-  });
+  function play(channel:LiveChannel, origin:HTMLButtonElement) {
+    playOrigin.current=origin;
+    setChoice({id:channel.id});
+    setWatchingChannel(channel);
+  }
+  const restoreGuideFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (television && !watching && restoreGuideFocus.current) {
+      restoreGuideFocus.current = false;
+      const origin = playOrigin.current;
+      (origin?.isConnected ? origin : watchButton.current)?.focus({ preventScroll: true });
+    }
+  }, [television, watching]);
+  function closePreview() {
+    restoreGuideFocus.current = true;
+    setWatchingChannel(null);
+  }
+  const channelList = visible.some(channel => channel.id === watching?.id) ? visible : channels;
+  function stepChannel(direction: -1 | 1) {
+    setWatchingChannel(current => {
+      const index = channelList.findIndex(channel => channel.id === current?.id);
+      if (index < 0) return direction === 1 ? channelList[0] : channelList[channelList.length - 1];
+      return channelList[(index + direction + channelList.length) % channelList.length];
+    });
+  }
+  const player = watching && <LiveTvPlayer key={watching.id} runtime={runtime} channel={watching}
+    current={currentProgram(watching, now)}
+    upcoming={watching.programs.reduce<LiveProgram | undefined>((next, entry) =>
+      entry.startsAt > now && (!next || entry.startsAt < next.startsAt) ? entry : next, undefined)}
+    onClose={closePreview} onUnavailable={onRefresh} onPlaying={onPlaying}
+    onStepChannel={channelList.length > 1 ? stepChannel : undefined} />;
   function favorite(channel:LiveChannel) {
     const next=favorites.includes(channel.id)?favorites.filter(id=>id!==channel.id):[...favorites,channel.id];
     setFavorites(next);try {localStorage.setItem(key,JSON.stringify(next));}catch{/* This session retains the change. */}
@@ -128,9 +151,23 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
   const groups=[...new Set(channels.map(c=>c.group || c.sourceName).filter(Boolean))].sort();
   const badge=(c:LiveChannel)=><span className="epg-monogram" style={{backgroundColor:channelColor(c.id)}}>{monogram(c.name)}</span>;
   return <>
+    <div className="epg-guide-content" inert={television && !!watching} onKeyDown={event => {
+      if (!television || !isTelevisionBackKey(event) || !(recordings || showFilters)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (recordings) {
+        setRecordings(false);
+        recordingsButton.current?.focus({ preventScroll: true });
+      } else {
+        setShowFilters(false);
+        filtersButton.current?.focus({ preventScroll: true });
+      }
+    }}>
     {featured && <section className="epg-feature" aria-label="Programme details">
-      <div className="epg-preview">{watching ? <LiveTvPlayer key={watching.id} runtime={runtime} channel={watching} onClose={()=>setWatching(null)} onUnavailable={onRefresh}/> :
-        <button type="button" className="epg-preview-art" onClick={()=>play(featured)} aria-label={`Play preview of ${featured.name}`}>
+      <div className="epg-preview">{television ? <div className="epg-preview-art epg-preview-poster" aria-hidden="true">
+          <span className="epg-live-tag">● {airing || !program ? "LIVE NOW" : "LIVE TV"}</span></div> : player ||
+        <button type="button" className="epg-preview-art" onClick={event=>play(featured,event.currentTarget)} aria-label={`Play preview of ${featured.name}`}>
           <span className="epg-live-tag">● {airing || !program ? "LIVE NOW" : "LIVE TV"}</span>
           <span className="epg-preview-label">▷ LIVE PREVIEW</span></button>}</div>
       <div className="epg-feature-info"><span className="epg-kicker">{[featured.number,featured.name].filter(Boolean).join(" ")}{program && ` · ${time(program.startsAt)}–${time(program.endsAt)}`}</span>
@@ -138,7 +175,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
         <div className="epg-meta">{program ? [program.category,Math.round((program.endsAt-program.startsAt)/60000)+" min"].filter(Boolean).join(" · ") : "Live channel"}
           {program?.isNew && <span>NEW</span>}</div>
         {(program?.description || !program) && <p>{program?.description || "Programme listings are unavailable for this channel."}</p>}
-        <div className="epg-actions"><button className="primary-button" aria-label={`Watch ${featured.name} live`} onClick={()=>play(featured)}>▶　Watch live</button>
+        <div className="epg-actions"><button ref={watchButton} className="primary-button" aria-label={`Watch ${featured.name} live`} onClick={event=>play(featured,event.currentTarget)}>▶　Watch live</button>
           {profile && guide.dvrSupported && program && program.endsAt>now && !featured.id.startsWith("kodi:") &&
             <button className="secondary-button" disabled={dvr.pending || !!selectedRecording} onClick={()=>void dvr.record(featured,program)}><span className="epg-record-dot">○</span> {selectedRecording ? selectedRecording.status==="recording"?"Recording now":"Recording scheduled" : "Record"}</button>}
           {profile && program && <RemindButton profile={profile} channel={featured} program={program}/>}
@@ -148,12 +185,12 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
     </section>}
     <div className="epg-toolbar"><div><h2>Guide</h2>{[0,1,2].map(value=>{const d=new Date(now);d.setDate(d.getDate()+value);
       return <button key={value} aria-pressed={!recordings && day===value} onClick={()=>selectDay(value)}>{value===0?"Today":value===1?"Tomorrow":date(d)}</button>;})}</div>
-      <div><button aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>{group || "All channels"} ⌄</button>
-        <button aria-pressed={favoritesOnly} onClick={()=>{setFavoritesOnly(!favoritesOnly);setLimit(80);setWatching(null);}}>Favourites</button>
-        {guide.dvrSupported && profile && <button aria-pressed={recordings} onClick={()=>setRecordings(!recordings)}>Recordings{scheduled.length>0 && ` · ${scheduled.length} scheduled`}</button>}
+      <div><button ref={filtersButton} aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>{group || "All channels"} ⌄</button>
+        <button aria-pressed={favoritesOnly} onClick={()=>{setFavoritesOnly(!favoritesOnly);setLimit(80);setWatchingChannel(null);}}>Favourites</button>
+        {guide.dvrSupported && profile && <button ref={recordingsButton} aria-pressed={recordings} onClick={()=>setRecordings(!recordings)}>Recordings{scheduled.length>0 && ` · ${scheduled.length} scheduled`}</button>}
       </div></div>
-    {showFilters && <div className="epg-filters"><label>Find a channel <input type="search" placeholder="Channel name or number" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(80);setWatching(null);}}/></label>
-      {groups.length>0 && <label>Channel group <select value={group} onChange={e=>{setGroup(e.target.value);setLimit(80);setWatching(null);}}><option value="">All channels</option>{groups.map(g=><option key={g}>{g}</option>)}</select></label>}
+    {showFilters && <div className="epg-filters"><label>Find a channel <input type="search" placeholder="Channel name or number" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(80);setWatchingChannel(null);}}/></label>
+      {groups.length>0 && <label>Channel group <select value={group} onChange={e=>{setGroup(e.target.value);setLimit(80);setWatchingChannel(null);}}><option value="">All channels</option>{groups.map(g=><option key={g}>{g}</option>)}</select></label>}
       <button onClick={onRefresh}>Refresh guide</button>
       {guide.provider && <a href={guide.provider.url} target="_blank" rel="noopener noreferrer">{guide.provider.name} ↗</a>}
     </div>}
@@ -166,13 +203,14 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
         {visible.slice(0,limit).map(channel=>{
           const programs=channel.programs.filter(p=>p.startsAt<end && p.endsAt>start && p.endsAt>p.startsAt);
           return <article key={channel.id} className="epg-row" role="listitem">
-            <button className="epg-station" onClick={()=>play(channel)} aria-label={`Watch ${channel.name}`}>
+            <button className="epg-station" onClick={event=>play(channel,event.currentTarget)} aria-label={`Watch ${channel.name}`}>
               <small>{channel.number}</small>{badge(channel)}<strong>{channel.name}</strong></button>
             <div className="epg-slots">{programs.length ? programs.map(p=>{
               const from=Math.max(start,p.startsAt),until=Math.min(end,p.endsAt);
               const active=p.startsAt<=now && p.endsAt>now,record=scheduled.some(r=>r.channelId===channel.id && r.startsAt===p.startsAt);
               return <button key={p.startsAt+":"+p.title} aria-label={`${p.title}, ${time(p.startsAt)}–${time(p.endsAt)}`} aria-pressed={featured?.id===channel.id && program?.startsAt===p.startsAt}
-                className="epg-cell" style={{left:`${100*(from-start)/span}%`,width:`calc(${100*(until-from)/span}% - 2px)`}} onClick={()=>select(channel,p)}>
+                className="epg-cell" style={{left:`${100*(from-start)/span}%`,width:`calc(${100*(until-from)/span}% - 2px)`}}
+                onClick={event => television && active ? play(channel, event.currentTarget) : select(channel,p)}>
                 <strong>{record && <span aria-label="Recording" className="epg-record-dot">● </span>}{p.title}</strong><small>{time(p.startsAt)}–{time(p.endsAt)}</small>
                 {active && <i style={{width:`${100*(now-p.startsAt)/(p.endsAt-p.startsAt)}%`}}/>}</button>;
             }) : <button className="epg-cell epg-unlisted" aria-pressed={featured?.id===channel.id && !program} aria-label={`Channel details for ${channel.name}`} onClick={()=>select(channel)}>
@@ -184,5 +222,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
     </> : <div className="epg-empty">{channels.length ? favoritesOnly?"No matching favourites. Choose a channel and use the star to save it.":"No matching channels." :
       sources.length ? sources.some(s=>!snapshots[s.id])?"Loading live channels…":"No live channels available yet. This list updates automatically." :
       "Add your first tuner or publish live channels in server settings."}</div>}
+    </div>
+    {television && player && createPortal(player, document.body)}
   </>;
 }

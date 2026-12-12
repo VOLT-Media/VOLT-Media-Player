@@ -37,6 +37,8 @@ pub struct PlayerLibrary {
     /// the music player instead of a title grid.
     #[serde(default)]
     pub is_music: bool,
+    #[serde(default)]
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

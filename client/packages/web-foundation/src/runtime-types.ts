@@ -476,6 +476,7 @@ export type PlayerLibrary = {
   kind: PlayerLibraryKind;
   /** Music libraries open in the music player, not a title grid. */
   isMusic?: boolean;
+  collectionType?: string | null;
 };
 
 /** True for a library that holds music. */
@@ -550,8 +551,16 @@ export type PlayerHome = {
   recentRails: PlayerRecentRail[];
 };
 
+export type LibraryExternalVideo = {
+  id: string;
+  title: string;
+  url: string;
+  channel?: string | null;
+  thumbnailUrl?: string | null;
+};
+
 export type PlayerLibraryPage = {
-  externalVideos?: { id: string; title: string; url: string }[];
+  externalVideos?: LibraryExternalVideo[];
   library: PlayerLibrary;
   items: PlayerTitleCard[];
   totalCount: number;

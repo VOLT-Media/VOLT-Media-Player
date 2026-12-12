@@ -6,6 +6,39 @@ mod worker_generation_tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn idle_cleanup_rechecks_the_selected_lease_and_heartbeat() -> Result<()> {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await?;
+        sqlx::raw_sql("
+            CREATE TABLE playback_sessions (playback_session_id TEXT, active_stream_lease_id TEXT,
+                state TEXT, updated_at_ms INTEGER, worker_attached INTEGER, stopped_at_ms INTEGER,
+                last_heartbeat_at_ms INTEGER, startup_deadline_at_ms INTEGER, active_stream_lease_expires_at_ms INTEGER);
+            CREATE TABLE stream_leases (stream_lease_id TEXT, revoked_at_ms INTEGER);
+        ").execute(&pool).await?;
+        let session = PlaybackSessionId::new();
+        let lease = StreamLeaseId::new();
+        sqlx::query("INSERT INTO playback_sessions (playback_session_id,active_stream_lease_id,worker_attached,last_heartbeat_at_ms) VALUES (?,?,1,10)")
+            .bind(session.to_string()).bind(lease.to_string()).execute(&pool).await?;
+        sqlx::query("INSERT INTO stream_leases (stream_lease_id) VALUES (?)")
+            .bind(lease.to_string()).execute(&pool).await?;
+        let store = PlaybackStore::new(StoreDatastore::Sqlite {
+            pool: pool.clone(),
+            writer_gate: Default::default(),
+        });
+        assert_eq!(store.idle_worker_leases(20)?, vec![(session, lease.clone())]);
+        sqlx::query("UPDATE playback_sessions SET last_heartbeat_at_ms = 25").execute(&pool).await?;
+        assert!(!store.release_idle_worker(session, &lease, 20, 30)?);
+        assert!(!store.release_idle_worker(session, &StreamLeaseId::new(), 30, 40)?);
+        let revoked: Option<i64> = sqlx::query_scalar("SELECT revoked_at_ms FROM stream_leases").fetch_one(&pool).await?;
+        assert_eq!(revoked, None);
+        assert!(store.release_idle_worker(session, &lease, 30, 40)?);
+        let result: (String, Option<String>, i64) = sqlx::query_as(
+            "SELECT state, active_stream_lease_id, revoked_at_ms FROM playback_sessions CROSS JOIN stream_leases"
+        ).fetch_one(&pool).await?;
+        assert_eq!(result, ("idle".into(), None, 40));
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn obsolete_worker_failure_preserves_replacement_lease() -> Result<()> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -166,17 +199,27 @@ impl PlaybackStore {
                                    is_paused = {},
                                    is_muted = {},
                                    volume_level = {},
-                                   state = {},
+                                   state = CASE WHEN active_stream_lease_id = {}
+                                       AND state IN ('ready', 'active', 'idle', 'playing', 'paused')
+                                       THEN {} ELSE state END,
+                                   active_stream_lease_expires_at_ms = CASE WHEN active_stream_lease_id = {}
+                                       THEN {} ELSE active_stream_lease_expires_at_ms END,
                                    updated_at_ms = {},
                                    last_heartbeat_at_ms = {}
                              WHERE playback_session_id = {}
+                               AND stopped_at_ms IS NULL
                             ",
                             &[
                                 SqlArg::I64(i64_from_u64(progress.position_ms, "position_ms")?),
                                 SqlArg::Bool(progress.is_paused),
                                 SqlArg::Bool(progress.is_muted),
                                 SqlArg::OptI64(progress.volume_level.map(i64::from)),
+                                SqlArg::OptText(progress.active_lease_id.as_ref().map(ToString::to_string)),
                                 SqlArg::Text(progress.state.as_str().to_string()),
+                                SqlArg::OptText(progress.active_lease_id.as_ref().map(ToString::to_string)),
+                                SqlArg::OptI64(progress.lease_expires_at_ms
+                                    .map(|value| i64_from_u64(value, "active_stream_lease_expires_at_ms"))
+                                    .transpose()?),
                                 SqlArg::I64(i64_from_u64(progress.updated_at_ms, "updated_at_ms")?),
                                 SqlArg::I64(i64_from_u64(
                                     progress.updated_at_ms,
@@ -252,7 +295,8 @@ impl PlaybackStore {
                         UPDATE playback_sessions
                            SET updated_at_ms = {},
                                last_heartbeat_at_ms = {},
-                               active_stream_lease_expires_at_ms = {}
+                               active_stream_lease_expires_at_ms = CASE WHEN active_stream_lease_id = {}
+                                   THEN {} ELSE active_stream_lease_expires_at_ms END
                          WHERE playback_session_id = {}
                         ",
                             &[
@@ -261,6 +305,7 @@ impl PlaybackStore {
                                     ping.updated_at_ms,
                                     "last_heartbeat_at_ms",
                                 )?),
+                                SqlArg::OptText(ping.active_lease_id.as_ref().map(ToString::to_string)),
                                 SqlArg::OptI64(
                                     ping.lease_expires_at_ms
                                         .map(|value| {
@@ -673,10 +718,10 @@ impl PlaybackStore {
             self.revoke_lease(access.lease.stream_lease_id.clone(), now_ms)?;
             return Ok(LeaseTouchResult::Expired);
         }
-        if require_ready
-            && access.session.state != PlaybackState::Ready
-            && access.session.state != PlaybackState::Active
-        {
+        if require_ready && !matches!(
+            access.session.state,
+            PlaybackState::Ready | PlaybackState::Active | PlaybackState::Idle
+        ) {
             return Ok(LeaseTouchResult::WorkerStarting);
         }
 
@@ -687,7 +732,8 @@ impl PlaybackStore {
             SqlRuntime::run_in_transaction(&datastore, "touch_stream_lease", move |transaction| {
                 let stream_lease_id = stream_lease_id.clone();
                 Box::pin(async move {
-                    SqlRuntime::execute(
+                    let expires_at_ms = i64_from_u64(now_ms + session_resume_ttl_ms, "expires_at_ms")?;
+                    let touched = SqlRuntime::execute(
                         SqlExec::Tx(transaction),
                         "
                         UPDATE stream_leases
@@ -698,35 +744,38 @@ impl PlaybackStore {
                         ",
                         &[
                             SqlArg::I64(i64_from_u64(now_ms, "last_accessed_at_ms")?),
-                            SqlArg::I64(i64_from_u64(
-                                now_ms + session_resume_ttl_ms,
-                                "expires_at_ms",
-                            )?),
+                            SqlArg::I64(expires_at_ms),
                             SqlArg::Text(stream_lease_id.to_string()),
                         ],
                     )
                     .await?;
+                    if touched == 0 {
+                        return Ok(LeaseTouchResult::Expired);
+                    }
                     SqlRuntime::execute(
                         SqlExec::Tx(transaction),
                         "
                         UPDATE playback_sessions
                            SET last_heartbeat_at_ms = {},
-                               updated_at_ms = {}
+                               updated_at_ms = {},
+                               active_stream_lease_expires_at_ms = {}
                          WHERE playback_session_id = {}
+                           AND active_stream_lease_id = {}
                         ",
                         &[
                             SqlArg::I64(i64_from_u64(now_ms, "last_heartbeat_at_ms")?),
                             SqlArg::I64(i64_from_u64(now_ms, "updated_at_ms")?),
+                            SqlArg::I64(expires_at_ms),
                             SqlArg::Text(playback_session_id.to_string()),
+                            SqlArg::Text(stream_lease_id.to_string()),
                         ],
                     )
                     .await?;
-                    Ok(())
+                    Ok(LeaseTouchResult::Touched)
                 })
             })
             .await
-        })?;
-        Ok(LeaseTouchResult::Touched)
+        })
     }
 
     pub(crate) fn cleanup_stale_state(&self, now_ms: u64, session_expiry_ms: u64) -> Result<()> {
@@ -796,19 +845,20 @@ impl PlaybackStore {
         })
     }
 
-    pub(crate) fn idle_worker_session_ids(
+    pub(crate) fn idle_worker_leases(
         &self,
         idle_before_ms: u64,
-    ) -> Result<Vec<PlaybackSessionId>> {
+    ) -> Result<Vec<(PlaybackSessionId, StreamLeaseId)>> {
         let datastore = self.datastore.clone();
         wait_for_sql(async move {
             let rows = SqlRuntime::fetch_all(
                 datastore.read_exec(),
                 "
-                SELECT playback_session_id
+                SELECT playback_session_id, active_stream_lease_id
                  FROM playback_sessions
                  WHERE worker_attached = {}
                    AND stopped_at_ms IS NULL
+                   AND active_stream_lease_id IS NOT NULL
                    AND last_heartbeat_at_ms < {}
                 ",
                 &[
@@ -818,8 +868,52 @@ impl PlaybackStore {
             )
             .await?;
             rows.iter()
-                .map(|row| parse_id(row.text("playback_session_id")?, "playback_session_id"))
+                .map(|row| Ok((
+                    parse_id(row.text("playback_session_id")?, "playback_session_id")?,
+                    parse_id(row.text("active_stream_lease_id")?, "active_stream_lease_id")?,
+                )))
                 .collect()
+        })
+    }
+
+    pub(crate) fn release_idle_worker(
+        &self,
+        session_id: PlaybackSessionId,
+        lease_id: &StreamLeaseId,
+        idle_before_ms: u64,
+        now_ms: u64,
+    ) -> Result<bool> {
+        let datastore = self.datastore.clone();
+        let lease_id = lease_id.clone();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "release_idle_worker", move |transaction| {
+                let lease_id = lease_id.clone();
+                Box::pin(async move {
+                    let released = SqlRuntime::execute(
+                        SqlExec::Tx(transaction),
+                        "UPDATE playback_sessions
+                            SET state = {}, updated_at_ms = {}, worker_attached = {},
+                                active_stream_lease_id = NULL, active_stream_lease_expires_at_ms = NULL,
+                                startup_deadline_at_ms = NULL
+                          WHERE playback_session_id = {} AND active_stream_lease_id = {}
+                            AND worker_attached = {} AND stopped_at_ms IS NULL
+                            AND last_heartbeat_at_ms < {}",
+                        &[
+                            SqlArg::Text(PlaybackState::Idle.as_str().to_string()),
+                            SqlArg::I64(i64_from_u64(now_ms, "updated_at_ms")?),
+                            SqlArg::Bool(false),
+                            SqlArg::Text(session_id.to_string()),
+                            SqlArg::Text(lease_id.to_string()),
+                            SqlArg::Bool(true),
+                            SqlArg::I64(i64_from_u64(idle_before_ms, "idle_before_ms")?),
+                        ],
+                    ).await?;
+                    if released > 0 {
+                        revoke_lease_tx(transaction, &lease_id, now_ms).await?;
+                    }
+                    Ok(released > 0)
+                })
+            }).await
         })
     }
 
@@ -1057,7 +1151,7 @@ impl PlaybackStore {
                             SqlExec::Tx(transaction),
                             "
                             UPDATE playback_sessions
-                               SET state = {},
+                               SET state = CASE WHEN is_paused THEN {} ELSE {} END,
                                    updated_at_ms = {},
                                    startup_deadline_at_ms = NULL
                              WHERE playback_session_id = {}
@@ -1065,6 +1159,7 @@ impl PlaybackStore {
                                AND current_stream_generation = {}
                             ",
                             &[
+                                SqlArg::Text(PlaybackState::Idle.as_str().to_string()),
                                 SqlArg::Text(PlaybackState::Ready.as_str().to_string()),
                                 SqlArg::I64(i64_from_u64(now_ms, "updated_at_ms")?),
                                 SqlArg::Text(playback_session_id.to_string()),
@@ -1182,41 +1277,7 @@ impl PlaybackStore {
                     )
                     .await?;
                 }
-                WorkerStopReason::Idle => {
-                    SqlRuntime::run_in_transaction(
-                        &datastore,
-                        "mark_worker_idle",
-                        move |transaction| {
-                            let lease_id = lease_id.clone();
-                            Box::pin(async move {
-                                SqlRuntime::execute(
-                                    SqlExec::Tx(transaction),
-                                    "
-                                UPDATE playback_sessions
-                                   SET state = {},
-                                       updated_at_ms = {},
-                                       worker_attached = {},
-                                       active_stream_lease_id = NULL,
-                                       active_stream_lease_expires_at_ms = NULL,
-                                       startup_deadline_at_ms = NULL
-                                 WHERE playback_session_id = {}
-                                   AND active_stream_lease_id = {}
-                                ",
-                                    &[
-                                        SqlArg::Text(PlaybackState::Idle.as_str().to_string()),
-                                        SqlArg::I64(i64_from_u64(now_ms, "updated_at_ms")?),
-                                        SqlArg::Bool(false),
-                                        SqlArg::Text(playback_session_id.to_string()),
-                                        SqlArg::Text(lease_id.to_string()),
-                                    ],
-                                )
-                                .await?;
-                                revoke_lease_tx(transaction, &lease_id, now_ms).await
-                            })
-                        },
-                    )
-                    .await?;
-                }
+                WorkerStopReason::Idle => {} // The lease was released before signaling the worker.
                 WorkerStopReason::End | WorkerStopReason::Shutdown => {
                     SqlRuntime::run_in_transaction(
                         &datastore,

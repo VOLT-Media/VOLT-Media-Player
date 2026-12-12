@@ -1452,6 +1452,7 @@ class MockRuntime implements VoltRuntimeLike {
   });
 
   reportPlaybackProgress = vi.fn(async () => ({ reportPlaybackProgress: true }));
+  recoverPlaybackLease = vi.fn(async (_leaseId: string, _positionMs: number) => {});
   pingPlaybackSession = vi.fn(async () => ({ pingPlaybackSession: true }));
   endPlaybackSession = vi.fn(async (_input: { playbackSessionId: string; positionMs: number }) => ({ endPlaybackSession: true }));
 
@@ -1678,6 +1679,36 @@ describe("Volt browser player", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps music playing while browsing the guide and pauses it when the channel plays", async () => {
+    const channel = { id: "news", name: "News", number: "1", group: "News", sourceName: "Tuner", programs: [] };
+    const runtime = Object.assign(new MockRuntime(), {
+      loadLiveTv: vi.fn().mockResolvedValue({ liveTv: { enabled: true, channels: [channel] } }),
+      startLiveTv: vi.fn().mockResolvedValue({ startLiveTv: { id: "news-session", streamUrl: "/media/live-tv/news-session/index.m3u8" } }),
+    });
+    runtime.restoreAuthenticated();
+    const tracks = ["One", "Two"].map(title => ({ id: title, title, artist: "Artist", durationMs: 60_000, streamUrl: `/music/${title}`, format: "FLAC", bitrateKbps: null, lyrics: null }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("/media/live-tv/")
+      ? new Response("#EXTM3U\n#EXTINF:4,\nsegment.ts\n")
+      : Response.json({ data: { musicAlbums: [{ id: "album", title: "Album", artist: "Artist", tracks }] } })));
+    const view = renderApp(runtime, "/player/music");
+    fireEvent.click(await screen.findByRole("button", { name: "▶ Play album" }));
+    const audio = view.container.querySelector("audio")!;
+    audio.currentTime = 24;
+    const pause = vi.spyOn(audio, "pause");
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Browse shortcuts" })).getByRole("link", { name: "Live TV" }));
+    const watchChannel = await screen.findByRole("button", { name: "Watch News" });
+    expect(pause).not.toHaveBeenCalled();
+    fireEvent.click(watchChannel);
+    await waitFor(() => expect(runtime.startLiveTv).toHaveBeenCalledWith("news"));
+    expect(pause).not.toHaveBeenCalled();
+    fireEvent.playing(view.container.querySelector("video")!);
+    expect(pause).toHaveBeenCalledOnce();
+    expect(audio.currentTime).toBe(24);
+    fireEvent.click(screen.getByRole("link", { name: "Open music" }));
+    expect(view.container.querySelector("audio")).toBe(audio);
+    expect(within(screen.getByRole("complementary", { name: "Up next" })).getByText("Two")).toBeInTheDocument();
+  });
+
   it("shows a usable tap-to-play action after Safari blocks autoplay", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
@@ -1891,15 +1922,20 @@ describe("Volt browser player", () => {
     const url = "https://www.youtube.com/watch?v=M7lc1UVf-VE";
     runtime.playerLibrariesBySlug["other-videos"] = {
       ...source, library, items: [], totalCount: 0,
-      externalVideos: [{ id: "M7lc1UVf-VE", title: "Sample video", url }],
+      externalVideos: [{ id: "M7lc1UVf-VE", title: "Sample video", url, channel: "Creator channel",
+        thumbnailUrl: "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" }],
     };
     runtime.playerLibraries = [library];
 
     renderApp(runtime, "/player/other-videos");
 
     const link = await screen.findByRole("link", { name: "Sample video (opens on YouTube)" });
+    expect(link.closest("ul")).toHaveClass("library-video-grid");
     expect(link).toHaveAttribute("href", url);
     expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveTextContent("Creator channel");
+    expect(link.querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg");
+    expect(screen.getByText("1 title")).toBeInTheDocument();
     expect(screen.queryByText("No titles here yet")).not.toBeInTheDocument();
     expect(link.querySelector("img")).toHaveAttribute("src", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg");
     expect(link.closest("section")).toHaveAccessibleName("YouTube videos");
@@ -1932,6 +1968,27 @@ describe("Volt browser player", () => {
     act(() => screen.getByRole("link", { name: /Film 119\b/ }).focus());
     expect(await screen.findByRole("link", { name: /Film 129\b/ })).toBeInTheDocument();
     expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 120 });
+  });
+
+  it("uses landscape artwork for downloads in a custom-named YouTube library", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const source = runtime.playerLibrariesBySlug.films;
+    const library = { ...source.library, kind: "MIXED" as const, slug: "creator-archive",
+      name: "Creator archive", collectionType: "youtube" };
+    runtime.playerLibrariesBySlug[library.slug] = {
+      ...source, library, totalCount: 1,
+      items: [{ ...source.items[0], title: "Downloaded video",
+        posterUrl: "/portrait.webp", backdropUrl: "/landscape.webp" }],
+    };
+    runtime.playerLibraries = [library];
+
+    renderApp(runtime, "/player/creator-archive");
+
+    const download = await screen.findByRole("link", { name: /Downloaded video/ });
+    expect(download.closest(".expandable-grid")).toHaveClass("library-video-grid");
+    expect(download.querySelector("img")).toHaveAttribute("src", "/landscape.webp");
+    expect(download).toHaveAttribute("aria-expanded", "false");
   });
 
   it("refreshes the open catalogue after an ingest event", async () => {
@@ -2047,6 +2104,7 @@ describe("Volt browser player", () => {
     ["Windows desktop on a 4K display", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/153.0", "standard"],
     ["iPad browser", "Mozilla/5.0 (iPad; CPU OS 19_0 like Mac OS X) Version/19.0 Safari/605.1", "standard"],
     ["Tizen television", "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) TV Safari/537.36", "television"],
+    ["Native Android TV", "Mozilla/5.0 (Linux; Android; wv) Chrome/153.0 Android TV", "television"],
   ])("restricts the TV presentation by device identity: %s", async (_, userAgent, device) => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
     vi.stubGlobal("innerWidth", 3840);
@@ -2055,6 +2113,15 @@ describe("Volt browser player", () => {
     renderApp(runtime, "/player");
     await screen.findByRole("heading", { name: "Home", level: 1 });
     expect(document.querySelector(".volt-presentation")).toHaveAttribute("data-device", device);
+    const footer = document.querySelector(".tv-home-hints");
+    if (device === "television") {
+      expect(footer).toBe(document.getElementById("browse-content")?.nextElementSibling);
+      expect(footer).toHaveTextContent("Browse");
+      expect(footer?.querySelector("a, button, input, [tabindex]")).toBeNull();
+      expect(footer?.textContent?.includes("Options")).toBe(userAgent.endsWith("Android TV"));
+    } else {
+      expect(footer).toBeNull();
+    }
   });
 
   it("keeps menu links that would repeat another link or open an empty page out of the way", async () => {
@@ -2146,29 +2213,100 @@ describe("Volt browser player", () => {
     })));
   });
 
-  it("leaves TV Back at the player home available to the native host", async () => {
+  it("transfers TV remote focus to the committed Search page and its existing search box on reselection", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left:0, top:0, right:100, bottom:50, width:100, height:50, x:0, y:0, toJSON:() => ({})
+    });
+    try {
+      const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+      renderApp(runtime, "/player");
+      const menu = await screen.findByRole("navigation", {name:"Main navigation"});
+      const search = within(menu).getByRole("link", {name:"Search"});
+      const remote = userEvent.setup();
+      search.focus();
+      await remote.keyboard("{Enter}");
+      const input = await screen.findByRole("searchbox", {name:"Search your library"});
+      expect(input).toHaveFocus();
+      await remote.keyboard("arrival");
+      expect(input).toHaveValue("arrival");
+      search.focus();
+      await remote.keyboard("{Enter}");
+      expect(input).toHaveFocus();
+    } finally { geometry.mockRestore(); agent.mockRestore(); }
+  });
+
+  it("focuses the TV menu on Home Back and passes the second Back to the native host", async () => {
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("VIDAA/7.0");
     try {
       const runtime = new MockRuntime();
       runtime.restoreAuthenticated();
       renderApp(runtime, "/player");
       await screen.findByRole("navigation", { name: "Browse shortcuts" });
-      expect(fireEvent.keyDown(document.body, { key: "Unidentified", keyCode: 461 })).toBe(true);
+      expect(fireEvent.keyDown(document.body, { key: "Unidentified", keyCode: 461 })).toBe(false);
+      const home = within(screen.getByRole("navigation", {name: "Main navigation"})).getByRole("link", {name: "Home"});
+      expect(home).toHaveFocus();
+      expect(fireEvent.keyDown(home, { key: "Unidentified", keyCode: 461 })).toBe(true);
     } finally { agent.mockRestore(); }
   });
 
-  it.each([461, 10009])("TV remote Back (%s) closes inline details before navigating", async (keyCode) => {
+  it.each([461, 10009])("holds OK for movie details and returns to the playable card with TV Back (%s)", async (keyCode) => {
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("VIDAA/7.0");
     try {
       const runtime = new MockRuntime(); runtime.restoreAuthenticated();
       renderApp(runtime, "/player/films");
-      const trigger = await screen.findByRole("link", { name: /Arrival/ });
-      await userEvent.setup().click(trigger);
-      const heading = await screen.findByRole("heading", { level: 2, name: "Arrival" });
-      fireEvent.keyDown(heading, {key:"Unidentified", keyCode});
-      expect(screen.queryByRole("region", {name:"Arrival details"})).not.toBeInTheDocument();
+      const trigger = await screen.findByRole("button", { name: "Resume Arrival" });
+      expect(trigger).toHaveAttribute("aria-description", "Hold OK for details");
+      trigger.focus();
+      expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(false);
+      await screen.findByRole("heading", { level: 1, name: "Arrival" });
+      const play = screen.getByRole("link", {name: /Resume at/i});
+      expect(play).toHaveFocus();
+      expect(fireEvent.keyUp(play, { key: "Enter" })).toBe(false);
+      expect(window.location.pathname).toBe("/player/films/arrival");
+      expect(screen.getByRole("link", { name: /Resume at/i })).toBeEnabled();
+      expect(runtime.startPlayback).not.toHaveBeenCalled();
+      fireEvent.keyDown(play, {key:"Unidentified", keyCode});
+      await waitFor(() => expect(screen.getByRole("button", { name: "Resume Arrival" })).toHaveFocus());
       expect(window.location.pathname).toBe("/player/films");
-      expect(trigger).toHaveFocus();
+    } finally { agent.mockRestore(); }
+  });
+
+  it("plays the focused TV library card directly and restores that card after Back", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    try {
+      const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+      renderApp(runtime, "/player/films");
+      const trigger = await screen.findByRole("button", { name: "Resume Arrival" });
+      trigger.focus();
+      await userEvent.setup().keyboard("{Enter}");
+      await waitFor(() => expect(runtime.startPlayback).toHaveBeenCalledWith(expect.objectContaining({ startPositionMs: ARRIVAL_BOOKMARK.positionMs })));
+      expect(window.location.pathname).toMatch(/^\/player\/watch\//);
+      expect(screen.queryByRole("region", { name: "Arrival details" })).toBeNull();
+      await screen.findByRole("heading", { name: "Arrival" });
+      act(() => runtime.setPlaybackControllerState({ phase: "playing", chromeVisible: false }));
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Resume Arrival" })).toHaveFocus());
+    } finally { agent.mockRestore(); }
+  });
+
+  it("opens the TV featured movie from More info and returns Home with Android Back", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    try {
+      const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+      renderApp(runtime, "/player");
+      const feature = await screen.findByRole("region", { name: "Featured title" });
+      const moreInfo = within(feature).getByRole("link", { name: "More info" });
+      expect(moreInfo).toHaveAttribute("href", "/player/films/arrival");
+      expect(within(feature).getByRole("button", { name: /Resume/ })).toBeEnabled();
+      await userEvent.setup().click(moreInfo);
+      await screen.findByRole("heading", { level: 1, name: "Arrival" });
+      const play = screen.getByRole("link", {name: /Resume at/i});
+      expect(play).toHaveFocus();
+      expect(runtime.startPlayback).not.toHaveBeenCalled();
+      expect(fireEvent.keyDown(play, { key: "Escape" })).toBe(false);
+      expect(await screen.findByRole("region", { name: "Featured title" })).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/player");
     } finally { agent.mockRestore(); }
   });
 
@@ -2820,6 +2958,9 @@ describe("Volt browser player", () => {
       expect(window.location.pathname).toBe("/player/watch/episode%3Aepisode-2"),
     );
     expect(runtime.playNextPlayable).toHaveBeenCalled();
+    expect(runtime.stopPlayback).not.toHaveBeenCalled();
+    expect(runtime.playbackControllerSnapshot().playback?.session.id).toBe("playback:episode-2");
+    expect(runtime.loadWatch.mock.calls.map(([ref]) => ref)).toEqual(["episode:episode-1", "episode:episode-2"]);
   });
 
   it("never shows next-up autoplay UI for movie playback", async () => {
@@ -2833,7 +2974,8 @@ describe("Volt browser player", () => {
     expect(screen.queryByRole("button", { name: /Autoplay on/i })).not.toBeInTheDocument();
   });
 
-  it("routes keyboard transport shortcuts through the HLS seek flow", async () => {
+  it.each(["desktop", "TV"])("routes %s keyboard transport shortcuts through the HLS seek flow", async (device) => {
+    if (device === "TV") vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
     const user = userEvent.setup();
@@ -2913,7 +3055,14 @@ describe("Volt browser player", () => {
     await user.click(await screen.findByRole("link", { name: "Play from beginning" }));
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
     await expectWatchTransportTime("0:00", "1:56:00");
-    fireEvent.keyDown(window, { key: "l" });
+    if (device === "TV") {
+      act(() => runtime.hideChrome());
+      fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      fireEvent.keyDown(document.body, { key: "ArrowRight", repeat: true });
+      fireEvent.keyDown(document.body, { key: "ArrowRight", repeat: true });
+    } else {
+      fireEvent.keyDown(window, { key: "l" });
+    }
 
     await waitFor(() =>
       expect(runtime.seekPlaybackSession).toHaveBeenCalledWith({
@@ -2921,6 +3070,150 @@ describe("Volt browser player", () => {
         positionMs: 30_000,
       }),
     );
+  });
+
+  it("handles hidden OK, directional focus, seek preview and layered Back on a TV remote", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const user = userEvent.setup();
+    renderApp(runtime, "/player/watch/movie:movie-1?from=beginning");
+    await screen.findByRole("heading", { level: 1, name: "Arrival" });
+    const stage = document.querySelector<HTMLElement>(".watch-stage")!;
+    const press = (key: string, repeat = false) => fireEvent.keyDown(document.activeElement!, { key, repeat });
+    act(() => runtime.setPlaybackControllerState({ chromeVisible: false, phase: "playing", logicalPositionMs: 35_000 }));
+    expect(stage).toHaveClass("chrome-hidden");
+    for (const label of ["Volume", "Mute", "Fullscreen", "Back to browse", "Rewind 10 seconds", "Forward 10 seconds"]) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
+    press("Enter");
+    press("Enter", true);
+    fireEvent.keyUp(document.activeElement!, { key: "Enter" });
+    expect(runtime.togglePause).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Resume playback" })).toHaveFocus();
+    press("Escape");
+    expect(stage).toHaveClass("chrome-hidden");
+    press("ArrowUp");
+    const rail = screen.getByRole("slider", { name: "Playback timeline" });
+    expect(rail).toHaveFocus();
+    press("ArrowLeft");
+    expect(rail).toHaveAttribute("aria-valuenow", "25000");
+    expect(runtime.seekTo).not.toHaveBeenCalled();
+    press("Escape");
+    expect(rail).toHaveAttribute("aria-valuenow", "35000");
+    press("Escape");
+    press("ArrowRight");
+    expect(rail).toHaveFocus();
+    press("ArrowRight", true);
+    expect(rail).toHaveAttribute("aria-valuenow", "55000");
+    press("Enter");
+    expect(runtime.seekTo).toHaveBeenCalledExactlyOnceWith(55_000);
+    press("Escape");
+    press("ArrowDown");
+    expect(screen.getByRole("button", { name: "Resume playback" })).toHaveFocus();
+    press("ArrowRight");
+    const settings = screen.getByLabelText("Playback settings");
+    expect(settings).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(settings.closest("details")).toHaveAttribute("open"));
+    expect(settings.closest("details")).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByLabelText("Playback speed")).toBeInTheDocument();
+    expect(screen.getByText("Restart from beginning")).toBeInTheDocument();
+    const lastSetting = screen.getByText("Debug options");
+    act(() => lastSetting.focus());
+    press("ArrowDown");
+    expect(lastSetting).toHaveFocus();
+    const firstSetting = screen.getByText("Restart from beginning");
+    act(() => firstSetting.focus());
+    press("ArrowUp");
+    expect(firstSetting).toHaveFocus();
+    press("Escape");
+    expect(settings).toHaveFocus();
+    expect(settings.closest("details")).not.toHaveAttribute("open");
+    press("Escape");
+    expect(stage).toHaveClass("chrome-hidden");
+    expect(runtime.stopPlayback).not.toHaveBeenCalled();
+    press("Escape");
+    await waitFor(() => expect(window.location.pathname).toBe("/player/films/arrival"));
+  });
+
+  it("keeps remote hardware commands independent of focus and hides idle playing controls after four seconds", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    renderApp(runtime, "/player/watch/movie:movie-1?from=beginning");
+    await screen.findByRole("button", { name: "Pause playback" });
+    vi.useFakeTimers();
+    try {
+      const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+      act(() => runtime.hideChrome());
+      press("ArrowDown");
+      for (let second = 1; second <= 3; second++) {
+        act(() => vi.advanceTimersByTime(1000));
+        act(() => runtime.setPlaybackControllerState({ logicalPositionMs: second * 1000, chromePinned: true, chromeVisible: true }));
+      }
+      act(() => vi.advanceTimersByTime(900));
+      expect(screen.getByRole("button", { name: "Pause playback" })).toHaveFocus();
+      act(() => vi.advanceTimersByTime(101));
+      expect(document.querySelector(".watch-stage")).toHaveClass("chrome-hidden");
+      press("MediaFastForward");
+      expect(screen.getByRole("slider")).toHaveFocus();
+      fireEvent.keyUp(document.activeElement!, { key: "MediaFastForward" });
+      await act(async () => vi.advanceTimersByTime(251));
+      expect(runtime.seekTo).toHaveBeenCalledExactlyOnceWith(13_000);
+      press("MediaPause");
+      act(() => vi.advanceTimersByTime(4500));
+      expect(screen.getByRole("button", { name: "Resume playback" })).toBeInTheDocument();
+      press("MediaPause");
+      expect(runtime.togglePause).toHaveBeenCalledTimes(1);
+      press("MediaRewind");
+      press("Enter");
+      expect(runtime.seekTo).toHaveBeenLastCalledWith(3000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("returns from TV playback to the launch entry without duplicating the details route", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const user = userEvent.setup();
+    renderApp(runtime, "/player/films");
+    await user.click(await screen.findByRole("link", { name: /Arrival/ }));
+    await user.click(await screen.findByRole("link", { name: "Play from beginning" }));
+    await screen.findByRole("button", { name: "Pause playback" });
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    const play = await screen.findByRole("link", { name: "Play from beginning" });
+    expect(window.location.pathname).toBe("/player/films/arrival");
+    fireEvent.keyDown(play, { key: "Escape" });
+    await waitFor(() => expect(window.location.pathname).toBe("/player/films"));
+    expect(runtime.startPlayback).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the focused Search result after resuming playback and going Back twice on TV", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const { playerLibrary } = await runtime.loadPlayerLibrary("films");
+    Object.assign(runtime, { loadPlayerSearch: vi.fn(async () => ({
+      playerSearch: { totalCount: 1, libraries: [{ ...playerLibrary, totalCount: 1 }] },
+    })) });
+    const user = userEvent.setup();
+    renderApp(runtime, "/player/discover?q=arrival");
+    const result = await screen.findByRole("link", { name: /Arrival/ });
+    result.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("link", { name: /Resume at/i }));
+    await screen.findByRole("button", { name: "Pause playback" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    const resume = await screen.findByRole("link", { name: /Resume at/i });
+    await waitFor(() => expect(resume).toHaveFocus());
+    fireEvent.keyDown(resume, { key: "Escape" });
+    const restoredResult = await screen.findByRole("link", { name: /Arrival/ });
+    await waitFor(() => expect(restoredResult).toHaveFocus());
+    expect(window.location.search).toBe("?q=arrival");
   });
 
   it("offers central playback and ten-second seeking below the episode header", async () => {
@@ -3064,6 +3357,28 @@ describe("Volt browser player", () => {
     await waitFor(() => expect(runtime.startPlayback).toHaveBeenCalledTimes(1));
   });
 
+  it("starts a new session when the viewer explicitly reopens the same stopped movie", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const user = userEvent.setup();
+    renderApp(runtime, "/player/watch/movie:movie-1?from=beginning");
+    await user.click(await screen.findByRole("link", { name: "Back to browse" }));
+    await waitFor(() => expect(runtime.playbackControllerSnapshot().phase).toBe("stopped"));
+    await user.click(await screen.findByRole("link", { name: "Play from beginning" }));
+    await waitFor(() => expect(runtime.startPlayback).toHaveBeenCalledTimes(2));
+    expect(runtime.playbackControllerSnapshot().playback?.session.itemId).toBe("movie-1");
+  });
+
+  it("returns to browse after an explicit stop on a mounted watch without reopening the session", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    renderApp(runtime, "/player/watch/movie:movie-1?from=beginning");
+    await screen.findByRole("button", { name: "Pause playback" });
+    await act(async () => { await runtime.stopPlayback(); });
+    await waitFor(() => expect(window.location.pathname).toBe("/player/films/arrival"));
+    expect(runtime.startPlayback).toHaveBeenCalledTimes(1);
+  });
+
   it("does not queue a second watch load while the first watch load is still starting", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
@@ -3088,6 +3403,22 @@ describe("Volt browser player", () => {
     expect(runtime.loadWatch).toHaveBeenCalledTimes(1);
 
     resolveLoad?.(runtime.playbackControllerSnapshot());
+  });
+
+  it("offers a focused retry when starting failed after the controller published its playable", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    runtime.loadWatch.mockImplementationOnce(async ref => {
+      runtime.setPlaybackControllerState({ playable: runtime.playables[ref], phase: "starting", playback: null });
+      throw new Error("Stream unavailable");
+    });
+    renderApp(runtime, "/player/watch/movie:movie-1");
+    const retry = await screen.findByRole("button", { name: "Retry playback" });
+    expect(retry).toHaveFocus();
+    expect(document.querySelector("video")).toBeNull();
+    await userEvent.setup().keyboard("{Enter}");
+    await screen.findByRole("button", { name: "Pause playback" });
+    expect(runtime.loadWatch).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the transport chrome visible during a normal seek without swapping in a seeking status pill", async () => {
