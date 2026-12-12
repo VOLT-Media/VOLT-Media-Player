@@ -106,6 +106,7 @@ pub(crate) struct ApiState {
     pub(crate) app: Arc<App>,
     web_assets: Option<WebAssets>,
     pub(crate) quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+    pub(crate) sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
 }
 
 #[derive(Debug, Clone)]
@@ -253,6 +254,7 @@ pub fn build_router(app: Arc<App>) -> Router {
         app,
         web_assets,
         quick_connect,
+        sync_play: crate::sync_play_compat::SyncPlayHub::new(),
     };
     // Volt data routes: only approved clients may reach them. GraphQL applies the
     // same rule per operation in `graphql_handler`; Jellyfin-compat routes keep

@@ -1164,3 +1164,24 @@ impl App {
         )
     }
 }
+
+impl App {
+    /// `movie:<id>` / `episode:<id>` for a Jellyfin item id, for clients that
+    /// navigate by playable reference (SyncPlay queues).
+    pub fn playable_ref_for_item_id(&self, item_id: &str) -> Option<String> {
+        use crate::library::repository::LibraryRepository as _;
+        let repo = self.library.repository();
+        let id = item_id.trim();
+        if let Ok(movie_id) = id.parse::<MovieId>()
+            && repo.get_movie(movie_id).ok().flatten().is_some()
+        {
+            return Some(format!("movie:{movie_id}"));
+        }
+        if let Ok(episode_id) = id.parse::<EpisodeId>()
+            && repo.get_episode(episode_id).ok().flatten().is_some()
+        {
+            return Some(format!("episode:{episode_id}"));
+        }
+        None
+    }
+}

@@ -1,4 +1,5 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
+import { SyncPlayNavigator, useSyncPlayFollower, WatchTogetherPanel } from "./sync-play";
 import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
@@ -15,6 +16,7 @@ import {
   MouseEvent as ReactMouseEvent,
   ReactNode,
   startTransition,
+  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -283,7 +285,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
   const effectiveAuth = state.auth;
 
   return (
-    <>{effectiveAuth.viewer && <GuideReminderAlerts key={effectiveAuth.viewer.profile.id} profile={effectiveAuth.viewer.profile.id} />}<Routes>
+    <>{effectiveAuth.viewer && <GuideReminderAlerts key={effectiveAuth.viewer.profile.id} profile={effectiveAuth.viewer.profile.id} />}<SyncPlayNavigator accessToken={effectiveAuth.is_authenticated ? effectiveAuth.access_token : null} /><Routes>
       <Route
         path={PLAYER_SIGN_IN_ROUTE}
         element={<AuthFlow runtime={state.runtime} auth={effectiveAuth} />}
@@ -1331,6 +1333,10 @@ function ModernWatchPlaybackSurface({
     onPlaybackActivity: noteControlInteraction,
     runtime,
   });
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => { setVideoElement(videoRef.current); });
+  const seekForGroup = useCallback((positionMs: number) => runtime.seekTo(positionMs), [runtime]);
+  useSyncPlayFollower({ itemId: playable.itemId, video: videoElement, seekTo: seekForGroup });
 
   useEffect(() => {
     const video = videoRef.current as WebkitVideo | null;
@@ -1776,6 +1782,7 @@ function ModernWatchPlaybackSurface({
                   ))}
                 </ModernWatchSelect>
               ) : null}
+              <WatchTogetherPanel itemId={playable.itemId} positionMs={controller.logicalPositionMs} title={playable.title} />
               <RemoteSubtitleSearch
                 itemId={playable.itemId}
                 accessToken={runtime.authSnapshot().access_token}
