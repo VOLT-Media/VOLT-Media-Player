@@ -1,4 +1,5 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
+import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
@@ -358,6 +359,7 @@ function ProtectedBrowseShell({
             <Route path="/player/music" element={<></>} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
+            <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
             <Route
               path={`${PLAYER_ROOT_ROUTE}/:librarySlug/:titleSlug/season/:seasonSlug`}
               element={<PlayerSeasonPage runtime={runtime} />}

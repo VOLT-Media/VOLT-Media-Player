@@ -105,6 +105,7 @@ pub(crate) struct ApiState {
     schema: VoltSchema,
     pub(crate) app: Arc<App>,
     web_assets: Option<WebAssets>,
+    pub(crate) quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +201,13 @@ pub struct SubscriptionRoot(
 pub type VoltSchema = Schema<QueryRoot, MutationRoot, SubscriptionRoot>;
 
 pub fn build_schema(app: Arc<App>) -> VoltSchema {
+    build_schema_with(app, crate::quick_connect_compat::QuickConnectRegistry::new())
+}
+
+fn build_schema_with(
+    app: Arc<App>,
+    quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+) -> VoltSchema {
     Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),
@@ -216,12 +224,14 @@ pub fn build_schema(app: Arc<App>) -> VoltSchema {
     .data(RequestClient::default())
     .data(RequestCookies::default())
     .data(ResponseCookies::default())
+    .data(quick_connect)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
 
 pub fn build_router(app: Arc<App>) -> Router {
-    let schema = build_schema(app.clone());
+    let quick_connect = crate::quick_connect_compat::QuickConnectRegistry::new();
+    let schema = build_schema_with(app.clone(), quick_connect.clone());
     let cors = build_cors_layer(app.config());
     let web_assets = resolve_web_assets(app.config());
     match &web_assets {
@@ -242,6 +252,7 @@ pub fn build_router(app: Arc<App>) -> Router {
         schema,
         app,
         web_assets,
+        quick_connect,
     };
     // Volt data routes: only approved clients may reach them. GraphQL applies the
     // same rule per operation in `graphql_handler`; Jellyfin-compat routes keep

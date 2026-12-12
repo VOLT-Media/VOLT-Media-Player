@@ -46,6 +46,7 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
     <nav aria-label="Settings sections" className="settings-sections">{["Playback","Appearance","Account","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
     <div className="settings-content"><div id="preferences-Account" data-selected={section === "Account"} className="settings-profile"><span className="settings-avatar" aria-hidden="true">{initials(name)}</span><div><strong>{name}</strong><small>{auth.viewer?.profile.role === "admin" ? "Administrator" : "Member"}</small></div>
       <Link to={PLAYER_SIGN_IN_ROUTE} state={{ switchAccount: true, from: "/player/settings" }}>Switch</Link>
+      <Link to="/player/link">Sign in a device</Link>
     </div>
     <section id="preferences-Appearance" data-selected={section === "Appearance"} aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2><AppearanceControls /></section>
     <section id="preferences-Server" data-selected={section === "Server"} aria-labelledby="settings-server"><h2 id="settings-server">Server</h2><dl className="settings-group">

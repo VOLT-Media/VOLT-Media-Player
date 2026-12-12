@@ -116,6 +116,36 @@ impl IdentityMutation {
         Ok(BrowserSessionPayloadType::from(payload))
     }
 
+    /// Signs this browser in with a Quick Connect request that a signed-in user
+    /// approved (QR / code pairing on TVs) and sets the browser session cookies.
+    async fn sign_in_browser_with_quick_connect(
+        &self,
+        ctx: &Context<'_>,
+        secret: String,
+        device: crate::identity::types::DeviceRegistrationInput,
+    ) -> async_graphql::Result<BrowserSessionPayloadType> {
+        let registry = ctx.data_unchecked::<std::sync::Arc<crate::quick_connect_compat::QuickConnectRegistry>>();
+        let user_id = registry
+            .take_approved_user(secret.trim())
+            .ok_or_else(|| async_graphql::Error::new("This sign-in code is not approved yet or has expired."))?;
+        let api = app_context(ctx);
+        let payload = api
+            .app
+            .sign_in_approved_device(
+                request_action(ctx),
+                user_id,
+                DeviceRegistration {
+                    client_device_id: registered_client_device_id(ctx, device.client_device_id),
+                    name: device.name,
+                    platform: device.platform,
+                },
+                request_actor(ctx).request_is_remote,
+            )
+            .map_err(to_graphql_error)?;
+        push_browser_session_cookies(ctx, &payload, None);
+        Ok(BrowserSessionPayloadType::from(payload))
+    }
+
     async fn bootstrap_owner_browser(
         &self,
         ctx: &Context<'_>,
