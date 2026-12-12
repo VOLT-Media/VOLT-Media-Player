@@ -253,3 +253,48 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
         .append_pair("options", &format!("-csearch_path={schema}"));
     Ok(url.to_string())
 }
+
+#[tokio::test]
+async fn media_segments_should_return_detected_segments_in_ticks() -> Result<()> {
+    run_datastore_case(|config, root, expected_engine| async move {
+        use volt_server_core::media_segments::detect::{DetectedSegment, SegmentType};
+        let app = Arc::new(App::new(config)?);
+        assert_eq!(app.datastore().engine(), expected_engine);
+        let token = owner_access_token(&app, "media-segments-detected")?;
+        let item_id = add_movie_library(&app, &token, &root)?;
+        app.media_segment_service().replace_segments(
+            &item_id,
+            "test",
+            &[
+                DetectedSegment { kind: SegmentType::Intro, start_ms: 30_000, end_ms: 75_500 },
+                DetectedSegment { kind: SegmentType::Outro, start_ms: 1_250_000, end_ms: 1_320_000 },
+            ],
+            "test",
+        )?;
+        let router = router(app);
+
+        let (status, body) = get_json(router.clone(), &format!("/MediaSegments/{item_id}"), Some(&token)).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["TotalRecordCount"], 2);
+        let intro = &body["Items"][0];
+        assert_eq!(intro["Type"], "Intro");
+        assert_eq!(intro["ItemId"], item_id.as_str());
+        assert_eq!(intro["StartTicks"], 300_000_000_u64);
+        assert_eq!(intro["EndTicks"], 755_000_000_u64);
+        assert!(intro["Id"].as_str().is_some_and(|id| !id.is_empty()));
+        assert_eq!(body["Items"][1]["Type"], "Outro");
+
+        // Numeric and named filters both work.
+        let (status, body) =
+            get_json(router.clone(), &format!("/MediaSegments/{item_id}?includeSegmentTypes=4"), Some(&token)).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["TotalRecordCount"], 1);
+        assert_eq!(body["Items"][0]["Type"], "Outro");
+        let (_, body) =
+            get_json(router, &format!("/MediaSegments/{item_id}?IncludeSegmentTypes=Intro"), Some(&token)).await?;
+        assert_eq!(body["Items"][0]["Type"], "Intro");
+        assert_eq!(body["TotalRecordCount"], 1);
+        Ok(())
+    })
+    .await
+}

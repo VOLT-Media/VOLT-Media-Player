@@ -657,3 +657,12 @@
 .remote-subtitles-results button { display: grid; gap: 0.15rem; width: 100%; text-align: left; padding: 0.5rem; background: transparent; color: inherit; border: 0; border-radius: 0.4rem; cursor: pointer; }
 .remote-subtitles-results button:hover, .remote-subtitles-results button:focus-visible { background: rgba(255, 255, 255, 0.1); }
 .remote-subtitles-name { overflow-wrap: anywhere; }
+
+/* Skip intro / credits: bottom-right over the video, above the controls. */
+.watch-skip-segment {
+  position: absolute; right: 3rem; bottom: 7.5rem; z-index: 6;
+  padding: 0.75rem 1.4rem; border-radius: 0.5rem; font: inherit; font-weight: 600;
+  color: #fff; background: rgba(20, 22, 28, 0.78); border: 1px solid rgba(255, 255, 255, 0.55);
+  cursor: pointer; backdrop-filter: blur(6px);
+}
+.watch-skip-segment:hover, .watch-skip-segment:focus-visible { background: #fff; color: #111; outline: 3px solid #5fd3d0; outline-offset: 2px; }

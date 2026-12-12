@@ -1,4 +1,5 @@
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
+import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
@@ -1284,6 +1285,7 @@ function ModernWatchPlaybackSurface({
   const terminalErrorMessage =
     loadError ?? (controller.error?.recoverable ? null : controller.error?.message ?? null);
   const nextUpEntry = controller.nextUpEntry;
+  const mediaSegments = useMediaSegments(playable.itemId, runtime.authSnapshot().access_token);
   const nextUpCountdownSeconds =
     controller.nextUpCountdownMs !== null ? Math.max(1, Math.ceil(controller.nextUpCountdownMs / 1000)) : null;
 
@@ -1541,6 +1543,15 @@ function ModernWatchPlaybackSurface({
             />
           ) : null}
         </video>
+        <SkipSegmentButton
+          segments={mediaSegments}
+          positionMs={controller.logicalPositionMs}
+          durationMs={controller.logicalRuntimeMs ?? null}
+          hasNext={Boolean(nextUpEntry)}
+          autoFocus={tvControls}
+          onSeek={positionMs => { noteControlInteraction(); void runtime.seekTo(positionMs); }}
+          onPlayNext={() => { noteControlInteraction(); void playNextFromController(); }}
+        />
         <div className="watch-center-overlay">
           {controller.nextUpVisible && nextUpEntry ? (
             <div className="watch-next-up-overlay">

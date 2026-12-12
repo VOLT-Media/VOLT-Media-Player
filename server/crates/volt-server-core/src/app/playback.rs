@@ -1141,3 +1141,26 @@ impl App {
         Ok(Some(query))
     }
 }
+
+impl App {
+    /// Intro / credits / recap segments for a movie or episode the caller has
+    /// already checked is visible. Starts detection when needed, so a season's
+    /// first request may return nothing while it is analysed.
+    pub fn media_segments(&self, item_id: &str) -> Result<Vec<crate::media_segments::MediaSegment>> {
+        self.media_segment_service().segments(item_id)
+    }
+
+    pub fn media_segment_service(&self) -> crate::media_segments::MediaSegmentService {
+        let ffmpeg = crate::media_runtime::process::resolve_tool_path(
+            &self.config,
+            "ffmpeg",
+            self.config.media_ffmpeg_path.as_deref(),
+        )
+        .path;
+        crate::media_segments::MediaSegmentService::new(
+            self.datastore().datastore(),
+            self.library.repository().clone(),
+            ffmpeg,
+        )
+    }
+}
