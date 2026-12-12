@@ -103,7 +103,9 @@ impl MediaSegmentService {
             return;
         }
         {
-            let Ok(mut running) = running().lock() else { return };
+            let Ok(mut running) = running().lock() else {
+                return;
+            };
             if !running.insert(season_id) {
                 return;
             }
@@ -154,7 +156,9 @@ impl MediaSegmentService {
         let mut prepared = Vec::new();
         for episode in episodes {
             let sources = self.repo.list_media_sources_for_episode(episode.id)?;
-            let Some(source) = available(&sources) else { continue };
+            let Some(source) = available(&sources) else {
+                continue;
+            };
             let details = technical_details(source);
             prepared.push(Prepared {
                 item_id: episode.id.to_string(),
@@ -178,29 +182,43 @@ impl MediaSegmentService {
         if needs_audio && let Some(ffmpeg) = self.ffmpeg.as_deref() {
             for item in &mut prepared {
                 let duration = item.duration_ms.unwrap_or(0);
-                let intro_len = if duration > 0 { INTRO_WINDOW_MS.min(duration / 2) } else { INTRO_WINDOW_MS };
+                let intro_len = if duration > 0 {
+                    INTRO_WINDOW_MS.min(duration / 2)
+                } else {
+                    INTRO_WINDOW_MS
+                };
                 item.intro = decode_fingerprint(ffmpeg, Path::new(&item.path), 0, intro_len)
                     .inspect_err(|error| tracing::debug!(%error, path = %item.path, "intro fingerprint failed"))
                     .unwrap_or_default();
                 if duration > 0 {
                     let credits_len = CREDITS_WINDOW_MS.min(duration / 3);
                     item.credits_offset_ms = duration - credits_len;
-                    item.credits = decode_fingerprint(ffmpeg, Path::new(&item.path), item.credits_offset_ms, credits_len)
-                        .unwrap_or_default();
+                    item.credits = decode_fingerprint(
+                        ffmpeg,
+                        Path::new(&item.path),
+                        item.credits_offset_ms,
+                        credits_len,
+                    )
+                    .unwrap_or_default();
                 }
             }
         }
 
         for index in 0..prepared.len() {
             let item = &prepared[index];
-            let neighbours = [index.checked_sub(1), (index + 1 < prepared.len()).then_some(index + 1)];
+            let neighbours = [
+                index.checked_sub(1),
+                (index + 1 < prepared.len()).then_some(index + 1),
+            ];
             let mut found = item.chapters.clone();
             let mut source = "chapters";
             if !found.iter().any(|s| s.kind == SegmentType::Intro) {
                 let best = neighbours
                     .iter()
                     .flatten()
-                    .filter_map(|&other| detect::longest_shared_region(&item.intro, &prepared[other].intro))
+                    .filter_map(|&other| {
+                        detect::longest_shared_region(&item.intro, &prepared[other].intro)
+                    })
                     .filter(|region| {
                         let len = detect::frames_to_ms(region.len());
                         (detect::MIN_INTRO_MS..=detect::MAX_INTRO_MS).contains(&len)
@@ -219,7 +237,9 @@ impl MediaSegmentService {
                 let best = neighbours
                     .iter()
                     .flatten()
-                    .filter_map(|&other| detect::longest_shared_region(&item.credits, &prepared[other].credits))
+                    .filter_map(|&other| {
+                        detect::longest_shared_region(&item.credits, &prepared[other].credits)
+                    })
                     .filter(|region| detect::frames_to_ms(region.len()) >= detect::MIN_CREDITS_MS)
                     .max_by_key(detect::SharedRegion::len);
                 if let (Some(region), Some(duration)) = (best, item.duration_ms) {
@@ -229,7 +249,11 @@ impl MediaSegmentService {
                         end = duration;
                     }
                     if end > start {
-                        found.push(DetectedSegment { kind: SegmentType::Outro, start_ms: start, end_ms: end });
+                        found.push(DetectedSegment {
+                            kind: SegmentType::Outro,
+                            start_ms: start,
+                            end_ms: end,
+                        });
                         source = "audio_fingerprint";
                     }
                 }
@@ -269,7 +293,8 @@ impl MediaSegmentService {
                     Ok(MediaSegment {
                         id: row.text("segment_id")?,
                         item_id: row.text("item_id")?,
-                        kind: SegmentType::parse(&row.text("segment_type")?).unwrap_or(SegmentType::Unknown),
+                        kind: SegmentType::parse(&row.text("segment_type")?)
+                            .unwrap_or(SegmentType::Unknown),
                         start_ms: u64::try_from(row.i64("start_ms")?)?,
                         end_ms: u64::try_from(row.i64("end_ms")?)?,
                     })
@@ -346,18 +371,31 @@ fn technical_details(source: &MediaSourceRecord) -> Option<MediaSourceTechnicalD
 }
 
 fn chapters_of(details: Option<&MediaSourceTechnicalDetails>) -> Vec<DetectedSegment> {
-    let Some(details) = details else { return Vec::new() };
+    let Some(details) = details else {
+        return Vec::new();
+    };
     let chapters = details
         .chapters
         .iter()
-        .map(|chapter| (chapter.title.clone(), chapter.start_position_ms, chapter.end_position_ms))
+        .map(|chapter| {
+            (
+                chapter.title.clone(),
+                chapter.start_position_ms,
+                chapter.end_position_ms,
+            )
+        })
         .collect::<Vec<_>>();
     detect::chapter_segments(&chapters, details.duration_ms)
 }
 
 /// Decodes `[start_ms, start_ms + length_ms)` of the file's first audio track
 /// to mono PCM with ffmpeg and fingerprints it.
-fn decode_fingerprint(ffmpeg: &Path, path: &Path, start_ms: u64, length_ms: u64) -> Result<Vec<u32>> {
+fn decode_fingerprint(
+    ffmpeg: &Path,
+    path: &Path,
+    start_ms: u64,
+    length_ms: u64,
+) -> Result<Vec<u32>> {
     if length_ms == 0 {
         bail!("empty window");
     }
@@ -403,10 +441,32 @@ mod tests {
         let path = dir.join(name);
         let status = Command::new(ffmpeg)
             .args(["-v", "error", "-y"])
-            .args(["-f", "lavfi", "-i", &format!("anoisesrc=d={pre}:c=pink:r=44100:a=0.3:s={seed}")])
-            .args(["-f", "lavfi", "-i", "anoisesrc=d=40:c=brown:r=44100:a=0.4:s=4242"])
-            .args(["-f", "lavfi", "-i", &format!("anoisesrc=d={post}:c=pink:r=44100:a=0.3:s={}", seed + 1)])
-            .args(["-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "aac", "-b:a", "128k"])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("anoisesrc=d={pre}:c=pink:r=44100:a=0.3:s={seed}"),
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=d=40:c=brown:r=44100:a=0.4:s=4242",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("anoisesrc=d={post}:c=pink:r=44100:a=0.3:s={}", seed + 1),
+            ])
+            .args([
+                "-filter_complex",
+                "[0][1][2]concat=n=3:v=0:a=1",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+            ])
             .arg(&path)
             .status()
             .expect("run ffmpeg");
@@ -416,11 +476,14 @@ mod tests {
 
     #[test]
     fn finds_a_shared_theme_in_encoded_files() {
-        let Some(ffmpeg) = ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg"]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|path| path.is_file())
-        else {
+        let Some(ffmpeg) = [
+            "/usr/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+            "/opt/homebrew/bin/ffmpeg",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file()) else {
             eprintln!("skipping: ffmpeg not installed");
             return;
         };

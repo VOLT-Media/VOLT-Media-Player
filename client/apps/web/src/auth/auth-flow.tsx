@@ -898,7 +898,7 @@ function SignInForm({
         ) : null}
         {onQuickConnect ? (
           <button type="button" className="link-button" onClick={onQuickConnect}>
-            Sign in with a code from your phone
+            Use a code from your phone instead
           </button>
         ) : null}
       </div>

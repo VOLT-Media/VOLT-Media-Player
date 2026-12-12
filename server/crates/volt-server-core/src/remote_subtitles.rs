@@ -228,7 +228,9 @@ impl OpenSubtitlesClient {
         if let Some(token) = self.login_token()? {
             request = request.bearer_auth(token);
         }
-        let response = request.send().context("OpenSubtitles download request failed")?;
+        let response = request
+            .send()
+            .context("OpenSubtitles download request failed")?;
         let status = response.status();
         if status.as_u16() == 406 || status.as_u16() == 429 {
             bail!("OpenSubtitles download quota reached; try again later");
@@ -262,7 +264,9 @@ impl OpenSubtitlesClient {
         else {
             return Ok(None);
         };
-        let mut cached = LOGIN_TOKEN.lock().map_err(|_| anyhow!("token lock poisoned"))?;
+        let mut cached = LOGIN_TOKEN
+            .lock()
+            .map_err(|_| anyhow!("token lock poisoned"))?;
         if let Some((token, at)) = cached.as_ref()
             && at.elapsed() < Duration::from_secs(12 * 60 * 60)
         {
@@ -365,7 +369,9 @@ fn map_search_results(body: SearchResponse, language_iso3: &str) -> Vec<RemoteSu
                 language_iso3: language_iso3.to_string(),
                 format: "srt".to_string(),
                 author: attributes.uploader.and_then(|uploader| uploader.name),
-                comment: attributes.comments.filter(|comment| !comment.trim().is_empty()),
+                comment: attributes
+                    .comments
+                    .filter(|comment| !comment.trim().is_empty()),
                 date_created: attributes.upload_date,
                 community_rating: attributes.ratings,
                 frame_rate: attributes.fps.filter(|fps| *fps > 0.0),
@@ -382,8 +388,15 @@ fn map_search_results(body: SearchResponse, language_iso3: &str) -> Vec<RemoteSu
     results.sort_by(|a, b| {
         b.is_hash_match
             .cmp(&a.is_hash_match)
-            .then((a.ai_translated || a.machine_translated).cmp(&(b.ai_translated || b.machine_translated)))
-            .then(b.download_count.unwrap_or(0).cmp(&a.download_count.unwrap_or(0)))
+            .then(
+                (a.ai_translated || a.machine_translated)
+                    .cmp(&(b.ai_translated || b.machine_translated)),
+            )
+            .then(
+                b.download_count
+                    .unwrap_or(0)
+                    .cmp(&a.download_count.unwrap_or(0)),
+            )
     });
     results
 }
@@ -490,7 +503,12 @@ mod tests {
         };
         assert_eq!(id.encode(), "opensubtitles_eng_srt_h_1234567");
         assert_eq!(RemoteSubtitleId::parse(&id.encode()), Some(id));
-        assert_eq!(RemoteSubtitleId::parse("opensubtitles_eng_srt_-_9").unwrap().file_id, 9);
+        assert_eq!(
+            RemoteSubtitleId::parse("opensubtitles_eng_srt_-_9")
+                .unwrap()
+                .file_id,
+            9
+        );
         assert!(RemoteSubtitleId::parse("other_eng_srt_-_9").is_none());
         assert!(RemoteSubtitleId::parse("opensubtitles_eng_exe_-_9").is_none());
         assert!(RemoteSubtitleId::parse("opensubtitles_../_srt_-_9").is_none());

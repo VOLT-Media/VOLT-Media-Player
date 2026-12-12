@@ -660,7 +660,7 @@
 
 /* Skip intro / credits: bottom-right over the video, above the controls. */
 .watch-skip-segment {
-  position: absolute; right: 3rem; bottom: 7.5rem; z-index: 6;
+  position: absolute; right: 3rem; bottom: 11rem; z-index: 6;
   padding: 0.75rem 1.4rem; border-radius: 0.5rem; font: inherit; font-weight: 600;
   color: #fff; background: rgba(20, 22, 28, 0.78); border: 1px solid rgba(255, 255, 255, 0.55);
   cursor: pointer; backdrop-filter: blur(6px);

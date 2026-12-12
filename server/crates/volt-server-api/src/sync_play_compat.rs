@@ -133,7 +133,12 @@ impl SyncPlayHub {
     }
 
     pub(crate) fn register_socket(&self, session: SessionId, sender: UnboundedSender<String>) {
-        self.inner.lock().sockets.entry(session).or_default().push(sender);
+        self.inner
+            .lock()
+            .sockets
+            .entry(session)
+            .or_default()
+            .push(sender);
     }
 
     pub(crate) fn prune_sockets(&self, session: SessionId) {
@@ -181,7 +186,15 @@ impl SyncPlayHub {
         let mut outbox = Outbox::new();
         let response = {
             let mut inner = self.inner.lock();
-            let result = inner.apply(session, user_name, command, body, now, playable_ref, &mut outbox);
+            let result = inner.apply(
+                session,
+                user_name,
+                command,
+                body,
+                now,
+                playable_ref,
+                &mut outbox,
+            );
             result?
         };
         self.deliver(outbox);
@@ -256,7 +269,11 @@ impl HubState {
                     return Err(StatusCode::BAD_REQUEST);
                 }
                 let id = uuid::Uuid::new_v4().to_string();
-                let name = if name.is_empty() { format!("{user_name}'s group") } else { name.to_string() };
+                let name = if name.is_empty() {
+                    format!("{user_name}'s group")
+                } else {
+                    name.to_string()
+                };
                 let mut group = Group {
                     id: id.clone(),
                     name,
@@ -271,7 +288,13 @@ impl HubState {
                     repeat_mode: "RepeatNone".into(),
                     last_updated: now,
                 };
-                group.members.insert(session, Member { user_name: user_name.into(), buffering: false });
+                group.members.insert(
+                    session,
+                    Member {
+                        user_name: user_name.into(),
+                        buffering: false,
+                    },
+                );
                 let info = group.info();
                 outbox.push((session, group_update(&id, "GroupJoined", info.clone())));
                 self.membership.insert(session, id.clone());
@@ -283,20 +306,40 @@ impl HubState {
                     return Err(StatusCode::BAD_REQUEST);
                 };
                 if !self.groups.contains_key(&group_id) {
-                    outbox.push((session, group_update(&group_id, "GroupDoesNotExist", Value::String(String::new()))));
+                    outbox.push((
+                        session,
+                        group_update(&group_id, "GroupDoesNotExist", Value::String(String::new())),
+                    ));
                     return Err(StatusCode::NOT_FOUND);
                 }
                 if self.membership.get(&session) != Some(&group_id) {
                     self.leave(session, now, outbox);
                 }
                 let group = self.groups.get_mut(&group_id).expect("checked");
-                let others = group.members.keys().copied().filter(|s| *s != session).collect::<Vec<_>>();
-                group.members.insert(session, Member { user_name: user_name.into(), buffering: false });
+                let others = group
+                    .members
+                    .keys()
+                    .copied()
+                    .filter(|s| *s != session)
+                    .collect::<Vec<_>>();
+                group.members.insert(
+                    session,
+                    Member {
+                        user_name: user_name.into(),
+                        buffering: false,
+                    },
+                );
                 group.last_updated = now;
                 self.membership.insert(session, group_id.clone());
-                outbox.push((session, group_update(&group_id, "GroupJoined", group.info())));
+                outbox.push((
+                    session,
+                    group_update(&group_id, "GroupJoined", group.info()),
+                ));
                 for other in others {
-                    outbox.push((other, group_update(&group_id, "UserJoined", Value::String(user_name.into()))));
+                    outbox.push((
+                        other,
+                        group_update(&group_id, "UserJoined", Value::String(user_name.into())),
+                    ));
                 }
                 if !group.queue.is_empty() {
                     outbox.push((session, play_queue(group, "NewPlaylist", playable_ref)));
@@ -312,7 +355,10 @@ impl HubState {
         }
 
         let Some(group_id) = self.membership.get(&session).cloned() else {
-            outbox.push((session, group_update("", "NotInGroup", Value::String(String::new()))));
+            outbox.push((
+                session,
+                group_update("", "NotInGroup", Value::String(String::new())),
+            ));
             return Ok(None);
         };
         let Some(group) = self.groups.get_mut(&group_id) else {
@@ -333,7 +379,10 @@ impl HubState {
                 }
                 group.queue = ids
                     .into_iter()
-                    .map(|id| QueueItem { item_id: id.into(), playlist_item_id: uuid::Uuid::new_v4().simple().to_string() })
+                    .map(|id| QueueItem {
+                        item_id: id.into(),
+                        playlist_item_id: uuid::Uuid::new_v4().simple().to_string(),
+                    })
                     .collect();
                 let index = i64_field(body, "PlayingItemPosition").unwrap_or(0).max(0) as usize;
                 group.playing_index = Some(index.min(group.queue.len() - 1));
@@ -347,9 +396,10 @@ impl HubState {
                 if ids.is_empty() {
                     return Err(StatusCode::BAD_REQUEST);
                 }
-                let items = ids
-                    .into_iter()
-                    .map(|id| QueueItem { item_id: id.into(), playlist_item_id: uuid::Uuid::new_v4().simple().to_string() });
+                let items = ids.into_iter().map(|id| QueueItem {
+                    item_id: id.into(),
+                    playlist_item_id: uuid::Uuid::new_v4().simple().to_string(),
+                });
                 if str_field(body, "Mode") == Some("QueueNext") {
                     let at = group.playing_index.map_or(0, |i| i + 1);
                     group.queue.splice(at..at, items);
@@ -365,8 +415,13 @@ impl HubState {
                 let current = group.playing_index.unwrap_or(0);
                 let target = match command {
                     "SetPlaylistItem" => {
-                        let id = str_field(body, "PlaylistItemId").ok_or(StatusCode::BAD_REQUEST)?;
-                        group.queue.iter().position(|item| item.playlist_item_id == id).ok_or(StatusCode::NOT_FOUND)?
+                        let id =
+                            str_field(body, "PlaylistItemId").ok_or(StatusCode::BAD_REQUEST)?;
+                        group
+                            .queue
+                            .iter()
+                            .position(|item| item.playlist_item_id == id)
+                            .ok_or(StatusCode::NOT_FOUND)?
                     }
                     "NextItem" if current + 1 < group.queue.len() => current + 1,
                     "NextItem" if group.repeat_mode == "RepeatAll" && !group.queue.is_empty() => 0,
@@ -384,21 +439,35 @@ impl HubState {
                 if bool_field(body, "ClearPlaylist").unwrap_or(false) {
                     group.queue.clear();
                 } else {
-                    group.queue.retain(|item| !ids.contains(&item.playlist_item_id.as_str()));
+                    group
+                        .queue
+                        .retain(|item| !ids.contains(&item.playlist_item_id.as_str()));
                 }
-                group.playing_index = group.queue.iter().position(|item| item.playlist_item_id == playing)
+                group.playing_index = group
+                    .queue
+                    .iter()
+                    .position(|item| item.playlist_item_id == playing)
                     .or((!group.queue.is_empty()).then_some(0));
                 broadcast(outbox, play_queue(group, "RemoveItems", playable_ref));
             }
             "MovePlaylistItem" => {
                 let id = str_field(body, "PlaylistItemId").ok_or(StatusCode::BAD_REQUEST)?;
-                let to = i64_field(body, "NewIndex").ok_or(StatusCode::BAD_REQUEST)?.max(0) as usize;
+                let to = i64_field(body, "NewIndex")
+                    .ok_or(StatusCode::BAD_REQUEST)?
+                    .max(0) as usize;
                 let playing = group.playing_item_id();
-                if let Some(from) = group.queue.iter().position(|item| item.playlist_item_id == id) {
+                if let Some(from) = group
+                    .queue
+                    .iter()
+                    .position(|item| item.playlist_item_id == id)
+                {
                     let item = group.queue.remove(from);
                     group.queue.insert(to.min(group.queue.len()), item);
                 }
-                group.playing_index = group.queue.iter().position(|item| item.playlist_item_id == playing);
+                group.playing_index = group
+                    .queue
+                    .iter()
+                    .position(|item| item.playlist_item_id == playing);
                 broadcast(outbox, play_queue(group, "MoveItem", playable_ref));
             }
             "SetRepeatMode" => {
@@ -440,7 +509,9 @@ impl HubState {
                 broadcast(outbox, state_update(group, "Stop"));
             }
             "Seek" => {
-                let ticks = i64_field(body, "PositionTicks").ok_or(StatusCode::BAD_REQUEST)?.max(0);
+                let ticks = i64_field(body, "PositionTicks")
+                    .ok_or(StatusCode::BAD_REQUEST)?
+                    .max(0);
                 let was_playing = group.state == GroupState::Playing || group.resume_when_ready;
                 group.position_ticks = ticks;
                 start_waiting(group, was_playing);
@@ -491,16 +562,32 @@ impl HubState {
     }
 
     fn leave(&mut self, session: SessionId, _now: DateTime<Utc>, outbox: &mut Outbox) {
-        let Some(group_id) = self.membership.remove(&session) else { return };
-        outbox.push((session, group_update(&group_id, "GroupLeft", Value::String(group_id.clone()))));
-        let Some(group) = self.groups.get_mut(&group_id) else { return };
-        let Some(member) = group.members.remove(&session) else { return };
+        let Some(group_id) = self.membership.remove(&session) else {
+            return;
+        };
+        outbox.push((
+            session,
+            group_update(&group_id, "GroupLeft", Value::String(group_id.clone())),
+        ));
+        let Some(group) = self.groups.get_mut(&group_id) else {
+            return;
+        };
+        let Some(member) = group.members.remove(&session) else {
+            return;
+        };
         if group.members.is_empty() {
             self.groups.remove(&group_id);
             return;
         }
         for other in group.members.keys() {
-            outbox.push((*other, group_update(&group_id, "UserLeft", Value::String(member.user_name.clone()))));
+            outbox.push((
+                *other,
+                group_update(
+                    &group_id,
+                    "UserLeft",
+                    Value::String(member.user_name.clone()),
+                ),
+            ));
         }
     }
 }
@@ -521,7 +608,10 @@ fn play(group: &mut Group, now: DateTime<Utc>) {
 }
 
 fn command_message(group: &Group, command: &str, now: DateTime<Utc>) -> String {
-    let when = group.playing_since.filter(|_| command == "Unpause").unwrap_or(now);
+    let when = group
+        .playing_since
+        .filter(|_| command == "Unpause")
+        .unwrap_or(now);
     json!({
         "MessageType": "SyncPlayCommand",
         "MessageId": uuid::Uuid::new_v4().simple().to_string(),
@@ -543,7 +633,8 @@ fn state_command(group: &Group, now: DateTime<Utc>) -> String {
         GroupState::Playing => {
             // Re-anchor: the joiner starts from the live position shortly.
             let mut catch_up = group.clone();
-            catch_up.position_ticks = group.position_at(now + Duration::milliseconds(START_DELAY_MS));
+            catch_up.position_ticks =
+                group.position_at(now + Duration::milliseconds(START_DELAY_MS));
             catch_up.playing_since = Some(now + Duration::milliseconds(START_DELAY_MS));
             command_message(&catch_up, "Unpause", now)
         }
@@ -552,10 +643,18 @@ fn state_command(group: &Group, now: DateTime<Utc>) -> String {
 }
 
 fn state_update(group: &Group, reason: &str) -> String {
-    group_update(&group.id, "StateUpdate", json!({ "State": group.state.as_str(), "Reason": reason }))
+    group_update(
+        &group.id,
+        "StateUpdate",
+        json!({ "State": group.state.as_str(), "Reason": reason }),
+    )
 }
 
-fn play_queue(group: &Group, reason: &str, playable_ref: &dyn Fn(&str) -> Option<String>) -> String {
+fn play_queue(
+    group: &Group,
+    reason: &str,
+    playable_ref: &dyn Fn(&str) -> Option<String>,
+) -> String {
     let playlist = group
         .queue
         .iter()
@@ -591,12 +690,20 @@ struct Caller {
     user_name: String,
 }
 
-fn caller(state: &ApiState, headers: &HeaderMap, peer_addr: SocketAddr) -> Result<Caller, Response> {
+fn caller(
+    state: &ApiState,
+    headers: &HeaderMap,
+    peer_addr: SocketAddr,
+) -> Result<Caller, Response> {
     let actor: ActorContext = request_actor(&state.app, headers, is_remote_request(peer_addr))?;
     match (actor.user.as_ref(), actor.session_id()) {
         (Some(user), Some(session)) => Ok(Caller {
             session,
-            user_name: if user.display_name.trim().is_empty() { user.username.clone() } else { user.display_name.clone() },
+            user_name: if user.display_name.trim().is_empty() {
+                user.username.clone()
+            } else {
+                user.display_name.clone()
+            },
         }),
         _ => Err(StatusCode::UNAUTHORIZED.into_response()),
     }
@@ -680,10 +787,21 @@ pub(crate) async fn command_handler(
             }
         }
     };
-    let command = uri.path().rsplit('/').next().unwrap_or_default().to_string();
+    let command = uri
+        .path()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let app = state.app.clone();
     let playable_ref = move |item_id: &str| app.playable_ref_for_item_id(item_id);
-    match state.sync_play.handle(caller.session, &caller.user_name, &command, &body, &playable_ref) {
+    match state.sync_play.handle(
+        caller.session,
+        &caller.user_name,
+        &command,
+        &body,
+        &playable_ref,
+    ) {
         Ok(Some(info)) => (StatusCode::OK, Json(info)).into_response(),
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Err(status) => status.into_response(),
@@ -708,8 +826,8 @@ pub(crate) async fn socket_handler(
     axum::extract::Query(_query): axum::extract::Query<SocketQuery>,
     upgrade: axum::extract::WebSocketUpgrade,
 ) -> Response {
-    use axum::extract::ws::Message;
     use async_graphql::futures_util::{SinkExt, StreamExt};
+    use axum::extract::ws::Message;
 
     let caller = match caller(&state, &headers, peer_addr) {
         Ok(caller) => caller,
@@ -754,8 +872,15 @@ mod tests {
         SessionId::new()
     }
 
-    fn handle(hub: &SyncPlayHub, s: SessionId, command: &str, body: Value) -> Result<Option<Value>, StatusCode> {
-        hub.handle(s, "user", command, &body, &|id: &str| Some(format!("movie:{id}")))
+    fn handle(
+        hub: &SyncPlayHub,
+        s: SessionId,
+        command: &str,
+        body: Value,
+    ) -> Result<Option<Value>, StatusCode> {
+        hub.handle(s, "user", command, &body, &|id: &str| {
+            Some(format!("movie:{id}"))
+        })
     }
 
     fn messages(rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
@@ -775,35 +900,75 @@ mod tests {
         hub.register_socket(a, ta);
         hub.register_socket(b, tb);
 
-        let info = handle(&hub, a, "New", json!({"GroupName": "Movie night"})).unwrap().unwrap();
+        let info = handle(&hub, a, "New", json!({"GroupName": "Movie night"}))
+            .unwrap()
+            .unwrap();
         let group_id = info["GroupId"].as_str().unwrap().to_string();
         assert_eq!(hub.groups().len(), 1);
         handle(&hub, b, "Join", json!({"GroupId": group_id})).unwrap();
-        assert!(messages(&mut ra).iter().any(|m| m["Data"]["Type"] == "UserJoined"));
-        assert!(messages(&mut rb).iter().any(|m| m["Data"]["Type"] == "GroupJoined"));
+        assert!(
+            messages(&mut ra)
+                .iter()
+                .any(|m| m["Data"]["Type"] == "UserJoined")
+        );
+        assert!(
+            messages(&mut rb)
+                .iter()
+                .any(|m| m["Data"]["Type"] == "GroupJoined")
+        );
 
-        handle(&hub, a, "SetNewQueue", json!({"PlayingQueue": ["item-1"], "StartPositionTicks": 0})).unwrap();
+        handle(
+            &hub,
+            a,
+            "SetNewQueue",
+            json!({"PlayingQueue": ["item-1"], "StartPositionTicks": 0}),
+        )
+        .unwrap();
         let queue = messages(&mut rb);
-        let update = queue.iter().find(|m| m["Data"]["Type"] == "PlayQueue").unwrap();
-        assert_eq!(update["Data"]["Data"]["Playlist"][0]["VoltPlayableRef"], "movie:item-1");
+        let update = queue
+            .iter()
+            .find(|m| m["Data"]["Type"] == "PlayQueue")
+            .unwrap();
+        assert_eq!(
+            update["Data"]["Data"]["Playlist"][0]["VoltPlayableRef"],
+            "movie:item-1"
+        );
 
         // Waiting until both are ready, then one Unpause for both.
         handle(&hub, a, "Ready", json!({})).unwrap();
-        assert!(!messages(&mut ra).iter().any(|m| m["MessageType"] == "SyncPlayCommand"));
+        assert!(
+            !messages(&mut ra)
+                .iter()
+                .any(|m| m["MessageType"] == "SyncPlayCommand")
+        );
         handle(&hub, b, "Ready", json!({})).unwrap();
         let commands = messages(&mut rb);
-        let unpause = commands.iter().find(|m| m["MessageType"] == "SyncPlayCommand").unwrap();
+        let unpause = commands
+            .iter()
+            .find(|m| m["MessageType"] == "SyncPlayCommand")
+            .unwrap();
         assert_eq!(unpause["Data"]["Command"], "Unpause");
-        assert!(messages(&mut ra).iter().any(|m| m["Data"]["Command"] == "Unpause"));
+        assert!(
+            messages(&mut ra)
+                .iter()
+                .any(|m| m["Data"]["Command"] == "Unpause")
+        );
 
         handle(&hub, b, "Seek", json!({"PositionTicks": 600_000_000})).unwrap();
         let seek = messages(&mut ra);
-        let seek = seek.iter().find(|m| m["MessageType"] == "SyncPlayCommand").unwrap();
+        let seek = seek
+            .iter()
+            .find(|m| m["MessageType"] == "SyncPlayCommand")
+            .unwrap();
         assert_eq!(seek["Data"]["Command"], "Seek");
         assert_eq!(seek["Data"]["PositionTicks"], 600_000_000);
 
         handle(&hub, a, "Leave", json!({})).unwrap();
-        assert!(messages(&mut rb).iter().any(|m| m["Data"]["Type"] == "UserLeft"));
+        assert!(
+            messages(&mut rb)
+                .iter()
+                .any(|m| m["Data"]["Type"] == "UserLeft")
+        );
         handle(&hub, b, "Leave", json!({})).unwrap();
         assert!(hub.groups().is_empty());
     }
@@ -832,7 +997,12 @@ mod tests {
         assert_eq!(handle(&hub, a, "Pause", json!({})).unwrap(), None);
         assert_eq!(messages(&mut ra)[0]["Data"]["Type"], "NotInGroup");
         assert_eq!(
-            handle(&hub, a, "Join", json!({"GroupId": "00000000-0000-0000-0000-000000000000"})),
+            handle(
+                &hub,
+                a,
+                "Join",
+                json!({"GroupId": "00000000-0000-0000-0000-000000000000"})
+            ),
             Err(StatusCode::NOT_FOUND)
         );
     }

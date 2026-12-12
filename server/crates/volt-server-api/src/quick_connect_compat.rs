@@ -21,7 +21,9 @@ use volt_model::identity::ids::UserId;
 use volt_server_core::authz::model::ActorContext;
 
 use crate::schema::{ApiState, is_remote_request, request_actor};
-use crate::users::{CompatClientIdentity, approved_device_authentication_response, compat_client_identity};
+use crate::users::{
+    CompatClientIdentity, approved_device_authentication_response, compat_client_identity,
+};
 
 const REQUEST_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_PENDING_REQUESTS: usize = 256;
@@ -120,7 +122,11 @@ impl QuickConnectRegistry {
 fn random_code() -> String {
     let bytes = uuid::Uuid::new_v4().into_bytes();
     let value = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    format!("{:0width$}", value % 10u32.pow(CODE_DIGITS), width = CODE_DIGITS as usize)
+    format!(
+        "{:0width$}",
+        value % 10u32.pow(CODE_DIGITS),
+        width = CODE_DIGITS as usize
+    )
 }
 
 fn random_secret() -> String {
@@ -187,8 +193,13 @@ pub(crate) async fn enabled_handler() -> Response {
     (StatusCode::OK, Json(true)).into_response()
 }
 
-pub(crate) async fn initiate_handler(State(state): State<ApiState>, headers: HeaderMap) -> Response {
-    let request = state.quick_connect.initiate(compat_client_identity(&headers));
+pub(crate) async fn initiate_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Response {
+    let request = state
+        .quick_connect
+        .initiate(compat_client_identity(&headers));
     (StatusCode::OK, Json(QuickConnectResult::from(request))).into_response()
 }
 
@@ -250,7 +261,11 @@ pub(crate) async fn authenticate_with_quick_connect_handler(
         Some((user_id, identity)) => {
             approved_device_authentication_response(&state, peer_addr, user_id, identity)
         }
-        None => (StatusCode::UNAUTHORIZED, "Quick connect request is not approved").into_response(),
+        None => (
+            StatusCode::UNAUTHORIZED,
+            "Quick connect request is not approved",
+        )
+            .into_response(),
     }
 }
 
@@ -299,8 +314,17 @@ mod tests {
         let request = registry.initiate(identity("tv-1"));
         assert!(registry.take_approved(&request.secret).is_none());
         let user = UserId::new();
-        assert!(registry.approve(&format!("{} {}", &request.code[..3], &request.code[3..]), user));
-        assert!(registry.by_secret(&request.secret).unwrap().approved_by.is_some());
+        assert!(registry.approve(
+            &format!("{} {}", &request.code[..3], &request.code[3..]),
+            user
+        ));
+        assert!(
+            registry
+                .by_secret(&request.secret)
+                .unwrap()
+                .approved_by
+                .is_some()
+        );
         assert_eq!(registry.take_approved(&request.secret).unwrap().0, user);
         assert!(registry.take_approved(&request.secret).is_none());
     }

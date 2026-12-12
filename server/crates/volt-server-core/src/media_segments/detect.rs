@@ -365,9 +365,21 @@ mod tests {
         assert_eq!(
             segments,
             vec![
-                DetectedSegment { kind: SegmentType::Recap, start_ms: 0, end_ms: 45_000 },
-                DetectedSegment { kind: SegmentType::Intro, start_ms: 45_000, end_ms: 120_000 },
-                DetectedSegment { kind: SegmentType::Outro, start_ms: 1_200_000, end_ms: 1_300_000 },
+                DetectedSegment {
+                    kind: SegmentType::Recap,
+                    start_ms: 0,
+                    end_ms: 45_000
+                },
+                DetectedSegment {
+                    kind: SegmentType::Intro,
+                    start_ms: 45_000,
+                    end_ms: 120_000
+                },
+                DetectedSegment {
+                    kind: SegmentType::Outro,
+                    start_ms: 1_200_000,
+                    end_ms: 1_300_000
+                },
             ]
         );
     }
