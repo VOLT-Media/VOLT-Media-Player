@@ -17,26 +17,41 @@ impl App {
             .collect();
         Ok((user.to_string(), libraries))
     }
-    pub fn discovery_categories(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind) -> Result<Vec<crate::recommendations::categories::DiscoveryCategory>> {
+    /// Movies, Shows and Anime browse only film and TV libraries: YouTube downloads, home videos,
+    /// music and games are stored as titles too but have their own pages.
+    fn discovery_scope(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind) -> Result<(String, Vec<String>)> {
         let (user, libraries) = self.recommendation_scope(actor)?;
+        if matches!(kind, crate::recommendations::home::DiscoveryKind::All) {
+            return Ok((user, libraries));
+        }
+        let separate: std::collections::HashSet<String> = self
+            .library_roots(actor)?
+            .into_iter()
+            .filter(|r| matches!(r.collection_type.as_deref().map(str::to_ascii_lowercase).as_deref(), Some("youtube" | "homevideos" | "music" | "games" | "books")))
+            .map(|r| r.id.to_string())
+            .collect();
+        Ok((user, libraries.into_iter().filter(|id| !separate.contains(id)).collect()))
+    }
+    pub fn discovery_categories(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind) -> Result<Vec<crate::recommendations::categories::DiscoveryCategory>> {
+        let (user, libraries) = self.discovery_scope(actor, kind)?;
         self.recommendations.clone().with_content_filter(self.content_filter_for_actor(actor)?).discovery_categories(&user, &libraries, kind)
     }
     pub fn discovery_category(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind, category_id: &str) -> Result<RecommendationPage> {
-        let (user, libraries) = self.recommendation_scope(actor)?;
+        let (user, libraries) = self.discovery_scope(actor, kind)?;
         self.recommendations.clone().with_content_filter(self.content_filter_for_actor(actor)?).discovery_category(&user, &libraries, kind, category_id, RecommendationInput {
             session_id: actor.session_id().map(|id| id.to_string()), device: actor.device_id().map(|id| id.to_string()), ..Default::default()
         })
     }
     pub fn discovery_navigation(&self, actor: &ActorContext) -> Result<crate::recommendations::home::DiscoveryNavigation> {
-        let (_, libraries) = self.recommendation_scope(actor)?;
+        let (_, libraries) = self.discovery_scope(actor, crate::recommendations::home::DiscoveryKind::Movies)?;
         self.recommendations.clone().with_content_filter(self.content_filter_for_actor(actor)?).discovery_navigation(&libraries)
     }
     pub fn discovery_catalog(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind, offset: u64) -> Result<serde_json::Value> {
-        let (user,libraries)=self.recommendation_scope(actor)?;
+        let (user,libraries)=self.discovery_scope(actor, kind)?;
         self.recommendations.clone().with_content_filter(self.content_filter_for_actor(actor)?).discovery_catalog(&user,&libraries,kind,offset)
     }
     pub fn discovery_home(&self, actor: &ActorContext, kind: crate::recommendations::home::DiscoveryKind) -> Result<crate::recommendations::home::DiscoveryHome> {
-        let (user, libraries) = self.recommendation_scope(actor)?;
+        let (user, libraries) = self.discovery_scope(actor, kind)?;
         self.recommendations.clone().with_content_filter(self.content_filter_for_actor(actor)?).discovery_home(&user, &libraries, kind, RecommendationInput {
             session_id: actor.session_id().map(|id|id.to_string()),
             device: actor.device_id().map(|id|id.to_string()), ..Default::default()
@@ -47,7 +62,11 @@ impl App {
         actor: &ActorContext,
         mut input: RecommendationInput,
     ) -> Result<RecommendationPage> {
-        let (user, libraries) = self.recommendation_scope(actor)?;
+        let (user, libraries) = if matches!(input.surface, crate::recommendations::model::Surface::Movies | crate::recommendations::model::Surface::Shows) {
+            self.discovery_scope(actor, crate::recommendations::home::DiscoveryKind::Movies)?
+        } else {
+            self.recommendation_scope(actor)?
+        };
         if let Some(anchor) = &input.anchor_ref {
             self.authorized_personalized_item(actor, anchor)?;
         }
