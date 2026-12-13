@@ -84,6 +84,8 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
   let width = 0;
   let height = 0;
   let seeking = false;
+  // Like a real <video>, a time set before the source loads is where playback starts.
+  let pendingStartMs: number | null = null;
 
   const fire = (type: string) => video.dispatchEvent(new Event(type));
   const reset = () => {
@@ -111,10 +113,12 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     if (state.videoHeight) height = state.videoHeight;
     switch (state.type) {
       case "loadedmetadata":
+        console.info(`Volt native ready at ${state.positionMs}`);
         readyState = 4;
         fire("durationchange"); fire("loadedmetadata"); fire("loadeddata");
         break;
       case "seeked":
+        console.info(`Volt native seeked ${state.positionMs}`);
         seeking = false;
         if (typeof state.positionMs === "number") positionMs = state.positionMs;
         fire("timeupdate"); fire("seeked");
@@ -139,11 +143,17 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     get: () => src,
     set: (value: string) => {
       if (!value) { stop(); return; }
+      const next = new URL(value, window.location.href).href;
+      // Reassigning the same file keeps the place instead of restarting the film.
+      const startMs = src && next === src ? positionMs : (pendingStartMs ?? 0);
+      pendingStartMs = null;
       if (src) bridge.stop();
       reset();
-      src = new URL(value, window.location.href).href;
+      src = next;
+      positionMs = startMs;
       setActive(true);
-      bridge.load(src, 0, pendingAudioOrdinal);
+      console.info(`Volt native load start=${startMs}`);
+      bridge.load(src, startMs, pendingAudioOrdinal);
       if (rate !== 1) bridge.setRate(rate);
       fire("loadstart");
     },
@@ -154,7 +164,8 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     set: (seconds: number) => {
       if (!Number.isFinite(seconds)) return;
       positionMs = Math.max(0, seconds * 1000);
-      if (!src) return;
+      console.info(`Volt native seek ${Math.round(positionMs)} loaded=${Boolean(src)}`);
+      if (!src) { pendingStartMs = positionMs; return; }
       seeking = true;
       ended = false;
       bridge.seek(positionMs);

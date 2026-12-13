@@ -166,6 +166,18 @@ final class NativeVideo {
                     emit("ended");
                 }
             }
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,
+                    Player.PositionInfo newPosition, int reason) {
+                // A seek inside buffered media can finish without leaving STATE_READY.
+                if (current != generation || reason != Player.DISCONTINUITY_REASON_SEEK) return;
+                main.post(() -> {
+                    if (current == generation && seeking && exo != null
+                            && exo.getPlaybackState() == Player.STATE_READY) {
+                        seeking = false;
+                        emit("seeked");
+                    }
+                });
+            }
             @Override public void onIsPlayingChanged(boolean playing) {
                 if (current != generation) return;
                 main.removeCallbacks(ticker);

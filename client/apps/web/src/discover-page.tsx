@@ -20,6 +20,7 @@ function libraryIcon(kind: string | undefined) {
   }
 }
 import { LibraryVideoLinks } from "./library-browser";
+import { useYouTubeChannels, YouTubeChannelCards, YouTubeChannelVideos } from "./youtube-channels";
 
 type SearchResults = { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[]; totalCount: number }[] };
 const PAGE_SIZE = 24;
@@ -124,6 +125,18 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     return () => clearTimeout(timer);
   }, [runtime, query]);
 
+  const channelName = !favoritesOnly && !libraryView ? params.get("channel") ?? "" : "";
+  const showChannels = !favoritesOnly && !libraryView && (!!channelName || !query.trim());
+  const channels = useYouTubeChannels(runtime, libraries, showChannels, revision + retry);
+  const channel = channelName ? channels?.find(item => item.name.toLocaleLowerCase() === channelName.toLocaleLowerCase()) : undefined;
+  if (channelName) {
+    return <section className="mobile-discovery channel-page">
+      <Link className="text-button channel-back" to="/player/discover">‹ Search</Link>
+      <h1>{channel?.name ?? channelName}</h1>
+      {channel ? <YouTubeChannelVideos channel={channel} runtime={runtime} /> :
+        channels ? <p>No videos from this channel.</p> : <BrowseSkeleton label="Loading channel" />}
+    </section>;
+  }
   const groups = result?.libraries.filter(({library}) => !libraryFilter || library.id === libraryFilter) ?? [];
   const topGroup = !favoritesOnly && query.trim() && offset === 0 ? groups.find(group => group.items.length) : undefined;
   const top = topGroup?.items[0];
@@ -151,6 +164,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
       {libraries.map(library => <Link key={library.id} to={isMusicLibrary(library) ? "/player/music" : playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={isMusicLibrary(library) ? "music" : libraryIcon(library.kind)} /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
       {!libraries.length && !error && <p>Your libraries will appear here when they’re added to this server.</p>}
     </div>}
+    {showChannels && channels && <YouTubeChannelCards channels={channels} />}
     {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
     {loading && <BrowseSkeleton label={favoritesOnly ? "Loading your list" : "Searching your library"} />}
     {!loading && result?.totalCount === 0 && <div className="mobile-empty"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? "Save something for later" : "No matching titles"}</h2><p>{query.trim() ? "Try another title or clear your search." : "Choose My List on any title to keep it here."}</p></div>}

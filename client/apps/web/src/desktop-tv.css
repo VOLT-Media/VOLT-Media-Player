@@ -399,3 +399,12 @@
   [data-device="standard"] .browse-shell.is-title .full-title-page > .back-link { top: 20px; }
 }
 
+
+/* YouTube video grids and channel cards: six to a row on the TV. */
+#root [data-device="television"] .browse-shell .library-video-grid,
+#root [data-device="television"] .browse-shell .channel-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+[data-device="television"] .browse-shell .library-video-grid .browse-title > .browse-caption {
+  font-size: calc(var(--tv-caption-size) * .85);
+}

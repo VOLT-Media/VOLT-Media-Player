@@ -47,6 +47,26 @@ describe("mobile discovery", () => {
     expect(download.closest(".expandable-grid")).toHaveClass("library-video-grid");
     expect(download.querySelector("img")).toHaveAttribute("src", "/artwork/backdrop.webp");
   });
+  it("groups YouTube videos into channel cards that open the channel's videos", async () => {
+    const api = runtime();
+    const youtube = { ...library, id: "2", name: "Youtube", slug: "youtube", kind: "MOVIES", collectionType: "youtube" };
+    const video = (n: number, channel: string) => ({ ...item, titleRef: `movie:${n}`, titleSlug: `v${n}`, title: `Video ${n}`, subtitle: channel, backdropUrl: `/artwork/${n}.webp` });
+    vi.mocked(api.loadPlayerLibraries).mockResolvedValue({ playerLibraries: [library, youtube] });
+    vi.mocked(api.loadPlayerSearch).mockResolvedValue({ playerSearch: { totalCount: 3, libraries: [
+      { library: youtube, items: [video(1, "Sidemen"), video(2, "Mat Armstrong"), video(3, "Sidemen")], totalCount: 3 },
+    ] } });
+    render(<MemoryRouter initialEntries={["/player/discover"]}><DiscoverPage runtime={api} /></MemoryRouter>);
+    const card = await screen.findByRole("link", { name: "Sidemen, 2 videos" });
+    expect(card).toHaveAttribute("href", "/player/discover?channel=Sidemen");
+    expect(screen.getByRole("link", { name: "Mat Armstrong, 1 video" })).toBeInTheDocument();
+    expect(api.loadPlayerSearch).toHaveBeenCalledWith("Youtube", { limit: 200, offset: 0 });
+    cleanup();
+    render(<MemoryRouter initialEntries={["/player/discover?channel=Sidemen"]}><DiscoverPage runtime={api} /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "Sidemen" })).toBeInTheDocument();
+    const first = await screen.findByRole("link", { name: /Video 1/ });
+    expect(first.closest(".expandable-grid")).toHaveClass("library-video-grid");
+    expect(screen.queryByRole("link", { name: /Video 2/ })).toBeNull();
+  });
   it("pages large saved lists on the server and uses portrait artwork", async () => {
     const api = runtime();
     const { container } = render(<MemoryRouter><DiscoverPage runtime={api} favoritesOnly /></MemoryRouter>);

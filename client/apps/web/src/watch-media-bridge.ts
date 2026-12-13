@@ -500,9 +500,13 @@ export function useWatchMediaBridge({
       if (
         !bridgeEventIsCurrent(controller.playbackGeneration, controller.mediaMountVersion)
       ) {
+        if (event.currentTarget.dataset.nativeVideo) console.info("Volt native metadata ignored: stale generation");
         return;
       }
       const video = event.currentTarget;
+      if (video.dataset.nativeVideo) {
+        console.info(`Volt native metadata desired=${controller.desiredMediaTimeMs} offset=${controller.pendingClientOffsetMs} at=${Math.round(video.currentTime * 1000)}`);
+      }
       if (playback) video.dataset.playbackLease = playback.lease.id;
       runtime.bridgeMediaMounted();
       video.playbackRate = controller.playbackRate;
