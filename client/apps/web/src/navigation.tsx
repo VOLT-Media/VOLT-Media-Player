@@ -42,10 +42,11 @@ export function BrowseNavigationSupport() {
         }
         return;
       }
-      const nav = current.closest(".nav-list");
+      const nav = current.closest(".nav-more-menu") ? null : current.closest(".nav-list");
       if (!television && nav && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-        const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>("a"));
-        const index = links.indexOf(current as HTMLAnchorElement);
+        // Links in the More menu are reached through its own button.
+        const links = Array.from(nav.querySelectorAll<HTMLElement>(":scope > a, :scope > .nav-more > summary"));
+        const index = links.indexOf(current);
         const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : Math.max(0, Math.min(links.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)));
         event.preventDefault(); links[next]?.focus(); links[next]?.scrollIntoView?.({block:"nearest",inline:"nearest"});
         return;

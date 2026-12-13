@@ -254,7 +254,7 @@
     [data-device="television"] .browse-shell .sidebar { transition: none; }
   }
 }
-@media (min-width: 820px) {
+@media (min-width: 701px) {
   .volt-presentation[data-device="standard"] .browse-shell {
     --desktop-rail: 0px;
     --browse-gutter: clamp(28px, 3.65vw, 78px);

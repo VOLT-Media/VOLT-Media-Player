@@ -1,0 +1,92 @@
+/* Desktop top bar: history buttons, links with a More menu, and quick search.
+   TV, phone and the touch tablet rail keep their own navigation. */
+.browse-history { display: none; }
+.nav-more { position: relative; flex: none; }
+.nav-more > summary { list-style: none; cursor: pointer; }
+.nav-more > summary::-webkit-details-marker { display: none; }
+.nav-chevron { flex: none; width: 14px; height: 14px; margin-inline-start: 4px; transition: transform 160ms; }
+.nav-more[open] > summary .nav-chevron { transform: rotate(180deg); }
+.browse-mini-search-hint { display: none; }
+
+/* Hidden copy of the links, used only to measure how many fit in the bar. */
+#root .browse-shell .nav-list.nav-measure {
+  position: absolute; top: 0; left: 0; z-index: -1;
+  display: flex; flex-direction: row; flex-wrap: nowrap; width: max-content;
+  height: 0; padding: 0; border: 0; overflow: hidden; visibility: hidden; pointer-events: none;
+}
+#root .browse-shell .nav-measure .nav-link { flex: none; }
+#root .browse-shell .nav-measure .nav-more-measure { display: inline-flex; align-items: center; }
+
+@media (min-width: 701px) {
+  #root [data-device="standard"] .browse-shell .browse-history { display: flex; flex: none; gap: 6px; margin-inline-start: -8px; }
+  .browse-history-button {
+    display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+    border: 0; border-radius: 50%; background: #ffffff14; color: var(--text); cursor: pointer;
+    transition: background 140ms, opacity 140ms;
+  }
+  .browse-history-button .nav-chevron { width: 18px; height: 18px; margin: 0; }
+  .browse-history-button:hover:not(:disabled) { background: #ffffff2b; }
+  .browse-history-button:disabled { opacity: .3; cursor: default; }
+  .browse-history-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+  /* Links never scroll out of sight; the More menu holds what doesn't fit. */
+  #root [data-device="standard"] .browse-shell .sidebar .nav-list:not(.nav-measure) { overflow: visible; }
+  #root [data-device="standard"] .browse-shell .nav-more > summary { display: inline-flex; align-items: center; }
+  #root [data-device="standard"] .browse-shell .nav-more.has-current > summary,
+  #root [data-device="standard"] .browse-shell .nav-more[open] > summary { color: white; background: #ffffff26; }
+  .nav-more-menu {
+    position: absolute; top: calc(100% + 12px); left: 0; z-index: 30;
+    display: grid; gap: 2px; min-width: 220px; padding: 8px;
+    border: 1px solid var(--volt-glass-edge, #ffffff1f); border-radius: 14px;
+    background: rgb(20 22 28 / 97%); box-shadow: 0 18px 44px rgb(0 0 0 / 45%);
+  }
+  #root [data-device="standard"] .browse-shell .nav-more-menu .nav-link {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px;
+    padding: 9px 12px; font-size: 15px; border-radius: 8px;
+  }
+  #root [data-device="standard"] .browse-shell .nav-more-menu .sidebar-symbol { display: inline-flex; }
+  #root [data-device="standard"] .browse-shell .nav-more-menu .nav-link svg { display: block; flex: none; width: 19px; height: 19px; color: var(--muted); }
+  #root [data-device="standard"] .browse-shell .nav-more-menu .nav-link[aria-current="page"] svg { color: var(--primary); }
+
+  /* Quick search: a round button that opens into a field. */
+  #root [data-device="standard"] .browse-shell .browse-search-link { display: none; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search {
+    display: flex; flex: none; width: 40px; min-width: 0; margin-inline-start: auto;
+    transition: width 200ms ease;
+  }
+  #root [data-device="standard"] .browse-shell .browse-mini-search:focus-within { width: clamp(220px, 22vw, 320px); }
+  #root [data-device="standard"] .browse-shell .browse-mini-search.on-search-page { display: none; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search svg { left: 11px; width: 18px; height: 18px; color: var(--text); }
+  #root [data-device="standard"] .browse-shell .browse-mini-search input {
+    min-height: 40px; padding: 8px 36px 8px 38px; border-color: transparent; background: transparent; cursor: pointer;
+  }
+  #root [data-device="standard"] .browse-shell .browse-mini-search input:hover { background: #ffffff14; border-color: transparent; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search:focus-within input { cursor: text; background: #0d1921; border-color: var(--primary); }
+  #root [data-device="standard"] .browse-shell .browse-mini-search input::placeholder { color: transparent; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search:focus-within input::placeholder { color: #7f919c; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search input::-webkit-search-cancel-button { display: none; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search:focus-within .browse-mini-search-hint {
+    position: absolute; right: 10px; display: grid; place-items: center; min-width: 20px; height: 20px;
+    border: 1px solid #ffffff33; border-radius: 5px; color: var(--muted); font: 500 11px var(--font-mono, monospace);
+  }
+  #root [data-device="standard"] .browse-shell .browse-mini-search.on-search-page ~ .browse-profile { margin-inline-start: auto; }
+
+  /* On Home the bar sits over the artwork until the page scrolls. */
+  #root [data-device="standard"] .browse-shell.is-home:not(.is-scrolled):not(:has(.connection-banner)) .sidebar {
+    background: linear-gradient(180deg, rgb(11 12 18 / 88%), rgb(11 12 18 / 0%)); backdrop-filter: none; border-bottom-color: transparent;
+  }
+  #root [data-device="standard"] .browse-shell.is-home:not(:has(.connection-banner)) .main-column { margin-top: -68px; }
+  #root [data-device="standard"] .browse-shell .sidebar { transition: background-color 220ms ease; }
+}
+
+/* Touch tablets in landscape use the icon rail instead. */
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 701px) and (max-width: 1260px) {
+  #root [data-device="standard"] .browse-shell .browse-history { display: none; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search { display: none; }
+  #root [data-device="standard"] .browse-shell .browse-search-link { display: grid; }
+  #root [data-device="standard"] .browse-shell.is-home .main-column { margin-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browse-mini-search, .nav-chevron { transition: none !important; }
+}

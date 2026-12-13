@@ -2,7 +2,8 @@ import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 import { MusicPage } from "./music-page";
 import { LibraryBrowser } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
-import {LiveTvNavigation, LiveTvRoute} from "./live-tv";
+import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
+import { HistoryButtons, MainNavigation, QuickSearch, useScrolled, type MainNavItem } from "./desktop-nav";
 import { isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
 import { BrowseNavigationSupport } from "./navigation";
@@ -323,6 +324,7 @@ function ProtectedBrowseShell({
 }) {
   const location = useLocation();
   const catalogueRevision = useCatalogueRevision(runtime);
+  const scrolled = useScrolled();
 
   if (!auth.is_authenticated) {
     return (
@@ -335,7 +337,7 @@ function ProtectedBrowseShell({
   }
 
   return (
-    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${location.pathname.replace(/\/$/, "") === PLAYER_ROOT_ROUTE ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}`}>
+    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${location.pathname.replace(/\/$/, "") === PLAYER_ROOT_ROUTE ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
@@ -451,41 +453,35 @@ function Sidebar({
   }, [catalogueRevision, runtime, retry]);
 
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
+  const liveTv = useLiveTvEnabled(runtime);
+  const path = location.pathname.replace(/\/+$/, "");
+  const onDiscover = location.pathname === "/player/discover";
+  const libraryView = onDiscover && location.search.includes("view=libraries");
+  const section = (to: string) => path === to || path.startsWith(`${to}/`);
+  const navItems: MainNavItem[] = [
+    { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !libraryView },
+    { key: "home", to: PLAYER_HOME_ROUTE, label: "Home", icon: "home", current: path === PLAYER_HOME_ROUTE },
+    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") } as const] : []),
+    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") } as const] : []),
+    ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
+    { key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: libraryView },
+    { key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") },
+    { key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") },
+    { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
+    { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
+    ...(liveTv ? [{ key: "live-tv", to: "/player/live-tv", label: "Live TV", icon: "live", current: section("/player/live-tv") } as const] : []),
+    ...(adminRoute ? [{ key: "server", to: adminRoute, label: "Server", icon: "server", external: true, current: false } as const] : []),
+  ];
 
   return (
     <aside className="sidebar">
       <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label="Volt home">
         <img className="charged-play" src={chargedPlay} alt="" /><span>VOLT</span>
       </Link>
-      <nav className="nav-list" aria-label="Main navigation">
-        <Link className="nav-link sidebar-extra" to="/player/discover" aria-current={location.pathname === "/player/discover" && !location.search.includes("view=libraries") ? "page" : undefined}><BrowseIcon name="search" />Search</Link>
-        <SidebarLink to={PLAYER_HOME_ROUTE} label="Home" exact />
-        {types.movies > 0 ? <SidebarLink to="/player/browse/movies" label="Movies" /> : null}
-        {types.shows > 0 ? <SidebarLink to="/player/browse/shows" label="Shows" /> : null}
-        {types.anime > 0 ? <SidebarLink to="/player/browse/anime" label="Anime" /> : null}
-        <Link className="nav-link sidebar-extra" to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined}><BrowseIcon name="library" />Library</Link>
-        <SidebarLink to="/player/music" label="Music" />
-        <SidebarLink to="/player/collections" label="Collections" />
-        <SidebarLink to="/player/my-list" label="My List" />
-        <Link className="nav-link sidebar-extra" to="/player/settings" aria-current={location.pathname === "/player/settings" ? "page" : undefined}><BrowseIcon name="settings" />Settings</Link>
-        <LiveTvNavigation runtime={runtime} />
-        {adminRoute ? (
-          <a className="nav-link" href={adminRoute}>
-            <span className="sidebar-symbol"><BrowseIcon name="server" /></span>Server
-          </a>
-        ) : null}
-      </nav>
+      <HistoryButtons />
+      <MainNavigation items={navItems} />
       {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : null}
-      <form className="browse-mini-search" role="search" onSubmit={(event) => {
-        event.preventDefault();
-        const query = new FormData(event.currentTarget).get("q")?.toString().trim() ?? "";
-        navigate(query ? `/player/discover?q=${encodeURIComponent(query)}` : "/player/discover");
-      }}>
-        <BrowseIcon name="search" />
-        <input key={location.pathname === "/player/discover" ? "discover" : "elsewhere"} type="search" name="q" aria-label="Quick search"
-          placeholder="Search" enterKeyHint="search" autoComplete="off"
-          defaultValue={location.pathname === "/player/discover" ? new URLSearchParams(location.search).get("q") ?? "" : ""} />
-      </form>
+      <QuickSearch />
       <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || isTelevision(navigator.userAgent) && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
@@ -527,26 +523,6 @@ function Sidebar({
         Sign out
       </button></div></details>
     </aside>
-  );
-}
-
-function SidebarLink({
-  to,
-  label,
-  exact = false,
-}: {
-  to: string;
-  label: string;
-  exact?: boolean;
-}) {
-  const location = useLocation();
-  const current = exact
-    ? location.pathname === to || location.pathname === `${to}/`
-    : location.pathname === to || location.pathname.startsWith(`${to}/`);
-  return (
-    <Link className={`nav-link ${current ? "current" : ""}`} to={to} aria-current={current ? "page" : undefined}>
-      <span className="sidebar-symbol"><BrowseIcon name={label === "Home" ? "home" : label === "My List" ? "heart" : label === "Movies" ? "movies" : label === "Shows" ? "shows" : label === "Anime" ? "anime" : label === "Music" ? "music" : "collections"} /></span>{label}
-    </Link>
   );
 }
 

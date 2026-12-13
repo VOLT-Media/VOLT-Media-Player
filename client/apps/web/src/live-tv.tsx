@@ -31,7 +31,8 @@ export type LiveTvGuide = {
 };
 export type KodiEntry = {id: string; name: string; folder: boolean};
 
-export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
+/** Whether the server has Live TV turned on; refreshed on focus and every minute. */
+export function useLiveTvEnabled(runtime: VoltRuntimeLike) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let active = true;
@@ -54,6 +55,11 @@ export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
       window.removeEventListener("focus", refresh);
     };
   }, [runtime]);
+  return enabled;
+}
+
+export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
+  const enabled = useLiveTvEnabled(runtime);
   return enabled ? (
     <NavLink
       className={({ isActive }) => `nav-link${isActive ? " current" : ""}`}
