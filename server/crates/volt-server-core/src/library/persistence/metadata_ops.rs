@@ -64,6 +64,14 @@ pub(super) async fn load_ingest_candidate_with_source_tx(
     .transpose()
 }
 
+fn incoming_poster(existing: Option<&str>, incoming: Option<&str>) -> Option<String> {
+    // Preserve a provider or custom poster when enrichment falls back to a file frame.
+    match incoming {
+        Some(url) if url.starts_with("/artwork/local/source/") => existing.filter(|url| !url.is_empty()).or(incoming),
+        _ => incoming,
+    }.map(str::to_owned)
+}
+
 pub(super) async fn upsert_movie_tx(
     transaction: &mut SqlTx<'_>,
     library_root_id: LibraryId,
@@ -74,6 +82,9 @@ pub(super) async fn upsert_movie_tx(
     let runtime_ms = metadata.runtime_ms.or(fallback_runtime_ms);
     let existing = if let Some(id) = existing_id {
         load_movie(SqlExec::Tx(transaction), id).await?
+    } else if metadata.provider.as_deref() == Some("local-youtube") {
+        // Downloads from different channels can have identical titles.
+        None
     } else {
         find_movie_by_title_tx(
             transaction,
@@ -84,7 +95,7 @@ pub(super) async fn upsert_movie_tx(
         .await?
     };
     if let Some(existing) = existing {
-        if should_apply_incoming_metadata(
+        if metadata.provider.as_deref() == Some("local-youtube") || should_apply_incoming_metadata(
             existing.metadata_enrichment_state,
             metadata.enrichment_state,
         ) {
@@ -113,7 +124,11 @@ pub(super) async fn upsert_movie_tx(
                     SqlArg::OptText(metadata.sort_title.clone()),
                     SqlArg::OptText(metadata.summary.clone()),
                     opt_u16_arg(metadata.release_year),
-                    SqlArg::OptText(metadata.poster_url.clone()),
+                    SqlArg::OptText(if metadata.provider.as_deref() == Some("local-youtube") {
+                        metadata.poster_url.clone()
+                    } else {
+                        incoming_poster(existing.poster_url.as_deref(), metadata.poster_url.as_deref())
+                    }),
                     opt_u64_arg(runtime_ms, "runtime_ms")?,
                     SqlArg::OptText(metadata.status.clone()),
                     SqlArg::OptText(metadata.studio.clone()),
@@ -133,11 +148,12 @@ pub(super) async fn upsert_movie_tx(
                 SqlExec::Tx(transaction),
                 "
                 update movies
-                set metadata_complete = {},
+                set poster_url = COALESCE(poster_url, {}), metadata_complete = {},
                     updated_at_ms = {}
                 where movie_id = {}
                 ",
                 &[
+                    SqlArg::OptText(metadata.poster_url.clone()),
                     SqlArg::Bool(true),
                     SqlArg::I64(i64_from_u64(TimestampMs::now().0, "updated_at_ms")?),
                     SqlArg::Text(existing.id.to_string()),
@@ -1000,7 +1016,7 @@ pub(super) async fn upsert_series_tx(
                     SqlArg::OptText(metadata.summary.clone()),
                     opt_u16_arg(metadata.year),
                     SqlArg::OptText(metadata.first_aired_on.clone()),
-                    SqlArg::OptText(metadata.poster_url.clone()),
+                    SqlArg::OptText(incoming_poster(existing.poster_url.as_deref(), metadata.poster_url.as_deref())),
                     opt_u64_arg(metadata.runtime_ms, "runtime_ms")?,
                     SqlArg::OptText(metadata.status.clone()),
                     SqlArg::OptText(metadata.network.clone()),
@@ -1020,11 +1036,12 @@ pub(super) async fn upsert_series_tx(
                 SqlExec::Tx(transaction),
                 "
                 update series
-                set metadata_complete = {},
+                set poster_url = COALESCE(poster_url, {}), metadata_complete = {},
                     updated_at_ms = {}
                 where series_id = {}
                 ",
                 &[
+                    SqlArg::OptText(metadata.poster_url.clone()),
                     SqlArg::Bool(true),
                     SqlArg::I64(i64_from_u64(TimestampMs::now().0, "updated_at_ms")?),
                     SqlArg::Text(existing.id.to_string()),

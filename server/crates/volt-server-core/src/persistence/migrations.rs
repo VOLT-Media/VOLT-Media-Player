@@ -1,4 +1,4 @@
-pub mod assets;
+﻿pub mod assets;
 pub mod hook_ids;
 pub mod sqlite;
 
@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use self::assets::{CompiledMigrationBundle, CompiledMigrationCatalog};
 
-const CURRENT_MIGRATION_VERSION: u32 = 41;
+const CURRENT_MIGRATION_VERSION: u32 = 44;
 const EMBEDDED_MIGRATION_CATALOG: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/migration_catalog.json.zst"));
 const EMBEDDED_MIGRATION_PAYLOAD: &[u8] =
@@ -95,7 +95,7 @@ mod catalog_tests {
     fn source_catalog_registers_sqlite_and_postgres_baselines() -> Result<()> {
         let bundle = load_source_migration_catalog()?;
 
-        assert_eq!(bundle.catalog.max_version(), 41);
+        assert_eq!(bundle.catalog.max_version(), i64::from(CURRENT_MIGRATION_VERSION));
         assert!(
             bundle
                 .catalog
@@ -148,5 +148,8 @@ mod catalog_tests {
         assert_eq!(keys[38], "0039_server_ownership");
         assert_eq!(keys[39], "0040_owner_authenticator");
         assert_eq!(keys[40], "0041_account_viewing_policy");
+        assert_eq!(keys[41], "0042_youtube_link_metadata");
+        assert_eq!(keys[42], "0043_local_video_artwork");
+        assert_eq!(keys[43], "0044_media_segments");
     }
 }

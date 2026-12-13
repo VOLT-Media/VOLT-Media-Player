@@ -32,6 +32,7 @@ pub(super) struct ActiveWorkerHandle {
 #[derive(Debug)]
 pub(super) struct PreparedHlsWorker {
     capacity: Arc<()>,
+    pub(super) workspace_usage_bytes: u64,
     runtime_handle: Handle,
     playback_session_id: PlaybackSessionId,
     lease_id: StreamLeaseId,
@@ -156,6 +157,7 @@ where
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         Ok(PreparedHlsWorker {
             capacity,
+            workspace_usage_bytes,
             runtime_handle,
             playback_session_id,
             lease_id: lease.stream_lease_id.clone(),
@@ -364,7 +366,7 @@ where
                     cleanup_worker_handle(&workers, session_id, &worker_lease_id, worker_generation);
                     return;
                 }
-                sleep(Duration::from_millis(250)).await;
+                sleep(Duration::from_millis(75)).await;
             }
 
             drop(startup_finished);

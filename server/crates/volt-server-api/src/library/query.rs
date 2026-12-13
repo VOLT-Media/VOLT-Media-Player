@@ -29,6 +29,11 @@ impl LibraryQuery {
         crate::music::albums(ctx).await
     }
 
+    /// Games from every Games library the viewer may play.
+    async fn games(&self, ctx: &Context<'_>) -> Result<Vec<crate::games::Game>> {
+        crate::games::games(ctx).await
+    }
+
     async fn library_event_history(
         &self,
         ctx: &Context<'_>,
@@ -271,7 +276,7 @@ impl LibraryQuery {
             let mut result: PlayerSeasonDetailType = season.into();
             for episode in &mut result.episodes {
                 episode.image_url = metadata["episodes"][format!("{}:{}", result.season_number, episode.episode_number)]
-                    .as_str().map(str::to_string);
+                    .as_str().map(str::to_string).or_else(|| Some(format!("/artwork/local/episode/{}", episode.episode_id)));
             }
             result
         }))

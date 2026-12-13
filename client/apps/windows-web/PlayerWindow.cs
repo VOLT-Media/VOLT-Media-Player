@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -9,7 +11,7 @@ internal sealed class PlayerWindow : Form
     private readonly string dataDirectory;
     private readonly string settingsPath;
     private readonly bool configureOnStart;
-    private readonly WebView2 browser = new() { Dock = DockStyle.Fill, Visible = false };
+    private WebView2 browser = CreateBrowser();
     private readonly VoltTitleBar titleBar;
     private readonly Button chooseServer = new() { Text = "Change server…", AutoSize = true };
     private readonly Button openPlayer = new() { Text = "Retry", AutoSize = true };
@@ -22,6 +24,7 @@ internal sealed class PlayerWindow : Form
     };
     private Uri? playerUrl;
     private bool openingPlayer;
+    private bool replaceBrowserOnRetry;
     private ulong activeNavigation;
     private FormWindowState? beforeFullscreen;
     private readonly Icon? productIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -51,11 +54,7 @@ internal sealed class PlayerWindow : Form
 
         chooseServer.Click += async (_, _) => await SelectServerAsync();
         openPlayer.Click += async (_, _) => await OpenPlayerAsync();
-        browser.KeyDown += (_, key) =>
-        {
-            if (HandlePlayerShortcut(key.KeyData))
-                key.SuppressKeyPress = true;
-        };
+        browser.KeyDown += BrowserKeyDown;
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(12) };
         actions.Controls.Add(chooseServer);
         actions.Controls.Add(openPlayer);
@@ -274,6 +273,19 @@ internal sealed class PlayerWindow : Form
         ShowStatus("Opening VOLT…");
         try
         {
+            if (replaceBrowserOnRetry)
+            {
+                var browserIndex = Controls.GetChildIndex(browser);
+                Controls.Remove(browser);
+                browser.Dispose();
+                browser = CreateBrowser();
+                browser.KeyDown += BrowserKeyDown;
+                browser.DefaultBackgroundColor = BackColor;
+                Controls.Add(browser);
+                Controls.SetChildIndex(browser, browserIndex);
+                replaceBrowserOnRetry = false;
+            }
+
             var view = browser.CoreWebView2;
             if (view is null)
             {
@@ -311,14 +323,24 @@ internal sealed class PlayerWindow : Form
         }
     }
 
+    private static WebView2 CreateBrowser() => new() { Dock = DockStyle.Fill, Visible = false };
+
+    private void BrowserKeyDown(object? sender, KeyEventArgs key)
+    {
+        if (HandlePlayerShortcut(key.KeyData))
+            key.SuppressKeyPress = true;
+    }
+
     private void ConfigureBrowser(CoreWebView2 view)
     {
+        var control = browser;
         view.Settings.AreHostObjectsAllowed = false;
         view.Settings.IsWebMessageEnabled = false;
         view.Settings.AreDevToolsEnabled = false;
         view.NavigationStarting += (_, navigation) =>
         {
-            if (Uri.TryCreate(navigation.Uri, UriKind.Absolute, out var target)
+            if (control == browser && !replaceBrowserOnRetry
+                && Uri.TryCreate(navigation.Uri, UriKind.Absolute, out var target)
                 && target.Scheme is "http" or "https")
             {
                 activeNavigation = navigation.NavigationId;
@@ -329,7 +351,7 @@ internal sealed class PlayerWindow : Form
         };
         view.NavigationCompleted += (_, navigation) =>
         {
-            if (navigation.NavigationId != activeNavigation)
+            if (control != browser || replaceBrowserOnRetry || navigation.NavigationId != activeNavigation)
                 return;
 
             if (navigation.IsSuccess && navigation.HttpStatusCode < 400)
@@ -348,13 +370,52 @@ internal sealed class PlayerWindow : Form
         view.NewWindowRequested += (_, request) =>
         {
             request.Handled = true;
-            if (request.IsUserInitiated && Uri.TryCreate(request.Uri, UriKind.Absolute, out var target)
-                && target.Scheme is "http" or "https")
+            if (control != browser || replaceBrowserOnRetry || !request.IsUserInitiated
+                || !Uri.TryCreate(request.Uri, UriKind.Absolute, out var target)
+                || target.Scheme is not ("http" or "https") || target.Host.Length == 0
+                || target.UserInfo.Length > 0)
+            {
+                return;
+            }
+
+            if (playerUrl is not null && Uri.Compare(playerUrl, target, UriComponents.SchemeAndServer,
+                    UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) == 0)
             {
                 view.Navigate(target.AbsoluteUri);
+                return;
+            }
+
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo(target.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (!IsDisposed)
+                        MessageBox.Show(this, "VOLT could not open the link in your default browser.", "VOLT",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }));
             }
         };
-        view.ContainsFullScreenElementChanged += (_, _) => SetFullscreen(view.ContainsFullScreenElement);
+        view.ContainsFullScreenElementChanged += (_, _) =>
+        {
+            if (control == browser && !replaceBrowserOnRetry)
+                SetFullscreen(view.ContainsFullScreenElement);
+        };
+        view.ProcessFailed += (_, failure) =>
+        {
+            if (control != browser || replaceBrowserOnRetry || failure.ProcessFailedKind is not
+                (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited))
+            {
+                return;
+            }
+
+            replaceBrowserOnRetry = true;
+            SetFullscreen(false);
+            ShowStatus("The embedded player closed unexpectedly.\nChoose Retry to reconnect.");
+        };
     }
 
     private void ShowStatus(string message)
@@ -395,7 +456,8 @@ internal sealed class PlayerWindow : Form
         var surface = highContrast ? SystemColors.Window : Color.FromArgb(11, 12, 18);
         BackColor = surface;
         statusMessage.ForeColor = highContrast ? SystemColors.WindowText : Color.WhiteSmoke;
-        browser.DefaultBackgroundColor = surface;
+        if (!replaceBrowserOnRetry)
+            browser.DefaultBackgroundColor = surface;
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
         {
             int dark = highContrast ? 0 : 1;

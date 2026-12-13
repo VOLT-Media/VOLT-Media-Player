@@ -1,5 +1,11 @@
 import { AdminSkeleton } from "../ui";
-import { AddLibraryDialog } from "./add-library-dialog";
+import { AddLibraryDialog, DeleteLibraryDialog, libraryKinds } from "./add-library-dialog";
+import {
+  createManagedLibrary,
+  deleteManagedLibrary,
+  updateManagedLibrary,
+  type ManagedLibrary,
+} from "./library-management";
 import { OtherLibraryVideos } from "./other-library-videos";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQuery, type AnyVariables } from "urql";
@@ -8,7 +14,7 @@ import type { AuthSnapshot, DataDomain, MediaSource } from "@volt/web-foundation
 
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useInvalidation, useJobEvents, useReexecuteOnInvalidation } from "../invalidation";
-import { canManageOperations, canReadOperations } from "../permissions";
+import { canManageLibrary, canManageOperations, canReadOperations } from "../permissions";
 import { useHandleGraphqlError, useSessionClient } from "../session";
 import { PipelineJobCard, type JobDefinition } from "./library-pipeline-job-card";
 import {
@@ -31,6 +37,7 @@ const LIBRARY_ROOT_PIPELINE_SUMMARIES_QUERY = `
         id
         name
         path
+        paths
         collectionType
         enabled
         scanJobId
@@ -164,6 +171,7 @@ type LibraryRootPipelineSummary = {
     id: string;
     name: string;
     path: string;
+    paths?: string[];
     scanJobId: string;
     enabled: boolean;
     collectionType?: string | null;
@@ -307,17 +315,17 @@ function ScanLibraryButton({ name, request }: {
   );
 }
 
-const libraryKinds = [
-  ["movies", "Movies"], ["tvshows", "TV shows"], ["anime", "Anime"],
-  ["music", "Music"], ["youtube", "YouTube"], ["other", "Other"],
-] as const;
-const folderType = (kind: string) => kind === "youtube" ? "other" : kind;
+function libraryTab(type: string | null | undefined): string {
+  if (!type) return "movies";
+  return libraryKinds.some(([value]) => value === type) ? type : "other";
+}
 
 export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
   const client = useSessionClient();
   const { invalidate } = useInvalidation();
   const operationsVisible = canReadOperations(auth);
   const operationsManage = canManageOperations(auth);
+  const libraryManage = canManageLibrary(auth);
   const [kind, setKind] = useState<string | null>(null);
   const [selectedRootId, setSelectedRootId] = useState<string | null>(null);
   const [pendingSelectedRootId, setPendingSelectedRootId] = useState<string | null>(null);
@@ -331,6 +339,8 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
   });
   const [pageOffset, setPageOffset] = useState(0);
   const [addingLibrary, setAddingLibrary] = useState(false);
+  const [editingLibrary, setEditingLibrary] = useState<ManagedLibrary | null>(null);
+  const [deletingLibrary, setDeletingLibrary] = useState<{ id: string; name: string } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const deferredIngestStatus = useDeferredValue(filterState.ingestStatus);
   const deferredMetadataStatus = useDeferredValue(filterState.metadataStatus);
@@ -381,8 +391,9 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
   useReexecuteOnInvalidation(["jobs"], reexecuteJobs, !operationsVisible);
 
   const summaries = rootSummariesResult.data?.libraryRootPipelineSummaries ?? [];
-  const currentKind = kind ?? summaries.find(item => item.root.id === selectedRootId)?.root.collectionType ?? summaries[0]?.root.collectionType ?? "movies";
-  const currentFolders = summaries.filter(item => (item.root.collectionType || "movies") === folderType(currentKind));
+  const visibleRoot = summaries.find(item => item.root.id === selectedRootId) ?? summaries[0];
+  const currentKind = kind ?? (visibleRoot ? libraryTab(visibleRoot.root.collectionType) : "movies");
+  const currentFolders = summaries.filter(item => libraryTab(item.root.collectionType) === currentKind);
   const candidates = candidatesResult.data?.libraryIngestCandidates.nodes ?? [];
   const totalCandidates = candidatesResult.data?.libraryIngestCandidates.totalCount ?? 0;
   const jobs = jobsResult.data?.jobs.nodes ?? [];
@@ -400,13 +411,12 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
       return;
     }
     if (
-      selectedRootId &&
-      summaries.length > 0 &&
+      selectedRootId && rootSummariesResult.data &&
       !summaries.some((summary) => summary.root.id === selectedRootId)
     ) {
-      setSelectedRootId(summaries[0]?.root.id ?? null);
+      setSelectedRootId(summaries.find(({ root }) => !kind || libraryTab(root.collectionType) === kind)?.root.id ?? null);
     }
-  }, [pendingSelectedRootId, selectedRootId, summaries, kind]);
+  }, [pendingSelectedRootId, selectedRootId, summaries, kind, rootSummariesResult.data]);
 
   useEffect(() => {
     setPageOffset(0);
@@ -497,19 +507,40 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
     <PageSection
       title="Library setup"
       description="Add folders, check scans and review unmatched files."
-      actions={<button className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>}
+      actions={libraryManage && <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>}
     >
       {localError ? <div className="error-card" role="alert">{localError}</div> : null}
-      {[rootSummariesResult.error, candidatesResult.error, jobsResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
+      {rootSummariesResult.error && <div className="error-card">
+        <p role="alert">{rootSummariesResult.error.message}</p>
+        <button className="secondary-button" type="button" onClick={() => reexecuteRootSummaries({ requestPolicy: "network-only" })}>Retry loading libraries</button>
+      </div>}
+      {[candidatesResult.error, jobsResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
 
-      {addingLibrary && <AddLibraryDialog initialType={folderType(currentKind)} accessToken={auth.access_token} onClose={() => setAddingLibrary(false)} onAdd={async (draft) => {
-        const data = await runMutation<{ addLibraryRoot: { id: string } }, { input: typeof draft }>(
-          `mutation AddLibraryRoot($input: AddLibraryRootInput!) { addLibraryRoot(input: $input) { id } }`,
-          { input: draft }, ["library", "jobs", "audit"]);
-        setKind(draft.collectionType === "other" && currentKind === "youtube" ? "youtube" : draft.collectionType);
-        setPendingSelectedRootId(data.addLibraryRoot.id);
-      }} />}
-
+      {libraryManage && (addingLibrary || editingLibrary) && <AddLibraryDialog initialType={currentKind}
+        initialDraft={editingLibrary ?? undefined} accessToken={auth.access_token} onClose={() => {
+          setAddingLibrary(false);
+          setEditingLibrary(null);
+        }} onAdd={async (draft) => {
+          const library = editingLibrary
+            ? await updateManagedLibrary(auth.access_token, editingLibrary.id, draft)
+            : await createManagedLibrary(auth.access_token, draft);
+          setKind(libraryTab(library.collectionType));
+          setPendingSelectedRootId(library.id);
+          setSelectedCandidateId(null);
+          invalidate(["library", "jobs", "audit"]);
+        }} />}
+      {libraryManage && deletingLibrary && <DeleteLibraryDialog name={deletingLibrary.name}
+        onClose={() => setDeletingLibrary(null)} onDelete={async () => {
+          await deleteManagedLibrary(auth.access_token, deletingLibrary.id);
+          if (selectedRootId === deletingLibrary.id) {
+            setKind(currentKind);
+            setSelectedRootId(currentFolders.find(({ root }) => root.id !== deletingLibrary.id)?.root.id ?? null);
+            setSelectedCandidateId(null);
+          }
+          if (pendingSelectedRootId === deletingLibrary.id) setPendingSelectedRootId(null);
+          invalidate(["library", "jobs", "audit"]);
+          requestAnimationFrame(() => document.getElementById("add-library-button")?.focus());
+        }} />}
 
       {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label="Loading library status…" /> : <div className="summary-strip summary-strip--library">
         <StatTile label="Libraries" value={summaries.length} />
@@ -522,15 +553,15 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
 
       <div className="library-type-tabs" role="group" aria-label="Library types">
         {libraryKinds.map(([type,label]) => <button type="button" key={type} aria-pressed={currentKind === type} onClick={() => {
-          const first = summaries.find(item => (item.root.collectionType || "movies") === folderType(type));
+          const first = summaries.find(item => libraryTab(item.root.collectionType) === type);
           setKind(type); setPendingSelectedRootId(null); setSelectedRootId(first?.root.id ?? null); setSelectedCandidateId(null);
         }}>{label}</button>)}
       </div>
       {!currentFolders.length && summaries.length > 0 ? <Panel title={libraryKinds.find(([type])=>type===currentKind)?.[1] ?? "Folders"}>
-        <p>No folder is configured for this section.</p><button type="button" className="secondary-button" onClick={()=>setAddingLibrary(true)}>Add folder</button>
+        <p>No folder is configured for this section.</p>{libraryManage && <button type="button" className="secondary-button" onClick={()=>setAddingLibrary(true)}>Add library</button>}
       </Panel> : <div className="library-studio">
         <aside className="library-studio__rail">
-          <Panel title="Folders">
+          <Panel title="Libraries">
             {!rootSummariesResult.data && (rootSummariesResult.fetching || rootSummariesResult.error) ? null : summaries.length === 0 ? (
               <EmptyCatalogState
                 title="No libraries yet"
@@ -538,36 +569,47 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
               />
             ) : (
               <div className="root-card-list">
-                {currentFolders.map((summary) => (
-                  <button
-                    key={summary.root.id}
-                    className={`root-card ${selectedRootId === summary.root.id ? "is-selected" : ""}`}
-                    aria-pressed={selectedRootId === summary.root.id}
-                    onClick={() => setSelectedRootId(summary.root.id)}
-                    type="button"
-                  >
-                    <div className="root-card__header">
-                      <div>
-                        <strong>{summary.root.name}</strong>
-                        <span>{summary.root.path}</span>
-                      </div>
-                      <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "good"}>
-                        {summary.root.collectionType === "music" ? (summary.root.id === musicRoot?.id && tracks && folderCountKnown ? `${tracks.length} tracks` : "Music") : `${summary.ingestCounts.total} files`}
-                      </StatusChip>
+                {currentFolders.map((summary) => {
+                  const { id, name, path, collectionType } = summary.root;
+                  const paths = summary.root.paths?.length ? summary.root.paths : [path];
+                  return (
+                    <div className="library-root-entry" key={summary.root.id}>
+                      <button
+                        className={`root-card ${selectedRootId === summary.root.id ? "is-selected" : ""}`}
+                        aria-pressed={selectedRootId === summary.root.id}
+                        onClick={() => setSelectedRootId(summary.root.id)}
+                        type="button"
+                      >
+                        <div className="root-card__header">
+                          <div>
+                            <strong>{summary.root.name}</strong>
+                            {paths.map(path => <span key={path}>{path}</span>)}
+                          </div>
+                          <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "good"}>
+                            {summary.root.collectionType === "music" ? (summary.root.id === musicRoot?.id && tracks && folderCountKnown ? `${tracks.length} tracks` : "Music") : summary.root.collectionType === "games" ? "Games" : `${summary.ingestCounts.total} files`}
+                          </StatusChip>
+                        </div>
+                        {summary.root.collectionType !== "music" && <div className="root-card__metrics">
+                          <StatusChip tone="warn">
+                            File checks · {summary.probeCounts.pending}
+                          </StatusChip>
+                          <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "neutral"}>
+                            Metadata errors · {summary.metadataCounts.failed}
+                          </StatusChip>
+                          <StatusChip tone={summary.seekArtifactCounts.pending > 0 ? "warn" : "neutral"}>
+                            Seeking · {summary.seekArtifactCounts.pending}
+                          </StatusChip>
+                        </div>}
+                      </button>
+                      {libraryManage && <div className="library-root-controls">
+                        <button type="button" className="secondary-button" aria-label={`Edit ${name}`}
+                          onClick={() => setEditingLibrary({ id, name, collectionType: collectionType ?? null, paths })}>Edit</button>
+                        <button type="button" className="secondary-button secondary-button--danger"
+                          aria-label={`Delete ${summary.root.name}`} onClick={() => setDeletingLibrary(summary.root)}>Delete</button>
+                      </div>}
                     </div>
-                    {summary.root.collectionType !== "music" && <div className="root-card__metrics">
-                      <StatusChip tone="warn">
-                        File checks · {summary.probeCounts.pending}
-                      </StatusChip>
-                      <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "neutral"}>
-                        Metadata errors · {summary.metadataCounts.failed}
-                      </StatusChip>
-                      <StatusChip tone={summary.seekArtifactCounts.pending > 0 ? "warn" : "neutral"}>
-                        Seeking · {summary.seekArtifactCounts.pending}
-                      </StatusChip>
-                    </div>}
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Panel>
@@ -578,7 +620,7 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
               tvshows:"TV / Series / Season 01 / Series S01E01.mkv",
               anime:"Anime / Series / Season 01 / Series S01E01.mkv",
               music:"Music / Artist / Album / 01 - Track.flac",
-              other:"Videos / Title.mp4", youtube:"https://www.youtube.com/watch?v=…"
+              other:"Videos / Title.mp4", youtube:"YouTube / Video title.mp4"
             } as Record<string,string>)[currentKind] ?? "Title.ext"}</code>
           </div>}
           <details className="pipeline-disclosure"><summary>Background tasks</summary>
@@ -631,7 +673,7 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
               )}
             />
           )}
-          {selectedRootSummary?.root.collectionType === "other" && <OtherLibraryVideos key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} />}
+          {selectedRootSummary && (selectedRootSummary.root.collectionType === "youtube" || selectedRootSummary.root.collectionType === "other") && <OtherLibraryVideos key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} />}
           {musicRoot ? <Panel title={useAlbumCatalog ? "Player music catalog" : "Music tracks"}>
             {useAlbumCatalog && !folderCountKnown && <p>Showing tracks from all music libraries available to this account.</p>}
             {trackError ? <p role="alert">{trackError.message}</p>

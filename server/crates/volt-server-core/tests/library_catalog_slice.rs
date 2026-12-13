@@ -870,7 +870,7 @@ fn reconcile_uses_deep_fingerprint_fallback_for_ambiguous_moves_case(
             "collision",
         )?,
     ];
-    let report = repository.reconcile_root_scan(&root_record, &scanned_files)?;
+    let report = repository.reconcile_root_scan(&root_record, &scanned_files, true)?;
     let candidates = repository.list_ingest_candidates(Some(root.id))?;
     let moved = candidates
         .iter()
@@ -966,7 +966,7 @@ fn reconcile_marks_ambiguous_moves_as_new_when_fallback_cannot_resolve_case(
             "collision",
         )?,
     ];
-    let report = repository.reconcile_root_scan(&root_record, &scanned_files)?;
+    let report = repository.reconcile_root_scan(&root_record, &scanned_files, true)?;
     let candidates = repository.list_ingest_candidates(Some(root.id))?;
     let missing = candidates
         .iter()
@@ -1647,6 +1647,15 @@ fn periodic_hydration_preserves_movie_identity_when_provider_title_changes() -> 
 
 #[test]
 fn copied_media_cannot_steal_the_existing_sources_identity() -> Result<()> {
+    check_copy_identity(true)
+}
+
+#[test]
+fn incomplete_scans_preserve_unseen_sources_and_copy_identity() -> Result<()> {
+    check_copy_identity(false)
+}
+
+fn check_copy_identity(scan_complete: bool) -> Result<()> {
     run_datastore_case(|config, base, engine| {
         let app = app_for_config(config, engine)?;
         let actor = app.system_actor();
@@ -1679,22 +1688,24 @@ fn copied_media_cannot_steal_the_existing_sources_identity() -> Result<()> {
             scanned_file(&copy, folder, "same-signature")?,
             scanned_file(&original, folder, "same-signature")?,
         ];
-        let report = repository.reconcile_root_scan(&record, &files)?;
+        if !scan_complete {
+            let gone = folder.with_file_name("temporarily-offline");
+            std::fs::rename(folder, &gone)?;
+            assert!(app.scan_library_root(&actor, root.id).is_err());
+            std::fs::rename(gone, folder)?;
+        }
+        let visible = if scan_complete { &files[..] } else { &files[..1] };
+        let report = repository.reconcile_root_scan(&record, visible, scan_complete)?;
+        assert_eq!(report.unavailable_sources, 0);
         assert_eq!(report.moved_sources, 0);
         assert_eq!(report.discovered_sources, 1);
         let sources = repository.list_ingest_candidates(Some(root.id))?;
         assert_eq!(sources.len(), 2);
-        assert!(
-            sources
-                .iter()
-                .find(|item| item.source.id == original_id)
-                .unwrap()
-                .source
-                .path
-                .ends_with("Z Original (2020).mkv")
-        );
+        let original = &sources.iter().find(|item| item.source.id == original_id).unwrap().source;
+        assert!(original.path.ends_with("Z Original (2020).mkv"));
+        assert_eq!(original.availability, MediaSourceAvailability::Available);
         files.reverse();
-        let next = repository.reconcile_root_scan(&record, &files)?;
+        let next = repository.reconcile_root_scan(&record, &files, true)?;
         assert_eq!(next.unchanged_sources, 2);
         assert_eq!(next.discovered_sources + next.moved_sources, 0);
         Ok(())

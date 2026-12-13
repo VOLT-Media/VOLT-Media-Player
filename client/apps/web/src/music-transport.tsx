@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import type { Album, Track } from "./music-page";
+import { isTelevision } from "./device";
 import { MusicArtwork } from "./music-artwork";
 import "./music-transport.css";
 
@@ -16,6 +17,7 @@ type Props = {
   onNext: () => void;
   canPrevious: boolean;
   canNext: boolean;
+  hasQueue: boolean;
   onShuffle: () => void;
   canShuffle: boolean;
   repeat: "off" | "all" | "one";
@@ -128,6 +130,7 @@ function useAudioState(audio: Props["audio"]) {
 
 export function MusicTransport(props: Props) {
   const { track, album, audio, visible, expanded, onExpand } = props;
+  const television = isTelevision(navigator.userAgent);
   const media = useAudioState(audio);
   const [phone, setPhone] = useState(() => window.matchMedia?.("(max-width: 700px)").matches ?? false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -182,7 +185,7 @@ export function MusicTransport(props: Props) {
       if (audio.current === node && !(error instanceof DOMException && error.name === "AbortError")) props.onError("This track could not be played. Check the server connection and audio format.");
     });
   };
-  const playButton = <Action name={media.playing ? "Pause" : "Play"} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!track && !album?.tracks.length} />;
+  const playButton = <Action name={media.playing ? "Pause" : "Play"} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue && !album?.tracks.length} />;
   const stop = <Action name="Stop music and clear queue" icon="stop" onClick={props.onStop} disabled={!track} />;
   const cover = <div className="mt-cover"><MusicArtwork album={album} /></div>;
   const identity = <div className="mt-identity"><strong>{title}</strong>{artist && <small>{artist}</small>}</div>;
@@ -191,6 +194,8 @@ export function MusicTransport(props: Props) {
 
   if (phone && !full) return track ? <aside className="studio-transport mt-mini" aria-label="Music player">
     <button className="mt-expand" type="button" ref={expandButton} aria-label={`Open Now Playing: ${title}`} onClick={() => onExpand(true)}>{cover}{identity}</button>{playButton}
+  </aside> : props.hasQueue ? <aside className="studio-transport mt-mini" aria-label="Music player">
+    <Action name="Queue" icon="queue" onClick={props.onQueue} />{playButton}
   </aside> : null;
 
   const panel = <>
@@ -208,9 +213,9 @@ export function MusicTransport(props: Props) {
       {badge && <small className="mt-badge">{badge}</small>}
       {!full && cast}
       {track?.lyrics && <Action name="Lyrics" icon="lyrics" pressed={lyricsOpen} onClick={() => setLyricsOpen(!lyricsOpen)} />}
-      <Action name="Queue" icon="queue" disabled={!track} onClick={() => { if (full) onExpand(false); props.onQueue(); }} />
-      <div className="mt-volume"><Action name={media.muted ? "Unmute" : "Mute"} icon={media.muted || !media.volume ? "muted" : "volume"} disabled={!track} onClick={() => { if (audio.current) audio.current.muted = !audio.current.muted; }} />
-        <input aria-label="Volume" type="range" min="0" max="1" step=".01" disabled={!track} value={media.muted ? 0 : media.volume} onChange={e => { if (audio.current) { audio.current.muted = false; audio.current.volume = Number(e.target.value); } }} /></div>
+      <Action name="Queue" icon="queue" disabled={!props.hasQueue} onClick={() => { if (full) onExpand(false); props.onQueue(); }} />
+      {!television && <div className="mt-volume"><Action name={media.muted ? "Unmute" : "Mute"} icon={media.muted || !media.volume ? "muted" : "volume"} disabled={!track} onClick={() => { if (audio.current) audio.current.muted = !audio.current.muted; }} />
+        <input aria-label="Volume" type="range" min="0" max="1" step=".01" disabled={!track} value={media.muted ? 0 : media.volume} onChange={e => { if (audio.current) { audio.current.muted = false; audio.current.volume = Number(e.target.value); } }} /></div>}
       {stop}
     </div>
     {lyricsOpen && track?.lyrics && <section className="mt-lyrics" aria-label="Lyrics"><h3>Lyrics</h3><p>{track.lyrics}</p></section>}

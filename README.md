@@ -22,6 +22,17 @@ VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Ser
 
 If the server package lacks FFmpeg and FFprobe, configure their locations in server settings before scanning your library or playing files that need transcoding.
 
+## Play your games
+
+VOLT can play your own retro game files in the player, with no extra software. It supports NES, Super Nintendo, Game Boy, Game Boy Color and Game Boy Advance, Nintendo 64, Nintendo DS, Virtual Boy, Master System, Mega Drive/Genesis, Game Gear, PlayStation, PC Engine, Atari 2600, 7800 and Lynx, Neo Geo Pocket and WonderSwan.
+
+1. In server settings, open **Libraries**, select **+ Add library** and choose **Games** as the content type.
+2. Sort your games into folders named after each console, such as `NES`, `SNES` or `PlayStation`. Games with a console-specific file type, such as `.nes` or `.gba`, are found anywhere in the library. ZIP files and disc images need to be in a console folder. For PlayStation, use `.chd` or `.pbp` files, or a ZIP of the `.cue` and `.bin` files.
+3. Put any BIOS files your games need, such as `scph5501.bin` for PlayStation or `gba_bios.bin`, in a folder named `BIOS`.
+4. In the player, open **Games** and choose a game. Keyboards and game controllers both work. Saves stay in the browser you play on.
+
+VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) with libretro cores, licensed under the GPL-3.0. Its licence ships with the server, in the player's `emulatorjs` folder.
+
 ## Connect to a server
 
 Keep the server PC running while you watch. On another device, join the same home network and use the server PC’s local address. The examples below use `192.168.1.50`. Replace it with your server PC’s address.

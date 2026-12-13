@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { resolveBrowserEndpoint, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
+import { useBrowseState } from "./browse-history";
+import { useEffect, useRef, useState } from "react";
+import { resolveBrowserEndpoint, type LibraryExternalVideo, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
+import { BrowseArtwork } from "./browse";
 import { ExpandableTitles } from "./title-preview";
 import { SubscriptionsRow, subscriptionsFrom } from "./subscriptions-row";
 import { BrowserTransportAdapter } from "./runtime/adapters";
@@ -14,30 +16,49 @@ export function cardAuthor(card: Pick<PlayerTitleCard, "subtitle">): string {
   return !value || /^\d{4}(\s*[-–]\s*(\d{4})?)?$/.test(value) || /^(series|movie|film)$/i.test(value) ? "" : value;
 }
 
+export function LibraryVideoLinks({ videos }: { videos: LibraryExternalVideo[] }) {
+  return <section className="youtube-library" aria-labelledby="youtube-library-title">
+    <h2 id="youtube-library-title">YouTube videos</h2>
+    <ul className="library-video-grid">
+      {videos.map((video) => <li key={video.id}>
+        <a className="browse-title" href={video.url} target="_blank" rel="noreferrer"
+          aria-label={`${video.title} (opens on YouTube)`}>
+          <BrowseArtwork url={video.thumbnailUrl} title={video.title} />
+          <div className="browse-caption">
+            <strong>{video.title}</strong>
+            <span>{video.channel ? `${video.channel} · YouTube ↗` : "YouTube ↗"}</span>
+          </div>
+        </a>
+      </li>)}
+    </ul>
+  </section>;
+}
+
 export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   page:PlayerLibraryPage; runtime:VoltRuntimeLike; onPlay:(ref:string,resume:boolean)=>void; onFiltering:(active:boolean)=>void;
 }) {
-  const [unwatched,setUnwatched] = useState(false);
-  const [fourK,setFourK] = useState(false);
-  const [genre,setGenre] = useState("");
-  const [sort,setSort] = useState("");
-  const [letter,setLetter] = useState("");
-  const [author,setAuthor] = useState("");
+  const [unwatched,setUnwatched] = useBrowseState("library:unwatched:" + page.library.slug, false);
+  const [fourK,setFourK] = useBrowseState("library:fourK:" + page.library.slug, false);
+  const [genre,setGenre] = useBrowseState("library:genre:" + page.library.slug, "");
+  const [sort,setSort] = useBrowseState("library:sort:" + page.library.slug, "");
+  const [letter,setLetter] = useBrowseState("library:letter:" + page.library.slug, "");
+  const [author,setAuthor] = useBrowseState("library:author:" + page.library.slug, "");
   // Channel libraries load every title up front so the Subscriptions row lists every channel.
   const [wantIndex,setWantIndex] = useState(() => page.items.some(card => !!cardAuthor(card)));
   const [error,setError] = useState("");
   const [retry,setRetry] = useState(0);
   const [index,setIndex] = useState<IndexedTitle[] | null>(null);
-  const [limit,setLimit] = useState(60);
+  const metadataIndexed = useRef(false);
+  const [limit,setLimit] = useBrowseState(["library-limit",page.library.slug,unwatched,fourK,genre,sort,letter,author].join("|"),60);
   const filtering = !!(unwatched || fourK || genre || sort || letter || author);
   const needsMetadata = fourK || !!genre;
   useEffect(() => { onFiltering(filtering); }, [filtering, onFiltering]);
-  useEffect(() => { setLimit(60); }, [unwatched,fourK,genre,sort,letter,author]);
   useEffect(() => {
     // The Author list needs every title, so opening it loads the index too.
     if (!filtering && !wantIndex) { setIndex(null); setError(""); return; }
     let active = true;
-    setIndex(null); setError("");
+    if (needsMetadata && !metadataIndexed.current) setIndex(null);
+    setError("");
     async function load() {
       const rows:IndexedTitle[] = [];
       const transport = new BrowserTransportAdapter(resolveBrowserEndpoint());
@@ -65,17 +86,18 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
         offset += items.length;
         if (items.length === 0 || offset >= (batch.playerLibrary?.totalCount ?? 0)) break;
       }
-      if (active) setIndex(rows);
+      if (active) { metadataIndexed.current = needsMetadata; setIndex(rows); }
     }
     void load().catch(() => { if (active) setError("The library filters could not load."); });
     return () => { active = false; };
-  }, [runtime,page.library.slug,page.totalCount,filtering || wantIndex,needsMetadata,retry]);
+  }, [runtime,page.library.slug,page.items,page.totalCount,filtering || wantIndex,needsMetadata,retry]);
   let visible = (index ?? []).filter(({card,features,genres}) => (!unwatched || !card.userData?.played) && (!fourK || features.includes("4K")) && (!genre || genre === "*" || genres.includes(genre)) && (!letter || card.title.toLocaleUpperCase().startsWith(letter)) && (!author || cardAuthor(card) === author)).map(row=>row.card);
   if(sort) visible = visible.sort((a,b) => sort === "az" ? a.title.localeCompare(b.title) : b.title.localeCompare(a.title));
   const genres = [...new Set(index?.flatMap(item=>item.genres))].sort();
   const authors = [...new Set([...(index?.map(row=>row.card) ?? []), ...page.items].map(cardAuthor).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const loadAuthors = () => { if (!index) setWantIndex(true); };
   const subscriptions = subscriptionsFrom(index?.map(row=>row.card) ?? page.items, cardAuthor);
+  const landscape = page.library.collectionType === "youtube";
   return <><SubscriptionsRow subscriptions={subscriptions} selected={author} onSelect={setAuthor} />
   <div className="spec-filters library-filters" aria-label="Library filters" role="group">
     <button aria-pressed={!filtering} onClick={() => {setUnwatched(false);setFourK(false);setGenre("");setLetter("");setSort("");setAuthor("");}}>All</button>
@@ -89,7 +111,7 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   {error && <p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
   {filtering && !error && !index && <p role="status">Filtering library…</p>}
   {filtering && index && <p role="status">{visible.length} matching {visible.length === 1 ? "title" : "titles"}</p>}
-  <div className="library-catalog-grid"><ExpandableTitles title={page.library.name} items={filtering ? visible.slice(0,limit) : page.items} librarySlug={page.library.slug} runtime={runtime} onPlay={onPlay} grid portrait />
+  <div className="library-catalog-grid"><ExpandableTitles title={page.library.name} items={filtering ? visible.slice(0,limit) : page.items} librarySlug={page.library.slug} runtime={runtime} onPlay={onPlay} grid portrait={!landscape} video={landscape} />
     <nav className="library-alphabet" aria-label="Titles by initial letter">{Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ",ch=><button key={ch} aria-pressed={letter===ch} onClick={()=>setLetter(letter===ch ? "" : ch)}>{ch}</button>)}</nav></div>
   {filtering && visible.length > limit && <button className="secondary-button" onClick={()=>setLimit(n=>n+60)}>Show more titles</button>}</>;
 }

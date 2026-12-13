@@ -262,7 +262,7 @@ impl ArtworkCache {
     }
 }
 
-fn run_encoder(command: &mut Command) -> Result<()> {
+pub(super) fn run_encoder(command: &mut Command) -> Result<()> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -310,6 +310,9 @@ pub fn presentation(config: &AppConfig, poster: Option<&str>) -> serde_json::Val
 
 pub fn background_url(poster: Option<&str>) -> Option<String> {
     let poster = poster?;
+    if poster.starts_with("/artwork/local/source/") {
+        return Some(poster.to_owned());
+    }
     poster
         .starts_with(CACHE_ROUTE)
         .then(|| poster.replace("/poster.webp", "/background.webp"))

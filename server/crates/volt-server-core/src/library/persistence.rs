@@ -144,6 +144,29 @@ impl LibraryRepository for StoreLibraryRepository {
         root_ops::list_root_paths(self.datastore(), root_id)
     }
 
+    fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRootSummary>> {
+        root_ops::configure_root(self.datastore(), action_context, audit_actor, command)
+    }
+
+    fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRootSummary>>> {
+        root_ops::remove_root(
+            self.datastore(),
+            action_context,
+            audit_actor,
+            root_ops::RootSelector::Id(id),
+        )
+    }
+
     fn add_root(
         &self,
         action_context: &ActionContext,
@@ -159,7 +182,12 @@ impl LibraryRepository for StoreLibraryRepository {
         audit_actor: AuditActorRef,
         command: RemoveLibraryRoot,
     ) -> Result<Option<ActionCommit<LibraryRootSummary>>> {
-        root_ops::remove_root_by_name(self.datastore(), action_context, audit_actor, command)
+        root_ops::remove_root(
+            self.datastore(),
+            action_context,
+            audit_actor,
+            root_ops::RootSelector::Name(command.name),
+        )
     }
 
     fn add_root_path_by_name(
@@ -1668,6 +1696,7 @@ impl LibraryRepository for StoreLibraryRepository {
         &self,
         root: &LibraryRootRecord,
         scanned_files: &[ScannedMediaFile],
+        scan_complete: bool,
     ) -> Result<LibraryScanReport> {
         let datastore = self.datastore();
         let root = root.clone();
@@ -1730,6 +1759,11 @@ impl LibraryRepository for StoreLibraryRepository {
                                 report.changed_sources += 1;
                                 report.pending_probe_sources += 1;
                             }
+                            continue;
+                        }
+
+                        if !scan_complete {
+                            unresolved_new.push(scanned_index);
                             continue;
                         }
 
@@ -1826,7 +1860,8 @@ impl LibraryRepository for StoreLibraryRepository {
                     }
 
                     for (index, source) in existing_sources.iter().enumerate() {
-                        if matched[index]
+                        if !scan_complete
+                            || matched[index]
                             || source.availability == MediaSourceAvailability::Unavailable
                         {
                             continue;

@@ -27,6 +27,19 @@ const HOME_CONTINUE_LIMIT: u32 = 12;
 const HOME_RECENT_LIMIT: usize = 12;
 const HOME_NEXT_UP_LIMIT: usize = 12;
 
+fn movie_subtitle(
+    provider: Option<&str>,
+    studio: Option<&str>,
+    year: Option<u16>,
+) -> Option<String> {
+    if provider == Some("local-youtube") {
+        if let Some(channel) = studio.filter(|channel| !channel.is_empty()) {
+            return Some(channel.to_owned());
+        }
+    }
+    year.map(|year| year.to_string())
+}
+
 /// Authorization-aware wrapper for the library roots a player-facing request may browse.
 ///
 /// PlayerService does not perform its own actor authorization. Callers must construct this from
@@ -50,7 +63,9 @@ fn player_library_kind_from_collection_type(value: &str) -> Option<PlayerLibrary
     match value {
         "movies" => Some(PlayerLibraryKind::Movies),
         "tvshows" => Some(PlayerLibraryKind::Series),
-        "other" | "mixed" | "homevideos" | "music" | "boxsets" | "books" => Some(PlayerLibraryKind::Mixed),
+        "youtube" | "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => {
+            Some(PlayerLibraryKind::Mixed)
+        }
         _ => None,
     }
 }
@@ -89,25 +104,45 @@ where
         }
     }
 
-    pub(crate) fn with_content_filter(&self, filter:crate::library::content_filter::ContentFilter)->Self {
-        let mut reader=self.clone(); reader.library=reader.library.with_content_filter(filter); reader
+    pub(crate) fn with_content_filter(
+        &self,
+        filter: crate::library::content_filter::ContentFilter,
+    ) -> Self {
+        let mut reader = self.clone();
+        reader.library = reader.library.with_content_filter(filter);
+        reader
     }
     fn for_read(&self, user_id: Option<UserId>) -> Result<Self> {
         let mut context = PlayerReadContext::default();
         if let Some(user_id) = user_id {
-            context.user_data = self.personalization.user_items(user_id)?.into_iter()
-                .map(|item| (item.item_ref.clone(), item)).collect();
-            context.bookmarks = self.playback.recent_bookmarks(user_id, u32::MAX)?.into_iter()
-                .map(|item| (item.item_id.clone(), item)).collect();
+            context.user_data = self
+                .personalization
+                .user_items(user_id)?
+                .into_iter()
+                .map(|item| (item.item_ref.clone(), item))
+                .collect();
+            context.bookmarks = self
+                .playback
+                .recent_bookmarks(user_id, u32::MAX)?
+                .into_iter()
+                .map(|item| (item.item_id.clone(), item))
+                .collect();
         }
         let mut reader = self.clone();
         reader.read_context = Some(Arc::new(context));
         Ok(reader)
     }
 
-    fn stored_user_data(&self, user_id: UserId, item: &PersonalizedItemRef) -> Result<StoredUserItemData> {
+    fn stored_user_data(
+        &self,
+        user_id: UserId,
+        item: &PersonalizedItemRef,
+    ) -> Result<StoredUserItemData> {
         if let Some(context) = &self.read_context {
-            return Ok(context.user_data.get(&item.item_ref()).cloned()
+            return Ok(context
+                .user_data
+                .get(&item.item_ref())
+                .cloned()
                 .unwrap_or_else(|| crate::personalization::store::default_user_item_data(item)));
         }
         self.personalization.user_item_data(user_id, item)
@@ -122,21 +157,31 @@ where
 
     fn series_detail_cached(&self, id: SeriesId) -> Result<Option<SeriesDetail>> {
         if let Some(context) = &self.read_context {
-            if let Some(detail) = context.series.lock().unwrap().get(&id) { return Ok(detail.clone()); }
+            if let Some(detail) = context.series.lock().unwrap().get(&id) {
+                return Ok(detail.clone());
+            }
         }
         let detail = self.library.series_browse_detail(id)?;
-        if let Some(context) = &self.read_context { context.series.lock().unwrap().insert(id, detail.clone()); }
+        if let Some(context) = &self.read_context {
+            context.series.lock().unwrap().insert(id, detail.clone());
+        }
         Ok(detail)
     }
 
     fn slugs_for_library(&self, library: &PlayerLibrary) -> Result<Arc<HashMap<String, String>>> {
         let key = library.id.to_string();
         if let Some(context) = &self.read_context {
-            if let Some(slugs) = context.slugs.lock().unwrap().get(&key) { return Ok(slugs.clone()); }
+            if let Some(slugs) = context.slugs.lock().unwrap().get(&key) {
+                return Ok(slugs.clone());
+            }
         }
-        let slugs = Arc::new(title_slug_map(&self.library.repository().list_movies(&[library.id])?,
-            &self.library.repository().list_series(&[library.id])?));
-        if let Some(context) = &self.read_context { context.slugs.lock().unwrap().insert(key, slugs.clone()); }
+        let slugs = Arc::new(title_slug_map(
+            &self.library.repository().list_movies(&[library.id])?,
+            &self.library.repository().list_series(&[library.id])?,
+        ));
+        if let Some(context) = &self.read_context {
+            context.slugs.lock().unwrap().insert(key, slugs.clone());
+        }
         Ok(slugs)
     }
 
@@ -180,6 +225,8 @@ where
                         .unwrap_or_else(|| slugify_segment(&root.name, "library")),
                 ),
                 kind,
+                is_music: root.collection_type.as_deref() == Some("music"),
+                collection_type: root.collection_type.clone(),
             });
         }
 
@@ -193,7 +240,9 @@ where
         visible_roots: VisiblePlayerRoots<'_>,
         user_id: UserId,
     ) -> Result<PlayerHome> {
-        if self.read_context.is_none() { return self.for_read(Some(user_id))?.home(visible_roots, user_id); }
+        if self.read_context.is_none() {
+            return self.for_read(Some(user_id))?.home(visible_roots, user_id);
+        }
         let libraries = self.libraries(visible_roots)?;
         let continue_watching = self
             .playback
@@ -234,7 +283,14 @@ where
         page: LibraryBrowsePage,
         user_id: Option<UserId>,
     ) -> Result<Option<PlayerLibraryPage>> {
-        if self.read_context.is_none() { return self.for_read(user_id)?.library_page(visible_roots, library_slug, page, user_id); }
+        if self.read_context.is_none() {
+            return self.for_read(user_id)?.library_page(
+                visible_roots,
+                library_slug,
+                page,
+                user_id,
+            );
+        }
         let libraries = self.libraries(visible_roots)?;
         let Some(library) = libraries
             .iter()
@@ -247,18 +303,39 @@ where
         let (items, total_count) = match library.kind {
             PlayerLibraryKind::Movies => {
                 let connection = self.library.movies(&[library.id], page.clone())?;
+                // Downloaded YouTube videos show their channel, as search cards do.
+                let channels = if library.collection_type.as_deref() == Some("youtube") {
+                    self.library
+                        .visible_movies(&[library.id])?
+                        .into_iter()
+                        .filter_map(|movie| {
+                            movie_subtitle(
+                                movie.metadata_provider.as_deref(),
+                                movie.studio.as_deref(),
+                                None,
+                            )
+                            .map(|channel| (movie.id, channel))
+                        })
+                        .collect::<std::collections::HashMap<_, _>>()
+                } else {
+                    Default::default()
+                };
                 (
                     connection
                         .nodes
                         .into_iter()
                         .map(|movie| {
+                            let subtitle = channels
+                                .get(&movie.id)
+                                .cloned()
+                                .or_else(|| movie.release_year.map(|year| year.to_string()));
                             self.movie_card(
                                 &library,
                                 movie.id,
                                 movie.title,
                                 movie.sort_title,
                                 None,
-                                movie.release_year,
+                                subtitle,
                                 movie.runtime_ms,
                                 movie.poster_url,
                                 user_id,
@@ -333,7 +410,15 @@ where
         user_id: Option<UserId>,
         favorites_only: bool,
     ) -> Result<PlayerSearchResults> {
-        if self.read_context.is_none() { return self.for_read(user_id)?.search_filtered(visible_roots, query, page, user_id, favorites_only); }
+        if self.read_context.is_none() {
+            return self.for_read(user_id)?.search_filtered(
+                visible_roots,
+                query,
+                page,
+                user_id,
+                favorites_only,
+            );
+        }
         let normalized_query = normalize_search_query(query);
         if normalized_query.is_empty() && !favorites_only {
             return Ok(PlayerSearchResults {
@@ -350,7 +435,9 @@ where
             let mut matching_items = self
                 .all_title_cards_for_library(&library, user_id)?
                 .into_iter()
-                .filter(|item| !favorites_only || item.user_data.as_ref().is_some_and(|data| data.is_favorite))
+                .filter(|item| {
+                    !favorites_only || item.user_data.as_ref().is_some_and(|data| data.is_favorite)
+                })
                 .filter(|item| title_card_matches(item, &library, &terms))
                 .collect::<Vec<_>>();
             matching_items.sort_by(|left, right| {
@@ -385,7 +472,14 @@ where
         title_slug: &str,
         user_id: UserId,
     ) -> Result<Option<PlayerTitleDetail>> {
-        if self.read_context.is_none() { return self.for_read(Some(user_id))?.title_detail(visible_roots, library_slug, title_slug, user_id); }
+        if self.read_context.is_none() {
+            return self.for_read(Some(user_id))?.title_detail(
+                visible_roots,
+                library_slug,
+                title_slug,
+                user_id,
+            );
+        }
         let libraries = self.libraries(visible_roots)?;
         let Some(library) = libraries
             .iter()
@@ -410,6 +504,11 @@ where
                 let runtime_ms = detail.runtime_ms.or_else(|| {
                     runtime_for_source(detail.media_sources.first(), bookmark.as_ref())
                 });
+                let subtitle = movie_subtitle(
+                    detail.metadata_provider.as_deref(),
+                    detail.studio.as_deref(),
+                    detail.release_year,
+                );
                 let resume_user_data = user_data.clone();
                 let resume_entry =
                     bookmark
@@ -425,7 +524,7 @@ where
                             season_slug: None,
                             title: detail.title.clone(),
                             playable_title: detail.title.clone(),
-                            subtitle: detail.release_year.map(|year| year.to_string()),
+                            subtitle: subtitle.clone(),
                             poster_url: detail.poster_url.clone(),
                             user_data: resume_user_data,
                             position_ms: bookmark.position_ms,
@@ -443,7 +542,7 @@ where
                     sort_title: detail.sort_title,
                     title_slug: title_slug.to_string(),
                     summary: detail.summary,
-                    subtitle: detail.release_year.map(|year| year.to_string()),
+                    subtitle,
                     poster_url: detail.poster_url,
                     user_data,
                     runtime_ms,
@@ -487,7 +586,14 @@ where
                     })
                     .collect();
                 Ok(Some(PlayerTitleDetail {
-                    media_features: media_features(detail.seasons.iter().flat_map(|season| &season.episodes).flat_map(|episode| &episode.media_sources).next()),
+                    media_features: media_features(
+                        detail
+                            .seasons
+                            .iter()
+                            .flat_map(|season| &season.episodes)
+                            .flat_map(|episode| &episode.media_sources)
+                            .next(),
+                    ),
                     library,
                     title_ref: series_title_ref(series.id),
                     title_id: series.id.to_string(),
@@ -519,7 +625,15 @@ where
         season_slug: &str,
         user_id: UserId,
     ) -> Result<Option<PlayerSeasonDetail>> {
-        if self.read_context.is_none() { return self.for_read(Some(user_id))?.season_detail(visible_roots, library_slug, title_slug, season_slug, user_id); }
+        if self.read_context.is_none() {
+            return self.for_read(Some(user_id))?.season_detail(
+                visible_roots,
+                library_slug,
+                title_slug,
+                season_slug,
+                user_id,
+            );
+        }
         let libraries = self.libraries(visible_roots)?;
         let Some(library) = libraries
             .iter()
@@ -607,7 +721,13 @@ where
         playable_ref: &str,
         user_id: UserId,
     ) -> Result<Option<PlayerPlayable>> {
-        if self.read_context.is_none() { return self.for_read(Some(user_id))?.playable_for_watch(visible_roots, playable_ref, user_id); }
+        if self.read_context.is_none() {
+            return self.for_read(Some(user_id))?.playable_for_watch(
+                visible_roots,
+                playable_ref,
+                user_id,
+            );
+        }
         let libraries = self.libraries(visible_roots)?;
         match parse_playable_ref(playable_ref) {
             Some(PlayableTarget::Movie(movie_id)) => {
@@ -640,7 +760,11 @@ where
                     title_slug,
                     season_slug: None,
                     display_title: detail.title.clone(),
-                    subtitle: detail.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        detail.metadata_provider.as_deref(),
+                        detail.studio.as_deref(),
+                        detail.release_year,
+                    ),
                     summary: detail.summary,
                     poster_url: detail.poster_url,
                     user_data,
@@ -661,7 +785,9 @@ where
                 let Some(series) = self.library.repository().get_series(episode.series_id)? else {
                     return Ok(None);
                 };
-                if !self.library.content_allowed(series.poster_url.as_deref()) { return Ok(None); }
+                if !self.library.content_allowed(series.poster_url.as_deref()) {
+                    return Ok(None);
+                }
                 let Some(library) = libraries
                     .iter()
                     .find(|library| library.id == series.library_root_id)
@@ -749,7 +875,11 @@ where
         library: &PlayerLibrary,
         user_id: Option<UserId>,
     ) -> Result<Option<Vec<PlayerTitleCard>>> {
-        let limit = if self.library.is_age_restricted() {u32::MAX} else {HOME_RECENT_LIMIT as u32};
+        let limit = if self.library.is_age_restricted() {
+            u32::MAX
+        } else {
+            HOME_RECENT_LIMIT as u32
+        };
         let movies = self
             .library
             .repository()
@@ -761,7 +891,9 @@ where
         let title_slug_map = self.slugs_for_library(library)?;
         let mut items = Vec::new();
         for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(movie.poster_url.as_deref()) {
+                continue;
+            }
             items.push(RecentTitleCandidate {
                 updated_at_ms: movie.updated_at_ms,
                 card: PlayerTitleCard {
@@ -780,14 +912,20 @@ where
                     resume_entry: None,
                     next_up_entry: None,
                     summary: movie.summary.clone(),
-                    subtitle: movie.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        movie.metadata_provider.as_deref(),
+                        movie.studio.as_deref(),
+                        movie.release_year,
+                    ),
                     poster_url: movie.poster_url.clone(),
                     user_data: self.movie_user_data(user_id, movie.id)?,
                 },
             });
         }
         for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(series.poster_url.as_deref()) {
+                continue;
+            }
             let (resume_entry, next_up_entry) =
                 self.series_card_play_entries(library, series.id, user_id)?;
             items.push(RecentTitleCandidate {
@@ -843,7 +981,9 @@ where
 
         let mut items = Vec::new();
         for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(movie.poster_url.as_deref()) {
+                continue;
+            }
             items.push(PlayerTitleCard {
                 title_ref: movie_title_ref(movie.id),
                 title_id: movie.id.to_string(),
@@ -860,13 +1000,19 @@ where
                 resume_entry: None,
                 next_up_entry: None,
                 summary: movie.summary.clone(),
-                subtitle: movie.release_year.map(|year| year.to_string()),
+                subtitle: movie_subtitle(
+                    movie.metadata_provider.as_deref(),
+                    movie.studio.as_deref(),
+                    movie.release_year,
+                ),
                 poster_url: movie.poster_url.clone(),
                 user_data: self.movie_user_data(user_id, movie.id)?,
             });
         }
         for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(series.poster_url.as_deref()) {
+                continue;
+            }
             let (resume_entry, next_up_entry) =
                 self.series_card_play_entries(library, series.id, user_id)?;
             items.push(PlayerTitleCard {
@@ -908,7 +1054,9 @@ where
         let slug_map = self.slugs_for_library(library)?;
 
         for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(movie.poster_url.as_deref()) {
+                continue;
+            }
             if slug_map
                 .get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
                 .is_some_and(|slug| slug == title_slug)
@@ -917,7 +1065,9 @@ where
             }
         }
         for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {continue;}
+            if !self.library.content_allowed(series.poster_url.as_deref()) {
+                continue;
+            }
             if slug_map
                 .get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
                 .is_some_and(|slug| slug == title_slug)
@@ -1000,7 +1150,11 @@ where
                     season_slug: None,
                     title: movie.title.clone(),
                     playable_title: movie.title,
-                    subtitle: movie.release_year.map(|year| year.to_string()),
+                    subtitle: movie_subtitle(
+                        movie.metadata_provider.as_deref(),
+                        movie.studio.as_deref(),
+                        movie.release_year,
+                    ),
                     poster_url: movie.poster_url,
                     user_data,
                     position_ms: bookmark.position_ms,
@@ -1017,7 +1171,9 @@ where
                 let Some(series) = self.library.repository().get_series(episode.series_id)? else {
                     return Ok(None);
                 };
-                if !self.library.content_allowed(series.poster_url.as_deref()) { return Ok(None); }
+                if !self.library.content_allowed(series.poster_url.as_deref()) {
+                    return Ok(None);
+                }
                 let Some(library) = libraries
                     .iter()
                     .find(|library| library.id == series.library_root_id)
@@ -1074,8 +1230,7 @@ where
                 .cloned()
                 .unwrap_or_else(|| default_season_slug(season.season_number));
             for episode in &season.episodes {
-                let Some(bookmark) = self.bookmark(user_id, &episode.id.to_string())?
-                else {
+                let Some(bookmark) = self.bookmark(user_id, &episode.id.to_string())? else {
                     continue;
                 };
                 let user_data = self.episode_user_data(Some(user_id), episode.id)?;
@@ -1149,8 +1304,7 @@ where
     ) -> Result<Option<ContinueWatchingEntry>> {
         let mut newest: Option<ContinueWatchingEntry> = None;
         for episode in &season.episodes {
-            let Some(bookmark) = self.bookmark(user_id, &episode.id.to_string())?
-            else {
+            let Some(bookmark) = self.bookmark(user_id, &episode.id.to_string())? else {
                 continue;
             };
             let user_data = self.episode_user_data(Some(user_id), episode.id)?;
@@ -1362,7 +1516,7 @@ where
         title: String,
         sort_title: Option<String>,
         summary: Option<String>,
-        release_year: Option<u16>,
+        subtitle: Option<String>,
         runtime_ms: Option<u64>,
         poster_url: Option<String>,
         user_id: Option<UserId>,
@@ -1382,7 +1536,7 @@ where
             next_up_entry: None,
             title,
             summary,
-            subtitle: release_year.map(|year| year.to_string()),
+            subtitle,
             poster_url,
             user_data: self.movie_user_data(user_id, movie_id)?,
         })
@@ -1570,16 +1724,48 @@ where
 }
 
 fn media_features(source: Option<&MediaSourceSummary>) -> Vec<String> {
-    let Some(details) = source.and_then(|source| source.technical_details.as_ref()) else { return Vec::new(); };
+    let Some(details) = source.and_then(|source| source.technical_details.as_ref()) else {
+        return Vec::new();
+    };
     let mut features = Vec::new();
     if let Some(width) = details.width {
-        features.push(if width >= 3800 { "4K" } else if width >= 1900 { "1080p" } else if width >= 1200 { "720p" } else { "SD" }.into());
+        features.push(
+            if width >= 3800 {
+                "4K"
+            } else if width >= 1900 {
+                "1080p"
+            } else if width >= 1200 {
+                "720p"
+            } else {
+                "SD"
+            }
+            .into(),
+        );
     }
-    if details.video_dovi_profile.is_some_and(|profile| profile > 0) { features.push("Dolby Vision".into()); }
-    if details.video_color_transfer.as_deref().is_some_and(|transfer| matches!(transfer, "smpte2084" | "arib-std-b67")) || details.video_dovi_profile.is_some_and(|profile| profile > 0) { features.push("HDR".into()); }
-    if details.audio_tracks.iter().any(|track| track.profile.as_deref().is_some_and(|profile| {
-        let profile = profile.to_ascii_lowercase(); profile.contains("atmos") || profile.contains("joc")
-    })) { features.push("Dolby Atmos".into()); }
+    if details
+        .video_dovi_profile
+        .is_some_and(|profile| profile > 0)
+    {
+        features.push("Dolby Vision".into());
+    }
+    if details
+        .video_color_transfer
+        .as_deref()
+        .is_some_and(|transfer| matches!(transfer, "smpte2084" | "arib-std-b67"))
+        || details
+            .video_dovi_profile
+            .is_some_and(|profile| profile > 0)
+    {
+        features.push("HDR".into());
+    }
+    if details.audio_tracks.iter().any(|track| {
+        track.profile.as_deref().is_some_and(|profile| {
+            let profile = profile.to_ascii_lowercase();
+            profile.contains("atmos") || profile.contains("joc")
+        })
+    }) {
+        features.push("Dolby Atmos".into());
+    }
     features
 }
 
@@ -1622,6 +1808,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn downloaded_youtube_video_uses_channel_as_subtitle() {
+        assert_eq!(
+            movie_subtitle(Some("local-youtube"), Some("Creator Channel"), Some(2024)).as_deref(),
+            Some("Creator Channel"),
+        );
+        assert_eq!(
+            movie_subtitle(Some("tmdb"), Some("Film Studio"), Some(2024)).as_deref(),
+            Some("2024"),
+        );
+        assert_eq!(movie_subtitle(Some("local-youtube"), None, None), None);
+    }
+
+    #[test]
     fn normalize_search_query_collapses_whitespace() {
         assert_eq!(normalize_search_query("  the   matrix  "), "the matrix");
     }
@@ -1633,6 +1832,8 @@ mod tests {
             name: "Movies".to_string(),
             slug: "movies".to_string(),
             kind: PlayerLibraryKind::Movies,
+            is_music: false,
+            collection_type: Some("movies".to_string()),
         };
         let card = PlayerTitleCard {
             title_ref: "movie:1".to_string(),
@@ -1710,7 +1911,10 @@ fn unique_slug_map<'a>(
     output
 }
 
-pub(crate) fn title_slug_map(movies: &[MovieRecord], series: &[SeriesRecord]) -> HashMap<String, String> {
+pub(crate) fn title_slug_map(
+    movies: &[MovieRecord],
+    series: &[SeriesRecord],
+) -> HashMap<String, String> {
     let mut input = Vec::new();
     for movie in movies {
         input.push((
@@ -1989,21 +2193,39 @@ fn build_next_up_entry(
 }
 
 /// Keep one entry per series: resume first, otherwise the next available unplayed episode.
-fn merge_home_continue(entries: Vec<ContinueWatchingEntry>, next: &[PlayerNextUpEntry]) -> Vec<ContinueWatchingEntry> {
+fn merge_home_continue(
+    entries: Vec<ContinueWatchingEntry>,
+    next: &[PlayerNextUpEntry],
+) -> Vec<ContinueWatchingEntry> {
     let mut seen = std::collections::HashSet::new();
     let mut result = Vec::new();
     for entry in entries {
         let key = (entry.library_id, entry.title_slug.clone());
-        if seen.insert(key) { result.push(entry); }
+        if seen.insert(key) {
+            result.push(entry);
+        }
     }
     for entry in next {
-        if !seen.insert((entry.library_id, entry.title_slug.clone())) { continue; }
+        if !seen.insert((entry.library_id, entry.title_slug.clone())) {
+            continue;
+        }
         result.push(ContinueWatchingEntry {
-            playable_ref: entry.playable_ref.clone(), item_kind: entry.item_kind,
-            item_id: entry.item_id.clone(), library_id: entry.library_id, library_slug: entry.library_slug.clone(),
-            title_slug: entry.title_slug.clone(), season_slug: entry.season_slug.clone(), title: entry.title.clone(),
-            playable_title: entry.playable_title.clone(), subtitle: entry.subtitle.clone(), poster_url: entry.poster_url.clone(),
-            user_data: entry.user_data.clone(), position_ms: 0, runtime_ms: entry.runtime_ms, updated_at_ms: 0, resumable: false,
+            playable_ref: entry.playable_ref.clone(),
+            item_kind: entry.item_kind,
+            item_id: entry.item_id.clone(),
+            library_id: entry.library_id,
+            library_slug: entry.library_slug.clone(),
+            title_slug: entry.title_slug.clone(),
+            season_slug: entry.season_slug.clone(),
+            title: entry.title.clone(),
+            playable_title: entry.playable_title.clone(),
+            subtitle: entry.subtitle.clone(),
+            poster_url: entry.poster_url.clone(),
+            user_data: entry.user_data.clone(),
+            position_ms: 0,
+            runtime_ms: entry.runtime_ms,
+            updated_at_ms: 0,
+            resumable: false,
         });
     }
     result.truncate(HOME_CONTINUE_LIMIT as usize);

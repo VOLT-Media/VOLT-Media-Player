@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "graphql-ws";
+import type Hls from "hls.js";
 
 import {
   BrowserPlaybackAdapter,
   BrowserStorageAdapter,
   BrowserTransportAdapter,
+  managedWatchStreams,
   subscriptionConnectionParams,
 } from "./adapters";
 
@@ -23,6 +25,39 @@ it("seeks only within the attached lease and a continuous buffered range", () =>
     expect(adapter.trySeekBuffered("active", 13000)).toBe(true);
     expect(video.currentTime).toBe(13);
   } finally { video.remove(); }
+});
+
+it("seeks within a published EVENT fragment before it is buffered", () => {
+  const video = document.createElement("video");
+  video.dataset.playbackLease = "active";
+  Object.defineProperty(video, "seekable", { value: {
+    length: 1, start: () => 0, end: () => 11.5,
+  } });
+  const latestLevelDetails = {
+    type: "EVENT",
+    fragments: [
+      { start: 6, end: 8 },
+      { start: 8, end: 10, gap: true },
+      { start: 10, end: 12 },
+    ],
+  };
+  managedWatchStreams.set(video, { latestLevelDetails } as unknown as Hls);
+  document.body.append(video);
+  try {
+    const adapter = new BrowserPlaybackAdapter();
+    expect(adapter.trySeekBuffered("old", 10_100)).toBe(false);
+    expect(adapter.trySeekBuffered("active", 5000)).toBe(false);
+    expect(adapter.trySeekBuffered("active", 9000)).toBe(false);
+    expect(adapter.trySeekBuffered("active", 11_600)).toBe(false);
+    expect(adapter.trySeekBuffered("active", 20_000)).toBe(false);
+    expect(adapter.trySeekBuffered("active", 10_100)).toBe(true);
+    expect(video.currentTime).toBe(10.1);
+    latestLevelDetails.type = "VOD";
+    expect(adapter.trySeekBuffered("active", 10_500)).toBe(false);
+  } finally {
+    managedWatchStreams.delete(video);
+    video.remove();
+  }
 });
 
 vi.mock("graphql-ws", () => ({

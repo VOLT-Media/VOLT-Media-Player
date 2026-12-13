@@ -1496,6 +1496,7 @@ fn validated_virtual_folder_collection_type(
         "5" | "boxsets" => "boxsets",
         "6" | "books" => "books",
         "7" | "mixed" => "mixed",
+        "youtube" => "youtube",
         _ => return Err(StatusCode::BAD_REQUEST.into_response()),
     };
     Ok(Some(value.to_string()))
