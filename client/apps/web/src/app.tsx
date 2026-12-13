@@ -12,7 +12,7 @@ import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvNavigation, LiveTvRoute, useLiveTvEnabled} from "./live-tv";
 import { usePlaybackProgressSaver } from "./playback-progress";
-import { isTelevisionBackKey } from "./device";
+import { isTelevisionBackKey, markTelevisionBackHandled } from "./device";
 import { TrailerButton } from "./trailer";
 import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import { useGamepadNavigation } from "./remote-input";
@@ -1702,6 +1702,7 @@ function ModernWatchPlaybackSurface({
     const timeline = current.matches(".watch-remote-timeline");
     if (isTelevisionBackKey(event)) {
       event.preventDefault();
+      markTelevisionBackHandled();
       if (event.repeat) return true;
       if (seek.cancel()) {
         noteControlInteraction();
@@ -2062,7 +2063,7 @@ function ModernWatchPlaybackSurface({
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
-                  void runtime.seekRelative(-LONG_REWIND_MS);
+                  queueRelativeSeek(-LONG_REWIND_MS);
                 }}
                 type="button"
               >
@@ -2090,7 +2091,7 @@ function ModernWatchPlaybackSurface({
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
-                  void runtime.seekRelative(SHORT_FORWARD_MS);
+                  queueRelativeSeek(SHORT_FORWARD_MS);
                 }}
                 type="button"
               >
