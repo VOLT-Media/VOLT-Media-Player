@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { PlayerTitleCard } from "@volt/web-foundation";
+import { ArtworkAccessToken, useArtworkUrl } from "./browse";
 import "./subscriptions-row.css";
 
 export type Subscription = { name: string; count: number; imageUrl: string | null };
@@ -25,10 +26,11 @@ function initials(name: string) {
 
 function Avatar({ name, imageUrl }: { name: string; imageUrl: string | null }) {
   const [failed, setFailed] = useState(false);
+  const src = useArtworkUrl(imageUrl, useContext(ArtworkAccessToken));
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return <span className="subscription-avatar" style={{ backgroundColor: `hsl(${hash % 360} 38% 30%)` }} aria-hidden="true">
-    {imageUrl && !failed ? <img src={imageUrl} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> : initials(name)}
+    {src && !failed ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> : initials(name)}
   </span>;
 }
 

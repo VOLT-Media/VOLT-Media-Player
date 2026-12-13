@@ -29,7 +29,8 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
 
 export const ArtworkAccessToken = createContext<string | null>(null);
 
-function useArtworkUrl(url: string | null | undefined, token: string | null) {
+/** Local artwork needs the viewer's token, so it is fetched into a blob URL. */
+export function useArtworkUrl(url: string | null | undefined, token: string | null) {
   const localUrl = url?.startsWith("/artwork/local/") ? url : null;
   const [localImage, setLocalImage] = useState<{ path: string; token: string; src: string } | null>(null);
   useEffect(() => {
