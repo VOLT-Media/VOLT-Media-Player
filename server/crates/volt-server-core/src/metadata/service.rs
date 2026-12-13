@@ -134,6 +134,7 @@ where
                     .as_ref()
                     .map(|local| local.download_info(&candidate.source.path))
                     .unwrap_or_default();
+                let release_date = info.release_date().map(|date| date.to_string());
                 let seed = super::model::MovieSeed {
                     release_year: info.release_year(),
                     title: info
@@ -146,11 +147,12 @@ where
                 metadata.summary = info.description;
                 metadata.provider = Some("local-youtube".into());
                 metadata.poster_url = self.local_poster(candidate.source);
-                if self
+                if let Ok(movie) = self
                     .repository
                     .resolve_movie_candidate(candidate.candidate.id, &metadata)
-                    .is_ok()
                 {
+                    self.repository
+                        .set_movie_release_date(movie.id, release_date)?;
                     report.resolved_movies += 1;
                     report.local_fallback_movies += 1;
                 } else {

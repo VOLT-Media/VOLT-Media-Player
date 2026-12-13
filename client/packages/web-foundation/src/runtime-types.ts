@@ -499,6 +499,8 @@ export type PlayerTitleCard = {
   subtitle: string | null;
   posterUrl: string | null;
   backdropUrl?: string | null;
+  /** Upload date (YYYY-MM-DD) of a downloaded video. */
+  releaseDate?: string | null;
   userData: PlayerUserItemData | null;
 };
 

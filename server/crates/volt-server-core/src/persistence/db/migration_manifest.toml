@@ -323,6 +323,13 @@ steps = [
   { kind = "sql", file = "migrations/0044_media_segments.sql" },
 ]
 
+[[migration]]
+version = 45
+description = "movie release date"
+steps = [
+  { kind = "sql", file = "migrations/0045_movie_release_date.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

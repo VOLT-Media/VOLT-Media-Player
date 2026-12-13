@@ -63,6 +63,14 @@ export function useArtworkUrl(url: string | null | undefined, token: string | nu
   return localImage?.path === localUrl && localImage.token === token ? localImage.src : undefined;
 }
 
+/** "15 Jun 2025" for a YYYY-MM-DD upload date, read as a calendar day (no time zone shift). */
+export function formatReleaseDate(date: string | null | undefined) {
+  const match = date?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 /** A missing or failed image keeps its space and an accessible title nearby. */
 export function BrowseArtwork({ url, mobileUrl, title, eager = false }: {
   url?: string | null; mobileUrl?: string | null; title: string; eager?: boolean;
@@ -104,7 +112,7 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
     {item.userData?.played === false && <span className="unwatched-marker" aria-label="Unwatched" title="Unwatched" />}
     <div className="browse-caption">
       <strong>{item.title}</strong>
-      <span>{item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie")}</span>
+      <span>{[item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie"), formatReleaseDate(item.releaseDate)].filter(Boolean).join(" · ")}</span>
       {item.summary ? <p className="browse-synopsis">{item.summary}</p> : null}
     </div>
   </>;

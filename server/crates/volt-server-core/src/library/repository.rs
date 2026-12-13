@@ -126,6 +126,10 @@ pub trait LibraryRepository: Send + Sync {
         metadata: &ResolvedEpisodeMetadata,
     ) -> Result<EpisodeRecord>;
     fn mark_metadata_failed(&self, candidate_id: IngestCandidateId) -> Result<()>;
+    /// The exact upload date (YYYY-MM-DD) of a downloaded video.
+    fn set_movie_release_date(&self, _movie_id: MovieId, _date: Option<String>) -> Result<()> {
+        Ok(())
+    }
     fn list_movies_page(
         &self,
         root_ids: &[LibraryId],
