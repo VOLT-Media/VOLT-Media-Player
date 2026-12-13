@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWatchMediaBridge } from "./watch-media-bridge";
 import { withStartupPlaylistRetries } from "./hls-startup";
-import type { LoadPolicy } from "hls.js";
+import Hls, { type LoadPolicy } from "hls.js";
 import type { PlaybackControllerSnapshot, VoltRuntimeLike } from "./runtime/module";
 
 it("retries a starting 503 playlist quickly while keeping normal error and timeout behavior", () => {
@@ -33,6 +33,7 @@ function controller(overrides: Partial<PlaybackControllerSnapshot> = {}): Playba
     playbackGeneration: 1, mediaMountVersion: 1, paused: false, playbackRate: 1,
     attachStrategy: "native_hls", pendingClientOffsetMs: 0, desiredMediaTimeMs: 0,
     pendingDirectSeekPositionMs: null,
+    logicalPositionMs: 0,
     playback: {
       lease: { id: "lease-one" }, session: { selectedMethod: "HLS_TRANSCODE" },
       delivery: { masterManifestUrl: "/media/master.m3u8", variantManifestUrl: "/media/variant.m3u8" },
@@ -45,6 +46,7 @@ function mockRuntime() {
     "bridgePlaybackActionRequired", "bridgePlaybackFatalError", "bridgePlaybackRecovering",
     "bridgePlaybackRecovered", "bridgeManifestParsed", "bridgePlaybackStarted", "bridgePlaybackPaused",
     "bridgeMediaMounted", "bridgeHlsRecovered", "bridgeTimeUpdate", "bridgeDirectSeekApplied",
+    "togglePause", "reportPlaybackProgress", "recoverPlaybackLease", "bridgeHlsFatalError",
   ].map(name => [name, vi.fn()])) as unknown as VoltRuntimeLike;
 }
 
@@ -89,6 +91,106 @@ describe("native media bridge", () => {
     fireEvent.click(getByRole("button", { name: "Play" }));
     expect(play).toHaveBeenCalledOnce();
     expect(runtime.bridgePlaybackFatalError).not.toHaveBeenCalled();
+  });
+
+  it("records a resume request while the source is still preparing", async () => {
+    let ready!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(resolve => { ready = resolve; }));
+    const runtime = mockRuntime();
+    const { getByRole, rerender } = render(<Surface state={controller({ paused: true })} runtime={runtime} />);
+    fireEvent.click(getByRole("button", { name: "Play" }));
+    expect(runtime.togglePause).toHaveBeenCalledOnce();
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    rerender(<Surface state={controller()} runtime={runtime} />);
+    await act(async () => ready(new Response(null, { status: 200 })));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+  });
+
+  it("reports pause and resumes a revoked playback lease from the logical position", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    const runtime = mockRuntime();
+    vi.mocked(runtime.reportPlaybackProgress).mockResolvedValue({
+      reportPlaybackProgress: { activeLeaseId: null },
+    });
+    vi.mocked(runtime.recoverPlaybackLease).mockResolvedValue(undefined);
+    const paused = controller({ paused: true, logicalPositionMs: 52_000 });
+    paused.playback!.session.id = "session-one";
+    const { rerender } = render(<Surface state={paused} runtime={runtime} />);
+    await waitFor(() => expect(runtime.bridgeManifestParsed).toHaveBeenCalledOnce());
+    expect(runtime.reportPlaybackProgress).toHaveBeenCalledWith({
+      playbackSessionId: "session-one", positionMs: 52_000, isPaused: true,
+    });
+    expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
+    rerender(<Surface state={{ ...paused, paused: false }} runtime={runtime} />);
+    await waitFor(() => expect(runtime.recoverPlaybackLease).toHaveBeenCalledWith("lease-one", 52_000));
+  });
+
+  it.each([
+    ["playback session has already ended", true],
+    ["playback session not found", true],
+    ["authentication is required", false],
+  ] as const)("validates the session on explicit resume after %s", async (message, shouldRecover) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    const runtime = mockRuntime();
+    vi.mocked(runtime.reportPlaybackProgress).mockRejectedValue(message);
+    vi.mocked(runtime.recoverPlaybackLease).mockResolvedValue(undefined);
+    const paused = controller({ paused: true, logicalPositionMs: 52_000 });
+    paused.playback!.session.id = "session-one";
+    const { getByRole } = render(<Surface state={paused} runtime={runtime} />);
+    await waitFor(() => expect(runtime.bridgeManifestParsed).toHaveBeenCalledOnce());
+    await act(async () => fireEvent.click(getByRole("button", { name: "Play" })));
+    expect(runtime.reportPlaybackProgress).toHaveBeenLastCalledWith({
+      playbackSessionId: "session-one", positionMs: 52_000, isPaused: false,
+    });
+    if (shouldRecover) {
+      expect(runtime.recoverPlaybackLease).toHaveBeenCalledWith("lease-one", 52_000);
+    } else {
+      expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
+    }
+  });
+
+  it("ignores a queued pause event after the element has resumed", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+    const runtime = mockRuntime();
+    const { container } = render(<Surface state={controller()} runtime={runtime} />);
+    await waitFor(() => expect(runtime.bridgeManifestParsed).toHaveBeenCalledOnce());
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "readyState", { value: 3 });
+    Object.defineProperty(video, "paused", { value: false });
+    fireEvent.pause(video);
+    expect(runtime.bridgePlaybackPaused).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 404, 503])("keeps a paused HLS mount and position when a manifest fails with %s", async (status) => {
+    let hls!: Hls;
+    vi.spyOn(Hls.prototype, "loadSource").mockImplementation(function (this: Hls) { hls = this; });
+    vi.spyOn(Hls.prototype, "attachMedia").mockImplementation(() => {});
+    const destroy = vi.spyOn(Hls.prototype, "destroy");
+    const runtime = mockRuntime();
+    vi.mocked(runtime.recoverPlaybackLease).mockResolvedValue(undefined);
+    const paused = controller({ attachStrategy: "hls_js", paused: true, logicalPositionMs: 52_000 });
+    const { container, getByRole, rerender } = render(<Surface state={paused} runtime={runtime} />);
+    const video = container.querySelector("video")!;
+    video.currentTime = 7;
+    destroy.mockClear();
+    act(() => {
+      hls.trigger(Hls.Events.ERROR, {
+        type: Hls.ErrorTypes.NETWORK_ERROR,
+        details: Hls.ErrorDetails.MANIFEST_LOAD_ERROR,
+        fatal: true,
+        error: new Error("Manifest unavailable"),
+        response: { code: status, url: "/media/master.m3u8" },
+      });
+    });
+    expect(destroy).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(7);
+    expect(runtime.bridgeHlsFatalError).not.toHaveBeenCalled();
+    expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
+
+    rerender(<Surface state={{ ...paused, logicalPositionMs: 0 }} runtime={runtime} />);
+    fireEvent.click(getByRole("button", { name: "Play" }));
+    expect(runtime.recoverPlaybackLease).toHaveBeenCalledWith("lease-one", 52_000);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
   });
 
   it("does not let a rejected old play promise fail a replacement stream", async () => {
@@ -138,14 +240,16 @@ describe("native media bridge", () => {
     expect(runtime.bridgePlaybackFatalError).not.toHaveBeenCalled();
   });
 
-  it("seeks a native VOD timeline without reloading the source or adding a lease offset", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
+  it("starts native VOD without probing and seeks without reloading the source or adding a lease offset", () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
     const runtime = mockRuntime();
     const state = controller({ desiredMediaTimeMs: 1_200_000, pendingClientOffsetMs: 1_200_000 });
     state.playback!.delivery.variantManifestUrl = "/media/leases/example/native-vod.m3u8";
     const { container, rerender } = render(<Surface state={state} runtime={runtime} />);
-    await waitFor(() => expect(runtime.bridgeManifestParsed).toHaveBeenCalledOnce());
     const video = container.querySelector("video")!;
+    expect(video.src).toContain("/media/master.m3u8");
+    expect(video.play).toHaveBeenCalledOnce();
+    expect(runtime.bridgeManifestParsed).toHaveBeenCalledOnce();
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(1200);
     vi.mocked(video.load).mockClear();
@@ -158,6 +262,6 @@ describe("native media bridge", () => {
       expect(runtime.bridgeTimeUpdate).toHaveBeenLastCalledWith(target, 0);
     }
     expect(video.load).not.toHaveBeenCalled();
-    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

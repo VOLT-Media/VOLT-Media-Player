@@ -1,0 +1,5 @@
+/* hqdefault thumbnails are 4:3 with letterbox bars; centre the 16:9 crop on the picture. */
+.youtube-card .browse-artwork img { object-position: 50% 50%; }
+.library-catalog-page > .browse-shelf { margin-bottom: 24px; }
+.infinite-loader { min-height: 1px; display: flex; justify-content: center; padding: 16px 0; }
+.infinite-loader:empty { padding: 0; }

@@ -153,7 +153,13 @@ async fn execute_client_operation(
     operation_name: &str,
     variables: serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let operation = extract_graphql_operation(source, operation_name)?;
+    // The native and web library documents are assembled by concat! and carry
+    // different selections. Execute each binding's complete document.
+    let operation = match (operation_name, source_label) {
+        ("LoadPlayerLibrary", "native") => volt_client_core::library::graphql::LOAD_PLAYER_LIBRARY_QUERY,
+        ("LoadPlayerLibrary", "wasm") => volt_client_core::library::graphql::LOAD_WEB_PLAYER_LIBRARY_QUERY,
+        _ => extract_graphql_operation(source, operation_name)?,
+    };
     let response = schema
         .execute(
             request_with_actor(operation, actor.clone())

@@ -9,7 +9,7 @@ use volt_server_core::authz::model::AuthorizationError;
 use volt_server_core::clients::model::ClientAuthorizationError;
 use volt_server_core::identity::model::{
     AccountValidationError, AdminGuardError, CreateAccountCommand, CreateUserCommand,
-    IdentityAuthError,
+    IdentityAuthError, REFRESH_TOKEN_TTL_MS,
 };
 
 use crate::context::{
@@ -110,6 +110,36 @@ impl IdentityMutation {
                 },
                 input.pin.as_deref(),
                 input.two_factor_code.as_deref(),
+            )
+            .map_err(to_graphql_error)?;
+        push_browser_session_cookies(ctx, &payload, None);
+        Ok(BrowserSessionPayloadType::from(payload))
+    }
+
+    /// Signs this browser in with a Quick Connect request that a signed-in user
+    /// approved (QR / code pairing on TVs) and sets the browser session cookies.
+    async fn sign_in_browser_with_quick_connect(
+        &self,
+        ctx: &Context<'_>,
+        secret: String,
+        device: crate::identity::types::DeviceRegistrationInput,
+    ) -> async_graphql::Result<BrowserSessionPayloadType> {
+        let registry = ctx.data_unchecked::<std::sync::Arc<crate::quick_connect_compat::QuickConnectRegistry>>();
+        let user_id = registry
+            .take_approved_user(secret.trim())
+            .ok_or_else(|| async_graphql::Error::new("This sign-in code is not approved yet or has expired."))?;
+        let api = app_context(ctx);
+        let payload = api
+            .app
+            .sign_in_approved_device(
+                request_action(ctx),
+                user_id,
+                DeviceRegistration {
+                    client_device_id: registered_client_device_id(ctx, device.client_device_id),
+                    name: device.name,
+                    platform: device.platform,
+                },
+                request_actor(ctx).request_is_remote,
             )
             .map_err(to_graphql_error)?;
         push_browser_session_cookies(ctx, &payload, None);
@@ -644,9 +674,12 @@ fn push_browser_session_cookies(
     ));
 }
 
+/// Lives as long as the refresh token itself, so closing the browser does not
+/// sign the viewer out of a session the server still honours.
 fn refresh_cookie(name: &str, refresh_token: &str, is_https: bool) -> String {
     let secure = if is_https { "; Secure" } else { "" };
-    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/{secure}")
+    let max_age = REFRESH_TOKEN_TTL_MS / 1000;
+    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}")
 }
 
 fn clear_refresh_cookie(name: &str, is_https: bool) -> String {

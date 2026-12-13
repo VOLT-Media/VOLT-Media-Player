@@ -320,7 +320,7 @@ fn seed_external_subtitle_artifact(
 }
 
 #[tokio::test]
-async fn remote_subtitle_routes_should_report_empty_provider_set_for_known_video() -> Result<()> {
+async fn remote_subtitle_routes_should_explain_missing_provider_configuration() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         remote_subtitle_routes_case(config, &root, expected_engine).await
     })
@@ -353,10 +353,10 @@ async fn remote_subtitle_routes_case(
         )
         .await?;
 
-    assert_eq!(response.status(), StatusCode::OK);
+    // No VOLT_OPENSUBTITLES_API_KEY in tests: the provider is unavailable.
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     let body = to_bytes(response.into_body(), 8192).await?;
-    let subtitles: Value = serde_json::from_slice(&body)?;
-    assert_eq!(subtitles.as_array().map(Vec::len), Some(0));
+    assert!(String::from_utf8_lossy(&body).contains("VOLT_OPENSUBTITLES_API_KEY"));
 
     let response = router
         .clone()
@@ -371,7 +371,7 @@ async fn remote_subtitle_routes_case(
         )
         .await?;
 
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     let response = router
         .oneshot(

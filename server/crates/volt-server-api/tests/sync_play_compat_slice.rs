@@ -221,7 +221,8 @@ async fn sync_play_read_routes_case(
             .as_str()
             .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
     );
-    assert_eq!(group["Participants"].as_array().map(Vec::len), Some(0));
+    // The creator is the group's first member.
+    assert_eq!(group["Participants"].as_array().map(Vec::len), Some(1));
     assert!(group["LastUpdatedAt"].as_str().is_some());
 
     let missing_create_body = router
@@ -263,24 +264,25 @@ async fn sync_play_read_routes_case(
     assert_eq!(empty_name_group.status(), StatusCode::OK);
     let body = to_bytes(empty_name_group.into_body(), 64 * 1024).await?;
     let group: Value = serde_json::from_slice(&body)?;
-    assert_eq!(group["GroupName"], "");
+    assert!(group["GroupName"].as_str().is_some_and(|name| name.ends_with("'s group")));
 
-    for path in [
-        "/SyncPlay/Join",
-        "/SyncPlay/SetNewQueue",
-        "/SyncPlay/SetPlaylistItem",
-        "/SyncPlay/RemoveFromPlaylist",
-        "/SyncPlay/MovePlaylistItem",
-        "/SyncPlay/Queue",
-        "/SyncPlay/Seek",
-        "/SyncPlay/Buffering",
-        "/SyncPlay/Ready",
-        "/SyncPlay/SetIgnoreWait",
-        "/SyncPlay/NextItem",
-        "/SyncPlay/PreviousItem",
-        "/SyncPlay/SetRepeatMode",
-        "/SyncPlay/SetShuffleMode",
-        "/SyncPlay/Ping",
+    // An empty body is valid JSON but misses what these commands need.
+    for (path, expected) in [
+        ("/SyncPlay/Join", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/SetNewQueue", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/SetPlaylistItem", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/RemoveFromPlaylist", StatusCode::NO_CONTENT),
+        ("/SyncPlay/MovePlaylistItem", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/Queue", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/Seek", StatusCode::BAD_REQUEST),
+        ("/SyncPlay/Buffering", StatusCode::NO_CONTENT),
+        ("/SyncPlay/Ready", StatusCode::NO_CONTENT),
+        ("/SyncPlay/SetIgnoreWait", StatusCode::NO_CONTENT),
+        ("/SyncPlay/NextItem", StatusCode::NO_CONTENT),
+        ("/SyncPlay/PreviousItem", StatusCode::NO_CONTENT),
+        ("/SyncPlay/SetRepeatMode", StatusCode::NO_CONTENT),
+        ("/SyncPlay/SetShuffleMode", StatusCode::NO_CONTENT),
+        ("/SyncPlay/Ping", StatusCode::NO_CONTENT),
     ] {
         let response = router
             .clone()
@@ -293,8 +295,36 @@ async fn sync_play_read_routes_case(
                     .body(Body::from("{}"))?,
             )
             .await?;
-        assert_eq!(response.status(), StatusCode::NO_CONTENT, "{path}");
+        assert_eq!(response.status(), expected, "{path}");
     }
+
+    // A queue, then the group is listed with it.
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/SyncPlay/SetNewQueue")
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"PlayingQueue":["00000000-0000-0000-0000-000000000001"],"PlayingItemPosition":0,"StartPositionTicks":0}"#))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let groups = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/SyncPlay/List")
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    let body = to_bytes(groups.into_body(), 64 * 1024).await?;
+    let groups: Value = serde_json::from_slice(&body)?;
+    // Creating the second group left the first, which then closed.
+    assert_eq!(groups.as_array().map(Vec::len), Some(1));
+    assert_eq!(groups[0]["State"], "Waiting");
 
     for path in [
         "/SyncPlay/Join",

@@ -1204,3 +1204,80 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
         .append_pair("options", &format!("-csearch_path={schema}"));
     Ok(url.to_string())
 }
+
+#[tokio::test]
+async fn managed_library_configuration_is_atomic_and_preserves_folder_order() -> Result<()> {
+    use serde_json::json;
+
+    let temp = tempdir()?;
+    let (app, schema) = test_schema_with_config(test_config(temp.path().join("volt.sqlite3")))?;
+    let first = create_library_path(temp.path(), "z-first")?;
+    let second = create_library_path(temp.path(), "a-second")?;
+    let other = create_library_path(temp.path(), "other")?;
+    let configure = |input| {
+        admin_request(
+            &app,
+            "mutation($input: ConfigureLibraryRootInput!) {
+            configureLibraryRoot(input: $input) { id name collectionType path paths }
+        }",
+        )
+        .variables(async_graphql::Variables::from_json(json!({"input":input})))
+    };
+    let create = schema
+        .execute(configure(json!({"name":"First","paths":[first,second]})))
+        .await;
+    assert!(create.errors.is_empty(), "{:?}", create.errors);
+    let created = create.data.into_json()?["configureLibraryRoot"].clone();
+    assert_eq!(created["paths"], json!([first, second]));
+    let id = &created["id"];
+    let create_other = schema
+        .execute(configure(json!({"name":"Other","paths":[other]})))
+        .await;
+    assert!(create_other.errors.is_empty(), "{:?}", create_other.errors);
+    let conflict = schema
+        .execute(configure(
+            json!({"id":id,"name":"Changed","collectionType":"youtube","paths":[second,other]}),
+        ))
+        .await;
+    assert!(!conflict.errors.is_empty());
+    let roots = schema
+        .execute(admin_request(
+            &app,
+            "{ libraryRootPipelineSummaries { root { id name collectionType path paths } } }",
+        ))
+        .await;
+    assert!(roots.errors.is_empty(), "{:?}", roots.errors);
+    let roots = roots.data.into_json()?;
+    assert!(
+        roots["libraryRootPipelineSummaries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|summary| summary["root"] == created)
+    );
+    std::fs::remove_dir(&first)?;
+    let edit = schema
+        .execute(configure(
+            json!({"id":id,"name":"Changed","collectionType":"youtube","paths":[second,first]}),
+        ))
+        .await;
+    assert!(edit.errors.is_empty(), "{:?}", edit.errors);
+    let updated = &edit.data.into_json()?["configureLibraryRoot"];
+    assert_eq!(updated["id"], *id);
+    assert_eq!(updated["paths"], json!([second, first]));
+    assert_eq!(updated["path"], second);
+    let delete = |id| {
+        admin_request(&app, "mutation($id: String!) { deleteLibraryRoot(id:$id) }")
+            .variables(async_graphql::Variables::from_json(json!({"id":id})))
+    };
+    assert_eq!(
+        schema.execute(delete(id)).await.data.into_json()?["deleteLibraryRoot"],
+        true
+    );
+    assert_eq!(
+        schema.execute(delete(id)).await.data.into_json()?["deleteLibraryRoot"],
+        false
+    );
+    assert!(std::path::Path::new(&second).is_dir());
+    Ok(())
+}

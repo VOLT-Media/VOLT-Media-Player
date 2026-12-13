@@ -27,6 +27,7 @@ impl LibraryScanner for LocalFilesystemScanner {
         let root_path = PathBuf::from(&root.path);
         let mut progress = LibraryWalkProgress::default();
         let mut scanner_items_ignored = 0_u64;
+        let mut partially_read_directories = 0_u64;
         let summary = FilesystemWalker::new()
             .skip_unreadable_subdirectories()
             .walk_with(&root_path, |listing, walker_summary| {
@@ -40,6 +41,7 @@ impl LibraryScanner for LocalFilesystemScanner {
                 progress.items_ignored = walker_summary.items_ignored + scanner_items_ignored;
 
                 let mut batch = Vec::new();
+                let mut incomplete = false;
                 for (index, path) in listing.files.into_iter().enumerate() {
                     if index > 0 && index % 64 == 0 {
                         sink.report_progress(&progress)?;
@@ -60,6 +62,7 @@ impl LibraryScanner for LocalFilesystemScanner {
                             batch.push(scanned);
                         }
                         Err(error) => {
+                            incomplete = true;
                             scanner_items_ignored += 1;
                             progress.items_ignored =
                                 walker_summary.items_ignored + scanner_items_ignored;
@@ -72,6 +75,7 @@ impl LibraryScanner for LocalFilesystemScanner {
                     }
                 }
 
+                partially_read_directories += u64::from(incomplete);
                 if !batch.is_empty() {
                     sink.push_batch(batch)?;
                 }
@@ -83,9 +87,7 @@ impl LibraryScanner for LocalFilesystemScanner {
             files_examined: progress.files_examined,
             candidates_accepted: progress.candidates_accepted,
             items_ignored: summary.items_ignored + scanner_items_ignored,
-            unreadable_directories: progress
-                .unreadable_directories
-                .max(summary.unreadable_directories),
+            unreadable_directories: summary.unreadable_directories + partially_read_directories,
             depth_cap_hits: progress.depth_cap_hits.max(summary.depth_cap_hits),
         })
     }

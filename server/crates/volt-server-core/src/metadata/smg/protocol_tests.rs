@@ -26,6 +26,7 @@ fn receive(listener: &TcpListener) -> Result<(TcpStream, WireRequest)> {
             Err(error) => return Err(error.into()),
         }
     };
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream);
     let mut first = String::new();
@@ -273,6 +274,7 @@ fn provider_status_reports_unconfigured_missing_secret_and_enrolled_states() -> 
 
     let status = provider_status_with(&config, &store, true)?;
     assert_eq!(status.state, MetadataProviderState::Unconfigured);
+    assert!(status.message.contains("local titles and video thumbnails"));
     assert!(!status.state.is_healthy());
     assert!(status.message.contains("VOLT_SMG_BASE_URL"));
 

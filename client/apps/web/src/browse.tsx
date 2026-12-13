@@ -1,12 +1,17 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { CARD_DETAILS_HINT } from "./card-remote";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { playerTitleRoute, type PlayerTitleCard } from "@volt/web-foundation";
+import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
+import { isTelevision } from "./device";
+import { resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
+import type { VoltRuntimeLike } from "./runtime/module";
 
-export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" }) {
+export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "games" | "live" }) {
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
-    library: "M4 5h16v16H4ZM8 2v6m8-6v6M4 11h16M8 15h2m4 0h2m-8 3h2",
+    library: "M4 4h4v16H4Zm6 0h4v16h-4Zm5 1.3 3.9-1 4 15.4-3.9 1Z",
     heart: "M12 21 3.5 12.5C-2 6 6 0 12 6c6-6 14 0 8.5 6.5Z",
     settings: "m9 3 1-2h4l1 2 2 1 2-1 2 3-1 2v3l2 2-2 3-2-1-2 2v3h-4l-1-3-2-1-2 1-2-3 1-2V9L1 7l2-3 2 1 2-1ZM15 11a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
     music: "M9 17V5l11-2v12m-11 2c0 4-6 5-6 2 0-3 6-5 6-2Zm11-2c0 4-6 5-6 2 0-3 6-5 6-2Z",
@@ -16,9 +21,45 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
     collections: "M3 4h7l2 3h9v13H3z",
     server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h1m-1 11h1",
     live: "M2 6h20v15H2z M8 1l4 5 4-5m-6 9 5 3-5 3z",
+    games: "M6 8h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L15 15H9l-1.6 1.8A3 3 0 0 1 2 15v-3a4 4 0 0 1 4-4Z M7 11v3m-1.5-1.5h3M15.5 12h.01M17.5 13.5h.01",
     search: "M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0Z",
   };
   return <svg data-icon={name} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+}
+
+export const ArtworkAccessToken = createContext<string | null>(null);
+
+function useArtworkUrl(url: string | null | undefined, token: string | null) {
+  const localUrl = url?.startsWith("/artwork/local/") ? url : null;
+  const [localImage, setLocalImage] = useState<{ path: string; token: string; src: string } | null>(null);
+  useEffect(() => {
+    if (!localUrl || !token) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    void (async () => {
+      try {
+        const response = await fetch(localUrl, {
+          headers: { authorization: `Bearer ${token}` },
+          redirect: "error",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const image = await response.blob();
+        if (!controller.signal.aborted) {
+          objectUrl = URL.createObjectURL(image);
+          setLocalImage({ path: localUrl, token, src: objectUrl });
+        }
+      } catch {
+        // Keep the artwork placeholder when the image is unavailable.
+      }
+    })();
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [localUrl, token]);
+  if (!localUrl) return url;
+  return localImage?.path === localUrl && localImage.token === token ? localImage.src : undefined;
 }
 
 /** A missing or failed image keeps its space and an accessible title nearby. */
@@ -26,31 +67,38 @@ export function BrowseArtwork({ url, mobileUrl, title, eager = false }: {
   url?: string | null; mobileUrl?: string | null; title: string; eager?: boolean;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const token = useContext(ArtworkAccessToken);
+  const imageUrl = useArtworkUrl(url, token);
+  const mobileImageUrl = useArtworkUrl(mobileUrl === url ? null : mobileUrl, token);
   // Use the image provider's existing thumbnail variants, without changing stored metadata.
-  const artworkUrl = url?.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/original\//,
+  const artworkUrl = imageUrl?.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/original\//,
     `https://image.tmdb.org/t/p/${eager ? "w1280" : "w500"}/`);
+  const sourceUrl = artworkUrl ?? mobileImageUrl;
   let hash = 0;
   for (const char of title) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return <div className="browse-artwork" style={{ backgroundColor: `hsl(${hash % 360} 22% 18%)` }}>
-    {(url || mobileUrl) && failedUrl !== (url ?? mobileUrl) ? <picture>
-      {mobileUrl && <source media="(max-width: 700px)" srcSet={mobileUrl} />}
-      <img src={artworkUrl ?? mobileUrl ?? undefined} alt="" loading={eager ? "eager" : "lazy"}
-        decoding="async" onError={() => setFailedUrl(url ?? mobileUrl ?? null)} /></picture> :
+    {sourceUrl && failedUrl !== sourceUrl ? <picture>
+      {mobileImageUrl && <source media="(max-width: 700px)" srcSet={mobileImageUrl} />}
+      <img src={sourceUrl} alt="" loading={eager ? "eager" : "lazy"}
+        decoding="async" onError={() => setFailedUrl(sourceUrl)} /></picture> :
       <span className="artwork-monogram" aria-hidden="true">{title.slice(0, 1)}</span>}
   </div>;
 }
 
-export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = false }: {
+export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = false, runtime, onPlay }: {
   item: PlayerTitleCard; librarySlug: string; selected?: boolean; portrait?: boolean;
   onSelect?: (element: HTMLElement) => void;
+  runtime: VoltRuntimeLike; onPlay: (ref: string, resume: boolean) => void;
 }) {
-  return <Link className={`browse-title${selected ? " is-selected" : ""}`} to={playerTitleRoute(librarySlug, item.titleSlug)}
-    aria-expanded={onSelect ? !!selected : undefined}
-    onClick={(event) => {
-      if (onSelect && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-        event.preventDefault(); onSelect(event.currentTarget);
-      }
-    }}>
+  const television = isTelevision(navigator.userAgent);
+  const navigate = useNavigate();
+  const pending = useRef(false);
+  useEffect(() => () => { pending.current = false; }, []);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState(false);
+  const to = playerTitleRoute(librarySlug, item.titleSlug);
+  const playback = titlePlayback(item);
+  const card = <>
     <BrowseArtwork url={portrait ? item.posterUrl ?? item.backdropUrl : item.backdropUrl ?? item.posterUrl} title={item.title} />
     {item.userData?.played === false && <span className="unwatched-marker" aria-label="Unwatched" title="Unwatched" />}
     <div className="browse-caption">
@@ -58,18 +106,46 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
       <span>{item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie")}</span>
       {item.summary ? <p className="browse-synopsis">{item.summary}</p> : null}
     </div>
-  </Link>;
+  </>;
+  async function play() {
+    if (pending.current) return;
+    if (playback) { onPlay(playback.ref, playback.resume); return; }
+    pending.current = true;
+    setOpening(true); setError(false);
+    try {
+      const source = await resolveTitlePlayback(runtime, librarySlug, item.titleSlug);
+      if (!pending.current) return;
+      if (source) onPlay(source.ref, source.resume);
+      else navigate(to);
+    } catch { if (pending.current) setError(true); }
+    finally { if (pending.current) { pending.current = false; setOpening(false); } }
+  }
+  if (television) return <article className={`tv-browse-card${portrait ? " tv-browse-portrait" : ""}`} data-browse-card>
+    <button type="button" className="browse-title" data-browse-primary data-browse-item={item.titleRef} aria-busy={opening}
+      aria-label={`${playback?.resume ? "Resume" : "Play"} ${item.title}`} aria-description={CARD_DETAILS_HINT} onClick={() => void play()}>{card}</button>
+    <Link className="tv-card-details" to={to} data-browse-details data-browse-item={`${item.titleRef}:details`}
+      aria-label={`Details for ${item.title}`}>{CARD_DETAILS_HINT}</Link>
+    {error && <p className="tv-card-error" role="alert">Playback couldn’t start. Try again.</p>}
+  </article>;
+  return <Link className={`browse-title${selected ? " is-selected" : ""}`} to={to}
+    aria-expanded={onSelect ? !!selected : undefined}
+    onClick={event => {
+      if (onSelect && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault(); onSelect(event.currentTarget);
+      }
+    }}>{card}</Link>;
 }
 
 /** Edge controls follow the artwork, including portrait cards and season tiles. */
 export function ShelfRail({ label, children, className = "browse-shelf-items", role }: {
   label: string; children: ReactNode; className?: string; role?: "tablist" | "group";
 }) {
+  const television = isTelevision(navigator.userAgent);
   const rail = useRef<HTMLDivElement>(null);
   const [controls, setControls] = useState({ previous: false, next: false, top: 0 });
   useLayoutEffect(() => {
     const node = rail.current;
-    if (!node) return;
+    if (television || !node) return;
     const artwork = node.querySelector<HTMLElement>(".browse-artwork, .season-poster-image, .category-tile");
     const measure = () => {
       const box = artwork?.getBoundingClientRect();
@@ -87,7 +163,7 @@ export function ShelfRail({ label, children, className = "browse-shelf-items", r
     observer?.observe(node);
     if (artwork) observer?.observe(artwork);
     return () => { node.removeEventListener("scroll", measure); window.removeEventListener("resize", measure); observer?.disconnect(); };
-  }, [children]);
+  }, [children, television]);
   function page(direction: number) {
     const node = rail.current;
     if (!node) return;
@@ -95,8 +171,8 @@ export function ShelfRail({ label, children, className = "browse-shelf-items", r
       behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
   return <div className="shelf-rail">
-    <div ref={rail} className={className} role={role} aria-label={role ? label : undefined} aria-orientation={role === "tablist" ? "horizontal" : undefined}>{children}</div>
-    <button className="shelf-arrow shelf-arrow-previous" type="button" aria-label={`Previous in ${label}`}
+    <div ref={rail} data-browse-rail={label} className={className} role={role} aria-label={role ? label : undefined} aria-orientation={role === "tablist" ? "horizontal" : undefined}>{children}</div>
+    {!television && <><button className="shelf-arrow shelf-arrow-previous" type="button" aria-label={`Previous in ${label}`}
       hidden={!controls.previous && !controls.next} aria-disabled={!controls.previous} tabIndex={controls.previous ? 0 : -1}
       style={{ top: controls.top }} onClick={() => controls.previous && page(-1)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg>
@@ -105,7 +181,7 @@ export function ShelfRail({ label, children, className = "browse-shelf-items", r
       hidden={!controls.previous && !controls.next} aria-disabled={!controls.next} tabIndex={controls.next ? 0 : -1}
       style={{ top: controls.top }} onClick={() => controls.next && page(1)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7" /></svg>
-    </button>
+    </button></>}
   </div>;
 }
 

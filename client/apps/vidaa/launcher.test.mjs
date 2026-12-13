@@ -18,8 +18,15 @@ test('connects to the server player and strips URL queries/fragments', () => {
   assert.equal(app.state.destination, 'http://192.168.1.10:7070/player/');
 });
 test('rejects executable schemes, credentials, TV loopback and unintended page paths', () => {
-  for (const url of ['javascript:alert(1)', 'file:///tmp/index.html', 'http://admin:password@192.168.1.10:7070', 'http://localhost:7070', 'http://127.0.0.1:7070', 'http://[::1]:7070', 'http://192.168.1.10/admin']) {
+  for (const url of ['javascript:alert(1)', 'file:///tmp/index.html', 'http://admin:password@192.168.1.10:7070', 'http://localhost:7070', 'http://localhost.:7070', 'http://volt.localhost:7070', 'http://127.0.0.1:7070', 'http://127.128.0.7:7070', 'http://127.1:7070', 'http://[::1]:7070', 'http://192.168.1.10/admin']) {
     const app = setup(url); app.submit(); assert.equal(app.state.destination, null, url); assert.notEqual(app.message.textContent, '', url);
+  }
+});
+test('connects to network addresses resembling loopback', () => {
+  for (const address of ['localhost-media.home', '127.volt.example', '[::10]']) {
+    const app = setup(`http://${address}:7070`);
+    app.submit();
+    assert.equal(app.state.destination, `http://${address}:7070/player/`);
   }
 });
 test('remote arrows and Back retain usable focus', () => {

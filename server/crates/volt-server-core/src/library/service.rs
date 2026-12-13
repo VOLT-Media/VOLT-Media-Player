@@ -40,6 +40,7 @@ pub struct LibraryService<R, S = LocalFilesystemScanner, P = FfprobeMediaSourceP
     repository: R,
     scanner: S,
     pub(crate) music: Arc<crate::app::music::MusicCatalog>,
+    pub(crate) games: Arc<crate::app::games::GameCatalog>,
     prober: P,
     content_filter: crate::library::content_filter::ContentFilter,
 }
@@ -72,6 +73,7 @@ where
     pub fn with_default_ports(repository: R, config: &AppConfig) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -90,6 +92,7 @@ where
     pub fn with_media_runtime(repository: R, media_runtime: &MediaRuntimeService) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -107,6 +110,7 @@ where
     pub fn new(repository: R, scanner: S, prober: P) -> Self {
         Self {
             music: Default::default(),
+            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner,
@@ -146,6 +150,59 @@ where
             return Ok(vec![root.path]);
         }
         Ok(paths)
+    }
+
+    pub fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        mut command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRoot>> {
+        command.name = command.name.trim().to_string();
+        if command.name.is_empty() || command.paths.is_empty() {
+            bail!("a library requires a name and at least one folder");
+        }
+        let saved_paths = command.id.map(|id| self.root_paths(id)).transpose()?.unwrap_or_default();
+        let mut paths = Vec::with_capacity(command.paths.len());
+        for input in &command.paths {
+            let input = input.trim();
+            let path = if saved_paths.iter().any(|saved| saved == input) {
+                input.to_owned()
+            } else {
+                let input = Path::new(input);
+                if !input.is_absolute() {
+                    bail!("library folder paths must be absolute");
+                }
+                let path = fs::canonicalize(input).map_err(|error| {
+                    anyhow!("cannot open library folder {}: {error}", input.display())
+                })?;
+                if !path.is_dir() {
+                    bail!("library path is not a directory: {}", path.display());
+                }
+                path.to_string_lossy().into_owned()
+            };
+            if paths.contains(&path) {
+                bail!("duplicate library folder: {path}");
+            }
+            paths.push(path);
+        }
+        command.paths = paths;
+        command.collection_type = command
+            .collection_type
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty());
+        self.repository
+            .configure_root(action_context, audit_actor, command)
+    }
+
+    pub fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRoot>>> {
+        self.repository
+            .remove_root_by_id(action_context, audit_actor, id)
     }
 
     pub fn add_root(
@@ -465,6 +522,9 @@ where
         if root.collection_type.as_deref() == Some("music") {
             return self.music.refresh(root.id, &paths, observer);
         }
+        if root.collection_type.as_deref() == Some(crate::app::games::GAMES_COLLECTION_TYPE) {
+            return self.games.refresh(root.id, &paths, observer);
+        }
         let mut sink = CollectingLibraryScanSink::new(observer);
         for path in paths {
             let summary = self.scanner.walk_root(
@@ -490,9 +550,8 @@ where
         }
         let walk_summary = sink.completed_paths;
         sink.observer.on_reconciling(root.id, &walk_summary)?;
-        let report = self
-            .repository
-            .reconcile_root_scan(&root, &sink.scanned_files)?;
+        let scan_complete = walk_summary.unreadable_directories == 0 && walk_summary.depth_cap_hits == 0;
+        let report = self.repository.reconcile_root_scan(&root, &sink.scanned_files, scan_complete)?;
         Ok(LibraryScanExecutionReport {
             report,
             walk_summary,
@@ -1148,7 +1207,7 @@ fn series_summary_from_record(
     }
 }
 
-fn media_source_summary_from_record(
+pub(crate) fn media_source_summary_from_record(
     record: crate::library::record::MediaSourceRecord,
 ) -> MediaSourceSummary {
     MediaSourceSummary {

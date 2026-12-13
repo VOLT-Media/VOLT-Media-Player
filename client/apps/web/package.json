@@ -8,13 +8,15 @@
     "dev": "vite",
     "predev": "npm run build:wasm",
     "build": "vite build",
-    "prebuild": "npm run build:wasm",
+    "prebuild": "npm run build:wasm && npm run fetch:emulator",
+    "fetch:emulator": "node scripts/fetch-emulator.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "graphql-ws": "^6.0.6",
     "hls.js": "^1.5.18",
+    "qrcode-generator": "^1.5.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.6.2"

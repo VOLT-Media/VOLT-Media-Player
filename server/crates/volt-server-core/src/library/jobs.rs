@@ -207,7 +207,7 @@ where
                 PROBE_PENDING_SOURCES_JOB_ID,
             )?;
         }
-        if root.collection_type.as_deref() != Some("music") {
+        if !matches!(root.collection_type.as_deref(), Some("music" | crate::app::games::GAMES_COLLECTION_TYPE)) {
             self.jobs.run_job_now(
                 &ActionContext::system(),
                 &ActorContext::system(),

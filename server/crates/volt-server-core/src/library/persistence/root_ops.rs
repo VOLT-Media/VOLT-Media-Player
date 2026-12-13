@@ -13,7 +13,7 @@ use crate::audit::model::{
     AuditResourceRef,
 };
 use crate::library::commands::{
-    AddLibraryRoot, AddLibraryRootPath, AddLibraryRootPathOutcome, RemoveLibraryRoot,
+    AddLibraryRoot, AddLibraryRootPath, AddLibraryRootPathOutcome,
     RemoveLibraryRootPath, RemoveLibraryRootPathOutcome, RenameLibraryRoot,
     RenameLibraryRootOutcome, UpdateLibraryRootCollectionType,
     UpdateLibraryRootCollectionTypeOutcome, UpdateLibraryRootEnabled,
@@ -171,11 +171,116 @@ pub(super) fn add_root(
     })
 }
 
-pub(super) fn remove_root_by_name(
+pub(super) fn configure_root(
+    datastore: StoreDatastore,
+    action: &ActionContext,
+    actor: AuditActorRef,
+    command: crate::library::commands::ConfigureLibraryRoot,
+) -> Result<ActionCommit<LibraryRootSummary>> {
+    let action = action.clone();
+    wait_for_sql(async move {
+        SqlRuntime::run_in_transaction(&datastore, "configure_library_root", move |tx| {
+            let command = command.clone();
+            let action = action.clone();
+            let actor = actor.clone();
+            Box::pin(async move {
+                let id = command.id.unwrap_or_else(LibraryId::new);
+                let id_arg = SqlArg::Text(id.to_string());
+                let previous = if command.id.is_some() {
+                    Some(
+                        get_root_tx(tx, id)
+                            .await?
+                            .ok_or_else(|| anyhow!("library root not found"))?,
+                    )
+                } else {
+                    None
+                };
+                let name_arg = SqlArg::Text(command.name.clone());
+                if previous.as_ref().is_none_or(|old| old.name != command.name)
+                    && SqlRuntime::fetch_optional(
+                        SqlExec::Tx(tx),
+                        "select library_root_id from library_roots where name = {} and library_root_id <> {}",
+                        &[name_arg.clone(), id_arg.clone()],
+                    )
+                    .await?
+                    .is_some()
+                {
+                    bail!("library root name already exists");
+                }
+                for path in &command.paths {
+                    if library_root_path_conflicts_tx(tx, id, path).await? {
+                        bail!("folder already belongs to another library: {path}");
+                    }
+                }
+                let root = LibraryRootSummary {
+                    id,
+                    name: command.name,
+                    path: command
+                        .paths
+                        .first()
+                        .ok_or_else(|| anyhow!("a library requires a folder"))?
+                        .clone(),
+                    collection_type: command.collection_type,
+                    enabled: previous.as_ref().is_none_or(|old| old.enabled),
+                };
+                let path_arg = SqlArg::Text(root.path.clone());
+                let type_arg = SqlArg::OptText(root.collection_type.clone());
+                let (topic, payload) = if let Some(previous) = previous {
+                    tx.execute("update library_roots set name = {}, path = {}, collection_type = {} where library_root_id = {}", &[name_arg, path_arg, type_arg, id_arg.clone()]).await?;
+                    refresh_collection_metadata_tx(
+                        tx,
+                        id,
+                        previous.collection_type.as_deref(),
+                        root.collection_type.as_deref(),
+                    )
+                    .await?;
+                    tx.execute(
+                        "delete from library_root_paths where library_root_id = {}",
+                        &[id_arg],
+                    )
+                    .await?;
+                    (
+                        LIBRARY_ROOT_PATH_UPDATED_TOPIC,
+                        serde_json::to_value(LibraryRootPathUpdated {
+                            root: root.clone(),
+                            previous_path: previous.path,
+                        })?,
+                    )
+                } else {
+                    tx.execute("insert into library_roots (library_root_id,name,path,collection_type,created_at_ms) values ({},{},{},{},{})", &[id_arg,name_arg,path_arg,type_arg,SqlArg::I64(i64_from_u64(TimestampMs::now().0, "created_at_ms")?)]).await?;
+                    (
+                        LIBRARY_ROOT_ADDED_TOPIC,
+                        serde_json::to_value(LibraryRootAdded { root: root.clone() })?,
+                    )
+                };
+                for (position, path) in command.paths.iter().enumerate() {
+                    insert_library_root_path_tx(tx, id, path, i64::try_from(position)?).await?;
+                }
+                let event =
+                    insert_event_log_row_tx(tx, topic.to_string(), Some(action.correlation_id), payload)
+                        .await?;
+                insert_audit_log_row_tx(tx, &event, &AuditInsertRow {
+                category: AuditCategory::Library, action: "configure_library_root".into(), outcome: AuditOutcome::Succeeded,
+                origin: action.origin, actor, resource: Some(AuditResourceRef { kind: "library_root".into(), id: id.to_string() }),
+                target: None, summary_json: json!({"name": root.name, "paths": command.paths, "collection_type": root.collection_type}),
+            }).await?;
+                Ok(ActionCommit::new(root, event))
+            })
+        }).await
+    })
+}
+
+#[derive(Clone)]
+pub(super) enum RootSelector {
+    Name(String),
+    Id(LibraryId),
+}
+
+pub(super) fn remove_root(
     datastore: StoreDatastore,
     action_context: &ActionContext,
     audit_actor: AuditActorRef,
-    command: RemoveLibraryRoot,
+    selector: RootSelector,
 ) -> Result<Option<ActionCommit<LibraryRootSummary>>> {
     let action_context = action_context.clone();
 
@@ -183,9 +288,13 @@ pub(super) fn remove_root_by_name(
         SqlRuntime::run_in_transaction(&datastore, "remove_library_root", move |tx| {
             let action_context = action_context.clone();
             let audit_actor = audit_actor.clone();
-            let command = command.clone();
+            let selector = selector.clone();
             Box::pin(async move {
-                let Some(root_record) = root_by_unique_name_tx(tx, &command.name).await? else {
+                let record = match selector {
+                    RootSelector::Name(name) => root_by_unique_name_tx(tx, &name).await?,
+                    RootSelector::Id(id) => get_root_tx(tx, id).await?,
+                };
+                let Some(root_record) = record else {
                     return Ok(None);
                 };
                 let root = LibraryRootSummary {
@@ -550,6 +659,21 @@ pub(super) fn update_root_path_by_name(
     })
 }
 
+async fn refresh_collection_metadata_tx(
+    tx: &mut SqlTx<'_>,
+    id: LibraryId,
+    previous: Option<&str>,
+    current: Option<&str>,
+) -> Result<()> {
+    if previous != current && (current == Some("youtube") || previous == Some("youtube")) {
+        tx.execute(
+            "update ingest_candidates set metadata_status = 'pending' where library_root_id = {} and ingest_status != 'unavailable'",
+            &[SqlArg::Text(id.to_string())],
+        ).await?;
+    }
+    Ok(())
+}
+
 pub(super) fn update_root_collection_type(
     datastore: StoreDatastore,
     action_context: &ActionContext,
@@ -582,6 +706,7 @@ pub(super) fn update_root_collection_type(
                         ],
                     )
                     .await?;
+                        refresh_collection_metadata_tx(tx, root_record.id, previous_collection_type.as_deref(), command.collection_type.as_deref()).await?;
                     }
 
                     let root = LibraryRootSummary {

@@ -8,12 +8,14 @@ import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { BrowseArtwork, BrowseShelf, BrowseTitle, ShelfRail } from "./browse";
 import { RecommendationShelf, reportInteraction } from "./recommendations";
 import { EpisodeSkeleton, SeasonPicker } from "./season-picker";
+import { episodePlayback, titlePlayback } from "./tv-browse-playback";
+import { useBrowseState } from "./browse-history";
 
 export type BrowseSelection = { item: PlayerTitleCard; librarySlug: string };
 
 /** Insert after the selected visual row, including after a responsive resize. */
-export function InlineTitleGrid({ cards, anchorIndex, preview, className = "catalog-grid" }: {
-  cards: ReactNode[]; anchorIndex: number; preview: ReactNode; className?: string;
+export function InlineTitleGrid({ cards, anchorIndex, preview, className = "catalog-grid", region }: {
+  cards: ReactNode[]; anchorIndex: number; preview: ReactNode; className?: string; region?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(1);
@@ -31,14 +33,14 @@ export function InlineTitleGrid({ cards, anchorIndex, preview, className = "cata
     return () => observer.disconnect();
   }, []);
   const insertAfter = Math.min(cards.length - 1, (Math.floor(anchorIndex / columns) + 1) * columns - 1);
-  return <div ref={container} className={`${className} expandable-grid`}>{cards.flatMap((card, index) =>
+  return <div ref={container} className={`${className} expandable-grid`} data-browse-region={region}>{cards.flatMap((card, index) =>
     index === insertAfter && preview ? [card, <div className="grid-preview" key="preview">{preview}</div>] : [card])}</div>;
 }
 
-export function ExpandableTitles({ items, librarySlug, catalogue, runtime, onPlay, title, grid = false, portrait = false, externalHeading = false }: {
+export function ExpandableTitles({ items, librarySlug, catalogue, runtime, onPlay, title, grid = false, portrait = false, video = false, externalHeading = false }: {
   items: PlayerTitleCard[]; librarySlug: string; catalogue?: BrowseSelection[];
   runtime: VoltRuntimeLike; onPlay: (playableRef: string, resume: boolean) => void;
-  title: string; grid?: boolean; portrait?: boolean; externalHeading?: boolean;
+  title: string; grid?: boolean; portrait?: boolean; video?: boolean; externalHeading?: boolean;
 }) {
   const [selected, setSelected] = useState<BrowseSelection | null>(null);
   const [anchorIndex, setAnchorIndex] = useState(0);
@@ -47,6 +49,7 @@ export function ExpandableTitles({ items, librarySlug, catalogue, runtime, onPla
   const preview = selected ? <TitlePreview key={selected.item.titleRef} selected={selected} catalogue={entries} runtime={runtime}
     onSelect={setSelected} onPlay={onPlay} onClose={() => { setSelected(null); trigger.current?.focus(); }} /> : null;
   const cards = items.map((item, index) => <BrowseTitle key={item.titleRef} item={item} librarySlug={librarySlug}
+    runtime={runtime} onPlay={onPlay}
     selected={selected?.item.titleRef === item.titleRef} portrait={portrait}
     onSelect={(element) => {
       trigger.current = element; setAnchorIndex(index);
@@ -55,8 +58,8 @@ export function ExpandableTitles({ items, librarySlug, catalogue, runtime, onPla
   if (!grid) return <div className="expandable-shelf">{externalHeading
     ? <ShelfRail label={title}>{cards}</ShelfRail>
     : <BrowseShelf title={title}>{cards}</BrowseShelf>}{preview}</div>;
-  return <InlineTitleGrid cards={cards} anchorIndex={anchorIndex} preview={preview}
-    className={portrait ? "mobile-poster-grid" : "catalog-grid"} />;
+  return <InlineTitleGrid cards={cards} anchorIndex={anchorIndex} preview={preview} region={title}
+    className={video ? "library-video-grid" : portrait ? "mobile-poster-grid" : "catalog-grid"} />;
 }
 
 export type RichTitle = PlayerTitleDetail & { trailerUrl?: string | null };
@@ -66,20 +69,24 @@ export function TitleIdentity({ title, logoUrl }: { title: string; logoUrl?: str
   return logoUrl && logoUrl !== failed ? <><img className="title-logo" src={logoUrl} alt="" onError={() => setFailed(logoUrl)} /><span className="sr-only">{title}</span></> : <>{title}</>;
 }
 
-export function TitleFacts({ detail, fallback }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> }) {
+export function TitleFacts({ detail, fallback, showFormats = true }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> & Partial<Pick<PlayerTitleCard, "kind">>; showFormats?: boolean }) {
   const metadata = detail?.metadata;
-  const year = metadata?.year ?? (/^\d{4}$/.test(fallback.subtitle ?? "") ? fallback.subtitle : null);
+  const subtitle = detail?.subtitle ?? fallback.subtitle;
+  const subtitleIsYear = /^\d{4}$/.test(subtitle ?? "");
+  const year = metadata?.year ?? (subtitleIsYear ? subtitle : null);
+  const channel = (detail?.kind ?? fallback.kind) === "MOVIE" && !subtitleIsYear ? subtitle : null;
   const rating = metadata?.combinedRating;
   const runtime = detail?.runtimeMs ?? fallback.runtimeMs;
   const providers = metadata?.ratings ?? [];
   const features = ["4K", "1080p", "720p", "SD", "HDR", "Dolby Atmos", "Dolby Vision"].filter(feature => detail?.mediaFeatures?.includes(feature));
   return <div className="preview-facts" aria-label="Title information">
     {year ? <span>{year}</span> : null}
+    {channel ? <span>{channel}</span> : null}
     {rating != null && Number.isFinite(rating) ? <span className="combined-rating" title={providers.map(provider => `${provider.source}: ${provider.normalized.toFixed(1)}/10`).join(" · ")}
       aria-label={`Combined rating ${rating.toFixed(1)} out of 10${providers.length ? ` from ${providers.length} providers` : ""}`}><span aria-hidden="true">★</span> {rating.toFixed(1)}<small>/10</small></span> : null}
     {metadata?.officialRating ? <span className="format-badge age-rating" aria-label={`Age rating ${metadata.officialRating}`}>{metadata.officialRating}</span> : null}
     {runtime ? <span className="tech-value">{formatRuntime(runtime)}</span> : null}
-    {features.map(feature => <span className="format-badge" key={feature}>{feature}</span>)}
+    {showFormats && features.map(feature => <span className="format-badge" key={feature}>{feature}</span>)}
   </div>;
 }
 
@@ -91,7 +98,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
 }) {
   const [detail, setDetail] = useState<RichTitle | null>(initialDetail ?? null);
   const [season, setSeason] = useState<PlayerSeasonDetail | null>(null);
-  const [seasonSlug, setSeasonSlug] = useState("");
+  const [seasonSlug, setSeasonSlug] = useBrowseState(`season:${selected.item.titleRef}`, "");
   const [seasonError, setSeasonError] = useState<string | null>(null);
   const [seasonRetry, setSeasonRetry] = useState(0);
   const seasonCache = useRef(new Map<string, PlayerSeasonDetail>());
@@ -99,11 +106,14 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
   const [favorite, setFavorite] = useState(selected.item.userData?.isFavorite ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState(selected.item.kind === "SERIES" ? "episodes" : "related");
+  const [tab, setTab] = useBrowseState(`title-tab:${selected.item.titleRef}`, selected.item.kind === "SERIES" ? "episodes" : "related");
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
   const [revision, setRevision] = useState(0);
   const opened = useRef<string | null>(null);
+  const episodeRequest = useRef(false);
+  useEffect(() => () => { episodeRequest.current = false; }, []);
+  const television = isTelevision(navigator.userAgent);
   useEffect(() => {
     if (opened.current === selected.item.titleRef) return;
     opened.current = selected.item.titleRef;
@@ -120,13 +130,25 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
   }, [runtime]);
 
 
+  // Play first on TV: once the title loads, focus moves from the heading to Play or Resume.
   useEffect(() => {
-    let active = true;
-    setError(null);
-    if (!fullPage && revision === 0) {
+    if (!detail || !isTelevision(navigator.userAgent)) return;
+    const active = document.activeElement;
+    if (active === heading.current || active === document.body || active?.id === "browse-content") {
+      panel.current?.querySelector<HTMLElement>(".primary-button:not([disabled])")?.focus({ preventScroll: true });
+    }
+  }, [detail]);
+
+  useEffect(() => {
+    if (!fullPage && !television) {
       heading.current?.focus({ preventScroll: true });
       panel.current?.scrollIntoView?.({ block: "start", behavior: "auto" });
     }
+  }, [fullPage, selected.item.titleRef, television]);
+
+  useEffect(() => {
+    let active = true;
+    setError(null);
     void (initialDetail && revision === 0 ? Promise.resolve({ playerTitle: initialDetail }) : runtime.loadPlayerTitle(selected.librarySlug, selected.item.titleSlug)).then((result) => {
       if (!active) return;
       const value = (result as { playerTitle?: RichTitle }).playerTitle;
@@ -164,11 +186,35 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
 
   const title = detail ?? selected.item;
 
-  const playable = detail?.resumeEntry?.playableRef ?? detail?.playableRef ??
+  const defaultPlayback = television ? titlePlayback(title) : null;
+  const playable = defaultPlayback?.ref ?? detail?.resumeEntry?.playableRef ?? detail?.playableRef ??
     detail?.nextUpEntry?.playableRef ?? visibleSeason?.episodes[0]?.playableRef ?? selected.item.playableRef;
-  const resumable = detail ? !!detail.resumeEntry || !!detail.bookmark?.resumable :
-    !!selected.item.resumeEntry || !!selected.item.bookmark?.resumable;
+  const resumable = defaultPlayback?.resume ?? (detail ? !!detail.resumeEntry || !!detail.bookmark?.resumable :
+    !!selected.item.resumeEntry || !!selected.item.bookmark?.resumable);
   const genres = detail?.metadata?.genres ?? [];
+
+  useEffect(() => {
+    if (!television || !panel.current || panel.current.closest("[data-restoring-focus]")) return;
+    const current = document.activeElement;
+    if (fullPage && current !== document.body && current?.id !== "browse-content" && current !== heading.current) return;
+    if (!fullPage && current && panel.current.contains(current) && current !== heading.current) return;
+    const play = panel.current.querySelector<HTMLElement>(".preview-actions .primary-button:not(:disabled)");
+    (play ?? heading.current)?.focus({preventScroll:true});
+  }, [fullPage, selected.item.titleRef, television, playable]);
+
+  async function playEpisode(episode: PlayerSeasonDetail["episodes"][number]) {
+    if (!television || !episode.userData?.played || episode.bookmark?.resumable) {
+      onPlay(episode.playableRef, !!episode.bookmark?.resumable);
+      return;
+    }
+    if (episodeRequest.current) return;
+    episodeRequest.current = true;
+    try {
+      const playback = await episodePlayback(runtime, episode);
+      if (episodeRequest.current) onPlay(playback.ref, playback.resume);
+    } catch { if (episodeRequest.current) setError("Playback couldn’t start. Try again."); }
+    finally { episodeRequest.current = false; }
+  }
 
   async function toggleList() {
     setSaving(true); setError(null);
@@ -181,15 +227,19 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
 
   const Heading = fullPage ? "h1" : "h2";
   return <section ref={panel} className={`title-preview${fullPage ? " title-page" : ""}`} aria-label={`${title.title} details`}
-    onKeyDown={(event) => { if (event.key === "Escape" || isTelevision(navigator.userAgent) && isTelevisionBackKey(event)) { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+    onKeyDown={(event) => {
+      if (television ? !fullPage && isTelevisionBackKey(event) : event.key === "Escape") {
+        event.preventDefault(); event.stopPropagation(); onClose();
+      }
+    }}>
     <div className="preview-hero">
-      <BrowseArtwork url={detail?.backdropUrl ?? selected.item.backdropUrl} title={title.title} eager />
+      <BrowseArtwork url={detail?.backdropUrl ?? selected.item.backdropUrl ?? title.posterUrl} title={title.title} eager />
       {!fullPage ? <><div className="preview-grip" aria-hidden="true" />
       <button className="preview-close" aria-label="Close title details" onClick={onClose}>×</button></> : null}
       {fullPage && title.posterUrl && <div className="detail-cover"><BrowseArtwork url={title.posterUrl} title={title.title} eager /></div>}
       <div className="preview-copy">
         <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
-        <TitleFacts detail={detail} fallback={selected.item} />
+        <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} />
         <p className="preview-summary">{title.summary ?? "Open this title to explore what’s available in your library."}</p>
         <div className="preview-actions">
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
@@ -216,17 +266,17 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
 
           </div>
           {seasonError ? <div role="alert"><p>Couldn’t load these episodes.</p><button className="secondary-button" onClick={() => setSeasonRetry(value => value + 1)}>Try again</button></div> :
-          visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <button className="episode-preview" aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} key={episode.episodeId} aria-label={`${episode.bookmark?.resumable ? "Resume" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => onPlay(episode.playableRef, !!episode.bookmark?.resumable)}>
+          visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <button className="episode-preview" data-browse-item={episode.playableRef} aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} key={episode.episodeId} aria-label={`${episode.bookmark?.resumable ? "Resume" : television && episode.userData?.played ? "Play next after" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => void playEpisode(episode)}>
             <BrowseArtwork title={episode.title} url={episode.imageUrl} />
             <span><strong>{episode.episodeNumber}. {episode.title}</strong>{fullPage && episode.summary && <span className="episode-summary">{episode.summary}</span>}<small className="tech-value">{episode.runtimeMs ? formatRuntime(episode.runtimeMs) : ""}</small></span>
           </button>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
             detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
         </div>
       </div> : null}
-      {fullPage && detail?.mediaFeatures?.length ? <aside className="detail-formats"><h3>Media information</h3><ul>{detail.mediaFeatures.map(feature => <li key={feature}>{feature}</li>)}</ul></aside> : null}
+      {fullPage && (!television || tab === "details") && detail?.mediaFeatures?.length ? <aside className="detail-formats"><h3>Media information</h3><ul>{detail.mediaFeatures.map(feature => <li key={feature}>{feature}</li>)}</ul></aside> : null}
       {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>About {title.title}</h3><p className="preview-summary">{title.summary ?? "A synopsis is not available yet."}</p>
         {fullPage ? <dl className="title-facts"><dt>Library</dt><dd>{detail?.library.name}</dd><dt>Type</dt><dd>{title.kind === "SERIES" ? "Series" : "Movie"}</dd>
-          {title.subtitle ? <><dt>Released</dt><dd>{title.subtitle}</dd></> : null}
+          {title.subtitle ? <><dt>{title.kind === "MOVIE" && !/^\d{4}$/.test(title.subtitle) ? "Channel" : "Released"}</dt><dd>{title.subtitle}</dd></> : null}
           {genres.length ? <><dt>Genres</dt><dd>{genres.join(" · ")}</dd></> : null}</dl> : <Link to={playerTitleRoute(selected.librarySlug, selected.item.titleSlug)}>Open full title details →</Link>}
       </div>}
     </div>

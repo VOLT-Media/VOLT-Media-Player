@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 afterEach(cleanup);
@@ -8,6 +8,14 @@ import type { AuthSnapshot } from "@volt/web-foundation";
 
 const useQueryMock = vi.fn();
 const mutation = vi.fn();
+const updateManagedLibrary = vi.fn();
+const deleteManagedLibrary = vi.fn();
+
+vi.mock("./library-management", () => ({
+  createManagedLibrary: vi.fn(),
+  updateManagedLibrary,
+  deleteManagedLibrary,
+}));
 
 vi.mock("urql", () => ({
   useQuery: useQueryMock,
@@ -43,14 +51,17 @@ vi.mock("@volt/web-ui", () => ({
     title,
     description,
     children,
+    actions,
   }: {
     title: string;
     description: string;
     children: ReactNode;
+    actions?: ReactNode;
   }) => (
     <section>
       <h1>{title}</h1>
       <p>{description}</p>
+      {actions}
       {children}
     </section>
   ),
@@ -133,6 +144,54 @@ const operationsAuth: AuthSnapshot = {
 describe("LibraryPage", () => {
   beforeEach(() => {
     useQueryMock.mockReset();
+    updateManagedLibrary.mockReset();
+    deleteManagedLibrary.mockReset();
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  });
+
+  it("lets a library administrator edit a legacy library and confirm or cancel deletion", async () => {
+    const library = { id: "legacy", name: "Family", collectionType: "homevideos", paths: ["/family", "/more"] };
+    updateManagedLibrary.mockResolvedValue({ ...library, name: "Family videos" });
+    deleteManagedLibrary.mockRejectedValueOnce(new Error("Scan is active")).mockResolvedValueOnce(undefined);
+    setQueryMap({
+      rootSummaries: queryResult({ libraryRootPipelineSummaries: [{
+        root: { ...library, path: "/family", enabled: true },
+        ingestCounts: { total: 0, discovered: 0 },
+        metadataCounts: { failed: 0 },
+        probeCounts: { pending: 0, failed: 0 },
+        seekArtifactCounts: { pending: 0 },
+      }] }),
+      candidates: queryResult({ libraryIngestCandidates: { nodes: [], totalCount: 0 } }),
+      jobs: queryResult(undefined),
+      jobRuns: queryResult(undefined),
+    });
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={libraryAdminAuth} />);
+    const edit = await screen.findByRole("button", { name: "Edit Family" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    expect(screen.getByRole("dialog", { name: "Edit library" })).toBeVisible();
+    expect(screen.getByLabelText("Folder on the server 2")).toHaveValue("/more");
+    fireEvent.change(screen.getByLabelText("Library name"), { target: { value: "Family videos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(updateManagedLibrary).toHaveBeenCalledWith("token", "legacy", {
+      name: "Family videos", collectionType: "homevideos", paths: ["/family", "/more"],
+    });
+    const remove = screen.getByRole("button", { name: "Delete Family" });
+    fireEvent.click(remove);
+    let dialog = within(screen.getByRole("dialog", { name: "Delete library?" }));
+    expect(dialog.getByText(/media files will stay in their folders/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(deleteManagedLibrary).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    dialog = within(screen.getByRole("dialog", { name: "Delete library?" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Delete library" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Scan is active");
+    fireEvent.click(dialog.getByRole("button", { name: "Delete library" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(deleteManagedLibrary).toHaveBeenLastCalledWith("token", "legacy");
   });
 
   it("distinguishes a pending request and server error from an empty library", async () => {

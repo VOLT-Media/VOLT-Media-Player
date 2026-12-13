@@ -24,6 +24,18 @@ pub trait LibraryRepository: Send + Sync {
     fn list_roots(&self) -> Result<Vec<LibraryRootRecord>>;
     fn get_root(&self, root_id: LibraryId) -> Result<Option<LibraryRootRecord>>;
     fn list_root_paths(&self, root_id: LibraryId) -> Result<Vec<String>>;
+    fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRootSummary>>;
+    fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRootSummary>>>;
     fn add_root(
         &self,
         action_context: &ActionContext,
@@ -250,6 +262,7 @@ pub trait LibraryRepository: Send + Sync {
         &self,
         root: &LibraryRootRecord,
         scanned_files: &[ScannedMediaFile],
+        scan_complete: bool,
     ) -> Result<LibraryScanReport>;
     fn list_pending_probe_sources(&self, limit: u32) -> Result<Vec<MediaSourceRecord>>;
     fn apply_probe_success(

@@ -177,6 +177,7 @@ fn representative_item_types(collection_type: Option<&'static str>) -> Vec<&'sta
         Some("music") => vec!["MusicArtist", "MusicAlbum", "Audio", "MusicVideo"],
         Some("homevideos" | "photos") => vec!["Video", "Photo"],
         Some("musicvideos") => vec!["MusicVideo"],
+        Some("youtube") => vec!["Video"],
         _ => vec!["Series", "Season", "Episode", "Movie"],
     }
 }
@@ -189,6 +190,7 @@ fn available_options_collection_type(
     };
     let value = match value.to_ascii_lowercase().as_str() {
         "0" | "unknown" => "unknown",
+        "youtube" => "youtube",
         "1" | "movies" => "movies",
         "2" | "tvshows" => "tvshows",
         "3" | "music" => "music",

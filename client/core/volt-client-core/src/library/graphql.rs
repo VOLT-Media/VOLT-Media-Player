@@ -627,6 +627,7 @@ query LoadPlayerLibraries {
     name
     slug
     kind
+    isMusic
   }
 }
 "#;
@@ -795,7 +796,7 @@ query LoadPlayerHome {
 "#;
 
 macro_rules! player_library_query {
-    ($extra:literal) => {
+    ($extra:literal, $library_extra:literal) => {
         concat!(r#"
 query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
   playerLibrary(slug: $slug, page: $page) {
@@ -804,7 +805,7 @@ query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
       name
       slug
       kind
-    }
+"#, $library_extra, r#"    }
     totalCount
     items {
       titleRef
@@ -899,9 +900,13 @@ query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
     };
 }
 
-pub const LOAD_PLAYER_LIBRARY_QUERY: &str = player_library_query!("");
-pub const LOAD_WEB_PLAYER_LIBRARY_QUERY: &str =
-    player_library_query!("    externalVideos { id title url }\n");
+pub const LOAD_PLAYER_LIBRARY_QUERY: &str = player_library_query!("", "");
+pub const LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY: &str =
+    player_library_query!("    externalVideos { id title url channel thumbnailUrl }\n", "");
+pub const LOAD_WEB_PLAYER_LIBRARY_QUERY: &str = player_library_query!(
+    "    externalVideos { id title url channel thumbnailUrl }\n",
+    "      collectionType\n"
+);
 
 pub const LOAD_PLAYER_SEARCH_QUERY: &str = r#"
 query LoadPlayerSearch($query: String!, $page: ConnectionPageInput, $favoritesOnly: Boolean) {

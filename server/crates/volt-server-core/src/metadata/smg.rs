@@ -43,7 +43,7 @@ const REGISTRATION_SECRET_MISSING_SUMMARY: &str =
 /// Operator-facing state of the SMG metadata provider. Never carries key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataProviderState {
-    /// `VOLT_SMG_BASE_URL` is unset: titles use filename-derived metadata only.
+    /// Local libraries use file metadata and thumbnails when `VOLT_SMG_BASE_URL` is unset.
     Unconfigured,
     /// Not enrolled and this build cannot enroll (no compiled-in registration secret).
     RegistrationSecretMissing,
@@ -123,7 +123,7 @@ fn provider_status_with(
     };
     let message = match state {
         MetadataProviderState::Unconfigured => {
-            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Titles use filename-derived metadata without artwork.".to_string()
+            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Volt uses local titles and video thumbnails. Downloaded YouTube videos can also supply titles and channel names through tags or sidecar files.".to_string()
         }
         MetadataProviderState::RegistrationSecretMissing => {
             "SMG is configured but this database is not enrolled and this Volt build has no embedded registration secret. Rebuild with VOLT_SMG_REGISTRATION_SECRET set.".to_string()

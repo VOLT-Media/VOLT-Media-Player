@@ -4,3 +4,4 @@ pkg/
 .agents/
 test-results/
 skills-lock.json
+public/emulatorjs/

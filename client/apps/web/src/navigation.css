@@ -15,4 +15,3 @@
 [data-device="television"] summary:focus,
 [data-device="television"] input:focus,
 [data-device="television"] select:focus { outline: 3px solid var(--primary); outline-offset: 4px; }
-[data-device="television"] .volt-cinema .watch-osd:focus-within { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }

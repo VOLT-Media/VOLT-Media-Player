@@ -293,7 +293,7 @@ pub fn plan(
     );
     add(
         "watchlist",
-        "Your Watchlist".into(),
+        "My List".into(),
         69.0,
         &|c| c.history.favorite,
         &quality,

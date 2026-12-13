@@ -2,13 +2,21 @@ package app.volt.media;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.Log;
 import android.view.Gravity;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -22,14 +30,17 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.net.URI;
 import java.util.Locale;
 
 public final class PlayerActivity extends Activity {
     private FrameLayout root;
     private WebView player;
+    private NativeVideo nativeVideo;
     private View video;
     private WebChromeClient.CustomViewCallback videoCallback;
+    private Bitmap televisionPoster;
     private URI server;
 
     @Override public void onCreate(Bundle state) {
@@ -38,7 +49,7 @@ public final class PlayerActivity extends Activity {
         root.setFitsSystemWindows(true);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
@@ -71,6 +82,7 @@ public final class PlayerActivity extends Activity {
 
     private void showSetup(String saved, String message) {
         closePlayer();
+        updateTelevisionWindow();
         root.removeAllViews();
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -128,21 +140,33 @@ public final class PlayerActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(player, false);
-        boolean tv = getPackageName().endsWith(".tv") ||
-                (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
-                        == Configuration.UI_MODE_TYPE_TELEVISION;
-        if (tv) settings.setUserAgentString(settings.getUserAgentString() + " Android TV");
+        if (isTelevision()) settings.setUserAgentString(settings.getUserAgentString() + " Android TV");
         player.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 try {
                     URI target = URI.create(request.getUrl().toString());
+                    boolean webUrl = "https".equalsIgnoreCase(target.getScheme())
+                            || "http".equalsIgnoreCase(target.getScheme());
                     if (!request.isForMainFrame()) {
-                        return !("https".equalsIgnoreCase(target.getScheme())
-                                || "http".equalsIgnoreCase(target.getScheme()));
+                        return !webUrl;
                     }
-                    return !server.getScheme().equalsIgnoreCase(target.getScheme())
-                            || !server.getHost().equalsIgnoreCase(target.getHost())
-                            || target.getRawUserInfo() != null || port(server) != port(target);
+                    if (!webUrl || target.getHost() == null || target.getRawUserInfo() != null) {
+                        return true;
+                    }
+                    if (server.getScheme().equalsIgnoreCase(target.getScheme())
+                            && server.getHost().equalsIgnoreCase(target.getHost()) && port(server) == port(target)) {
+                        return false;
+                    }
+                    if (request.hasGesture() && !request.isRedirect()) {
+                        Intent browser = new Intent(Intent.ACTION_VIEW, request.getUrl());
+                        browser.addCategory(Intent.CATEGORY_BROWSABLE);
+                        try {
+                            startActivity(browser);
+                        } catch (ActivityNotFoundException | SecurityException e) {
+                            Toast.makeText(PlayerActivity.this, "No app can open this link.", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                    return true;
                 } catch (IllegalArgumentException e) { return true; }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -151,19 +175,40 @@ public final class PlayerActivity extends Activity {
                 });
             }
         });
+        if (isTelevision()) {
+            nativeVideo = new NativeVideo(this, root, player);
+            player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
+        }
         player.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+                Log.d("VoltWeb", message.messageLevel() + " " + message.message());
+                return true;
+            }
+            @Override public Bitmap getDefaultVideoPoster() {
+                if (!isTelevision()) return super.getDefaultVideoPoster();
+                if (televisionPoster == null) {
+                    // Cover the video surface until its first frame without Android's stock play graphic.
+                    televisionPoster = Bitmap.createBitmap(2, 2, Bitmap.Config.RGB_565);
+                    televisionPoster.eraseColor(Color.BLACK);
+                }
+                return televisionPoster;
+            }
+
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (video != null) { callback.onCustomViewHidden(); return; }
                 video = view;
                 videoCallback = callback;
                 root.addView(video, new FrameLayout.LayoutParams(-1, -1));
-                video.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                if (!isTelevision()) {
+                    video.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                }
                 video.requestFocus();
             }
             @Override public void onHideCustomView() { hideVideo(); }
         });
         root.addView(player);
+        updateTelevisionWindow();
         player.requestFocus();
         player.loadUrl(server.toString());
     }
@@ -177,7 +222,7 @@ public final class PlayerActivity extends Activity {
         if (video == null) return;
         root.removeView(video);
         video = null;
-        root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        if (!isTelevision()) root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         videoCallback.onCustomViewHidden();
         videoCallback = null;
         player.requestFocus();
@@ -185,6 +230,7 @@ public final class PlayerActivity extends Activity {
 
     private void closePlayer() {
         hideVideo();
+        if (nativeVideo != null) { nativeVideo.release(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
             player.destroy();
@@ -200,12 +246,153 @@ public final class PlayerActivity extends Activity {
                 }).show();
     }
 
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        String direction;
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_DPAD_UP: direction = "ArrowUp"; break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: direction = "ArrowDown"; break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: direction = "ArrowLeft"; break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: direction = "ArrowRight"; break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: direction = "Enter"; break;
+            default: return super.dispatchKeyEvent(event);
+        }
+        WebView current = player;
+        int action = event.getAction();
+        InputDevice device = event.getDevice();
+        Log.d("VoltKeys", direction + " action=" + action + " device=" + (device == null ? "none" : device.getName())
+                + " webFocus=" + (current != null && current.hasFocus()) + " video=" + (video != null));
+        if (current != null && video == null && !current.hasFocus()) current.requestFocus();
+        // Some Bluetooth remotes (Xiaomi RC) never reach the page as DOM keys when handed
+        // to WebView, so every D-pad press is delivered to the page as a DOM event.
+        if ((action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)
+                || !event.hasNoModifiers() || !acceptsWebDirection(current)) {
+            return super.dispatchKeyEvent(event);
+        }
+        if (direction.equals("Enter")) {
+            String type = action == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+            current.evaluateJavascript(enterScript(type, event.getDownTime(), event.getRepeatCount() > 0),
+                    useNative -> {
+                        if ("true".equals(useNative) && acceptsWebDirection(current)) {
+                            super.dispatchKeyEvent(new KeyEvent(event));
+                        }
+                    });
+            return true;
+        }
+
+        // Chromium does not consistently turn remote D-pad input into DOM arrow events.
+        // Dispatch a single DOM event, or replay the original for controls with native defaults.
+        KeyEvent original = new KeyEvent(event);
+        String type = action == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+        current.evaluateJavascript(directionScript(type, direction, event.getDownTime(),
+                event.getRepeatCount() > 0), useNative -> {
+            if (!"false".equals(useNative) && acceptsWebDirection(current)) {
+                super.dispatchKeyEvent(original);
+            }
+        });
+        return true;
+    }
+
+    private boolean acceptsWebDirection(WebView current) {
+        return isTelevision() && current != null && current == player && video == null
+                && hasWindowFocus() && current.hasFocus();
+    }
+
+    static String directionScript(String type, String key, long downTime, boolean repeat) {
+        return "(() => {"
+                + "const target = document.activeElement || document.body;"
+                + "if (!target) return true;"
+                + "const type = '" + type + "', key = '" + key + "', downTime = " + downTime + ";"
+                + "const slot = Symbol.for('volt.android.directions');"
+                + "const held = document[slot] || (document[slot] = new Map());"
+                + "const press = held.get(key);"
+                + "const samePress = !!press && press.downTime === downTime;"
+                + "const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';"
+                + "const nativeControl = target.isContentEditable ||"
+                + " target.matches('iframe, select, textarea, input[type=radio]') ||"
+                + " (horizontal && target.matches('input:not([type]), input:is([type=text], [type=search],"
+                + " [type=password], [type=number], [type=url], [type=email], [type=tel])')) ||"
+                + " (target.matches('input[type=range]') && !target.closest('.watch-stage, .live-tv-player'));"
+                + "const useNative = samePress ? press.useNative : nativeControl;"
+                + "if (type === 'keydown') held.set(key, { downTime, useNative });"
+                + "else if (samePress) held.delete(key);"
+                + "if (useNative) return true;"
+                + "target.dispatchEvent(new KeyboardEvent(type, { key, code: key,"
+                + " repeat: type === 'keydown' && (" + repeat + " || samePress),"
+                + " bubbles: true, cancelable: true, composed: true }));"
+                + "return false;"
+                + "})()";
+    }
+
+    /**
+     * OK on the remote: a DOM Enter keydown/keyup pair. Controls the page did not claim
+     * (preventDefault) are activated on keyup, since script Enter has no default action.
+     * Text fields and selects keep the native key so the IME and pickers still open.
+     */
+    static String enterScript(String type, long downTime, boolean repeat) {
+        return "(() => {"
+                + "const target = document.activeElement || document.body;"
+                + "if (target.isContentEditable || target.matches('iframe, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range])')) return true;"
+                + "const slot = Symbol.for('volt.android.enter');"
+                + "const press = document[slot];"
+                + "const type = '" + type + "', downTime = " + downTime + ";"
+                + "if (type === 'keydown') {"
+                + " const claimed = !target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter',"
+                + "  repeat: " + repeat + " || (!!press && press.downTime === downTime), bubbles: true, cancelable: true, composed: true }));"
+                + " if (!press || press.downTime !== downTime) document[slot] = { downTime, target, claimed };"
+                + " else if (claimed) press.claimed = true;"
+                + " return false; }"
+                + "const claimed = !target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true }));"
+                + "document[slot] = null;"
+                + "if (press && !press.claimed && !claimed && press.target === target && target.isConnected &&"
+                + " target.matches('a[href], button:not(:disabled), summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=option], input[type=checkbox], input[type=radio], [tabindex]:not([tabindex=\"-1\"])')) target.click();"
+                + "return false;"
+                + "})()";
+    }
+
     @Override public boolean onKeyUp(int key, KeyEvent event) {
         if (key == KeyEvent.KEYCODE_MENU && player != null) { playerMenu(); return true; }
         return super.onKeyUp(key, event);
     }
 
     @Override public void onBackPressed() { handleBack(); }
+
+    private boolean isTelevision() {
+        return getPackageName().endsWith(".tv") ||
+                (getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)
+                        == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    private void updateTelevisionWindow() {
+        if (!isTelevision()) return;
+        // Keep the inline WebView immersive so the web player's own controls stay over the video.
+        boolean immersive = player != null;
+        root.setFitsSystemWindows(!immersive);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(!immersive);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                if (immersive) {
+                    controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    controller.hide(WindowInsets.Type.systemBars());
+                } else {
+                    controller.show(WindowInsets.Type.systemBars());
+                }
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(immersive
+                    ? View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    : View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) updateTelevisionWindow();
+    }
 
     private void handleBack() {
         if (video != null) hideVideo();
@@ -217,19 +404,25 @@ public final class PlayerActivity extends Activity {
                     "const home = /^\\/player\\/?$/.test(location.pathname);" +
                     "const overlay = document.fullscreenElement || document.querySelector(" +
                     "'dialog[open],[role=dialog],details[open]');" +
+                    "delete document.documentElement.dataset.voltBackHandled;" +
                     "const unhandled = (document.activeElement || document).dispatchEvent(" +
                     "new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));" +
+                    // Current players flag Back they used (closing the menu, leaving playback).
+                    "if (document.documentElement.dataset.voltBackHandled) {" +
+                    "delete document.documentElement.dataset.voltBackHandled; return 'handled'; }" +
                     // Earlier server players cancel Escape at home even when no overlay is open.
                     "return home && !overlay ? 'home' : unhandled ? 'history' : 'handled'; })()",
                     result -> {
                         if (player != current || "\"handled\"".equals(result)) return;
                         if (!"\"home\"".equals(result) && current.canGoBack()) current.goBack();
+                        else if (isTelevision()) finish();
                         else playerMenu();
                     });
         }
     }
 
     @Override protected void onPause() {
+        if (nativeVideo != null) nativeVideo.onPause();
         if (player != null) player.onPause();
         super.onPause();
     }

@@ -125,6 +125,24 @@ impl App {
         }
     }
 
+    /// Starts a session for a device whose Quick Connect code `user_id` approved.
+    pub fn sign_in_approved_device(
+        &self,
+        action_context: &ActionContext,
+        user_id: volt_model::identity::ids::UserId,
+        device: crate::identity::model::DeviceRegistration,
+        request_is_remote: bool,
+    ) -> Result<SessionAuthenticationPayload> {
+        let commit = self.identity.sign_in_approved_device(
+            action_context,
+            user_id,
+            device,
+            request_is_remote,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(self.identity.session_authentication_payload(commit.value))
+    }
+
     pub fn refresh_session(
         &self,
         command: RefreshSessionCommand,

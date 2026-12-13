@@ -39,6 +39,20 @@ try {
         $destination = Join-Path $output 'Volt-Windows-Server'
         Run 'dotnet' @('publish','client/apps/server-tray/Volt.ServerTray.csproj','-c','Release','-o',$destination)
         Copy-Item -LiteralPath 'target/release/volt.exe' -Destination $destination
+        $searchPin = Get-Content -LiteralPath 'tools/meilisearch/pin.json' -Raw | ConvertFrom-Json
+        $searchAsset = $searchPin.assets.'windows-x86_64'
+        $searchBinary = Join-Path ".tools/meilisearch/$($searchPin.version)" $searchAsset.asset_name
+        if (!(Test-Path -LiteralPath $searchBinary -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $searchBinary -Algorithm SHA256).Hash -ne $searchAsset.sha256) {
+            Run 'cargo' @('xtask', 'tools', 'install-meili')
+        }
+        $searchDestination = Join-Path $destination 'tools/meilisearch'
+        New-Item -ItemType Directory -Path $searchDestination -Force | Out-Null
+        $stagedSearch = Join-Path $searchDestination $searchAsset.asset_name
+        Copy-Item -LiteralPath $searchBinary -Destination $stagedSearch
+        if ((Get-FileHash -LiteralPath $stagedSearch -Algorithm SHA256).Hash -ne $searchAsset.sha256) {
+            throw 'Bundled search executable does not match its release pin.'
+        }
         CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
         CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
         if ($MediaToolsDirectory) {
@@ -97,10 +111,10 @@ usual network approval. The package is unsigned, not an installed Windows servic
             $label = if ($flavor -eq 'mobile') { 'Phone' } else { 'TV' }
             $modeLabel = if ($DevelopmentSigned -and $AndroidMode -eq 'release') { 'release-local-test' } else { $AndroidMode }
             $apk = Join-Path $output "Volt-Android-$label-$modeLabel.apk"
-            & ./client/apps/android-web/build.ps1 -Flavor $flavor -Mode $AndroidMode -OutputApk $apk
+            & ./client/apps/android-web/build.ps1 -Flavor $flavor -Mode $AndroidMode -OutputApk $apk -DevelopmentSigned:$DevelopmentSigned
             if (!(Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Missing Android package: $apk" }
         }
-        if ($DevelopmentSigned) {
+        if ($DevelopmentSigned -and $AndroidMode -eq 'release') {
             'These optimized APKs are signed for local development testing only. They are not Play Store/public release packages. No private signing key is included. Install with adb install -r <apk> or the device package installer.' | Set-Content (Join-Path $output 'Android-local-test-readme.txt')
         }
     }
