@@ -376,6 +376,15 @@ fn dolby_vision_supports_source(
     {
         return true;
     }
+    // Blu-ray profile 7 (compatibility 6) has an HDR10 base layer. The Android TV
+    // app's player decodes that layer with the HEVC decoder when DV 7 is missing.
+    if profile == 7
+        && details.video_dovi_bl_signal_compatibility_id == Some(6)
+        && playback_profile.supports_hdr
+        && playback_profile.browser_family == "volt_exoplayer"
+    {
+        return true;
+    }
     playback_profile.supports_dolby_vision
         && playback_profile.supports_hdr
         && playback_profile
@@ -455,8 +464,7 @@ fn is_direct_file_compatible(
     }
     // Older clients can enumerate tracks but cannot apply a server selection
     // to the original file. Only the MPV transport sets aid before opening it.
-    let can_select_file_audio = playback_profile.browser_family == "volt_mpv"
-        && playback_profile.supports_native_audio_tracks == Some(true);
+    let can_select_file_audio = client_selects_file_audio(playback_profile);
     if !can_select_file_audio
         && selected_audio_track.is_some_and(|selected| {
             effective_audio_track(details, None)
@@ -771,6 +779,32 @@ pub(super) fn choose_audio_track<'a>(
         .iter()
         .find(|track| track.is_default)
         .or_else(|| tracks.first()))
+}
+
+/// Native players that pick the file's audio track themselves (MPV, Android ExoPlayer)
+/// should start on a track the device can output when the user picked none, so a
+/// TrueHD default with an AC3 companion still direct plays instead of transcoding.
+pub(super) fn prefer_playable_audio_track<'a>(
+    tracks: &'a [MediaAudioTrack],
+    chosen: Option<&'a MediaAudioTrack>,
+    explicitly_selected: bool,
+    playback_profile: &PlaybackProfile,
+) -> Option<&'a MediaAudioTrack> {
+    if explicitly_selected
+        || !client_selects_file_audio(playback_profile)
+        || audio_profile_supports_track(playback_profile, chosen)
+    {
+        return chosen;
+    }
+    tracks
+        .iter()
+        .find(|track| audio_profile_supports_track(playback_profile, Some(track)))
+        .or(chosen)
+}
+
+fn client_selects_file_audio(playback_profile: &PlaybackProfile) -> bool {
+    matches!(playback_profile.browser_family.as_str(), "volt_mpv" | "volt_exoplayer")
+        && playback_profile.supports_native_audio_tracks == Some(true)
 }
 
 pub(super) fn choose_playback_subtitle_track<'a>(
@@ -1832,5 +1866,49 @@ mod tests {
             summary.unwrap().video_tone_mapping.as_deref(),
             Some("hdr_to_sdr")
         );
+    }
+
+    #[test]
+    fn exoplayer_direct_plays_bluray_dolby_vision_7_remux() {
+        let mut profile = playback_profile(&["h264", "hevc", "av1", "vp9"]);
+        profile.browser_family = "volt_exoplayer".into();
+        profile.supported_direct_play_containers =
+            ["mkv", "matroska", "webm", "mp4", "m4v", "mov"].map(String::from).to_vec();
+        profile.supported_video_codecs[1].profiles = vec!["main".into(), "main10".into()];
+        profile.supported_audio_codecs = ["aac", "ac3", "eac3", "dts", "truehd"]
+            .map(|codec| PlaybackAudioCodecSupport {
+                codec: codec.into(),
+                max_channels: Some(if codec == "ac3" { 6 } else { 8 }),
+                max_bitrate_bps: None,
+                max_sample_rate_hz: None,
+                max_bit_depth: None,
+            })
+            .to_vec();
+        profile.supports_native_audio_tracks = Some(true);
+        profile.supports_managed_hls = Some(false);
+        profile.supports_hdr = true;
+        profile.supports_dolby_vision = true;
+        profile.supported_dolby_vision_profiles = [5, 8, 10]
+            .map(|profile| volt_model::playback::model::PlaybackDolbyVisionSupport { profile, max_level: 9 })
+            .to_vec();
+        profile.max_width = Some(3840);
+        profile.max_height = Some(2160);
+        profile.max_video_bit_depth = Some(10);
+        profile.max_video_frame_rate_millifps = Some(120_000);
+        let mut details = hdr_details();
+        details.container = Some("matroska".into());
+        details.video_profile = Some("Main 10".into());
+        details.video_level = Some("153".into());
+        details.video_bit_depth = None;
+        details.video_dovi_profile = Some(7);
+        details.video_dovi_level = Some(6);
+        details.video_dovi_bl_signal_compatibility_id = Some(6);
+        details.bitrate_bps = Some(61_237_036);
+        details.audio_tracks[0].codec = Some("truehd".into());
+        details.audio_tracks[0].channels = Some(8);
+        details.audio_tracks[0].bitrate_bps = None;
+        details.audio_tracks[0].bit_depth = Some(0);
+        assert!(is_direct_file_compatible(&source_record(), &details, &profile, None, false, u64::MAX));
+        assert_eq!(dolby_decision(&details, &profile).0, PlaybackMethod::DirectFile);
     }
 }

@@ -289,7 +289,10 @@ where
             output_video_codec: selected.output_video_codec,
             tone_map_hdr_to_sdr: selected.tone_map_hdr_to_sdr,
             native_vod: native_vod::uses_native_hls(&input.playback_profile)
-                && matches!(selected.recommended_method, PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode),
+                && matches!(
+                    selected.recommended_method,
+                    PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
+                ),
             expires_at_ms: now_ms + Duration::from_secs(DECISION_TTL_SECS).as_millis() as u64,
         };
         self.state
@@ -359,10 +362,24 @@ where
         self.store.recent_bookmarks(user_id, limit)
     }
 
-    pub(crate) fn decision_item_for_actor(&self, actor: &ActorContext, id: &PlaybackDecisionId) -> Result<String> {
-        let decision=self.state.decision_cache.lock().get(id).cloned().ok_or_else(||anyhow!("Playback decision has expired."))?;
-        self.ensure_decision_actor(actor,&decision)?;
-        Ok(format!("{}:{}",decision.item_kind.as_str(),decision.item_id))
+    pub(crate) fn decision_item_for_actor(
+        &self,
+        actor: &ActorContext,
+        id: &PlaybackDecisionId,
+    ) -> Result<String> {
+        let decision = self
+            .state
+            .decision_cache
+            .lock()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Playback decision has expired."))?;
+        self.ensure_decision_actor(actor, &decision)?;
+        Ok(format!(
+            "{}:{}",
+            decision.item_kind.as_str(),
+            decision.item_id
+        ))
     }
 
     pub fn start_playback(
@@ -451,20 +468,22 @@ where
             work_directory,
         };
 
-        let startup_deadline_at_ms = if !decision.native_vod && matches!(
-            decision.recommended_method,
-            PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
-        ) {
+        let startup_deadline_at_ms = if !decision.native_vod
+            && matches!(
+                decision.recommended_method,
+                PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
+            ) {
             Some(now_ms + self.startup_timeout.as_millis() as u64)
         } else {
             None
         };
 
-        let session_state = if decision.recommended_method == PlaybackMethod::DirectFile || decision.native_vod {
-            PlaybackState::Ready
-        } else {
-            PlaybackState::Starting
-        };
+        let session_state =
+            if decision.recommended_method == PlaybackMethod::DirectFile || decision.native_vod {
+                PlaybackState::Ready
+            } else {
+                PlaybackState::Starting
+            };
         let selected_subtitle_track = decision
             .subtitle_tracks
             .iter()
@@ -587,8 +606,12 @@ where
             lease: lease.clone(),
         })?;
 
-        let workspace_usage_bytes = prepared_worker.as_ref().map(|worker| worker.workspace_usage_bytes);
-        if !decision.native_vod && let Some(prepared_worker) = prepared_worker {
+        let workspace_usage_bytes = prepared_worker
+            .as_ref()
+            .map(|worker| worker.workspace_usage_bytes);
+        if !decision.native_vod
+            && let Some(prepared_worker) = prepared_worker
+        {
             self.launch_hls_worker(prepared_worker);
         }
         if let (Some(operations), Some(usage)) = (&self.operations, workspace_usage_bytes) {
@@ -605,7 +628,11 @@ where
                 .map(to_public_session)
                 .ok_or_else(|| anyhow!("playback session disappeared"))?,
             lease: to_public_lease(lease.clone()),
-            delivery: native_vod::delivery(decision.recommended_method, &lease.stream_lease_id, decision.native_vod),
+            delivery: native_vod::delivery(
+                decision.recommended_method,
+                &lease.stream_lease_id,
+                decision.native_vod,
+            ),
             audio_tracks: decision.audio_tracks.clone(),
             audio_track_switch_policy: audio_track_switch_policy_for_method(
                 decision.recommended_method,
@@ -737,8 +764,15 @@ where
                 bookmark_position_hint(refreshed.position_ms, refreshed.runtime_ms);
             return Ok(PlaybackSeekPayload {
                 session: to_public_session(refreshed),
-                lease: to_public_lease(StreamLeaseRow { requested_position_ms: input.position_ms, ..lease.clone() }),
-                delivery: native_vod::delivery(session.selected_method, &lease.stream_lease_id, native_vod),
+                lease: to_public_lease(StreamLeaseRow {
+                    requested_position_ms: input.position_ms,
+                    ..lease.clone()
+                }),
+                delivery: native_vod::delivery(
+                    session.selected_method,
+                    &lease.stream_lease_id,
+                    native_vod,
+                ),
                 audio_tracks: track_options.audio_tracks,
                 audio_track_switch_policy: audio_track_switch_policy_for_method(
                     PlaybackMethod::DirectFile,
@@ -987,7 +1021,10 @@ where
         let now_ms = TimestampMs::now().0;
         let idle_before_ms = now_ms.saturating_sub(self.worker_idle_ttl.as_millis() as u64);
         for (session_id, lease_id) in self.store.idle_worker_leases(idle_before_ms)? {
-            if !self.store.release_idle_worker(session_id, &lease_id, idle_before_ms, now_ms)? {
+            if !self
+                .store
+                .release_idle_worker(session_id, &lease_id, idle_before_ms, now_ms)?
+            {
                 continue;
             }
             let workers = self.state.workers.lock();
@@ -1163,8 +1200,12 @@ where
             let subtitle_tracks = self
                 .artifacts
                 .subtitle_tracks_for_source(source, &details)?;
-            let selected_audio_track =
-                choose_audio_track(&details.audio_tracks, selected_audio_track_index)?;
+            let selected_audio_track = decision::prefer_playable_audio_track(
+                &details.audio_tracks,
+                choose_audio_track(&details.audio_tracks, selected_audio_track_index)?,
+                selected_audio_track_index.is_some(),
+                playback_profile,
+            );
             let selected_subtitle_track =
                 choose_playback_subtitle_track(&subtitle_tracks, selected_subtitle_track_index)?;
             let selected_audio_track_index = selected_audio_track.map(|track| track.stream_index);
@@ -1188,7 +1229,10 @@ where
                 self.remote_bitrate_cap_bps,
                 self.transcode.supports_hls_remux()
                     && (!native_vod::uses_native_hls(playback_profile)
-                        || self.artifacts.ready_seek_artifact(source.id)?.is_some_and(|artifact| !artifact.seek_points_ms.is_empty())),
+                        || self
+                            .artifacts
+                            .ready_seek_artifact(source.id)?
+                            .is_some_and(|artifact| !artifact.seek_points_ms.is_empty())),
                 self.transcode.supports_hls_transcode(),
                 &self.transcode_output_preferences,
             );
@@ -1339,7 +1383,10 @@ where
         self.runtime_snapshot_with_workspace_usage(self.hls_workspace_usage_bytes()?)
     }
 
-    fn runtime_snapshot_with_workspace_usage(&self, workspace_usage_bytes: u64) -> Result<StreamingSnapshot> {
+    fn runtime_snapshot_with_workspace_usage(
+        &self,
+        workspace_usage_bytes: u64,
+    ) -> Result<StreamingSnapshot> {
         let seek_artifact_counts =
             self.artifacts
                 .seek_artifact_counts(None)

@@ -743,3 +743,29 @@
 #root [data-device="television"] .browse-shell .shelf-heading h3 {
   font-size: var(--tv-heading-size);
 }
+
+/* Until the first frame, show the title's blurred artwork instead of a blank or the
+   WebView's stock poster. It sits under the controls and the loading spinner. */
+.watch-loading-art {
+  position: absolute;
+  inset: -48px;
+  z-index: -1;
+  background-color: #000;
+  background-position: center;
+  background-size: cover;
+  filter: blur(32px) brightness(0.5) saturate(1.1);
+  pointer-events: none;
+}
+.watch-video-stage.is-loading,
+.watch-video-stage.is-loading .watch-video { background: transparent; }
+
+/* The Android TV app's native player draws video beneath the page. */
+html[data-native-video="active"],
+html[data-native-video="active"] body,
+html[data-native-video="active"] #root,
+html[data-native-video="active"] .watch-shell,
+html[data-native-video="active"] .volt-cinema,
+html[data-native-video="active"] .volt-cinema.watch-tv,
+html[data-native-video="active"] .watch-video-stage,
+html[data-native-video="active"] .watch-video { background: transparent !important; }
+html[data-native-video="active"] .watch-video { visibility: hidden; }

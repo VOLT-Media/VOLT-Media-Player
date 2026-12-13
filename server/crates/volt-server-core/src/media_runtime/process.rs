@@ -362,10 +362,17 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
     }
 
     fn compile_hls_worker(&self, plan: &HlsWorkerPlan) -> Result<StreamWorkerCompilation> {
-        self.compile_hls_worker_with_profile(plan, volt_model::media_runtime::EncodingProfile::Normal)
+        self.compile_hls_worker_with_profile(
+            plan,
+            volt_model::media_runtime::EncodingProfile::Normal,
+        )
     }
 
-    fn compile_hls_worker_with_profile(&self, plan: &HlsWorkerPlan, profile: volt_model::media_runtime::EncodingProfile) -> Result<StreamWorkerCompilation> {
+    fn compile_hls_worker_with_profile(
+        &self,
+        plan: &HlsWorkerPlan,
+        profile: volt_model::media_runtime::EncodingProfile,
+    ) -> Result<StreamWorkerCompilation> {
         let program = self
             .ffmpeg
             .path
@@ -476,8 +483,11 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             OsString::from("-threads"),
             OsString::from("0"),
             OsString::from("-copyts"),
+            // Encoder priming (AAC's 1024 samples) makes the first fragment's decode
+            // time negative at position 0. ExoPlayer rejects a negative tfdt, so shift
+            // the whole output only in that case; later starts are already positive.
             OsString::from("-avoid_negative_ts"),
-            OsString::from("disabled"),
+            OsString::from("make_non_negative"),
             OsString::from("-max_muxing_queue_size"),
             OsString::from("128"),
             OsString::from("-f"),
@@ -515,8 +525,7 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             segment_pattern.clone().into_os_string(),
             OsString::from("-start_number"),
             OsString::from(
-                hls_start_number(plan.start_position_ms, segment_duration_secs)
-                    .to_string(),
+                hls_start_number(plan.start_position_ms, segment_duration_secs).to_string(),
             ),
         ]);
 
@@ -557,7 +566,11 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
                     plan.target_video_level.as_deref(),
                     plan.target_video_bitrate_bps,
                 );
-                super::encoding_profile::apply_profile(&mut encoder_options, video_encoder, profile);
+                super::encoding_profile::apply_profile(
+                    &mut encoder_options,
+                    video_encoder,
+                    profile,
+                );
                 args.extend(encoder_options);
                 args.extend(hls_video_keyframe_args(
                     video_encoder,

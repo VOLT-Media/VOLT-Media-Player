@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -36,6 +37,7 @@ import java.util.Locale;
 public final class PlayerActivity extends Activity {
     private FrameLayout root;
     private WebView player;
+    private NativeVideo nativeVideo;
     private View video;
     private WebChromeClient.CustomViewCallback videoCallback;
     private Bitmap televisionPoster;
@@ -173,7 +175,15 @@ public final class PlayerActivity extends Activity {
                 });
             }
         });
+        if (isTelevision()) {
+            nativeVideo = new NativeVideo(this, root, player);
+            player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
+        }
         player.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+                Log.d("VoltWeb", message.messageLevel() + " " + message.message());
+                return true;
+            }
             @Override public Bitmap getDefaultVideoPoster() {
                 if (!isTelevision()) return super.getDefaultVideoPoster();
                 if (televisionPoster == null) {
@@ -220,6 +230,7 @@ public final class PlayerActivity extends Activity {
 
     private void closePlayer() {
         hideVideo();
+        if (nativeVideo != null) { nativeVideo.release(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
             player.destroy();
@@ -242,15 +253,32 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_DOWN: direction = "ArrowDown"; break;
             case KeyEvent.KEYCODE_DPAD_LEFT: direction = "ArrowLeft"; break;
             case KeyEvent.KEYCODE_DPAD_RIGHT: direction = "ArrowRight"; break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER: direction = "Enter"; break;
             default: return super.dispatchKeyEvent(event);
         }
         WebView current = player;
         int action = event.getAction();
         InputDevice device = event.getDevice();
+        Log.d("VoltKeys", direction + " action=" + action + " device=" + (device == null ? "none" : device.getName())
+                + " webFocus=" + (current != null && current.hasFocus()) + " video=" + (video != null));
+        if (current != null && video == null && !current.hasFocus()) current.requestFocus();
+        // Some Bluetooth remotes (Xiaomi RC) never reach the page as DOM keys when handed
+        // to WebView, so every D-pad press is delivered to the page as a DOM event.
         if ((action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)
-                || device == null || device.isVirtual() || !device.supportsSource(InputDevice.SOURCE_DPAD)
                 || !event.hasNoModifiers() || !acceptsWebDirection(current)) {
             return super.dispatchKeyEvent(event);
+        }
+        if (direction.equals("Enter")) {
+            String type = action == KeyEvent.ACTION_DOWN ? "keydown" : "keyup";
+            current.evaluateJavascript(enterScript(type, event.getDownTime(), event.getRepeatCount() > 0),
+                    useNative -> {
+                        if ("true".equals(useNative) && acceptsWebDirection(current)) {
+                            super.dispatchKeyEvent(new KeyEvent(event));
+                        }
+                    });
+            return true;
         }
 
         // Chromium does not consistently turn remote D-pad input into DOM arrow events.
@@ -293,6 +321,32 @@ public final class PlayerActivity extends Activity {
                 + "target.dispatchEvent(new KeyboardEvent(type, { key, code: key,"
                 + " repeat: type === 'keydown' && (" + repeat + " || samePress),"
                 + " bubbles: true, cancelable: true, composed: true }));"
+                + "return false;"
+                + "})()";
+    }
+
+    /**
+     * OK on the remote: a DOM Enter keydown/keyup pair. Controls the page did not claim
+     * (preventDefault) are activated on keyup, since script Enter has no default action.
+     * Text fields and selects keep the native key so the IME and pickers still open.
+     */
+    static String enterScript(String type, long downTime, boolean repeat) {
+        return "(() => {"
+                + "const target = document.activeElement || document.body;"
+                + "if (target.isContentEditable || target.matches('iframe, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range])')) return true;"
+                + "const slot = Symbol.for('volt.android.enter');"
+                + "const press = document[slot];"
+                + "const type = '" + type + "', downTime = " + downTime + ";"
+                + "if (type === 'keydown') {"
+                + " const claimed = !target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter',"
+                + "  repeat: " + repeat + " || (!!press && press.downTime === downTime), bubbles: true, cancelable: true, composed: true }));"
+                + " if (!press || press.downTime !== downTime) document[slot] = { downTime, target, claimed };"
+                + " else if (claimed) press.claimed = true;"
+                + " return false; }"
+                + "const claimed = !target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true, composed: true }));"
+                + "document[slot] = null;"
+                + "if (press && !press.claimed && !claimed && press.target === target && target.isConnected &&"
+                + " target.matches('a[href], button:not(:disabled), summary, [role=button], [role=link], [role=menuitem], [role=tab], [role=option], input[type=checkbox], input[type=radio], [tabindex]:not([tabindex=\"-1\"])')) target.click();"
                 + "return false;"
                 + "})()";
     }
@@ -368,6 +422,7 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (nativeVideo != null) nativeVideo.onPause();
         if (player != null) player.onPause();
         super.onPause();
     }

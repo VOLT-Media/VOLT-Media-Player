@@ -142,7 +142,7 @@ fn compile_hls_worker_uses_relative_output_paths_with_workdir() {
     assert!(
         debug_args
             .windows(2)
-            .any(|pair| pair == ["-avoid_negative_ts", "disabled"])
+            .any(|pair| pair == ["-avoid_negative_ts", "make_non_negative"])
     );
     assert!(
         debug_args

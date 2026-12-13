@@ -6,6 +6,7 @@ import { createClient } from "graphql-ws";
 import Hls from "hls.js";
 import { enrichPlaybackCapabilities } from "./media-capabilities";
 import { isTelevision } from "../device";
+import { nativePlaybackProfile } from "../native-video";
 
 export type GraphqlRequest = {
   query: string;
@@ -196,6 +197,9 @@ export class BrowserPlaybackAdapter {
   }
 
   async detectPlaybackProfile(): Promise<PlaybackProfile> {
+    // The Android TV app's native player reports what the TV itself can decode and show.
+    const native = nativePlaybackProfile();
+    if (native) return native;
     const profile = detectPlaybackClientProfile();
     return typeof window === "undefined" ? profile : enrichPlaybackCapabilities(profile);
   }

@@ -205,6 +205,9 @@ function watchLaunchBlocked(): boolean {
   return readWatchStopCooldownUntilMs() > Date.now();
 }
 
+// A transparent 1×1 GIF: Android WebView otherwise paints its white play-button poster.
+const TRANSPARENT_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 function resolvePlaybackAssetUrl(url: string): string {
   if (typeof window === "undefined") {
     return url;
@@ -1466,6 +1469,8 @@ function ModernWatchPlaybackSurface({
   const railRef = useRef<HTMLDivElement>(null);
   const [qualityPending, setQualityPending] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  // Show the title's blurred artwork until the first frame instead of the browser's poster.
+  const [firstFrameFor, setFirstFrameFor] = useState<string | null>(null);
   const [qualityError, setQualityError] = useState<string | null>(null);
   const controlsHoveredRef = useRef(false);
   const controlsFocusedRef = useRef(false);
@@ -1973,11 +1978,16 @@ function ModernWatchPlaybackSurface({
         </div>
       </div>
 
-      <div className="watch-video-stage">
+      <div className={`watch-video-stage${firstFrameFor !== playable.playableRef ? " is-loading" : ""}`}>
+        {firstFrameFor !== playable.playableRef && (playable.backdropUrl || playable.posterUrl) ? (
+          <div className="watch-loading-art" aria-hidden="true"
+            style={{ backgroundImage: `url("${resolvePlaybackAssetUrl(playable.backdropUrl || playable.posterUrl || "")}")` }} />
+        ) : null}
         <video
           {...videoBindings}
+          poster={TRANSPARENT_POSTER}
           onWaiting={() => setWaiting(true)}
-          onPlaying={event => { setWaiting(false); videoBindings.onPlaying?.(event); }}
+          onPlaying={event => { setWaiting(false); setFirstFrameFor(playable.playableRef); videoBindings.onPlaying?.(event); }}
           autoPlay={!controller.paused}
           playsInline
           className="direct-player watch-video"

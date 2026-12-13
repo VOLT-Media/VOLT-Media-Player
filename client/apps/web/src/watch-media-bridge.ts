@@ -4,6 +4,7 @@ import Hls from "hls.js";
 import { withStartupPlaylistRetries } from "./hls-startup";
 import { waitForNativePlaylist } from "./native-playback";
 import { managedWatchStreams } from "./runtime/adapters";
+import { attachNativeVideo, setNativeAudioOrdinal } from "./native-video";
 
 import type { PlaybackControllerSnapshot, VoltRuntimeLike } from "./runtime/module";
 
@@ -241,6 +242,12 @@ export function useWatchMediaBridge({
 
     destroyHls();
     clearRetryTimer();
+    // On the Android TV app the native player takes the stream; the element mirrors it.
+    if (attachNativeVideo(video)) {
+      const selected = playback?.session.selectedAudioTrackIndex;
+      setNativeAudioOrdinal(playback?.session.selectedMethod === "DIRECT_FILE" && selected != null
+        ? (playback.audioTracks ?? []).findIndex(track => track.streamIndex === selected) : -1);
+    }
     lastMediaRecoveryAttemptRef.current = null;
     lastAudioCodecSwapAttemptRef.current = null;
 
