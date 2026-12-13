@@ -515,15 +515,16 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, games: false });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, games: false, youtube: null as string | null });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
-        const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
+        const libraries = (data as { playerLibraries?: { slug?: string; kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
         const games = (library: { collectionType?: string | null }) => library.collectionType?.toLowerCase() === "games";
         const other = libraries.some(library => !isMusicLibrary(library) && !games(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), games: libraries.some(games) }));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), games: libraries.some(games),
+          youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true, games: true })); });
       void runtime.loadCollections().then(data => {
         const count = (data as { collections?: unknown[] }).collections?.length ?? 0;
@@ -550,6 +551,8 @@ function Sidebar({
     ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") } as const] : []),
     ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
     ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
+    // The first YouTube library gets its own link.
+    ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries } as const] : []),
     ...(showGamesLink ? [{ key: "games", to: "/player/games", label: "Games", icon: "games", current: section("/player/games") } as const] : []),
     ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
