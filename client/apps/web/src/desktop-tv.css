@@ -159,14 +159,14 @@
 [data-device="television"] .preview-copy :is(h1,h2) { font: 800 clamp(32px,3.7vw,72px)/1.04 Inter,sans-serif; text-transform: none; letter-spacing: -.03em; }
 [data-device="television"] .preview-summary, [data-device="television"] .preview-tabs button { font-size: var(--tv-body-size); }
 [data-device="television"] .preview-close { width: 64px; height: 64px; font-size: 36px; }
-[data-device="television"] .auth-flow { padding: 80px var(--tv-gutter); gap: 48px; }
-[data-device="television"] .account-selector { width: min(100%,1500px); gap: 36px; }
-[data-device="television"] .account-selector h1 { font-size: 52px; }
-[data-device="television"] .account-grid { gap: 36px; }
-[data-device="television"] .account-tile { width: 256px; padding: 12px; }
-[data-device="television"] .account-avatar { width: 220px; height: 220px; font-size: 88px; border-radius: 24px; }
-[data-device="television"] .account-tile strong { font-size: 28px; }
-[data-device="television"] .account-tile small { font-size: 20px; }
+[data-device="television"] .auth-flow { padding: clamp(28px, 5vh, 64px) var(--tv-gutter); gap: clamp(16px, 3vh, 32px); }
+[data-device="television"] .account-selector { width: min(100%,1200px); gap: clamp(12px, 2.4vh, 24px); }
+[data-device="television"] .account-selector h1 { font-size: clamp(26px, 3vw, 44px); }
+[data-device="television"] .account-grid { gap: clamp(12px, 1.6vw, 28px); }
+[data-device="television"] .account-tile { width: clamp(124px, 12vw, 200px); padding: 10px; }
+[data-device="television"] .account-avatar { width: clamp(84px, 8.5vw, 150px); height: clamp(84px, 8.5vw, 150px); font-size: clamp(32px, 3.4vw, 60px); border-radius: 18px; }
+[data-device="television"] .account-tile strong { font-size: clamp(16px, 1.5vw, 24px); }
+[data-device="television"] .account-tile small { font-size: clamp(12px, 1.1vw, 18px); }
 [data-device="television"] .volt-cinema .watch-osd-content { padding: 56px var(--tv-gutter); gap: 24px; }
 [data-device="television"] .volt-cinema .watch-title-stack h1 { font-size: 40px; }
 [data-device="television"] .volt-cinema .watch-title-stack .title-logo { width: min(340px,100%); max-height: 80px; }
