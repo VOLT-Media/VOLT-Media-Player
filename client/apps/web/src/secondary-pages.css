@@ -77,3 +77,19 @@
  #root .title-page .preview-hero:has(.detail-cover) .preview-copy {width:auto;padding:0;align-self:end;}
  #root .library-catalog-grid > .mobile-poster-grid {grid-template-columns:repeat(auto-fill,minmax(clamp(140px,12vw,180px),1fr));}
 }
+
+/* Library filters: one compact row of pills. Dropdowns show their label and current value inline. */
+#root .library-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 22px; }
+#root .library-filters > button { display:inline-flex; align-items:center; height:36px; min-height:36px; padding:0 14px; border:1px solid #ffffff1f; border-radius:999px; background:#ffffff0d; color:var(--paper); font:600 13px var(--font-body); cursor:pointer; transition:background 140ms,border-color 140ms; }
+#root .library-filters > button:hover { background:#ffffff1f; }
+#root .library-filters > button[aria-pressed="true"] { background:var(--paper); border-color:var(--paper); color:var(--ink); }
+#root .library-filters > label { position:relative; display:inline-flex; flex-wrap:nowrap; align-items:center; gap:6px; height:36px; margin:0; padding:0 32px 0 14px; border:1px solid #ffffff1f; border-radius:999px; background:#ffffff0d; color:var(--muted); font:500 13px var(--font-body); white-space:nowrap; cursor:pointer; transition:background 140ms,border-color 140ms; }
+#root .library-filters > label:hover { background:#ffffff1f; }
+#root .library-filters > label:focus-within { border-color:var(--primary); }
+#root .library-filters > label::after { content:""; position:absolute; right:14px; top:50%; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-70%) rotate(45deg); pointer-events:none; }
+#root .library-filters select { appearance:none; -webkit-appearance:none; field-sizing:content; width:auto; max-width:220px; height:34px; min-height:0; margin:0; padding:0; border:0; border-radius:0; background:transparent; color:var(--paper); font:600 13px var(--font-body); text-overflow:ellipsis; cursor:pointer; }
+#root .library-filters select:focus { outline:none; background:transparent; }
+#root .library-filters select option { background:#14161c; color:var(--paper); }
+#root .library-filters label > span { pointer-events:none; }
+/* The A–Z rail beside the grid already jumps by letter on wider screens. */
+@media (min-width:701px) { #root .library-filters > .library-jump { display:none; } }

@@ -7,6 +7,12 @@ import type { VoltRuntimeLike } from "./runtime/module";
 type Attributes = { mediaFeatures?: string[]; metadata?: {genres?: string[]} };
 type IndexedTitle = { card: PlayerTitleCard; features: string[]; genres: string[] };
 
+/** The card subtitle names the channel or author for video libraries; years and "Series" are not authors. */
+export function cardAuthor(card: Pick<PlayerTitleCard, "subtitle">): string {
+  const value = card.subtitle?.trim() ?? "";
+  return !value || /^\d{4}(\s*[-–]\s*(\d{4})?)?$/.test(value) || /^(series|movie|film)$/i.test(value) ? "" : value;
+}
+
 export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   page:PlayerLibraryPage; runtime:VoltRuntimeLike; onPlay:(ref:string,resume:boolean)=>void; onFiltering:(active:boolean)=>void;
 }) {
@@ -15,16 +21,19 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   const [genre,setGenre] = useState("");
   const [sort,setSort] = useState("");
   const [letter,setLetter] = useState("");
+  const [author,setAuthor] = useState("");
+  const [wantIndex,setWantIndex] = useState(false);
   const [error,setError] = useState("");
   const [retry,setRetry] = useState(0);
   const [index,setIndex] = useState<IndexedTitle[] | null>(null);
   const [limit,setLimit] = useState(60);
-  const filtering = !!(unwatched || fourK || genre || sort || letter);
+  const filtering = !!(unwatched || fourK || genre || sort || letter || author);
   const needsMetadata = fourK || !!genre;
   useEffect(() => { onFiltering(filtering); }, [filtering, onFiltering]);
-  useEffect(() => { setLimit(60); }, [unwatched,fourK,genre,sort,letter]);
+  useEffect(() => { setLimit(60); }, [unwatched,fourK,genre,sort,letter,author]);
   useEffect(() => {
-    if (!filtering) { setIndex(null); setError(""); return; }
+    // The Author list needs every title, so opening it loads the index too.
+    if (!filtering && !wantIndex) { setIndex(null); setError(""); return; }
     let active = true;
     setIndex(null); setError("");
     async function load() {
@@ -58,17 +67,20 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
     }
     void load().catch(() => { if (active) setError("The library filters could not load."); });
     return () => { active = false; };
-  }, [runtime,page.library.slug,page.totalCount,filtering,needsMetadata,retry]);
-  let visible = (index ?? []).filter(({card,features,genres}) => (!unwatched || !card.userData?.played) && (!fourK || features.includes("4K")) && (!genre || genre === "*" || genres.includes(genre)) && (!letter || card.title.toLocaleUpperCase().startsWith(letter))).map(row=>row.card);
+  }, [runtime,page.library.slug,page.totalCount,filtering || wantIndex,needsMetadata,retry]);
+  let visible = (index ?? []).filter(({card,features,genres}) => (!unwatched || !card.userData?.played) && (!fourK || features.includes("4K")) && (!genre || genre === "*" || genres.includes(genre)) && (!letter || card.title.toLocaleUpperCase().startsWith(letter)) && (!author || cardAuthor(card) === author)).map(row=>row.card);
   if(sort) visible = visible.sort((a,b) => sort === "az" ? a.title.localeCompare(b.title) : b.title.localeCompare(a.title));
   const genres = [...new Set(index?.flatMap(item=>item.genres))].sort();
+  const authors = [...new Set([...(index?.map(row=>row.card) ?? []), ...page.items].map(cardAuthor).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const loadAuthors = () => { if (!index) setWantIndex(true); };
   return <><div className="spec-filters library-filters" aria-label="Library filters" role="group">
-    <button aria-pressed={!filtering} onClick={() => {setUnwatched(false);setFourK(false);setGenre("");setLetter("");setSort("");}}>All</button>
+    <button aria-pressed={!filtering} onClick={() => {setUnwatched(false);setFourK(false);setGenre("");setLetter("");setSort("");setAuthor("");}}>All</button>
     <button aria-pressed={unwatched} onClick={() => setUnwatched(!unwatched)}>Unwatched</button>
     <button aria-pressed={fourK} onClick={() => setFourK(!fourK)}>4K</button>
-    <label>Genre <select value={genre} onChange={e=>setGenre(e.target.value)}><option value="">Any</option><option value="*">Browse genres</option>{genres.map(value=><option key={value}>{value}</option>)}</select></label>
-    <label>Sort <select value={sort} onChange={e=>setSort(e.target.value)}><option value="">Library order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></label>
-    <label>Jump to <select value={letter} onChange={e=>setLetter(e.target.value)}><option value="">Any letter</option>{Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",ch=><option key={ch}>{ch}</option>)}</select></label>
+    {authors.length > 0 && <label><span>Author</span> <select value={author} onChange={e=>setAuthor(e.target.value)} onFocus={loadAuthors} onPointerDown={loadAuthors}><option value="">Any</option>{authors.map(value=><option key={value}>{value}</option>)}</select></label>}
+    <label><span>Genre</span> <select value={genre} onChange={e=>setGenre(e.target.value)}><option value="">Any</option><option value="*">Browse genres</option>{genres.map(value=><option key={value}>{value}</option>)}</select></label>
+    <label><span>Sort</span> <select value={sort} onChange={e=>setSort(e.target.value)}><option value="">Library order</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></label>
+    <label className="library-jump"><span>Jump to</span> <select value={letter} onChange={e=>setLetter(e.target.value)}><option value="">Any letter</option>{Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",ch=><option key={ch}>{ch}</option>)}</select></label>
   </div>
   {error && <p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
   {filtering && !error && !index && <p role="status">Filtering library…</p>}
