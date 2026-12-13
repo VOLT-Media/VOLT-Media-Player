@@ -48,3 +48,20 @@ it("does not offer an author filter for years or series", () => {
   render(<MemoryRouter><LibraryBrowser page={page} runtime={runtime} onPlay={vi.fn()} onFiltering={vi.fn()}/></MemoryRouter>);
   expect(screen.queryByRole("combobox",{name:"Author"})).not.toBeInTheDocument();
 });
+
+it("shows a Subscriptions row of channels that filters the library", async () => {
+  const library = {id:"3",slug:"youtube",name:"YouTube",kind:"MOVIES"};
+  const items = [["Train Across America","Simon Wilson"],["World Cup Challenge","Sidemen"],["Capsule Hotels","Simon Wilson"]]
+    .map(([title,subtitle],i)=>({title,subtitle,titleSlug:"v"+i,titleRef:"movie:v"+i,posterUrl:null,userData:{played:false}}));
+  const page = {library,items:items.slice(0,2),totalCount:3} as unknown as PlayerLibraryPage;
+  const loadPlayerLibrary = vi.fn(async (_slug,{offset}) => ({playerLibrary:{library,items:items.slice(offset,offset+2),totalCount:3}}));
+  const runtime = {loadPlayerLibrary,authSnapshot:()=>({access_token:null})} as unknown as VoltRuntimeLike;
+  render(<MemoryRouter><LibraryBrowser page={page} runtime={runtime} onPlay={vi.fn()} onFiltering={vi.fn()}/></MemoryRouter>);
+  const row = await screen.findByRole("group",{name:"Channels"});
+  // Busiest channel first, after All.
+  expect(Array.from(row.querySelectorAll(".subscription-name")).map(el=>el.textContent)).toEqual(["All channels","Simon Wilson","Sidemen"]);
+  fireEvent.click(screen.getByRole("button",{name:/Simon Wilson/}));
+  await screen.findByText("2 matching titles");
+  expect(screen.getByRole("button",{name:/Simon Wilson/})).toHaveAttribute("aria-pressed","true");
+  expect(screen.queryByText("World Cup Challenge")).not.toBeInTheDocument();
+});

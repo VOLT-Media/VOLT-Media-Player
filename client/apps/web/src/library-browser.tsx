@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { resolveBrowserEndpoint, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
 import { ExpandableTitles } from "./title-preview";
+import { SubscriptionsRow, subscriptionsFrom } from "./subscriptions-row";
 import { BrowserTransportAdapter } from "./runtime/adapters";
 import type { VoltRuntimeLike } from "./runtime/module";
 
@@ -22,7 +23,8 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   const [sort,setSort] = useState("");
   const [letter,setLetter] = useState("");
   const [author,setAuthor] = useState("");
-  const [wantIndex,setWantIndex] = useState(false);
+  // Channel libraries load every title up front so the Subscriptions row lists every channel.
+  const [wantIndex,setWantIndex] = useState(() => page.items.some(card => !!cardAuthor(card)));
   const [error,setError] = useState("");
   const [retry,setRetry] = useState(0);
   const [index,setIndex] = useState<IndexedTitle[] | null>(null);
@@ -73,7 +75,9 @@ export function LibraryBrowser({page, runtime, onPlay, onFiltering}: {
   const genres = [...new Set(index?.flatMap(item=>item.genres))].sort();
   const authors = [...new Set([...(index?.map(row=>row.card) ?? []), ...page.items].map(cardAuthor).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const loadAuthors = () => { if (!index) setWantIndex(true); };
-  return <><div className="spec-filters library-filters" aria-label="Library filters" role="group">
+  const subscriptions = subscriptionsFrom(index?.map(row=>row.card) ?? page.items, cardAuthor);
+  return <><SubscriptionsRow subscriptions={subscriptions} selected={author} onSelect={setAuthor} />
+  <div className="spec-filters library-filters" aria-label="Library filters" role="group">
     <button aria-pressed={!filtering} onClick={() => {setUnwatched(false);setFourK(false);setGenre("");setLetter("");setSort("");setAuthor("");}}>All</button>
     <button aria-pressed={unwatched} onClick={() => setUnwatched(!unwatched)}>Unwatched</button>
     <button aria-pressed={fourK} onClick={() => setFourK(!fourK)}>4K</button>
