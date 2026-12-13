@@ -17,6 +17,9 @@
 #root .browse-shell .nav-measure .nav-link { flex: none; }
 #root .browse-shell .nav-measure .nav-more-measure { display: inline-flex; align-items: center; }
 
+/* Only the desktop bar shows the Server icon. */
+.browse-server-link { display: none; }
+
 @media (min-width: 701px) {
   #root [data-device="standard"] .browse-shell .browse-history { display: flex; flex: none; gap: 6px; margin-inline-start: -8px; }
   .browse-history-button {
@@ -70,13 +73,32 @@
     border: 1px solid #ffffff33; border-radius: 5px; color: var(--muted); font: 500 11px var(--font-mono, monospace);
   }
   #root [data-device="standard"] .browse-shell .browse-mini-search.on-search-page ~ .browse-profile { margin-inline-start: auto; }
+  /* Server settings: a round icon between search and the profile. */
+  #root [data-device="standard"] .browse-shell .browse-server-link {
+    display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--text);
+    transition: background 140ms;
+  }
+  #root [data-device="standard"] .browse-shell .browse-server-link:hover { background: #ffffff14; }
+  #root [data-device="standard"] .browse-shell .browse-server-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  #root [data-device="standard"] .browse-shell .browse-server-link svg { width: 20px; height: 20px; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search.on-search-page ~ .browse-server-link { margin-inline-start: auto; }
+  #root [data-device="standard"] .browse-shell .browse-mini-search.on-search-page ~ .browse-server-link ~ .browse-profile { margin-inline-start: 0; }
 
   /* On Home the bar sits over the artwork until the page scrolls. */
   #root [data-device="standard"] .browse-shell.is-home:not(.is-scrolled):not(:has(.connection-banner)) .sidebar {
     background: linear-gradient(180deg, rgb(11 12 18 / 88%), rgb(11 12 18 / 0%)); backdrop-filter: none; border-bottom-color: transparent;
+    /* Paint from the border box so the gradient does not repeat into the 1px bottom border as a dark line. */
+    background-origin: border-box; background-repeat: no-repeat;
   }
-  #root [data-device="standard"] .browse-shell.is-home:not(:has(.connection-banner)) .main-column { margin-top: -68px; }
+  #root [data-device="standard"] .browse-shell.is-home:not(:has(.connection-banner)) .main-column { margin-top: -76px; }
+  /* The bar overlaps the artwork by its full height (76px), so the hero starts at the very top. */
   #root [data-device="standard"] .browse-shell .sidebar { transition: background-color 220ms ease; }
+  /* Bar links: light uppercase labels (the More menu keeps sentence case). */
+  #root [data-device="standard"] .browse-shell .sidebar .nav-link:not(.nav-more-menu .nav-link),
+  #root [data-device="standard"] .browse-shell .sidebar .nav-more > summary {
+    font-weight: 400; text-transform: uppercase; letter-spacing: .08em; font-size: 14px;
+  }
+  #root [data-device="standard"] .browse-shell .sidebar .nav-link[aria-current="page"]:not(.nav-more-menu .nav-link) { font-weight: 500; }
 }
 
 /* Touch tablets in landscape use the icon rail instead. */
@@ -85,6 +107,7 @@
   #root [data-device="standard"] .browse-shell .browse-mini-search { display: none; }
   #root [data-device="standard"] .browse-shell .browse-search-link { display: grid; }
   #root [data-device="standard"] .browse-shell.is-home .main-column { margin-top: 0; }
+  #root [data-device="standard"] .browse-shell .browse-server-link { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

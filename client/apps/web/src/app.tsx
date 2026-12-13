@@ -515,15 +515,16 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, games: false });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
-        const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean }[] }).playerLibraries ?? [];
-        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other }));
-      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true })); });
+        const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
+        const games = (library: { collectionType?: string | null }) => library.collectionType?.toLowerCase() === "games";
+        const other = libraries.some(library => !isMusicLibrary(library) && !games(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), games: libraries.some(games) }));
+      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true, games: true })); });
       void runtime.loadCollections().then(data => {
         const count = (data as { collections?: unknown[] }).collections?.length ?? 0;
         if (active) setExtras(current => ({ ...current, collections: count > 0 }));
@@ -534,6 +535,9 @@ function Sidebar({
   const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
   const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
   const showCollectionsLink = extras.collections || location.pathname === "/player/collections";
+  // Music and Games appear once a library of that type exists (or while you're on the page).
+  const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
+  const showGamesLink = extras.games || location.pathname.startsWith("/player/games");
 
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   const path = location.pathname.replace(/\/+$/, "");
@@ -545,14 +549,15 @@ function Sidebar({
     ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") } as const] : []),
     ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") } as const] : []),
     ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
+    ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries } as const] : []),
-    { key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") },
-    { key: "games", to: "/player/games", label: "Games", icon: "games", current: section("/player/games") },
+    ...(showGamesLink ? [{ key: "games", to: "/player/games", label: "Games", icon: "games", current: section("/player/games") } as const] : []),
     ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
     { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
     { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
     ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: "Live TV", icon: "live", current: section("/player/live-tv") } as const] : []),
-    ...(adminRoute ? [{ key: "server", to: adminRoute, label: "Server", icon: "server", external: true, current: false } as const] : []),
+    // The desktop bar shows Server as an icon beside search instead; the TV menu and tablet rail keep it.
+    ...(adminRoute ? [{ key: "server", to: adminRoute, label: "Server", icon: "server", external: true, extra: true, current: false } as const] : []),
   ];
 
   return (
@@ -573,6 +578,7 @@ function Sidebar({
       {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : null}
       <QuickSearch />
       <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
+      {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || television && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }}><summary aria-label="Account menu"><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? "Account"}</span></summary>

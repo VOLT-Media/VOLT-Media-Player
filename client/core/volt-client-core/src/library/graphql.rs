@@ -628,6 +628,7 @@ query LoadPlayerLibraries {
     slug
     kind
     isMusic
+    collectionType
   }
 }
 "#;
