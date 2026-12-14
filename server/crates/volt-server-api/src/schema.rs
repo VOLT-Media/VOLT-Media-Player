@@ -271,6 +271,10 @@ pub fn build_router(app: Arc<App>) -> Router {
             "/artwork/local/{kind}/{id}",
             get(local_video_artwork_handler),
         )
+        .route(
+            "/artwork/channel/{source_id}",
+            get(channel_avatar_handler),
+        )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
         .route(
             "/media/games/{ticket}/{asset}",
@@ -2618,6 +2622,49 @@ async fn local_video_artwork_handler(
         )
             .into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The channel picture for a downloaded video, looked up on YouTube once and cached.
+async fn channel_avatar_handler(
+    State(state): State<ApiState>,
+    AxumPath(source_id): AxumPath<String>,
+    headers: HeaderMap,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(source_id) = source_id.parse::<MediaSourceId>() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let source = match state.app.playback_media_source(&actor, source_id) {
+        Ok(Some(source)) => source,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return bad_request_or_forbidden_response(error.to_string()),
+    };
+    // One lookup at a time keeps a full Subscriptions row from bursting requests at YouTube.
+    static LOOKUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = LOOKUP.lock().await;
+    let app = state.app.clone();
+    let avatar = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        use volt_server_core::metadata::channel_avatar;
+        let lookup = channel_avatar::lookup_for_source(app.config(), &source)?;
+        channel_avatar::channel_avatar(app.config(), &lookup).ok().flatten()
+    })
+    .await;
+    match avatar {
+        Ok(Some(avatar)) => (
+            [
+                (CONTENT_TYPE, avatar.content_type),
+                (CACHE_CONTROL, "private, max-age=86400"),
+            ],
+            avatar.bytes,
+        )
+            .into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

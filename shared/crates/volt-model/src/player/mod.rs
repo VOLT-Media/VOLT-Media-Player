@@ -70,6 +70,9 @@ pub struct PlayerTitleCard {
     pub summary: Option<String>,
     pub subtitle: Option<String>,
     pub poster_url: Option<String>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    #[serde(default)]
+    pub release_date: Option<String>,
     pub user_data: Option<PlayerUserItemData>,
 }
 

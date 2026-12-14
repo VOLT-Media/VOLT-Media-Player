@@ -628,6 +628,7 @@ query LoadPlayerLibraries {
     slug
     kind
     isMusic
+    collectionType
   }
 }
 "#;
@@ -797,6 +798,9 @@ query LoadPlayerHome {
 
 macro_rules! player_library_query {
     ($extra:literal, $library_extra:literal) => {
+        player_library_query!($extra, $library_extra, "")
+    };
+    ($extra:literal, $library_extra:literal, $item_extra:literal) => {
         concat!(r#"
 query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
   playerLibrary(slug: $slug, page: $page) {
@@ -882,7 +886,7 @@ query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
       subtitle
       posterUrl
       backdropUrl
-      userData {
+"#, $item_extra, r#"      userData {
         itemRef
         itemKind
         itemId
@@ -905,7 +909,8 @@ pub const LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY: &str =
     player_library_query!("    externalVideos { id title url channel thumbnailUrl }\n", "");
 pub const LOAD_WEB_PLAYER_LIBRARY_QUERY: &str = player_library_query!(
     "    externalVideos { id title url channel thumbnailUrl }\n",
-    "      collectionType\n"
+    "      collectionType\n",
+    "      releaseDate\n"
 );
 
 pub const LOAD_PLAYER_SEARCH_QUERY: &str = r#"

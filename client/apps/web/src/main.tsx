@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app";
+import { watchForClientUpdates } from "./client-update";
 import "./styles.css";
 import "./mobile.css";
 import "./desktop-tv.css";
@@ -14,6 +15,7 @@ import "./home-layout.css";
 import "./secondary-pages.css";
 
 initializeAppearance();
+watchForClientUpdates();
 
 const root = document.getElementById("root");
 

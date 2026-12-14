@@ -22,19 +22,38 @@ pub struct LocalVideoMetadata {
 }
 
 #[derive(Default, Deserialize)]
-pub(super) struct DownloadInfo {
+pub(crate) struct DownloadInfo {
     pub title: Option<String>,
     pub channel: Option<String>,
     pub uploader: Option<String>,
+    /// yt-dlp channel identity, used to find the channel picture.
+    pub channel_id: Option<String>,
+    pub channel_url: Option<String>,
+    pub uploader_url: Option<String>,
     pub description: Option<String>,
     upload_date: Option<String>,
+    /// A date tag embedded in the file. Kept apart from `upload_date` so that it never changes
+    /// the release year, which identifies the title (and its watch history).
+    #[serde(skip)]
+    tagged_date: Option<String>,
 }
 
 impl DownloadInfo {
-    pub(super) fn release_year(&self) -> Option<u16> {
-        let date = NaiveDate::parse_from_str(self.upload_date.as_deref()?, "%Y%m%d").ok()?;
-        u16::try_from(date.year()).ok()
+    /// The upload date, from yt-dlp's `20250615` form or an embedded `2025-06-15` tag.
+    pub(crate) fn release_date(&self) -> Option<NaiveDate> {
+        parse_date(self.upload_date.as_deref()).or_else(|| parse_date(self.tagged_date.as_deref()))
     }
+
+    pub(super) fn release_year(&self) -> Option<u16> {
+        u16::try_from(parse_date(self.upload_date.as_deref())?.year()).ok()
+    }
+}
+
+fn parse_date(value: Option<&str>) -> Option<NaiveDate> {
+    let value = value?.trim();
+    NaiveDate::parse_from_str(value, "%Y%m%d")
+        .ok()
+        .or_else(|| NaiveDate::parse_from_str(value.get(..10)?, "%Y-%m-%d").ok())
 }
 
 impl LocalVideoMetadata {
@@ -47,9 +66,11 @@ impl LocalVideoMetadata {
         }
     }
 
-    pub(super) fn download_info(&self, path: &str) -> DownloadInfo {
+    pub(crate) fn download_info(&self, path: &str) -> DownloadInfo {
         let mut info = read_sidecar(Path::new(path)).unwrap_or_default();
-        if (info.title.is_none() || (info.channel.is_none() && info.uploader.is_none()))
+        if (info.title.is_none()
+            || (info.channel.is_none() && info.uploader.is_none())
+            || info.upload_date.is_none())
             && let Some(probe) = &self.ffprobe
             && let Ok(output) = run_command_with_timeout(
                 probe.as_os_str(),
@@ -59,7 +80,7 @@ impl LocalVideoMetadata {
                     "-protocol_whitelist",
                     "file",
                     "-show_entries",
-                    "format_tags=title,artist,album_artist,uploader,channel",
+                    "format_tags=title,artist,album_artist,uploader,channel,date,upload_date",
                     "-of",
                     "json",
                     "-i",
@@ -80,6 +101,7 @@ impl LocalVideoMetadata {
                     .map(str::to_owned)
             };
             info.title = info.title.or_else(|| tag("title"));
+            info.tagged_date = tag("upload_date").or_else(|| tag("date"));
             info.channel = info
                 .channel
                 .or(info.uploader.take())
@@ -230,9 +252,30 @@ mod tests {
         };
         let info = local.download_info(path.to_str().unwrap());
         assert_eq!(info.release_year(), Some(2025));
+        assert_eq!(info.release_date().map(|d| d.to_string()).as_deref(), Some("2025-06-15"));
         assert_eq!(info.title.as_deref(), Some("Episode titles are literal"));
         assert_eq!(info.channel.as_deref(), Some("Channel"));
         assert_eq!(info.description.as_deref(), Some("Notes"));
         Ok(())
+    }
+
+    #[test]
+    fn upload_date_reads_yt_dlp_and_embedded_forms() {
+        let date = |value: &str| DownloadInfo {
+            upload_date: Some(value.into()),
+            ..Default::default()
+        }
+        .release_date()
+        .map(|date| date.to_string());
+        assert_eq!(date("20250615").as_deref(), Some("2025-06-15"));
+        assert_eq!(date("2024-02-29T10:00:00Z").as_deref(), Some("2024-02-29"));
+        assert_eq!(date("2025"), None);
+        // An embedded tag gives the date but not the year that identifies the title.
+        let tagged = DownloadInfo {
+            tagged_date: Some("20240101".into()),
+            ..Default::default()
+        };
+        assert_eq!(tagged.release_date().map(|d| d.to_string()).as_deref(), Some("2024-01-01"));
+        assert_eq!(tagged.release_year(), None);
     }
 }

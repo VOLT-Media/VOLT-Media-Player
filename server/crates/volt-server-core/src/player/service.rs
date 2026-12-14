@@ -918,6 +918,7 @@ where
                         movie.release_year,
                     ),
                     poster_url: movie.poster_url.clone(),
+                    release_date: movie.release_date.clone(),
                     user_data: self.movie_user_data(user_id, movie.id)?,
                 },
             });
@@ -948,6 +949,7 @@ where
                     summary: series.summary.clone(),
                     subtitle: series.year.map(|year| year.to_string()),
                     poster_url: series.poster_url.clone(),
+                    release_date: None,
                     user_data: self.series_user_data(user_id, series.id)?,
                 },
             });
@@ -1006,6 +1008,7 @@ where
                     movie.release_year,
                 ),
                 poster_url: movie.poster_url.clone(),
+                release_date: movie.release_date.clone(),
                 user_data: self.movie_user_data(user_id, movie.id)?,
             });
         }
@@ -1033,6 +1036,7 @@ where
                 summary: series.summary.clone(),
                 subtitle: series.year.map(|year| year.to_string()),
                 poster_url: series.poster_url.clone(),
+                release_date: None,
                 user_data: self.series_user_data(user_id, series.id)?,
             });
         }
@@ -1538,6 +1542,7 @@ where
             summary,
             subtitle,
             poster_url,
+            release_date: None,
             user_data: self.movie_user_data(user_id, movie_id)?,
         })
     }
@@ -1572,6 +1577,7 @@ where
             summary,
             subtitle: release_year.map(|year| year.to_string()),
             poster_url,
+            release_date: None,
             user_data: self.series_user_data(user_id, series_id)?,
         })
     }
@@ -1850,6 +1856,7 @@ mod tests {
             summary: Some("A hacker discovers simulated reality.".to_string()),
             subtitle: Some("1999".to_string()),
             poster_url: None,
+            release_date: None,
             user_data: None,
         };
 

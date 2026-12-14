@@ -76,6 +76,7 @@ const MOVIE_SELECT_COLUMNS: &str = "
     sort_title,
     summary,
     release_year,
+    release_date,
     poster_url,
     runtime_ms,
     status,
@@ -508,6 +509,25 @@ impl LibraryRepository for StoreLibraryRepository {
                     load_episode(SqlExec::Tx(tx), episode.id)
                         .await?
                         .ok_or_else(|| anyhow!("episode not found after metadata resolution"))
+                })
+            })
+            .await
+        })
+    }
+
+    fn set_movie_release_date(&self, movie_id: MovieId, date: Option<String>) -> Result<()> {
+        let datastore = self.datastore();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "set_movie_release_date", move |tx| {
+                let date = date.clone();
+                Box::pin(async move {
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "update movies set release_date = {} where movie_id = {}",
+                        &[SqlArg::OptText(date), SqlArg::Text(movie_id.to_string())],
+                    )
+                    .await?;
+                    Ok(())
                 })
             })
             .await

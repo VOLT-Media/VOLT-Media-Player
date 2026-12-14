@@ -7,7 +7,7 @@ import { isTelevision } from "./device";
 import { resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import type { VoltRuntimeLike } from "./runtime/module";
 
-export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "games" | "live" }) {
+export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "games" | "live" | "youtube" }) {
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
@@ -21,6 +21,7 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
     collections: "M3 4h7l2 3h9v13H3z",
     server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h1m-1 11h1",
     live: "M2 6h20v15H2z M8 1l4 5 4-5m-6 9 5 3-5 3z",
+    youtube: "M2.5 8.5c0-2.5 1.2-3.5 3.5-3.6 4-.3 8-.3 12 0 2.3.1 3.5 1.1 3.5 3.6v7c0 2.5-1.2 3.5-3.5 3.6-4 .3-8 .3-12 0-2.3-.1-3.5-1.1-3.5-3.6Z M10 9v6l5-3Z",
     games: "M6 8h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L15 15H9l-1.6 1.8A3 3 0 0 1 2 15v-3a4 4 0 0 1 4-4Z M7 11v3m-1.5-1.5h3M15.5 12h.01M17.5 13.5h.01",
     search: "M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0Z",
   };
@@ -29,7 +30,8 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
 
 export const ArtworkAccessToken = createContext<string | null>(null);
 
-function useArtworkUrl(url: string | null | undefined, token: string | null) {
+/** Local artwork needs the viewer's token, so it is fetched into a blob URL. */
+export function useArtworkUrl(url: string | null | undefined, token: string | null) {
   const localUrl = url?.startsWith("/artwork/local/") ? url : null;
   const [localImage, setLocalImage] = useState<{ path: string; token: string; src: string } | null>(null);
   useEffect(() => {
@@ -60,6 +62,14 @@ function useArtworkUrl(url: string | null | undefined, token: string | null) {
   }, [localUrl, token]);
   if (!localUrl) return url;
   return localImage?.path === localUrl && localImage.token === token ? localImage.src : undefined;
+}
+
+/** "15 Jun 2025" for a YYYY-MM-DD upload date, read as a calendar day (no time zone shift). */
+export function formatReleaseDate(date: string | null | undefined) {
+  const match = date?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return null;
+  const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 /** A missing or failed image keeps its space and an accessible title nearby. */
@@ -103,7 +113,7 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
     {item.userData?.played === false && <span className="unwatched-marker" aria-label="Unwatched" title="Unwatched" />}
     <div className="browse-caption">
       <strong>{item.title}</strong>
-      <span>{item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie")}</span>
+      <span>{[item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie"), formatReleaseDate(item.releaseDate)].filter(Boolean).join(" · ")}</span>
       {item.summary ? <p className="browse-synopsis">{item.summary}</p> : null}
     </div>
   </>;

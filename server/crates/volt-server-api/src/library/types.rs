@@ -351,6 +351,8 @@ pub struct PlayerTitleCardType {
     pub subtitle: Option<String>,
     pub poster_url: Option<String>,
     pub backdrop_url: Option<String>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
     pub user_data: Option<PlayerUserItemDataType>,
 }
 
@@ -1251,6 +1253,7 @@ impl From<volt_model::player::PlayerTitleCard> for PlayerTitleCardType {
                 value.poster_url.as_deref(),
             ),
             poster_url: value.poster_url,
+            release_date: value.release_date,
             user_data: value.user_data.map(Into::into),
         }
     }

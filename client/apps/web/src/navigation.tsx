@@ -72,6 +72,17 @@ function homeRowTarget(current: HTMLElement, items: HTMLElement[], direction: st
   return verticalGridTarget(current, targets, direction) ?? directionalTarget(current, targets, direction);
 }
 
+/** Scrolls a newly focused control into view; near the top of the page, shows the page from its very top. */
+export function revealFocused(target: HTMLElement) {
+  const scroller = document.scrollingElement ?? document.documentElement;
+  const top = target.getBoundingClientRect().top + scroller.scrollTop;
+  if (scroller.scrollTop > 0 && top < window.innerHeight * 0.6 && !target.closest(".sidebar")) {
+    scroller.scrollTo?.({ top: 0 });
+    if (scroller.scrollTop !== 0) scroller.scrollTop = 0;
+  }
+  target.scrollIntoView?.({block:"nearest", inline:"nearest"});
+}
+
 export function focusBrowseContent() {
   const main = document.getElementById("browse-content");
   if (!main) return;
@@ -79,7 +90,7 @@ export function focusBrowseContent() {
   const target = items.find(item => item.matches('input[type=search]')) ??
     items.find(item => item.matches('.primary-button,[data-browse-primary]')) ?? items[0] ?? main;
   target.focus({preventScroll:true});
-  target.scrollIntoView?.({block:"nearest", inline:"nearest"});
+  revealFocused(target);
 }
 
 function currentMenuLink(sidebar: Element) {
@@ -151,10 +162,11 @@ export function BrowseNavigationSupport() {
         return;
       }
       if (editing(current) && (!television || !["ArrowDown","ArrowUp"].includes(event.key))) return;
-      const nav = current.closest(".nav-list");
+      const nav = current.closest(".nav-more-menu") ? null : current.closest(".nav-list");
       if (!television && nav && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-        const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>("a"));
-        const index = links.indexOf(current as HTMLAnchorElement);
+        // Links in the More menu are reached through its own button.
+        const links = Array.from(nav.querySelectorAll<HTMLElement>(":scope > a, :scope > .nav-more > summary"));
+        const index = links.indexOf(current);
         const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : Math.max(0, Math.min(links.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)));
         event.preventDefault(); links[next]?.focus(); links[next]?.scrollIntoView?.({block:"nearest",inline:"nearest"});
         return;
@@ -237,7 +249,7 @@ export function BrowseNavigationSupport() {
       const next = current === document.body || modal && !modal.contains(current) ? content[0] :
         rowTarget ?? menuTarget ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
         (!modal && !inMenu && sidebar && (verticalMenu ? event.key === "ArrowLeft" : event.key === "ArrowUp") ? currentMenuLink(sidebar) : undefined);
-      if (next) { event.preventDefault(); next.focus({preventScroll:true}); next.scrollIntoView?.({block:"nearest",inline:"nearest"}); }
+      if (next) { event.preventDefault(); next.focus({preventScroll:true}); revealFocused(next); }
       else if (modal || profile) event.preventDefault();
       else fallbackOrigin = current;
     };
