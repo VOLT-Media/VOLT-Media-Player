@@ -445,6 +445,19 @@ async fn graphql_handler(
     let response_cookies = ResponseCookies::default();
     let request = request.into_inner();
     let request_client = resolve_request_client(&state.app, &headers, peer_addr);
+    if !graphql_request_within_limits(&request) {
+        return finish_tracked_request(
+            &state.app,
+            RouteGroup::Graphql,
+            started_at,
+            (
+                StatusCode::BAD_REQUEST,
+                "GraphQL operation repeats an expensive field or selects too many fields",
+            )
+                .into_response(),
+            false,
+        );
+    }
     if request_client.client.is_none() && !graphql_request_is_public(&request) {
         return finish_tracked_request(
             &state.app,
@@ -1831,7 +1844,7 @@ fn header_token(headers: &HeaderMap, name: &'static str) -> Option<String> {
 fn media_browser_auth_params(value: &str) -> Option<&str> {
     const SCHEME: &str = "MediaBrowser";
 
-    (value.len() >= SCHEME.len() && value[..SCHEME.len()].eq_ignore_ascii_case(SCHEME))
+    (value.len() >= SCHEME.len() && value.get(..SCHEME.len()).is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME)))
         .then(|| value[SCHEME.len()..].trim())
 }
 
@@ -2048,6 +2061,67 @@ fn request_display(headers: &HeaderMap) -> crate::television::RequestDisplay {
     crate::television::RequestDisplay { television: headers.get(axum::http::header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
         .is_some_and(crate::television::television_user_agent) }
+}
+
+/// Top-level fields an operation may select at most once, because each one walks a
+/// whole library or hits the database for an unauthenticated caller.
+const SINGLE_USE_GRAPHQL_FIELDS: [&str; 3] = [
+    "musicAlbums",
+    "clientAuthorizationStatus",
+    "requestClientAuthorization",
+];
+/// Top-level fields (aliases included) one operation may select.
+const MAX_TOP_LEVEL_GRAPHQL_FIELDS: usize = 64;
+
+/// Rejects operations that multiply server work through aliases: too many
+/// top-level fields, or an expensive field selected more than once.
+fn graphql_request_within_limits(request: &async_graphql::Request) -> bool {
+    let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
+        // Let the executor report the syntax error.
+        return true;
+    };
+    let mut names = Vec::new();
+    for (_, operation) in document.operations.iter() {
+        collect_top_level_fields(&document, &operation.node.selection_set.node, &mut names, 0);
+    }
+    if names.len() > MAX_TOP_LEVEL_GRAPHQL_FIELDS {
+        return false;
+    }
+    SINGLE_USE_GRAPHQL_FIELDS
+        .iter()
+        .all(|expensive| names.iter().filter(|name| name == expensive).count() <= 1)
+}
+
+fn collect_top_level_fields(
+    document: &async_graphql::parser::types::ExecutableDocument,
+    selection_set: &async_graphql::parser::types::SelectionSet,
+    names: &mut Vec<String>,
+    depth: usize,
+) {
+    if depth > 8 || names.len() > MAX_TOP_LEVEL_GRAPHQL_FIELDS {
+        return;
+    }
+    for selection in &selection_set.items {
+        match &selection.node {
+            Selection::Field(field) => names.push(field.node.name.node.to_string()),
+            Selection::InlineFragment(fragment) => collect_top_level_fields(
+                document,
+                &fragment.node.selection_set.node,
+                names,
+                depth + 1,
+            ),
+            Selection::FragmentSpread(spread) => {
+                if let Some(fragment) = document.fragments.get(&spread.node.fragment_name.node) {
+                    collect_top_level_fields(
+                        document,
+                        &fragment.node.selection_set.node,
+                        names,
+                        depth + 1,
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// True when every top-level field of the operation belongs to the public

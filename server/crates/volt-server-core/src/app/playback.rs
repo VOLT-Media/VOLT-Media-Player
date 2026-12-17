@@ -791,6 +791,22 @@ impl App {
         // them out of the audit log to avoid turning routine playback liveness into
         // audit noise; start/stop remain the durable operator-visible milestones.
         let session = self.playback.report_playback_progress(actor, input)?;
+        // Position-only heartbeats are written at most every few seconds per
+        // session; pause, mute, volume and state changes are always written.
+        let signature = format!(
+            "{}|{}|{}|{:?}",
+            session.state.as_str(),
+            session.is_paused,
+            session.is_muted,
+            session.volume_level
+        );
+        if !self
+            .abuse_limits
+            .progress_events
+            .should_record(&session.id.to_string(), &signature)
+        {
+            return Ok(session);
+        }
         let event = self.audit.record_event(
             action_context,
             PLAYBACK_PROGRESS_REPORTED_TOPIC,

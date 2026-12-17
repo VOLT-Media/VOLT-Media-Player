@@ -1253,7 +1253,7 @@ fn parse_jellyfin_authorization(value: &str) -> JellyfinAuthorization {
 fn media_browser_params(value: &str) -> &str {
     const SCHEME: &str = "MediaBrowser";
 
-    if value.len() >= SCHEME.len() && value[..SCHEME.len()].eq_ignore_ascii_case(SCHEME) {
+    if value.len() >= SCHEME.len() && value.get(..SCHEME.len()).is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME)) {
         value[SCHEME.len()..].trim()
     } else {
         value

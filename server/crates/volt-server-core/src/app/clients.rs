@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_json::Value;
 use uuid::Uuid;
 use volt_model::identity::session::SessionAuthenticationPayload;
@@ -15,6 +15,9 @@ use crate::clients::service::{ClientCommit, ClientDecision};
 use crate::identity::model::{AccountValidationError, CreateAccountCommand, SignInCommand};
 
 use super::App;
+
+/// Pending pairing requests the server keeps before refusing new devices.
+const MAX_PENDING_CLIENTS: usize = 200;
 
 impl App {
     pub fn server_access_policy(&self) -> Result<ServerAccessPolicy> {
@@ -126,6 +129,23 @@ impl App {
         action_context: &ActionContext,
         command: ClientAuthorizationRequestCommand,
     ) -> Result<ClientAuthorizationOutcome> {
+        // Anyone on the network can ask to pair, so bound how many new pending
+        // clients one address, and the server as a whole, can create.
+        if !command.request_is_local
+            && self
+                .clients
+                .find_by_device_id(command.client_device_id.trim())?
+                .is_none()
+        {
+            let address = command.remote_address.as_deref().unwrap_or("unknown");
+            if !self.abuse_limits.pairing_requests.allow(address) {
+                bail!("Too many pairing requests. Try again in a minute.");
+            }
+            let pending = self.clients.list(Some(ClientAuthorizationState::Pending))?.len();
+            if pending >= MAX_PENDING_CLIENTS {
+                bail!("Too many devices are waiting for approval. Approve or deny some first.");
+            }
+        }
         let auto_approval = self.client_auto_approval(&command)?;
         let commit = self.clients.request_with_action(
             action_context,

@@ -105,14 +105,24 @@ impl App {
     pub fn confirm_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.confirm_authenticator(actor,password,code)}
     pub fn disable_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.disable_authenticator(actor,password,code)}
     pub fn sign_in_with_factors(&self, action_context:&ActionContext, command:SignInCommand,pin:Option<&str>,factor:Option<&str>)->Result<SessionAuthenticationPayload>{
+        // Failed sign-ins are throttled per username, and only a bounded number of
+        // failures per minute are written to the event and audit logs.
+        let limits = &self.abuse_limits;
         let attempted_username = command.username.clone();
+        let username_key = attempted_username.trim().to_lowercase();
+        if limits.sign_in_failures.is_limited(&username_key) {
+            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        }
         match self.identity.sign_in_with_factors(action_context, command, pin, factor) {
             Ok(commit) => {
                 self.publish_action_commit(&commit)?;
                 Ok(self.identity.session_authentication_payload(commit.value))
             }
             Err(error) => {
-                if let Some(reason_code) = classify_sign_in_error(&error) {
+                if let Some(reason_code) = classify_sign_in_error(&error)
+                    && limits.sign_in_failures.allow(&username_key)
+                    && limits.recorded_sign_in_failures.allow("all")
+                {
                     let event = self.identity.record_sign_in_failed(
                         action_context,
                         &attempted_username,

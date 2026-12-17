@@ -184,6 +184,7 @@ fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) 
 
 #[derive(Debug)]
 pub struct App {
+    abuse_limits: crate::rate_limit::AbuseLimits,
     config: AppConfig,
     datastore: DatastoreAssembly,
     event_bus: Arc<EventBus>,
@@ -383,6 +384,7 @@ impl App {
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
         let app = Self {
+            abuse_limits: Default::default(),
             recommendations,
             audit,
             retention,
@@ -601,6 +603,19 @@ impl App {
     ) -> Result<SeriesConnection> {
         let root_ids = self.browseable_library_ids(actor)?;
         self.library_for_actor(actor)?.series(&root_ids, page)
+    }
+
+    /// The series a season belongs to, looked up directly by the season's id. The
+    /// caller still has to authorize the series.
+    pub fn season_series_id(
+        &self,
+        season_id: volt_model::identity::ids::SeasonId,
+    ) -> Result<Option<volt_model::identity::ids::SeriesId>> {
+        Ok(self
+            .library
+            .repository()
+            .get_season(season_id)?
+            .map(|season| season.series_id))
     }
 
     pub fn series_detail(

@@ -184,6 +184,20 @@ pub(crate) fn schedule(
         }) {
             return Ok(existing.public());
         }
+        ensure!(
+            jobs.iter()
+                .filter(|j| j.owner == owner && j.status.active())
+                .count()
+                < MAX_ACTIVE_RECORDINGS_PER_USER,
+            "You already have {MAX_ACTIVE_RECORDINGS_PER_USER} recordings scheduled. Cancel one first."
+        );
+        let directory = PathBuf::from(&config.dvr.directory)
+            .canonicalize()
+            .context("Recording folder unavailable")?;
+        ensure!(
+            !low_on_space(&directory),
+            "The recording folder's drive is almost full"
+        );
         let begin = p
             .starts_at
             .saturating_sub(i64::from(config.dvr.pre_padding_minutes) * 60_000);
@@ -229,9 +243,7 @@ pub(crate) fn schedule(
             ends_at: p.ends_at,
             capture_start: begin,
             capture_end: end,
-            directory: PathBuf::from(&config.dvr.directory)
-                .canonicalize()
-                .context("Recording folder unavailable")?,
+            directory,
             expires_at: (config.dvr.retention_days > 0)
                 .then(|| end.saturating_add(i64::from(config.dvr.retention_days) * 86_400_000)),
             status: Status::Scheduled,
@@ -289,6 +301,8 @@ async fn capture(
         .context("Could not create recording file")?;
     let mut probe = Vec::new();
     let mut verified = false;
+    let mut written = 0u64;
+    let mut next_space_check = SPACE_CHECK_INTERVAL_BYTES;
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(job.capture_end.saturating_sub(now()).max(0) as u64);
     loop {
@@ -302,6 +316,17 @@ async fn capture(
                     .context("Tuner stream ended before the programme finished")?;
                 if verified {
                     output.write_all(&bytes).await?;
+                    written += bytes.len() as u64;
+                    if written >= next_space_check {
+                        next_space_check = written + SPACE_CHECK_INTERVAL_BYTES;
+                        let directory = job.directory.clone();
+                        if tokio::task::spawn_blocking(move || low_on_space(&directory))
+                            .await
+                            .unwrap_or(false)
+                        {
+                            bail!("Recording stopped to preserve free disk space");
+                        }
+                    }
                     continue;
                 }
                 let count = (377 - probe.len()).min(bytes.len());
@@ -504,4 +529,22 @@ pub(crate) fn spawn(
         // A shutdown keeps the persisted recording state so recovery can distinguish
         // an interrupted programme from a tuner or storage failure.
     })
+}
+
+/// Recordings one account may have scheduled or in progress at once.
+const MAX_ACTIVE_RECORDINGS_PER_USER: usize = 20;
+/// Free space a recording leaves on its drive for the database and playback.
+const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const SPACE_CHECK_INTERVAL_BYTES: u64 = 64 * 1024 * 1024;
+
+fn low_on_space(directory: &std::path::Path) -> bool {
+    let normalized = directory
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_lowercase();
+    sysinfo::Disks::new_with_refreshed_list()
+        .iter()
+        .filter(|disk| normalized.starts_with(&disk.mount_point().to_string_lossy().to_lowercase()))
+        .max_by_key(|disk| disk.mount_point().as_os_str().len())
+        .is_some_and(|disk| disk.available_space() < MIN_FREE_BYTES)
 }
