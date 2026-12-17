@@ -119,8 +119,10 @@ impl App {
                 Ok(self.identity.session_authentication_payload(commit.value))
             }
             Err(error) => {
+                // PIN failures have their own lockout; this limit is for passwords.
+                let password_failure = error.downcast_ref::<IdentityAuthError>().is_some();
                 if let Some(reason_code) = classify_sign_in_error(&error)
-                    && limits.sign_in_failures.allow(&username_key)
+                    && (!password_failure || limits.sign_in_failures.allow(&username_key))
                     && limits.recorded_sign_in_failures.allow("all")
                 {
                     let event = self.identity.record_sign_in_failed(

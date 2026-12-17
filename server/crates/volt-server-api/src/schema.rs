@@ -363,7 +363,19 @@ async fn harden_response_headers(request: axum::extract::Request, next: Next) ->
 /// unspecified address. Either way the request counts as remote for remote-access
 /// policy, first-run setup, metrics and client approval.
 async fn classify_proxied_peer(mut request: axum::extract::Request, next: Next) -> Response {
-    if let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>().copied()
+    // Tests supply the peer through `MockConnectInfo`, which the extractor
+    // falls back to when no real connection info is present.
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0)
+        .or_else(|| {
+            request
+                .extensions()
+                .get::<axum::extract::connect_info::MockConnectInfo<SocketAddr>>()
+                .map(|info| info.0)
+        });
+    if let Some(peer) = peer
         && peer.ip().is_loopback()
         && let Some(forwarded) = forwarded_client_ip(request.headers())
     {
@@ -467,7 +479,9 @@ async fn graphql_handler(
             false,
         );
     }
-    let actor = match request_actor(&state.app, &headers, request_is_remote) {
+    // GraphQL enforces client approval per operation above, and a denied client
+    // must still be able to ask for approval again.
+    let actor = match account_actor(&state.app, &headers, request_is_remote) {
         Ok(actor) => actor,
         Err(response) => {
             return finish_tracked_request(
@@ -1987,6 +2001,15 @@ pub(crate) fn request_actor(
     {
         return Err(client_not_authorized_response());
     }
+    account_actor(app, headers, request_is_remote)
+}
+
+/// The account behind the request's access token, without the denied-client check.
+fn account_actor(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    request_is_remote: bool,
+) -> std::result::Result<volt_server_core::authz::model::ActorContext, Response> {
     match access_token(headers) {
         Some(token) => authenticate_http_token(app, &token, request_is_remote),
         None => Ok(app.anonymous_actor(request_is_remote)),

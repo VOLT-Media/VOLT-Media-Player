@@ -547,3 +547,39 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
         .append_pair("options", &format!("-csearch_path={schema}"));
     Ok(url.to_string())
 }
+
+#[tokio::test]
+async fn startup_user_should_only_accept_the_owner_from_the_server_itself() -> Result<()> {
+    let temp = tempdir()?;
+    let app = Arc::new(App::new(test_config(temp.path()))?);
+    let create_owner = |router: Router, forwarded: bool| async move {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/Startup/User")
+            .header(CONTENT_TYPE, "application/json");
+        if forwarded {
+            request = request.header("x-forwarded-for", "203.0.113.9");
+        }
+        let response = router
+            .oneshot(request.body(Body::from(
+                json!({ "Name": "intruder", "Password": "secret-password" }).to_string(),
+            ))?)
+            .await?;
+        anyhow::Ok(response.status())
+    };
+
+    // Another device on the network, and a request relayed by a local proxy.
+    let lan = build_router(app.clone())
+        .layer(MockConnectInfo(std::net::SocketAddr::from(([192, 168, 1, 20], 50000))));
+    assert_eq!(create_owner(lan, false).await?, StatusCode::FORBIDDEN);
+    let proxied = build_router(app.clone())
+        .layer(MockConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 50000))));
+    assert_eq!(create_owner(proxied, true).await?, StatusCode::FORBIDDEN);
+    assert!(app.owner_bootstrap_allowed()?);
+
+    let local = build_router(app.clone())
+        .layer(MockConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 50000))));
+    assert_eq!(create_owner(local, false).await?, StatusCode::NO_CONTENT);
+    assert!(!app.owner_bootstrap_allowed()?);
+    Ok(())
+}
