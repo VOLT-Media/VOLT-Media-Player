@@ -25,6 +25,7 @@ pub mod plugins;
 pub mod recommendations;
 pub mod retention;
 pub mod runtime;
+pub mod safe_fs;
 pub mod search;
 pub mod transcode;
 

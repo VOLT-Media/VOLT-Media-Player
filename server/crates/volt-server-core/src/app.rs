@@ -697,7 +697,7 @@ impl App {
         user_id: UserId,
         preferences: DisplayPreferences,
     ) -> Result<DisplayPreferences> {
-        self.ensure_display_preferences_user_access(actor, user_id)?;
+        self.ensure_display_preferences_write_access(actor, user_id)?;
         let commit = self.personalization.save_display_preferences_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -946,6 +946,21 @@ impl App {
         )?;
         self.publish_action_commit(&commit)?;
         Ok(Some(commit.value))
+    }
+
+    /// Saving another account's preferences needs user-management authority;
+    /// reading them only needs read access.
+    fn ensure_display_preferences_write_access(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> Result<()> {
+        if actor.is_system || actor.user_id() == Some(user_id) {
+            return Ok(());
+        }
+        self.authz
+            .can_manage_users(actor)
+            .map_err(|error| anyhow!(error.to_string()))
     }
 
     fn ensure_display_preferences_user_access(

@@ -328,8 +328,69 @@ pub fn build_router(app: Arc<App>) -> Router {
             measure_upload,
         ))
         .layer(middleware::from_fn(promote_jellyfin_query_token))
+        .layer(middleware::from_fn(classify_proxied_peer))
+        .layer(middleware::from_fn(harden_response_headers))
         .layer(cors)
         .with_state(state)
+}
+
+/// Browsers must never sniff a response into an active type, and an image opened
+/// directly as a page must not be able to run script on the server origin.
+async fn harden_response_headers(request: axum::extract::Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    let is_image = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("image/"));
+    if is_image && !headers.contains_key("content-security-policy") {
+        headers.insert(
+            HeaderName::from_static("content-security-policy"),
+            HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+        );
+    }
+    response
+}
+
+/// A loopback peer that forwards a request for someone else is a reverse proxy, not
+/// a local user. Every handler classifies requests by the socket peer, so replace a
+/// proxied loopback peer before any handler sees it: the proxy's own appended
+/// `X-Forwarded-For`/`X-Real-IP` address when it is not loopback, otherwise an
+/// unspecified address. Either way the request counts as remote for remote-access
+/// policy, first-run setup, metrics and client approval.
+async fn classify_proxied_peer(mut request: axum::extract::Request, next: Next) -> Response {
+    if let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>().copied()
+        && peer.ip().is_loopback()
+        && let Some(forwarded) = forwarded_client_ip(request.headers())
+    {
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(forwarded, peer.port())));
+    }
+    next.run(request).await
+}
+
+/// The client address a loopback proxy reports, or `None` when the request was
+/// not forwarded. Never returns a loopback address.
+pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    let forwarded = ["forwarded", "x-forwarded-for", "x-real-ip"]
+        .iter()
+        .any(|name| headers.contains_key(*name));
+    if !forwarded {
+        return None;
+    }
+    let reported = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .or_else(|| headers.get("x-real-ip").and_then(|value| value.to_str().ok()))
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    Some(reported.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)))
 }
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
@@ -728,18 +789,20 @@ async fn web_fallback_handler(State(state): State<ApiState>, headers: HeaderMap,
 
 async fn lease_file_get_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, false).await
+    lease_file_response(state, lease_id, headers, false, is_remote_request(peer_addr)).await
 }
 
 async fn lease_file_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, true).await
+    lease_file_response(state, lease_id, headers, true, is_remote_request(peer_addr)).await
 }
 
 async fn lease_file_response(
@@ -747,12 +810,13 @@ async fn lease_file_response(
     lease_id: String,
     headers: HeaderMap,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
     let Ok(lease_id) = lease_id.parse::<StreamLeaseId>() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
 
-    let access = match state.app.lease_file_access(&lease_id) {
+    let access = match state.app.lease_file_access(&lease_id, request_is_remote) {
         Ok(access) => access,
         Err(LeaseAccessError::Unknown | LeaseAccessError::WrongScope) => {
             return StatusCode::NOT_FOUND.into_response();
@@ -828,20 +892,22 @@ async fn lease_file_response(
 
 async fn hls_master_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, false).await
+    hls_master_manifest_response(state, lease_id, false, is_remote_request(peer_addr)).await
 }
 
 async fn hls_master_manifest_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, true).await
+    hls_master_manifest_response(state, lease_id, true, is_remote_request(peer_addr)).await
 }
 
-async fn hls_master_manifest_response(state: ApiState, lease_id: String, head_only: bool) -> Response {
-    let access = match resolve_hls_manifest(&state.app, &lease_id).await {
+async fn hls_master_manifest_response(state: ApiState, lease_id: String, head_only: bool, request_is_remote: bool) -> Response {
+    let access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
         Ok(access) => access,
         Err(response) => return response,
     };
@@ -928,24 +994,27 @@ fn hls_quote_attribute(value: &str) -> String {
 
 async fn hls_variant_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, false).await
+    hls_variant_manifest_response(state, lease_id, false, is_remote_request(peer_addr)).await
 }
 
 async fn hls_variant_manifest_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, true).await
+    hls_variant_manifest_response(state, lease_id, true, is_remote_request(peer_addr)).await
 }
 
 async fn hls_variant_manifest_response(
     state: ApiState,
     lease_id: String,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
-    let access = match resolve_hls_manifest(&state.app, &lease_id).await {
+    let access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
         Ok(access) => access,
         Err(response) => return response,
     };
@@ -975,18 +1044,20 @@ async fn hls_variant_manifest_response(
 
 async fn hls_segment_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, false).await
+    hls_segment_response(state, lease_id, segment_id, headers, false, is_remote_request(peer_addr)).await
 }
 
 async fn hls_segment_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, true).await
+    hls_segment_response(state, lease_id, segment_id, headers, true, is_remote_request(peer_addr)).await
 }
 
 async fn hls_segment_response(
@@ -995,17 +1066,18 @@ async fn hls_segment_response(
     segment_id: String,
     headers: HeaderMap,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
     if !valid_segment_identity(&segment_id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let access = match resolve_hls_lease(&state.app, &lease_id) {
+    let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
     };
     let segment_path = if access.native_vod {
         let Ok(lease_id) = lease_id.parse::<StreamLeaseId>() else { return StatusCode::BAD_REQUEST.into_response(); };
-        match state.app.lease_native_vod_segment(&lease_id, &segment_id).await {
+        match state.app.lease_native_vod_segment(&lease_id, request_is_remote, &segment_id).await {
             Ok(path) => path,
             Err(error) => return map_lease_access_error(error),
         }
@@ -1015,10 +1087,12 @@ async fn hls_segment_response(
 
 async fn hls_subtitle_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleManifestQuery>,
 ) -> Response {
-    let access = match resolve_hls_lease(&state.app, &lease_id) {
+    let request_is_remote = is_remote_request(peer_addr);
+    let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
     };
@@ -1079,6 +1153,7 @@ fn hls_subtitle_manifest(runtime_ms: Option<u64>, segment_length_secs: u64) -> S
 
 async fn lease_subtitle_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleSegmentQuery>,
 ) -> Response {
@@ -1094,6 +1169,7 @@ async fn lease_subtitle_handler(
 
     match state.app.lease_subtitle_access(
         &lease_id,
+        is_remote_request(peer_addr),
         stream_index,
         range_ms,
         query.copy_timestamps.unwrap_or(false),
@@ -1387,11 +1463,12 @@ fn parse_trickplay_tile_name(tile_name: &str) -> Option<u32> {
 async fn resolve_hls_manifest(
     app: &Arc<App>,
     lease_id: &str,
+    request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::playback::service::HlsLeaseAccess, Response> {
     let lease_id = lease_id
         .parse::<StreamLeaseId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    app.lease_hls_manifest_access(&lease_id)
+    app.lease_hls_manifest_access(&lease_id, request_is_remote)
         .await
         .map_err(map_lease_access_error)
 }
@@ -1399,11 +1476,12 @@ async fn resolve_hls_manifest(
 fn resolve_hls_lease(
     app: &Arc<App>,
     lease_id: &str,
+    request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::playback::service::HlsLeaseAccess, Response> {
     let lease_id = lease_id
         .parse::<StreamLeaseId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    app.lease_hls_access(&lease_id)
+    app.lease_hls_access(&lease_id, request_is_remote)
         .map_err(map_lease_access_error)
 }
 

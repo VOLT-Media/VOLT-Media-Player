@@ -74,6 +74,7 @@ impl App {
                 }
             });
         self.authorize_typed(action_context, actor, "set_server_access_policy", permitted)?;
+        self.ensure_owner(actor)?;
         let trusted_before = self.clients.policy()?.trust_loopback_clients;
         let commit = self.clients.set_policy_with_action(
             action_context,

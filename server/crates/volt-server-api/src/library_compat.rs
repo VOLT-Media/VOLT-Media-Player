@@ -1800,7 +1800,9 @@ fn first_setup_or_authenticated_actor(
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
     match state.app.owner_bootstrap_allowed() {
-        Ok(true) => return Ok(state.app.system_actor()),
+        // First-run setup is only open to the operator on the server itself.
+        Ok(true) if !is_remote_request(peer_addr) => return Ok(state.app.system_actor()),
+        Ok(true) => return Err(StatusCode::FORBIDDEN.into_response()),
         Ok(false) => {}
         Err(error) => {
             warn!(%error, "failed to resolve first-time setup state for library options");
@@ -1817,7 +1819,9 @@ fn first_setup_or_admin_actor(
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
     match state.app.owner_bootstrap_allowed() {
-        Ok(true) => return Ok(state.app.system_actor()),
+        // First-run setup is only open to the operator on the server itself.
+        Ok(true) if !is_remote_request(peer_addr) => return Ok(state.app.system_actor()),
+        Ok(true) => return Err(StatusCode::FORBIDDEN.into_response()),
         Ok(false) => {}
         Err(error) => {
             warn!(%error, "failed to resolve first-time setup state for virtual folders");

@@ -786,6 +786,35 @@ impl App {
         Ok(candidates)
     }
 
+    /// Fails unless `path` (resolved through any symlinks) sits inside the library
+    /// root's folder. Guards file writes and deletes next to media sources. A path
+    /// that does not exist yet is checked through its parent folder.
+    pub fn ensure_path_in_library_root(&self, root_id: LibraryId, path: &Path) -> Result<()> {
+        let root = self
+            .library
+            .repository()
+            .get_root(root_id)?
+            .ok_or_else(|| anyhow::anyhow!("library not found"))?;
+        let root = fs::canonicalize(&root.path)?;
+        let resolved = match fs::canonicalize(path) {
+            Ok(resolved) => resolved,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("path has no parent folder"))?;
+                let name = path
+                    .file_name()
+                    .ok_or_else(|| anyhow::anyhow!("path has no file name"))?;
+                fs::canonicalize(parent)?.join(name)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if !resolved.starts_with(&root) {
+            bail!("path is outside the library folder");
+        }
+        Ok(())
+    }
+
     pub fn delete_library_media_item(&self, actor: &ActorContext, item_id: &str) -> Result<()> {
         let sources = self.library.media_sources_for_item_id(item_id)?;
         if sources.is_empty() {
@@ -797,6 +826,7 @@ impl App {
             self.authz
                 .can_delete_library_content(actor, source.library_root_id)
                 .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+            self.ensure_path_in_library_root(source.library_root_id, Path::new(&source.path))?;
             if let Err(error) = fs::remove_file(&source.path)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
@@ -858,7 +888,7 @@ fn image_extension_from_content_type(content_type: &str) -> Option<&'static str>
         "image/gif" => Some("gif"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
-        "image/svg+xml" => Some("svg"),
+        // SVG can carry script, so uploaded images must be raster formats.
         "image/webp" => Some("webp"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
@@ -876,7 +906,6 @@ fn image_content_type_from_path(path: &Path) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "png" => Some("image/png"),
-        "svg" => Some("image/svg+xml"),
         "webp" => Some("image/webp"),
         "ico" => Some("image/x-icon"),
         _ => None,

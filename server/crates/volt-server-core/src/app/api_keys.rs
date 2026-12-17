@@ -13,6 +13,8 @@ impl App {
             "api_keys",
             self.authz.can_manage_configuration(actor),
         )?;
+        // Keys authenticate with server authority, so only the owner may see them.
+        self.ensure_owner(actor)?;
         self.api_keys.list()
     }
 
@@ -23,6 +25,7 @@ impl App {
             "create_api_key",
             self.authz.can_manage_configuration(actor),
         )?;
+        self.ensure_owner(actor)?;
         self.api_keys.create(app_name)
     }
 
@@ -33,6 +36,7 @@ impl App {
             "delete_api_key",
             self.authz.can_manage_configuration(actor),
         )?;
+        self.ensure_owner(actor)?;
         self.api_keys.delete(access_token)
     }
 

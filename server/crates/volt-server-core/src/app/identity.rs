@@ -484,6 +484,14 @@ impl App {
             "set_user_policy",
             self.authz.can_manage_users(actor),
         )?;
+        if self.owner_user_id()? == Some(user_id) {
+            if !self.actor_is_owner(actor)? {
+                return Err(anyhow!("Only the server owner can change the owner's policy."));
+            }
+            if policy.max_active_sessions == Some(0) {
+                return Err(anyhow!("The server owner needs at least one active session."));
+            }
+        }
         let commit = self.identity.set_user_policy_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -565,6 +573,23 @@ impl App {
     /// protected from demotion, disabling and deletion.
     pub fn owner_user_id(&self) -> Result<Option<UserId>> {
         self.identity.owner_user_id()
+    }
+
+    /// True for the signed-in server owner and for server-internal callers.
+    /// API keys can only be issued by the owner, so they carry owner authority.
+    pub fn actor_is_owner(&self, actor: &ActorContext) -> Result<bool> {
+        if actor.is_system {
+            return Ok(true);
+        }
+        Ok(actor.user_id().is_some() && self.owner_user_id()? == actor.user_id())
+    }
+
+    pub fn ensure_owner(&self, actor: &ActorContext) -> Result<()> {
+        if self.actor_is_owner(actor)? {
+            Ok(())
+        } else {
+            Err(anyhow!("Only the server owner can perform this action."))
+        }
     }
 
     fn role_change_guard(
@@ -1157,7 +1182,7 @@ fn image_extension_from_content_type(content_type: &str) -> Option<&'static str>
         "image/gif" => Some("gif"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
-        "image/svg+xml" => Some("svg"),
+        // SVG can carry script, so uploaded images must be raster formats.
         "image/webp" => Some("webp"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
@@ -1175,7 +1200,6 @@ fn image_content_type_from_path(path: &Path) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "png" => Some("image/png"),
-        "svg" => Some("image/svg+xml"),
         "webp" => Some("image/webp"),
         "ico" => Some("image/x-icon"),
         _ => None,

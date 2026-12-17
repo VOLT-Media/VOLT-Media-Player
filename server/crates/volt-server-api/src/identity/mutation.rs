@@ -500,6 +500,12 @@ async fn bootstrap_owner_session(
             "FORBIDDEN",
         ));
     }
+    if request_action(ctx).request_is_remote {
+        return Err(auth_graphql_error(
+            "create the server owner from the server computer itself",
+            "FORBIDDEN",
+        ));
+    }
 
     api.app
         .bootstrap_owner_with_action(
