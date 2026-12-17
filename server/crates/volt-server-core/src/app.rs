@@ -2677,6 +2677,11 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        // Raw events carry every user's private playlists, collections and shares,
+        // so the unfiltered history is for administrators only.
+        if !actor.is_admin() && !actor.is_system {
+            return Err(anyhow!("event history requires an administrator"));
+        }
         if limit == 0 {
             return Err(anyhow!("event history limit must be positive"));
         }

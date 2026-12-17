@@ -1969,10 +1969,26 @@ pub(crate) fn request_actor(
     headers: &HeaderMap,
     request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::authz::model::ActorContext, Response> {
+    if let Some(token) = presented_client_token(headers)
+        && client_is_blocked(app.client_for_token(&token).ok().flatten().as_ref())
+    {
+        return Err(client_not_authorized_response());
+    }
     match access_token(headers) {
         Some(token) => authenticate_http_token(app, &token, request_is_remote),
         None => Ok(app.anonymous_actor(request_is_remote)),
     }
+}
+
+/// A client the owner has denied or revoked must not get back in through the
+/// compatibility routes, which otherwise only check the account.
+pub(crate) fn client_is_blocked(client: Option<&AuthorizedClient>) -> bool {
+    client.is_some_and(|client| {
+        matches!(
+            client.state,
+            ClientAuthorizationState::Denied | ClientAuthorizationState::Revoked
+        )
+    })
 }
 
 pub(crate) fn is_remote_request(peer_addr: SocketAddr) -> bool {

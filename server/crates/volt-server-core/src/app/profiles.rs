@@ -28,6 +28,11 @@ impl App {
             .player
             .with_content_filter(self.content_filter_for_actor(actor)?))
     }
+    /// Whether `actor`'s viewing rule allows the title behind `item_ref`
+    /// (`movie:<id>`, `series:<id>` or `episode:<id>`). Unknown titles are hidden.
+    pub fn item_allowed_for_actor(&self, actor: &ActorContext, item_ref: &str) -> bool {
+        self.ensure_item_age(actor, item_ref).is_ok()
+    }
     pub(crate) fn ensure_item_age(&self, actor: &ActorContext, item_ref: &str) -> Result<()> {
         self.ensure_item_age_for_group(self.account_age_group(actor)?, item_ref)
     }

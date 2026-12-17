@@ -124,10 +124,11 @@ impl App {
             .map(|root| root.id)
             .filter(|root_id| parent_id.is_none_or(|parent_id| parent_id == *root_id))
             .collect::<Vec<_>>();
+        // `visible_movies` applies the profile's viewing rule, so restricted titles
+        // never contribute facet names.
         let mut studios = self
-            .library
-            .repository()
-            .list_movies(&root_ids)?
+            .library_for_actor(actor)?
+            .visible_movies(&root_ids)?
             .into_iter()
             .filter_map(|movie| movie.studio)
             .filter_map(|studio| {
@@ -155,7 +156,19 @@ impl App {
             .map(|root| root.id)
             .filter(|root_id| parent_id.is_none_or(|parent_id| parent_id == *root_id))
             .collect::<Vec<_>>();
-        let mut genres = self.library.repository().list_movie_genres(&root_ids)?;
+        let library = self.library_for_actor(actor)?;
+        let mut genres = if library.is_age_restricted() {
+            let repository = self.library.repository();
+            let mut genres = Vec::new();
+            for movie in library.visible_movies(&root_ids)? {
+                if movie.metadata_complete {
+                    genres.extend(repository.list_genres_for_movie(movie.id)?);
+                }
+            }
+            genres
+        } else {
+            self.library.repository().list_movie_genres(&root_ids)?
+        };
         genres.sort_by_key(|genre| genre.to_lowercase());
         genres.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
         Ok(genres)
@@ -196,12 +209,13 @@ impl App {
             Ok(())
         };
 
-        for movie in repository.list_movies(&root_ids)? {
+        let library = self.library_for_actor(actor)?;
+        for movie in library.visible_movies(&root_ids)? {
             for source in repository.list_media_sources_for_movie(movie.id)? {
                 collect_source(source.technical_details_json.as_deref())?;
             }
         }
-        for series in repository.list_series(&root_ids)? {
+        for series in library.visible_series(&root_ids)? {
             for episode in repository.list_episodes_for_series(series.id)? {
                 for source in repository.list_media_sources_for_episode(episode.id)? {
                     collect_source(source.technical_details_json.as_deref())?;

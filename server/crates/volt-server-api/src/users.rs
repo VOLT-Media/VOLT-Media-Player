@@ -331,6 +331,11 @@ fn authenticate_username_response(
     let version = non_empty_or(authorization.version, env!("CARGO_PKG_VERSION"));
     let device_name = non_empty_or(authorization.device, "Jellyfin Client");
     let device_id = non_empty_or(authorization.device_id, "jellyfin-rest");
+    if crate::schema::client_is_blocked(
+        state.app.client_for_device_id(&device_id).ok().flatten().as_ref(),
+    ) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
 
     let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
     let factor = headers.get("x-volt-two-factor").and_then(|value|value.to_str().ok());
