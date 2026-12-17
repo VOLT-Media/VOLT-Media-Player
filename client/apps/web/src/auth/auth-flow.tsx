@@ -344,15 +344,27 @@ export function AuthFlow({
       } else if (account.signedIn) {
         // End the server session too, not just the local tile: resume that
         // account's cookie, sign it out, then return to whoever was active.
+        let revocationFailure: unknown = null;
         try {
           await runtime.refreshBrowserSession(account.userId);
           const snapshot = normalizeAuthSnapshot(runtime.authSnapshot());
           await runtime.signOutBrowser(snapshot.session?.id ?? null);
-        } catch {
-          // Best effort: the cookie may already be gone.
+        } catch (caught) {
+          revocationFailure = caught;
         }
         if (previousUserId) {
           await runtime.refreshBrowserSession(previousUserId).catch(() => undefined);
+        }
+        // A session that has already ended is fine to forget. Any other failure
+        // means the server may still honour this browser's cookie for the account,
+        // so keep the tile and let the user try again.
+        if (revocationFailure !== null) {
+          const failure = revocationFailure as { code?: string; status?: number } | null;
+          const ended = failure?.code === "UNAUTHENTICATED" || failure?.status === 401 ||
+            /invalid refresh token|refresh token.*(?:expired|revoked)|session.*(?:expired|revoked)|refresh cookie is missing|HTTP 401/i.test(errorMessage(revocationFailure));
+          if (!ended) {
+            throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
+          }
         }
       }
       if (removeFromDevice) {

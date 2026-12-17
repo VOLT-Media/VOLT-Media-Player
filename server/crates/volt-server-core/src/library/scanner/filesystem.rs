@@ -99,6 +99,14 @@ fn scanned_media_file(root_path: &Path, path: &Path) -> Result<ScannedMediaFile>
     let absolute_path = path
         .canonicalize()
         .map_err(|error| anyhow!("could not canonicalize {}: {error}", path.display()))?;
+    // A symlink inside the library must not pull in a file from elsewhere on the
+    // server: playback, sidecars and deletes all act on the resolved path.
+    let canonical_root = root_path
+        .canonicalize()
+        .map_err(|error| anyhow!("could not canonicalize {}: {error}", root_path.display()))?;
+    if !absolute_path.starts_with(&canonical_root) {
+        bail!("resolved path is outside the library folder");
+    }
     let relative_path = path
         .strip_prefix(root_path)
         .map_err(|error| anyhow!("invalid root-relative path: {error}"))?

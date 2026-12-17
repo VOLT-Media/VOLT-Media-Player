@@ -127,10 +127,14 @@ pub(super) fn session_event_from_envelope(
         .current_session_only
         .then(|| actor.session_id())
         .flatten();
+    // The stored payload stands in for sessions that have since ended, but only for
+    // the account's own events or an administrator; never for another user's.
+    let may_see_payload_session =
+        actor.is_system || actor.is_admin() || actor.user_id() == Some(parsed.user_id);
     let projected_session = parsed
         .session_id
         .and_then(|session_id| visible_session(&visible_sessions, session_id))
-        .or_else(|| parsed.session.clone());
+        .or_else(|| parsed.session.clone().filter(|_| may_see_payload_session));
 
     if let Some(current_session_id) = current_session_id
         && !session_event_applies_to_session(&parsed, &visible_sessions, current_session_id)

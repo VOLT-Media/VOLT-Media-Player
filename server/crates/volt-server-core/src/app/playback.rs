@@ -239,6 +239,23 @@ impl App {
         Ok(true)
     }
 
+    /// Sources whose lyric sidecars `actor` may change: writing files beside shared
+    /// media needs metadata management, not just Browse.
+    pub fn lyric_media_sources_for_write(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Vec<MediaSourceSummary>> {
+        let sources = self.lyric_media_sources(actor, item_id)?;
+        for source in &sources {
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            self.ensure_path_in_library_root(source.library_root_id, std::path::Path::new(&source.path))?;
+        }
+        Ok(sources)
+    }
+
     pub fn lyric_media_sources(
         &self,
         actor: &ActorContext,
@@ -300,9 +317,16 @@ impl App {
         actor: &ActorContext,
         media_id: &str,
     ) -> Result<Option<MediaSourceSummary>> {
+        // The File route returns the original bytes, so it needs Play or Download,
+        // not just Browse.
         self.media_source_for_resolved_item(actor, media_id, |app, actor, library_id| {
+            let can_play = app.authz.can_start_playback(actor).is_ok()
+                && app.authz.can_play_library(actor, library_id).is_ok();
+            if can_play {
+                return Ok(());
+            }
             app.authz
-                .can_browse_library(actor, library_id)
+                .can_download_library(actor, library_id)
                 .map_err(|error| anyhow!(error.to_string()))
         })
     }
@@ -338,7 +362,7 @@ impl App {
         &self,
         actor: &ActorContext,
         media_id: &str,
-        authorize: impl FnOnce(&Self, &ActorContext, LibraryId) -> Result<()>,
+        authorize: impl Fn(&Self, &ActorContext, LibraryId) -> Result<()>,
     ) -> Result<Option<MediaSourceSummary>> {
         self.ensure_media_age(actor,media_id)?;
         let item = match self.playback.resolve_item(media_id) {
@@ -355,6 +379,10 @@ impl App {
         };
         if source.availability != MediaSourceAvailability::Available {
             return Ok(None);
+        }
+        // A merged version may live in a different library than its title.
+        if source.library_root_id != item.library_root_id {
+            authorize(self, actor, source.library_root_id)?;
         }
         Ok(Some(source))
     }
@@ -676,7 +704,13 @@ impl App {
         self.authz
             .can_play_library(actor, item.library_root_id)
             .map_err(|error| anyhow!(error.to_string()))?;
-        self.playback.playback_decision(actor, input)
+        // Merged versions can carry sources from other libraries; only offer the
+        // ones this actor may play.
+        let item_root = item.library_root_id;
+        self.playback.playback_decision(actor, input, &|source| {
+            source.library_root_id == item_root
+                || self.authz.can_play_library(actor, source.library_root_id).is_ok()
+        })
     }
 
     pub fn start_playback_with_action(
@@ -757,6 +791,22 @@ impl App {
         // them out of the audit log to avoid turning routine playback liveness into
         // audit noise; start/stop remain the durable operator-visible milestones.
         let session = self.playback.report_playback_progress(actor, input)?;
+        // Position-only heartbeats are written at most every few seconds per
+        // session; pause, mute, volume and state changes are always written.
+        let signature = format!(
+            "{}|{}|{}|{:?}",
+            session.state.as_str(),
+            session.is_paused,
+            session.is_muted,
+            session.volume_level
+        );
+        if !self
+            .abuse_limits
+            .progress_events
+            .should_record(&session.id.to_string(), &signature)
+        {
+            return Ok(session);
+        }
         let event = self.audit.record_event(
             action_context,
             PLAYBACK_PROGRESS_REPORTED_TOPIC,
@@ -944,27 +994,30 @@ impl App {
     pub fn lease_file_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<DirectLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_file_access(lease_id)
     }
 
     pub fn lease_hls_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<HlsLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_hls_access(lease_id)
     }
 
     pub async fn lease_hls_manifest_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<HlsLeaseAccess, LeaseAccessError> {
-        match self.lease_hls_access(lease_id) {
+        match self.lease_hls_access(lease_id, request_is_remote) {
             Err(LeaseAccessError::WorkerStarting) => {
                 self.playback.wait_for_hls_startup(lease_id).await;
-                self.lease_hls_access(lease_id)
+                self.lease_hls_access(lease_id, request_is_remote)
             }
             result => result,
         }
@@ -973,21 +1026,23 @@ impl App {
     pub async fn lease_native_vod_segment(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
         segment_id: &str,
     ) -> Result<std::path::PathBuf, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_native_vod_segment(lease_id, segment_id).await
     }
 
     pub fn lease_subtitle_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
         stream_index: u32,
         range_ms: Option<std::ops::Range<u64>>,
         copy_timestamps: bool,
         add_vtt_time_map: bool,
     ) -> Result<SubtitleLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_subtitle_access(
             lease_id,
             stream_index,

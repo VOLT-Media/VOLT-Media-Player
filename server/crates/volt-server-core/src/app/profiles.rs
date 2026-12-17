@@ -28,6 +28,11 @@ impl App {
             .player
             .with_content_filter(self.content_filter_for_actor(actor)?))
     }
+    /// Whether `actor`'s viewing rule allows the title behind `item_ref`
+    /// (`movie:<id>`, `series:<id>` or `episode:<id>`). Unknown titles are hidden.
+    pub fn item_allowed_for_actor(&self, actor: &ActorContext, item_ref: &str) -> bool {
+        self.ensure_item_age(actor, item_ref).is_ok()
+    }
     pub(crate) fn ensure_item_age(&self, actor: &ActorContext, item_ref: &str) -> Result<()> {
         self.ensure_item_age_for_group(self.account_age_group(actor)?, item_ref)
     }
@@ -110,12 +115,28 @@ impl App {
     pub(crate) fn ensure_lease_profile(
         &self,
         lease: &volt_model::identity::ids::StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<()> {
         let session = self
             .playback
             .profile_session_for_lease(lease)?
             .ok_or_else(|| anyhow!("Playback session not found."))?;
-        self.identity.actor_for_active_session(session.auth_session_id, false)?;
+        // Re-check the account's current policy on every lease read, so turning off
+        // playback, remote access or a library grant stops streams already running.
+        let actor = self
+            .identity
+            .actor_for_active_session(session.auth_session_id, request_is_remote)?;
+        self.authz
+            .can_start_playback(&actor)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        let source = self
+            .library
+            .repository()
+            .get_media_source(session.media_source_id)?
+            .ok_or_else(|| anyhow!("Media source not found."))?;
+        self.authz
+            .can_play_library(&actor, source.library_root_id)
+            .map_err(|e| anyhow!(e.to_string()))?;
         self.identity.ensure_profile_unlocked(session.user_id, session.device_id)?;
         self.ensure_item_age_for_group(
             self.identity.profile_settings(session.user_id)?.rule,

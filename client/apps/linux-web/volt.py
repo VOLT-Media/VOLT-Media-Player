@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Volt desktop player for GTK 3 and WebKitGTK 4.1."""
+import ipaddress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -10,12 +11,31 @@ gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2
 
 
+HOME_NETWORK_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost")
+
+
+def is_home_network_host(host):
+    """This computer, a private or link-local IP address, or a home-network name."""
+    host = host.strip("[]").rstrip(".").lower()
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return (host == "localhost" or "." not in host
+                or host.endswith(HOME_NETWORK_SUFFIXES))
+    # 100.64.0.0/10 covers VPN overlays such as Tailscale that reach a home server.
+    return (ip.is_loopback or ip.is_private or ip.is_link_local
+            or ip in ipaddress.ip_network("100.64.0.0/10"))
+
+
 def player_url(address):
     parts = urlsplit(address.strip())
     if (parts.scheme not in {"https", "http"} or not parts.hostname
             or parts.username is not None or parts.query or parts.fragment
             or parts.path.rstrip("/") not in {"", "/player"}):
-        raise ValueError("Enter the server address, for example http://volt.example.com:7070")
+        raise ValueError("Enter the server address, for example http://192.168.1.50:7070")
+    # Passwords and session tokens must never cross the internet unencrypted.
+    if parts.scheme == "http" and not is_home_network_host(parts.hostname):
+        raise ValueError("Servers outside your home network need an https:// address")
     # Validate the port before passing the address to WebKit.
     _ = parts.port
     return f"{parts.scheme}://{parts.netloc}/player/"
