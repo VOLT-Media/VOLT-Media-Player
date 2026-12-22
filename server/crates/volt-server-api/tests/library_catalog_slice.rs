@@ -299,10 +299,10 @@ async fn assert_player_client_queries_execute(
 }
 
 fn authenticated_actor(app: &Arc<App>) -> Result<ActorContext> {
-    app.bootstrap_owner("owner", "Owner", "password")?;
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
     let session = app.sign_in(SignInCommand {
         username: "owner".to_string(),
-        password: "password".to_string(),
+        password: "secret-password".to_string(),
         device: DeviceRegistration {
             client_device_id: "volt-library-catalog-tests".to_string(),
             name: "Volt API tests".to_string(),

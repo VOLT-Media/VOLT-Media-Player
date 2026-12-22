@@ -16,6 +16,11 @@ finish() {
     grep -m3 "reason=" "$out/$flavor-exits.txt" || true
     grep -A20 -E "FATAL EXCEPTION|Fatal signal|ANR in|am_crash" "$out/$flavor-logcat.txt" | head -80 || true
     grep -E "ActivityManager.*(Killing|died|$package)|ActivityTaskManager.*$package" "$out/$flavor-logcat.txt" | tail -30 || true
+    echo "== What Android does with the app's jobs, such as downloads"
+    grep -E "VoltDownloads|JobScheduler.*$package" "$out/$flavor-logcat.txt" | tail -20 || true
+    adb shell dumpsys jobscheduler "$package" > "$out/$flavor-jobs.txt" || true
+    grep -iE -A45 "^ *JOB #" "$out/$flavor-jobs.txt" | head -120 || true
+    adb shell dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo" | cut -c1-300 | head -5 || true
   fi
   kill $server
 }

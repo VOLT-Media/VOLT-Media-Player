@@ -13,7 +13,10 @@ impl IdentityService {
         let (stored, credential) = self
             .store
             .find_user_by_username(username.trim())?
-            .ok_or(IdentityAuthError::InvalidCredentials)?;
+            .ok_or_else(|| {
+                verify_unknown_account(current);
+                IdentityAuthError::InvalidCredentials
+            })?;
         verify_secret(current, &credential.password_hash)
             .map_err(|_| IdentityAuthError::InvalidCredentials)?;
         if stored.user.disabled || (remote && !stored.policy.remote_access_allowed) {
@@ -24,9 +27,7 @@ impl IdentityService {
             bail!("A password change has not been requested.");
         }
         let new = normalize_non_empty(new, "new password")?;
-        if new.chars().count() < MIN_SELF_SERVICE_PASSWORD_CHARS {
-            return Err(AccountValidationError::PasswordTooShort.into());
-        }
+        check_new_password(&new, &stored.user.username)?;
         if current == new {
             bail!("Choose a different password.");
         }

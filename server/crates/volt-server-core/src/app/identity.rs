@@ -31,8 +31,8 @@ use crate::audit::model::{
 };
 use crate::authz::model::ActorContext;
 use crate::identity::model::{
-    AdminGuardError, ChangeMyPasswordCommand, CreateUserCommand, DeleteUserCommand,
-    IdentityAuthError, RefreshSessionCommand,
+    AccountValidationError, AdminGuardError, ChangeMyPasswordCommand, CreateUserCommand,
+    DeleteUserCommand, IdentityAuthError, RefreshSessionCommand,
     SetUserDisabledCommand, SetUserPasswordCommand, SetUserPolicyCommand, SetUserRoleCommand,
     SignInCommand, UpdateUserDisplayNameCommand, UpdateUserNameCommand,
 };
@@ -885,6 +885,15 @@ impl App {
     ) -> Result<bool> {
         let action_context = self.system_action_context();
         self.set_startup_user_password_with_action(&action_context, actor, user_id, new_password)
+    }
+
+    /// Whether an account may have this password, before anything else is changed.
+    pub fn check_new_password(
+        &self,
+        password: &str,
+        username: &str,
+    ) -> Result<(), AccountValidationError> {
+        crate::identity::password_rules::check_new_password(password, username)
     }
 
     pub fn set_startup_user_password_with_action(

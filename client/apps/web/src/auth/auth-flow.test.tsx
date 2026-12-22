@@ -223,7 +223,14 @@ describe("browser auth flow", () => {
       await user.type(await screen.findByLabelText("Username"),"alex");
       await user.type(screen.getByLabelText("Password"),"fixture-password");
       await user.click(screen.getByRole("button",{name:"Sign in"}));
-      await user.type(await screen.findByLabelText("New password"),"new-fixture-password");
+      request.mockImplementationOnce(async()=>new Response(JSON.stringify({data:null,errors:[{message:"server words",extensions:{code:"PASSWORD_TOO_COMMON"}}]})));
+      await user.type(await screen.findByLabelText("New password"),"password1");
+      await user.type(screen.getByLabelText("Confirm new password"),"password1");
+      await user.click(screen.getByRole("button",{name:"Change password"}));
+      expect(await screen.findByRole("alert")).toHaveTextContent("That password is easy to guess. Choose a less common one.");
+      await user.clear(screen.getByLabelText("New password"));
+      await user.clear(screen.getByLabelText("Confirm new password"));
+      await user.type(screen.getByLabelText("New password"),"new-fixture-password");
       await user.type(screen.getByLabelText("Confirm new password"),"new-fixture-password");
       await user.click(screen.getByRole("button",{name:"Change password"}));
       expect(request).toHaveBeenCalled();

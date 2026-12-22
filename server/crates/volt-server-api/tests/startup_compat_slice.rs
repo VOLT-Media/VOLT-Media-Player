@@ -56,6 +56,17 @@ fn viewer_access_token(app: &App) -> Result<String> {
     access_token(app, "viewer", "startup-compat-viewer")
 }
 
+async fn complete_status(router: &Router, token: Option<&str>) -> Result<StatusCode> {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri("/Startup/Complete");
+    if let Some(token) = token {
+        request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let response = router.clone().oneshot(request.body(Body::empty())?).await?;
+    Ok(response.status())
+}
+
 async fn post_malformed_json_status(
     router: Router,
     uri: impl AsRef<str>,
@@ -229,6 +240,24 @@ async fn startup_user_should_bootstrap_volt_owner_case(
         8096,
     ))));
 
+    assert_eq!(complete_status(&router, None).await?, StatusCode::NO_CONTENT);
+
+    let too_easy = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/Startup/User")
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&json!({
+                    "name": "admin",
+                    "password": "password"
+                }))?))?,
+        )
+        .await?;
+    assert_eq!(too_easy.status(), StatusCode::BAD_REQUEST);
+    assert!(app.owner_bootstrap_allowed()?);
+
     let response = router
         .clone()
         .oneshot(
@@ -257,15 +286,11 @@ async fn startup_user_should_bootstrap_volt_owner_case(
     })?;
     assert_eq!(auth.viewer.profile.username, "admin");
 
-    let complete = router
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/Startup/Complete")
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(complete.status(), StatusCode::NO_CONTENT);
+    assert_eq!(complete_status(&router, None).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        complete_status(&router, Some(&auth.access_token)).await?,
+        StatusCode::NO_CONTENT
+    );
 
     Ok(())
 }
@@ -366,6 +391,16 @@ async fn startup_routes_after_setup_case(
         .await?;
     assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
 
+    assert_eq!(complete_status(&router, None).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        complete_status(&router, Some(&viewer_token)).await?,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        complete_status(&router, Some(&owner_token)).await?,
+        StatusCode::NO_CONTENT
+    );
+
     for uri in [
         "/Startup/Configuration",
         "/Startup/RemoteAccess",
@@ -464,6 +499,28 @@ async fn startup_routes_after_setup_case(
     let body = to_bytes(allowed.into_body(), usize::MAX).await?;
     let user: Value = serde_json::from_slice(&body)?;
     assert_eq!(user["Name"], "owner");
+
+    let too_easy = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/Startup/User")
+                .header(AUTHORIZATION, format!("Bearer {owner_token}"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&json!({
+                    "Name": "owner-renamed",
+                    "Password": "owner-renamed"
+                }))?))?,
+        )
+        .await?;
+    assert_eq!(too_easy.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        app.users(&app.system_actor())?
+            .iter()
+            .any(|user| user.profile.username == "owner"),
+        "a refused password must not leave the name changed"
+    );
 
     let update_existing = router
         .clone()

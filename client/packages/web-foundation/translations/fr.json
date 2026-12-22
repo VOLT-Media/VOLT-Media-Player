@@ -2111,6 +2111,7 @@
   "That isn’t a web address. It should look like http://192.168.1.10:7070.": "Ce n’est pas une adresse web. Elle devrait ressembler à http://192.168.1.10:7070.",
   "That language could not be loaded. Check your connection and try again.": "Impossible de charger cette langue. Vérifiez votre connexion et réessayez.",
   "That part could not be loaded. Try again.": "Impossible de charger ce passage. Réessayez.",
+  "That password is easy to guess. Choose a less common one.": "Ce mot de passe est facile à deviner. Choisissez-en un moins courant.",
   "That server is already in your list.": "Ce serveur est déjà dans votre liste.",
   "That username and password don't match. Check both and try again.": "Ce nom d’utilisateur et ce mot de passe ne correspondent pas. Vérifiez les deux et réessayez.",
   "That username is already taken.": "Ce nom d’utilisateur est déjà pris.",
@@ -2227,6 +2228,7 @@
   "They used single sign-on, and that account isn’t connected to one here.": "La personne a utilisé l’authentification unique, et ce compte n’est relié à aucun compte ici.",
   "They’re signed out and can’t sign back in. Nothing is deleted.": "Le compte est déconnecté et ne peut plus se reconnecter. Rien n’est supprimé.",
   "Third-party notices": "Mentions tierces",
+  "This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.": "Ce compte est déjà connecté sur le nombre maximal d’appareils autorisé. Déconnectez-vous d’abord d’un autre appareil ou demandez à la personne qui gère le serveur.",
   "This add-on page could not open.": "Impossible d’ouvrir cette page d’extension.",
   "This address is not a VOLT server.": "Cette adresse n’est pas un serveur VOLT.",
   "This audiobook could not be opened. Check the connection and try again.": "Impossible d’ouvrir ce livre audio. Vérifiez la connexion et réessayez.",
@@ -2328,6 +2330,14 @@
   "To sign in on a TV, scan the code on its screen with a phone that is already signed in.": "Pour vous connecter sur un téléviseur, scannez le code affiché à l’écran avec un téléphone déjà connecté.",
   "Today": "Aujourd’hui",
   "Tomorrow": "Demain",
+  "Too many failed sign-in attempts. Try again in {count} minutes.": {
+    "one": "Trop de tentatives de connexion ont échoué. Réessayez dans une minute.",
+    "other": "Trop de tentatives de connexion ont échoué. Réessayez dans {count} minutes."
+  },
+  "Too many wrong passwords. Try again in {count} minutes.": {
+    "one": "Trop de mots de passe incorrects. Réessayez dans une minute.",
+    "other": "Trop de mots de passe incorrects. Réessayez dans {count} minutes."
+  },
   "Top": "En haut",
   "Top 10": "Top 10",
   "Top result": "Meilleur résultat",
