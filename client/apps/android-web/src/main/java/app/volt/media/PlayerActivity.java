@@ -227,6 +227,10 @@ public final class PlayerActivity extends Activity {
                     if (player == view) showSetup(server.toString(), error.getDescription().toString());
                 });
             }
+            @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                // A reload replaces the page without telling its player to stop.
+                if (player == view && nativeVideo != null) nativeVideo.pageStarted();
+            }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 // A refused certificate otherwise leaves a blank page with no way to recover.

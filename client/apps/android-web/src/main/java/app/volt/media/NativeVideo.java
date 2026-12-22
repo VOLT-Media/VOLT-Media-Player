@@ -324,6 +324,15 @@ final class NativeVideo {
         else activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    /** A new page starts with nothing playing. */
+    void pageStarted() {
+        release();
+        if (phone != null) {
+            phone.setVideo(null);
+            host.setFullscreen(false);
+        }
+    }
+
     /** Ends playback for good; the page that owned this player is closing. */
     void close() {
         closed = true;
