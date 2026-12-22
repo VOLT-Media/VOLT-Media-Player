@@ -64,6 +64,55 @@ pub fn tagged_id(relative_path: &str, episode: bool) -> Option<TitleRef> {
         .find_map(|part| bracket_groups(part).find_map(|(_, _, inner)| parse_id_tag(inner)))
 }
 
+const EDITIONS: &[(&[&str], &str)] = &[
+    (&["director's cut", "directors cut"], "Director's Cut"),
+    (&["theatrical"], "Theatrical"),
+    (&["final cut"], "Final Cut"),
+    (&["ultimate cut"], "Ultimate Cut"),
+    (&["ultimate edition"], "Ultimate Edition"),
+    (&["special edition"], "Special Edition"),
+    (&["extended"], "Extended"),
+    (&["unrated"], "Unrated"),
+    (&["uncut"], "Uncut"),
+    (&["imax"], "IMAX"),
+    (&["criterion"], "Criterion"),
+    (&["remastered"], "Remastered"),
+];
+
+/// The edition a movie file's name gives, such as "Director's Cut". Plex's
+/// "{edition-…}" tag wins over the words release names use.
+pub fn edition(relative_path: &str) -> Option<String> {
+    let path = relative_path.replace('\\', "/");
+    let file = path.rsplit('/').next()?;
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    if let Some(name) = bracket_groups(stem).find_map(|(_, _, inner)| edition_tag(inner)) {
+        return Some(name.to_string());
+    }
+    let cleaned = clean_title(&without_leading_group(&without_id_tags(stem)));
+    let (title, _) = split_movie_title_and_year(&cleaned);
+    // A title such as "The Extended Family" is not an edition.
+    let rest = format!(
+        " {} ",
+        cleaned
+            .strip_prefix(&title)?
+            .to_lowercase()
+            .replace('\u{2019}', "'")
+            .split(|character: char| !character.is_alphanumeric() && character != '\'')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    EDITIONS
+        .iter()
+        .find(|(names, _)| names.iter().any(|name| rest.contains(&format!(" {name} "))))
+        .map(|(_, label)| label.to_string())
+}
+
+fn edition_tag(inner: &str) -> Option<&str> {
+    let (label, name) = inner.split_once('-')?;
+    (label.trim().eq_ignore_ascii_case("edition") && !name.trim().is_empty()).then(|| name.trim())
+}
+
 /// Replaces file name separators with spaces. A dot before a space, as in
 /// "Mr. Nobody", is punctuation and stays.
 pub fn clean_title(raw: &str) -> String {
@@ -761,7 +810,7 @@ fn without_id_tags(value: &str) -> String {
     let mut result = String::with_capacity(value.len());
     let mut kept = 0;
     for (open, end, inner) in bracket_groups(value) {
-        if open >= kept && parse_id_tag(inner).is_some() {
+        if open >= kept && (parse_id_tag(inner).is_some() || edition_tag(inner).is_some()) {
             result.push_str(&value[kept..open]);
             kept = end;
         }
@@ -814,6 +863,21 @@ mod tests {
     }
 
     #[test]
+    fn editions_are_read_from_tags_and_release_names() {
+        for (path, expected) in [
+            ("Film (2010) - Director's Cut.mkv", Some("Director's Cut")),
+            ("Film.2010.Directors.Cut.1080p.mkv", Some("Director's Cut")),
+            ("Film (2010) {edition-Fan Restoration}.mkv", Some("Fan Restoration")),
+            ("Film (2010)/Film.2010.EXTENDED.1080p.mkv", Some("Extended")),
+            ("Film (2010) - 1080p.mkv", None),
+            ("The Extended Family (2010).mkv", None),
+            ("Film {edition-Final Cut}.mkv", Some("Final Cut")),
+        ] {
+            assert_eq!(edition(path).as_deref(), expected, "{path}");
+        }
+    }
+
+    #[test]
     fn movies_are_read_from_tidy_and_release_names() {
         for (path, title, year) in [
             ("The Movie (2024).mkv", "The Movie", Some(2024)),
@@ -842,6 +906,8 @@ mod tests {
                 Some(2017),
             ),
             ("Movie.2010.EXTENDED.1080p.mkv", "Movie", Some(2010)),
+            ("Movie (2010) - Director's Cut.mkv", "Movie", Some(2010)),
+            ("Movie {edition-Final Cut}.mkv", "Movie", None),
             ("Amélie [2001] [1080p].mkv", "Amélie", Some(2001)),
             ("Open Season (2006).mkv", "Open Season", Some(2006)),
             (

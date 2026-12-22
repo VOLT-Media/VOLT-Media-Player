@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::common::time::TimestampMs;
 use crate::identity::ids::{MediaSourceId, PlaybackDecisionId, PlaybackSessionId};
 use crate::library::SubtitleDeliveryKind;
+use crate::player::PlayerMediaInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -228,6 +229,10 @@ pub struct PlaybackProfile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaybackDecisionInput {
     pub media_id: String,
+    /// Plays exactly this file. Without it the viewer's remembered version plays, or
+    /// the best one the device can handle.
+    #[serde(default)]
+    pub media_source_id: Option<MediaSourceId>,
     pub playback_profile: PlaybackProfile,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
@@ -242,6 +247,8 @@ pub struct StartPlaybackInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartPlaybackForPlayableInput {
     pub playable_ref: String,
+    #[serde(default)]
+    pub media_source_id: Option<MediaSourceId>,
     pub playback_profile: PlaybackProfile,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
@@ -291,6 +298,25 @@ pub struct PlaybackBookmark {
 pub struct PlaybackDecisionSource {
     pub media_source_id: MediaSourceId,
     pub display_name: String,
+}
+
+/// One file of a movie or episode, and how it would play on the asking device.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayableVersion {
+    pub media_source_id: MediaSourceId,
+    pub file_name: String,
+    /// "Director's Cut", when the file name says so.
+    pub edition: Option<String>,
+    pub file_size_bytes: u64,
+    pub duration_ms: Option<u64>,
+    /// "4K", "HDR" and the other badges a title shows.
+    pub media_features: Vec<String>,
+    pub media_info: PlayerMediaInfo,
+    pub method: PlaybackMethod,
+    /// The viewer picked this version before.
+    pub is_chosen: bool,
+    /// Pressing Play now plays this version.
+    pub is_selected: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

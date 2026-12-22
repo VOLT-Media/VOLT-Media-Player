@@ -1,3 +1,26 @@
+pub const PLAYABLE_VERSIONS_QUERY: &str = "
+query PlayableVersions($playableRef: String!, $playbackProfile: PlaybackProfileInputType!) {
+  playableVersions(playableRef: $playableRef, playbackProfile: $playbackProfile) {
+    mediaSourceId
+    fileName
+    edition
+    fileSizeBytes
+    durationMs
+    mediaFeatures
+    mediaInfo
+    method
+    isChosen
+    isSelected
+  }
+}
+";
+
+pub const SET_PLAYABLE_VERSION_MUTATION: &str = "
+mutation SetPlayableVersion($playableRef: String!, $mediaSourceId: String) {
+  setPlayableVersion(playableRef: $playableRef, mediaSourceId: $mediaSourceId)
+}
+";
+
 pub const LOAD_PLAYBACK_BOOKMARK_QUERY: &str = r#"
 query LoadPlaybackBookmark($mediaId: String!) {
   playbackBookmark(mediaId: $mediaId) {

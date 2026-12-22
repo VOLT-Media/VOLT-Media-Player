@@ -52,6 +52,7 @@ mod hls_worker;
 mod native_vod;
 mod offline;
 mod receiver;
+mod versions;
 
 pub use access::{
     DirectLeaseAccess, HlsLeaseAccess, HlsSubtitleRendition, LeaseAccessError, SubtitleLeaseAccess,
@@ -59,7 +60,7 @@ pub use access::{
 
 use decision::{
     PlannedHlsPositions, SessionTrackOptions, TranscodeOutputPreferences, bookmark_position_hint,
-    choose_audio_track, choose_playback_subtitle_track, decision_for_source, method_priority,
+    choose_audio_track, choose_playback_subtitle_track, decision_for_source,
     nearest_seek_point_at_or_before, normalize_text,
 };
 use hls::{
@@ -292,11 +293,10 @@ where
 
         let selected = self.select_source(
             actor,
+            user_id,
             &item,
             source_allowed,
-            &input.playback_profile,
-            input.selected_audio_track_index,
-            input.selected_subtitle_track_index,
+            input,
         )?;
 
         let now_ms = TimestampMs::now().0;
@@ -1250,19 +1250,25 @@ where
         })
     }
 
-    fn select_source(
+    /// Every file of the item this actor may play, with how it would play on the device.
+    /// `only` limits this to one file. Track numbers belong to one file, so a file
+    /// without the selected tracks is left out unless no file has them.
+    fn playable_sources(
         &self,
         actor: &ActorContext,
         item: &ResolvedPlaybackItem,
         source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
+        only: Option<MediaSourceId>,
         playback_profile: &PlaybackProfile,
         selected_audio_track_index: Option<u32>,
         selected_subtitle_track_index: Option<u32>,
-    ) -> Result<SelectedPlaybackSource> {
-        let mut best: Option<SelectedPlaybackSource> = None;
+    ) -> Result<Vec<SelectedPlaybackSource>> {
+        let mut playable = Vec::new();
+        let mut missing_track = None;
         for source in &item.media_sources {
             if source.availability != MediaSourceAvailability::Available
                 || source.probe_status != MediaSourceProbeStatus::Ready
+                || only.is_some_and(|id| id != source.id)
                 || !source_allowed(source)
             {
                 continue;
@@ -1297,14 +1303,24 @@ where
             let subtitle_tracks = self
                 .artifacts
                 .subtitle_tracks_for_source(source, &details)?;
+            let tracks = choose_audio_track(&details.audio_tracks, selected_audio_track_index)
+                .and_then(|audio| {
+                    choose_playback_subtitle_track(&subtitle_tracks, selected_subtitle_track_index)
+                        .map(|subtitle| (audio, subtitle))
+                });
+            let (chosen_audio_track, selected_subtitle_track) = match tracks {
+                Ok(tracks) => tracks,
+                Err(error) => {
+                    missing_track = Some(error);
+                    continue;
+                }
+            };
             let selected_audio_track = decision::prefer_playable_audio_track(
                 &details.audio_tracks,
-                choose_audio_track(&details.audio_tracks, selected_audio_track_index)?,
+                chosen_audio_track,
                 selected_audio_track_index.is_some(),
                 playback_profile,
             );
-            let selected_subtitle_track =
-                choose_playback_subtitle_track(&subtitle_tracks, selected_subtitle_track_index)?;
             let selected_audio_track_index = selected_audio_track.map(|track| track.stream_index);
             let selected_subtitle_track_index =
                 selected_subtitle_track.map(|track| track.stream_index);
@@ -1334,7 +1350,7 @@ where
                 &self.transcode_output_preferences,
             );
 
-            let candidate = SelectedPlaybackSource {
+            playable.push(SelectedPlaybackSource {
                 source: source.clone(),
                 technical_details: details,
                 selected_audio_track_index,
@@ -1347,22 +1363,12 @@ where
                 transcode_plan_summary,
                 output_video_codec,
                 tone_map_hdr_to_sdr,
-            };
-            let replace = best
-                .as_ref()
-                .map(|current| {
-                    method_priority(candidate.recommended_method)
-                        < method_priority(current.recommended_method)
-                })
-                .unwrap_or(true);
-            if replace {
-                best = Some(candidate);
-            }
+            });
         }
-
-        let best =
-            best.ok_or_else(|| anyhow!("no playable media source is available for this item"))?;
-        Ok(best)
+        match missing_track {
+            Some(error) if playable.is_empty() => Err(error),
+            _ => Ok(playable),
+        }
     }
 
     fn ensure_decision_actor(&self, actor: &ActorContext, decision: &CachedDecision) -> Result<()> {

@@ -74,15 +74,6 @@ impl TranscodeOutputPreferences {
     }
 }
 
-pub(super) fn method_priority(method: PlaybackMethod) -> u8 {
-    match method {
-        PlaybackMethod::DirectFile => 0,
-        PlaybackMethod::HlsRemux => 1,
-        PlaybackMethod::HlsTranscode => 2,
-        PlaybackMethod::Unsupported => 3,
-    }
-}
-
 pub(super) fn nearest_seek_point_at_or_before(
     seek_points_ms: &[u64],
     requested_position_ms: u64,

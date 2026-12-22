@@ -5,7 +5,7 @@ use serde_json::json;
 use volt_model::common::time::TimestampMs;
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{
-    LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId,
+    LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId, UserId,
 };
 use volt_model::identity::ids::{EpisodeId, MovieId};
 use volt_model::library::{
@@ -19,8 +19,9 @@ use volt_model::playback::{
     PLAYBACK_SEEKED_TOPIC, PLAYBACK_STARTED_TOPIC,
     capability::PlaybackCapability,
     model::{
-        EndPlaybackSessionInput, PingPlaybackSessionInput, PlaybackBookmark, PlaybackDecision,
-        PlaybackDecisionInput, PlaybackItemKind, PlaybackProgressInput, SeekPlaybackInput,
+        EndPlaybackSessionInput, PingPlaybackSessionInput, PlayableVersion, PlaybackBookmark,
+        PlaybackDecision, PlaybackDecisionInput, PlaybackItemKind, PlaybackProfile,
+        PlaybackProgressInput, SeekPlaybackInput,
         StartPlaybackForPlayableInput, StartPlaybackInput,
     },
     session::{
@@ -39,10 +40,18 @@ use crate::audit::model::{
 use crate::authz::model::ActorContext;
 use crate::personalization::model::{PersonalizedItemKind, PersonalizedItemRef};
 use crate::playback::service::{
-    DirectLeaseAccess, HlsLeaseAccess, LeaseAccessError, SubtitleLeaseAccess,
+    DirectLeaseAccess, HlsLeaseAccess, LeaseAccessError, ResolvedPlaybackItem,
+    SubtitleLeaseAccess,
 };
+use crate::library::record::MediaSourceRecord;
 
 use super::{App, MAX_EVENT_HISTORY_LIMIT};
+
+fn playback_user(actor: &ActorContext) -> Result<UserId> {
+    actor
+        .user_id()
+        .ok_or_else(|| anyhow!("authenticated user required for playback"))
+}
 
 const PLAYBACK_EVENT_TOPICS: [&str; 4] = [
     PLAYBACK_STARTED_TOPIC,
@@ -568,6 +577,7 @@ impl App {
             actor,
             &PlaybackDecisionInput {
                 media_id: playable.media_id,
+                media_source_id: input.media_source_id,
                 playback_profile: input.playback_profile,
                 selected_audio_track_index: input.selected_audio_track_index,
                 selected_subtitle_track_index: input.selected_subtitle_track_index,
@@ -721,7 +731,85 @@ impl App {
             "playback_decision",
             self.authz.can_start_playback(actor),
         )?;
-        let item = self.playback.resolve_item(&input.media_id)?;
+        let item = self.item_to_play(actor, &input.media_id)?;
+        let item_root = item.library_root_id;
+        self.playback
+            .playback_decision_for_item(actor, input, item, &|source| {
+                self.version_allowed(actor, item_root, source)
+            })
+    }
+
+    /// The files of a movie or episode that this person may play, with the one that
+    /// plays on this device marked.
+    pub fn playable_versions(
+        &self,
+        actor: &ActorContext,
+        playable_ref: &str,
+        playback_profile: &PlaybackProfile,
+    ) -> Result<Vec<PlayableVersion>> {
+        self.ensure_authorized(
+            &self.system_action_context(),
+            actor,
+            "playable_versions",
+            self.authz.can_start_playback(actor),
+        )?;
+        let Some(playable) = self.player_playable(actor, playable_ref.trim())? else {
+            return Ok(Vec::new());
+        };
+        let item = self.item_to_play(actor, &playable.media_id)?;
+        let user_id = playback_user(actor)?;
+        let item_root = item.library_root_id;
+        self.playback.playable_versions(
+            actor,
+            user_id,
+            &item,
+            &|source| self.version_allowed(actor, item_root, source),
+            playback_profile,
+        )
+    }
+
+    /// Remembers which version this person wants, or goes back to the best one.
+    /// Returns false when the movie or episode is gone.
+    pub fn set_playable_version(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        playable_ref: &str,
+        media_source_id: Option<MediaSourceId>,
+    ) -> Result<bool> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "set_playable_version",
+            self.authz.can_start_playback(actor),
+        )?;
+        let Some(playable) = self.player_playable(actor, playable_ref.trim())? else {
+            return Ok(false);
+        };
+        let item = self.item_to_play(actor, &playable.media_id)?;
+        let item_root = item.library_root_id;
+        self.playback.set_version_choice(
+            playback_user(actor)?,
+            &item,
+            &|source| self.version_allowed(actor, item_root, source),
+            media_source_id,
+        )?;
+        Ok(true)
+    }
+
+    /// Reads the source id a Jellyfin app sends. Those apps often repeat the item's own
+    /// id there, which leaves the choice to the server.
+    pub fn version_of_item(&self, media_id: &str, source_id: Option<&str>) -> Option<MediaSourceId> {
+        let id = source_id?.trim().parse::<MediaSourceId>().ok()?;
+        let item = self.playback.resolve_item(media_id).ok()?;
+        item.media_sources
+            .iter()
+            .any(|source| source.id == id)
+            .then_some(id)
+    }
+
+    fn item_to_play(&self, actor: &ActorContext, media_id: &str) -> Result<ResolvedPlaybackItem> {
+        let item = self.playback.resolve_item(media_id)?;
         self.ensure_item_age(
             actor,
             &format!("{}:{}", item.item_kind.as_str(), item.item_id),
@@ -729,17 +817,22 @@ impl App {
         self.authz
             .can_play_library(actor, item.library_root_id)
             .map_err(|error| anyhow!(error.to_string()))?;
-        // Merged versions can carry sources from other libraries; only offer the
-        // ones this actor may play.
-        let item_root = item.library_root_id;
-        self.playback
-            .playback_decision_for_item(actor, input, item, &|source| {
-                source.library_root_id == item_root
-                    || self
-                        .authz
-                        .can_play_library(actor, source.library_root_id)
-                        .is_ok()
-            })
+        Ok(item)
+    }
+
+    /// Merged versions can carry sources from other libraries; only offer the ones
+    /// this actor may play.
+    fn version_allowed(
+        &self,
+        actor: &ActorContext,
+        item_root: LibraryId,
+        source: &MediaSourceRecord,
+    ) -> bool {
+        source.library_root_id == item_root
+            || self
+                .authz
+                .can_play_library(actor, source.library_root_id)
+                .is_ok()
     }
 
     pub fn start_playback_with_action(

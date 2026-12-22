@@ -64,6 +64,9 @@ const AUDIO_CODECS: Record<string, string> = {
   aac: "AAC", ac3: "Dolby Digital", eac3: "Dolby Digital Plus", truehd: "Dolby TrueHD", dts: "DTS", flac: "FLAC", mp3: "MP3", opus: "Opus", vorbis: "Vorbis", alac: "ALAC",
 };
 
+export const videoCodecName = (codec: string | null | undefined) =>
+  codec ? VIDEO_CODECS[codec.toLowerCase()] ?? codec.toUpperCase() : null;
+
 function channelLayout(channels: number | null | undefined): string {
   if (!channels) return "";
   return channels > 6 ? "7.1 surround" : channels > 2 ? "5.1 surround" : channels === 2 ? "Stereo" : "Mono";
@@ -73,7 +76,7 @@ function channelLayout(channels: number | null | undefined): string {
 export function mediaInfoRows(info: PlayerMediaInfo): { label: string; values: string[] }[] {
   const video = join([
     info.width && info.height ? `${info.width} × ${info.height}` : "",
-    info.videoCodec && (VIDEO_CODECS[info.videoCodec.toLowerCase()] ?? info.videoCodec.toUpperCase()),
+    videoCodecName(info.videoCodec),
     info.videoBitDepth && info.videoBitDepth > 8 && `${info.videoBitDepth}-bit`,
     info.frameRate && `${Number(info.frameRate.toFixed(3))} fps`,
     info.bitrateBps && `${(info.bitrateBps / 1_000_000).toFixed(1)} Mbps`,

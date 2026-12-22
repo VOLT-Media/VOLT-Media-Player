@@ -5,6 +5,7 @@ import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./titl
 import { DownloadButton } from "./download-button";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
+import { TitleVersions, useTitleVersions, type PlayableVersion } from "./title-versions";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { formatRuntime, playerTitleRoute, playerSeasonRoute, type PlayerTitleCard } from "@volt/web-foundation";
@@ -17,9 +18,11 @@ import { episodePlayback, titlePlayback } from "./tv-browse-playback";
 import { useBrowseState } from "./browse-history";
 import { mediaInfoRows } from "./player/labels";
 
-function MediaInformation({ detail }: { detail: PlayerTitleDetail }) {
-  const features = detail.mediaFeatures ?? [];
-  const rows = detail.metadata?.mediaInfo ? mediaInfoRows(detail.metadata.mediaInfo) : [];
+/** Facts about the file that plays: the picked version, or else the one the title lists. */
+function MediaInformation({ detail, version }: { detail: PlayerTitleDetail; version?: PlayableVersion }) {
+  const features = version?.mediaFeatures ?? detail.mediaFeatures ?? [];
+  const info = version?.mediaInfo ?? detail.metadata?.mediaInfo;
+  const rows = info ? mediaInfoRows(info) : [];
   if (!features.length && !rows.length) return null;
   return <aside className="detail-formats"><h3>Media information</h3>
     {features.length ? <ul>{features.map(feature => <li key={feature}>{feature}</li>)}</ul> : null}
@@ -86,16 +89,16 @@ export function TitleIdentity({ title, logoUrl }: { title: string; logoUrl?: str
   return logoUrl && logoUrl !== failed ? <><img className="title-logo" src={logoUrl} alt="" onError={() => setFailed(logoUrl)} /><span className="sr-only">{title}</span></> : <>{title}</>;
 }
 
-export function TitleFacts({ detail, fallback, showFormats = true }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> & Partial<Pick<PlayerTitleCard, "kind">>; showFormats?: boolean }) {
+export function TitleFacts({ detail, fallback, showFormats = true, formats = detail?.mediaFeatures, durationMs }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> & Partial<Pick<PlayerTitleCard, "kind">>; showFormats?: boolean; formats?: string[]; durationMs?: number | null }) {
   const metadata = detail?.metadata;
   const subtitle = detail?.subtitle ?? fallback.subtitle;
   const subtitleIsYear = /^\d{4}$/.test(subtitle ?? "");
   const year = metadata?.year ?? (subtitleIsYear ? subtitle : null);
   const channel = (detail?.kind ?? fallback.kind) === "MOVIE" && !subtitleIsYear ? subtitle : null;
   const rating = metadata?.combinedRating;
-  const runtime = detail?.runtimeMs ?? fallback.runtimeMs;
+  const runtime = durationMs ?? detail?.runtimeMs ?? fallback.runtimeMs;
   const providers = metadata?.ratings ?? [];
-  const features = ["4K", "1080p", "720p", "SD", "HDR", "Dolby Atmos", "Dolby Vision"].filter(feature => detail?.mediaFeatures?.includes(feature));
+  const features = ["4K", "1080p", "720p", "SD", "HDR", "Dolby Atmos", "Dolby Vision"].filter(feature => formats?.includes(feature));
   return <div className="preview-facts" aria-label="Title information">
     {year ? <span>{year}</span> : null}
     {channel ? <span>{channel}</span> : null}
@@ -201,6 +204,8 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
     return () => { active = false; };
   }, [runtime, selected.librarySlug, selected.item.titleSlug, seasonSlug, revision, seasonRetry]);
   const credits = useTitleCredits(runtime, selected.item.titleRef, fullPage);
+  const versions = useTitleVersions(runtime, fullPage && detail?.kind === "MOVIE" ? detail.playableRef : null, revision);
+  const formats = versions.selected?.mediaFeatures ?? detail?.mediaFeatures;
   const visibleSeason = season?.seasonSlug === seasonSlug ? season : null;
 
   const title = detail ?? selected.item;
@@ -272,7 +277,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       {fullPage && title.posterUrl && <div className="detail-cover"><BrowseArtwork url={title.posterUrl} title={title.title} eager /></div>}
       <div className="preview-copy">
         <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
-        <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} />
+        <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} formats={formats} durationMs={versions.selected?.durationMs} />
         <p className="preview-summary">{title.summary ?? "Open this title to explore what’s available in your library."}</p>
         <div className="preview-actions">
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
@@ -288,6 +293,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
         {error ? <p className="error-card" role="alert">{error}</p> : null}
       </div>
     </div>
+    <TitleVersions {...versions} title={title.title} />
     <div className="preview-tabs" aria-label="Title sections">
       {title.kind === "SERIES" ? <button aria-pressed={tab === "episodes"} onClick={() => setTab("episodes")}>Episodes</button> : null}
       <button aria-pressed={tab === "related"} onClick={() => setTab("related")}>More Like This</button>
@@ -316,7 +322,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
             detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
         </div>
       </div> : null}
-      {fullPage && (!television || tab === "details") && detail ? <MediaInformation detail={detail} /> : null}
+      {fullPage && (!television || tab === "details") && detail ? <MediaInformation detail={detail} version={versions.selected} /> : null}
       {fullPage ? <CastShelf credits={credits} /> : null}
       {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>About {title.title}</h3><p className="preview-summary">{title.summary ?? "A synopsis is not available yet."}</p>
         {fullPage ? <dl className="title-facts"><dt>Library</dt><dd>{detail?.library.name}</dd><dt>Type</dt><dd>{title.kind === "SERIES" ? "Series" : "Movie"}</dd>

@@ -154,6 +154,95 @@ impl PlaybackStore {
         })
     }
 
+    /// The version of an item this person picked, if any.
+    pub(crate) fn version_choice(
+        &self,
+        user_id: UserId,
+        item_kind: PlaybackItemKind,
+        item_id: &str,
+    ) -> Result<Option<MediaSourceId>> {
+        let datastore = self.datastore.clone();
+        let item_id = item_id.to_string();
+        wait_for_sql(async move {
+            SqlRuntime::fetch_optional(
+                datastore.read_exec(),
+                "
+                SELECT media_source_id
+                  FROM playback_version_choices
+                 WHERE user_id = {}
+                   AND item_kind = {}
+                   AND item_id = {}
+                ",
+                &[
+                    SqlArg::Text(user_id.to_string()),
+                    SqlArg::Text(item_kind.as_str().to_string()),
+                    SqlArg::Text(item_id),
+                ],
+            )
+            .await?
+            .map(|row| {
+                row.text("media_source_id")?
+                    .parse::<MediaSourceId>()
+                    .map_err(|error| anyhow::anyhow!("invalid media_source_id: {error}"))
+            })
+            .transpose()
+        })
+    }
+
+    /// Remembers a version, or forgets the choice when there is none.
+    pub(crate) fn set_version_choice(
+        &self,
+        user_id: UserId,
+        item_kind: PlaybackItemKind,
+        item_id: &str,
+        media_source_id: Option<MediaSourceId>,
+        updated_at_ms: u64,
+    ) -> Result<()> {
+        let datastore = self.datastore.clone();
+        let item_id = item_id.to_string();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "set_playback_version_choice", move |tx| {
+                let item_id = item_id.clone();
+                Box::pin(async move {
+                    let mut args = vec![
+                        SqlArg::Text(user_id.to_string()),
+                        SqlArg::Text(item_kind.as_str().to_string()),
+                        SqlArg::Text(item_id),
+                    ];
+                    let Some(media_source_id) = media_source_id else {
+                        SqlRuntime::execute(
+                            SqlExec::Tx(tx),
+                            "
+                            DELETE FROM playback_version_choices
+                             WHERE user_id = {} AND item_kind = {} AND item_id = {}
+                            ",
+                            &args,
+                        )
+                        .await?;
+                        return Ok(());
+                    };
+                    args.push(SqlArg::Text(media_source_id.to_string()));
+                    args.push(SqlArg::I64(i64_from_u64(updated_at_ms, "updated_at_ms")?));
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "
+                        INSERT INTO playback_version_choices (
+                            user_id, item_kind, item_id, media_source_id, updated_at_ms
+                        ) VALUES ({}, {}, {}, {}, {})
+                        ON CONFLICT(user_id, item_kind, item_id) DO UPDATE SET
+                            media_source_id = excluded.media_source_id,
+                            updated_at_ms = excluded.updated_at_ms
+                        ",
+                        &args,
+                    )
+                    .await?;
+                    Ok(())
+                })
+            })
+            .await
+        })
+    }
+
     pub(crate) fn recent_bookmarks(
         &self,
         user_id: UserId,
