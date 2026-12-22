@@ -41,6 +41,7 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   { label: "Server", pages: [
     { to: "/admin/settings", label: "General", allowed: isAdmin },
     { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: canReadOperations },
+    { to: "/admin/remote-access", label: "Remote access", allowed: isAdmin },
     { to: "/admin/tasks", label: "Tasks", allowed: canReadOperations },
   ] },
 ];

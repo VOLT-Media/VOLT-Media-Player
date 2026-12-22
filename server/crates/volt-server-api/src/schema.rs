@@ -163,6 +163,7 @@ pub struct QueryRoot(
     RecommendationQuery,
     CollectionsQuery,
     PlaylistsQuery,
+    crate::remote_access::RemoteAccessQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -183,6 +184,7 @@ pub struct MutationRoot(
     ArtworkMutation,
     ArtifactsMutation,
     OperationsMutation,
+    crate::remote_access::RemoteAccessMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -344,6 +346,10 @@ pub fn build_router(app: Arc<App>) -> Router {
         .route("/graphql", get(graphql_ws_handler).post(graphql_handler))
         .route("/health", get(health_handler))
         .route("/api/volt/handshake", get(handshake_handler))
+        .route(
+            "/api/volt/remote-check/{code}",
+            get(crate::remote_access::probe_handler),
+        )
         .merge(crate::jellyfin_compat_routes::router())
         .merge(client_gated)
         .route("/metrics", get(metrics_handler))
@@ -360,6 +366,10 @@ pub fn build_router(app: Arc<App>) -> Router {
             measure_upload,
         ))
         .layer(middleware::from_fn(promote_jellyfin_query_token))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::remote_access::note_visit,
+        ))
         .layer(middleware::from_fn(classify_proxied_peer))
         .layer(middleware::from_fn(harden_response_headers))
         .layer(cors)
@@ -438,11 +448,13 @@ pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAdd
 }
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
+    app.remote_access_service().set_http_address(listen);
     let router = build_router(app.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let background_tasks = app.spawn_server_background_tasks(shutdown_rx);
+    let background_tasks = app.spawn_server_background_tasks(shutdown_rx.clone());
     let listener = tokio::net::TcpListener::bind(listen).await?;
     info!("volt API listening on http://{listen}");
+    let https = tokio::spawn(crate::https::serve(app.clone(), router.clone(), shutdown_rx));
     let shutdown_signal = {
         let shutdown_tx = shutdown_tx.clone();
         async move {
@@ -458,6 +470,7 @@ pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
     .with_graceful_shutdown(shutdown_signal)
     .await;
     let _ = shutdown_tx.send(true);
+    let _ = https.await;
     background_tasks.wait().await;
     result?;
     Ok(())
@@ -2156,7 +2169,7 @@ fn append_response_cookies(response: &mut Response, cookies: Vec<String>) {
     }
 }
 
-fn is_https_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())

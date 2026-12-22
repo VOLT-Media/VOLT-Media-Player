@@ -144,6 +144,7 @@ mod playback;
 mod playlists;
 pub mod music;
 mod recommendations;
+mod remote_access;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -216,6 +217,7 @@ pub struct App {
     search: SearchService,
     plugins: PluginService,
     configuration: ConfigurationService,
+    remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
     collections: CollectionService,
     playlists: PlaylistService,
@@ -411,6 +413,7 @@ impl App {
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
             configuration,
+            remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
             collections,
             playlists,
@@ -470,6 +473,7 @@ impl App {
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
+        handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());

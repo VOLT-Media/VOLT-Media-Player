@@ -31,3 +31,22 @@ Keep the server PC running while you watch. On another device, join the same hom
 | Browser on the server PC | Open [the local VOLT player](http://127.0.0.1:7070/player/). |
 | Browser on another device | Open `http://192.168.1.50:7070/player/`. |
 | Windows desktop app | Extract the client ZIP and open `Volt.exe`. Enter `http://127.0.0.1:7070` for a server on this PC or the server PC’s address (for example, `http://192.168.1.50:7070`). Select **Connect** and sign in. |
+
+## Watch away from home
+
+VOLT only answers on your home network until you choose otherwise. To change that, sign in as the server’s owner, open **Server admin**, then **Remote access**, and pick one of these:
+
+| Choice | Good for | What it needs |
+| --- | --- | --- |
+| **Only at home** | Everyone who doesn’t watch elsewhere. This is the default. | Nothing. |
+| **Tailscale or another private network** | You and people in your household. Nothing is opened to the internet. | The network’s app on the server and on every device that connects. |
+| **A secure web address** | Sharing with people who shouldn’t have to install anything. | One open port on your router: outside port 443 to port 7443 on the server. VOLT asks the router to open it when it can. A domain is optional. |
+| **I use a reverse proxy** | A server that already has Caddy, nginx, Traefik or Cloudflare Tunnel. | The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and allow WebSocket connections. |
+| **I have my own certificate** | Certificates you already manage. | The certificate and key as PEM files on the server. VOLT picks up new files when you replace them. |
+
+Select **Test now** on the same page to check the address, the router, the certificate and the connection. Anything that doesn’t work comes with a step to fix it.
+
+- **Never forward port 7070.** It isn’t encrypted. Forward only the port that the page shows.
+- Certificates are free, come from [Let’s Encrypt](https://letsencrypt.org/), and renew by themselves while the port stays open. The address appears in public certificate records.
+- Some internet providers share one address between many homes, and then nobody can reach your router from outside. The page tells you when that’s the case. Use Tailscale instead.
+- Certificates and settings are stored in the `remote-access` folder next to VOLT’s database. Don’t share that folder, because it holds the private key.

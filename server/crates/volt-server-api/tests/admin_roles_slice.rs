@@ -312,3 +312,26 @@ async fn only_the_owner_manages_api_keys_and_the_owner_policy() -> Result<()> {
     assert!(app.set_user_policy(&owner_actor, owner.id, lockout).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn only_the_owner_can_see_or_change_remote_access() -> Result<()> {
+    let (_temp, app, schema) = test_app()?;
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    create_user(&app, "second", AssignableRole::Admin)?;
+    let owner = actor_for(&app, "owner")?;
+    let admin = actor_for(&app, "second")?;
+
+    let turn_off = "mutation { configureRemoteAccess(input: { mode: OFF }) }";
+    for query in ["{ remoteAccess }", turn_off, "mutation { testRemoteAccess }"] {
+        assert!(!run(&schema, &admin, query).await.errors.is_empty(), "{query}");
+    }
+    let json = data(run(&schema, &owner, "{ remoteAccess }").await)?;
+    assert_eq!(json["remoteAccess"]["state"], "off");
+    let json = data(run(&schema, &owner, turn_off).await)?;
+    assert_eq!(json["configureRemoteAccess"]["mode"], "off");
+
+    let home_address = r#"mutation { configureRemoteAccess(input: { mode: PROXY, address: "192.168.1.5" }) }"#;
+    let refused = run(&schema, &owner, home_address).await;
+    assert!(refused.errors[0].message.contains("only works inside your home"));
+    Ok(())
+}
