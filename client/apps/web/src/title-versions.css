@@ -1,10 +1,10 @@
 /* The versions of a film, between its actions and its tabs. */
 .title-versions { padding: 22px 38px 0; }
-.title-versions h3 { margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; }
+.title-versions h3 { margin: 0 0 12px; }
 .version-list { display: flex; flex-wrap: wrap; gap: 10px; }
 .version-option {
   display: grid; align-content: start; gap: 4px; min-width: 170px; max-width: 340px; min-height: 60px; padding: 11px 16px; text-align: left;
-  color: var(--text); background: #ffffff0a; border: 1.5px solid #ffffff24; border-radius: 10px; font: inherit; cursor: pointer;
+  color: var(--text); background: #ffffff0a; border: 1.5px solid #ffffff24; border-radius: var(--radius-sm); font: inherit; cursor: pointer;
   transition: background 140ms, border-color 140ms;
 }
 .version-option strong { font-size: .92rem; font-weight: 600; }
