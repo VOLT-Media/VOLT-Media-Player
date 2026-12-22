@@ -37,7 +37,9 @@ impl App {
         self.authz
             .ensure_authenticated(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
-        if section_key.starts_with(crate::live_tv::SECTION) {
+        if section_key.starts_with(crate::live_tv::SECTION)
+            || section_key == super::administration::SERVER_LINKS_SECTION
+        {
             self.authz.can_manage_configuration(actor).map_err(|e| anyhow!(e.to_string()))?;
         }
         self.configuration.override_value(section_key)

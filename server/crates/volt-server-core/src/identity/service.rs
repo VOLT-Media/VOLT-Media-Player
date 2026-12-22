@@ -47,6 +47,7 @@ use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_
 use crate::persistence::sql::runtime::StoreDatastore;
 
 pub mod authenticator;
+pub mod library_access;
 mod password_change;
 
 #[derive(thiserror::Error, Debug)]

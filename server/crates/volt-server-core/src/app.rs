@@ -129,6 +129,8 @@ use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
 mod account_links;
+mod administration;
+pub use administration::ServerLink;
 mod api_keys;
 mod artifacts;
 mod clients;

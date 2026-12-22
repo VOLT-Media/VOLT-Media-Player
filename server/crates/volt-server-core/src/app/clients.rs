@@ -247,6 +247,7 @@ impl App {
             &command.password,
         )?;
         self.publish_action_commit(&commit)?;
+        self.share_all_libraries_with_new_user(action_context, commit.value.id)?;
         self.sign_in_with_action(
             action_context,
             SignInCommand {

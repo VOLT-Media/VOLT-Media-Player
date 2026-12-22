@@ -1993,6 +1993,7 @@ fn parse_global_entitlement(value: String) -> Result<GlobalEntitlement> {
         "operations_manage" => Ok(GlobalEntitlement::OperationsManage),
         "backups_manage" => Ok(GlobalEntitlement::BackupsManage),
         "server_lifecycle_manage" => Ok(GlobalEntitlement::ServerLifecycleManage),
+        "library_watch_all" => Ok(GlobalEntitlement::LibraryWatchAll),
         other => bail!("unknown global entitlement {other}"),
     }
 }

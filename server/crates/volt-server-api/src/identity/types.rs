@@ -45,6 +45,7 @@ pub enum GlobalEntitlementType {
     OperationsManage,
     BackupsManage,
     ServerLifecycleManage,
+    LibraryWatchAll,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -187,6 +188,14 @@ impl UserType {
     async fn is_owner(&self, ctx: &Context<'_>) -> async_graphql::Result<bool> {
         is_owner(ctx, &self.id)
     }
+
+    /// Which libraries this account can watch. Requires permission to see users.
+    async fn library_access(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<crate::administration::UserLibraryAccessType> {
+        crate::administration::load_library_access(ctx, &self.id)
+    }
 }
 
 #[ComplexObject]
@@ -315,6 +324,8 @@ pub struct CreateUserInput {
     pub display_name: String,
     pub password: String,
     pub role: Option<AssignableRoleType>,
+    /// Libraries the account can watch. Every library when left out.
+    pub library_access: Option<crate::administration::UserLibraryAccessInput>,
 }
 
 #[derive(Debug, Clone, InputObject)]
@@ -426,6 +437,9 @@ impl From<volt_model::identity::access::GlobalEntitlement> for GlobalEntitlement
             volt_model::identity::access::GlobalEntitlement::BackupsManage => Self::BackupsManage,
             volt_model::identity::access::GlobalEntitlement::ServerLifecycleManage => {
                 Self::ServerLifecycleManage
+            }
+            volt_model::identity::access::GlobalEntitlement::LibraryWatchAll => {
+                Self::LibraryWatchAll
             }
         }
     }

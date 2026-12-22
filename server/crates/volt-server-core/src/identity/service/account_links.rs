@@ -10,9 +10,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use volt_model::identity::access::{LibraryAction, ScopedResourceKind};
 use volt_model::identity::ids::LibraryId;
 
+use super::library_access::{UserLibraryAccess, write_library_access_in};
 use super::*;
 use crate::identity::links::{
     ACCOUNT_LINK_DELETED_TOPIC, AcceptInviteCommand, AccountLink, AccountLinkError,
@@ -300,26 +300,8 @@ impl IdentityService {
                 store
                     .create_user_in(tx, &user, &password_hash, &UserPolicy::default())
                     .await?;
-                let libraries = link_libraries(tx, &link).await?;
-                for library_id in &libraries {
-                    for action in [
-                        LibraryAction::Browse,
-                        LibraryAction::Play,
-                        LibraryAction::Download,
-                    ] {
-                        store
-                            .grant_scoped_entitlement_in(
-                                tx,
-                                &GrantScopedEntitlementCommand {
-                                    user_id: user.id,
-                                    resource_kind: ScopedResourceKind::Library,
-                                    resource_id: library_id.clone(),
-                                    entitlement: ScopedEntitlement::Library(action),
-                                },
-                            )
-                            .await?;
-                    }
-                }
+                let access = link_library_access(tx, &link).await?;
+                write_library_access_in(tx, user.id, &access).await?;
                 let event = insert_event_log_row_tx(
                     tx,
                     USER_CREATED_TOPIC.to_string(),
@@ -345,7 +327,8 @@ impl IdentityService {
                             "username": user.username,
                             "display_name": user.display_name,
                             "link_id": link.id,
-                            "library_count": libraries.len(),
+                            "all_libraries": access.is_all(),
+                            "library_ids": access.library_ids(),
                         }),
                     },
                 )
@@ -481,23 +464,21 @@ async fn usable_link(exec: SqlExec<'_, '_>, token_hash: &str) -> Result<Option<U
     .transpose()
 }
 
-async fn link_libraries(tx: &mut SqlTx<'_>, link: &UsableLink) -> Result<Vec<String>> {
-    let rows = if link.all_libraries {
-        SqlRuntime::fetch_all(
-            SqlExec::Tx(tx),
-            "SELECT library_root_id AS library_id FROM library_roots",
-            &[],
-        )
-        .await?
-    } else {
-        SqlRuntime::fetch_all(
-            SqlExec::Tx(tx),
-            "SELECT library_id FROM account_link_libraries WHERE link_id = {}",
-            &[SqlArg::Text(link.id.clone())],
-        )
-        .await?
-    };
-    rows.iter().map(|row| row.text("library_id")).collect()
+async fn link_library_access(tx: &mut SqlTx<'_>, link: &UsableLink) -> Result<UserLibraryAccess> {
+    if link.all_libraries {
+        return Ok(UserLibraryAccess::All);
+    }
+    let rows = SqlRuntime::fetch_all(
+        SqlExec::Tx(tx),
+        "SELECT library_id FROM account_link_libraries WHERE link_id = {}",
+        &[SqlArg::Text(link.id.clone())],
+    )
+    .await?;
+    Ok(UserLibraryAccess::Selected(
+        rows.iter()
+            .map(|row| row.text("library_id"))
+            .collect::<Result<_>>()?,
+    ))
 }
 
 async fn insert_link(

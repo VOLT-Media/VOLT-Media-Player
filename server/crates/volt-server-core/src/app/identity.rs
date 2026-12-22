@@ -342,7 +342,7 @@ impl App {
         &self,
         actor: &ActorContext,
         user_id: UserId,
-    ) -> crate::authz::service::AuthorizationResult<()> {
+    ) -> crate::authz::model::AuthorizationResult<()> {
         if actor.user_id() == Some(user_id) {
             return self.authz.ensure_authenticated(actor);
         }

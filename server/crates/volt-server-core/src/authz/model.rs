@@ -118,7 +118,14 @@ impl ActorContext {
         sessions.sort_by_key(|access| access.session_id.to_string());
 
         ViewerAccess {
-            global: self.global_entitlements.clone(),
+            // Clients deserialize this list strictly and ask the server which
+            // libraries exist, so the watch-all grant stays server-side.
+            global: self
+                .global_entitlements
+                .iter()
+                .copied()
+                .filter(|entitlement| *entitlement != GlobalEntitlement::LibraryWatchAll)
+                .collect(),
             libraries,
             devices,
             sessions,
