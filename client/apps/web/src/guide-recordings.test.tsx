@@ -11,8 +11,8 @@ it("schedules using the exact server EPG timestamp, reloads state and confirms c
   let items:typeof record[]=[];
   const fetch=vi.fn(async (_url:unknown,init:RequestInit)=>{
     const req=JSON.parse(String(init.body));let data;
-    if(req.query.includes("ScheduleGuideRecording")) {expect(req.variables).toEqual({channelId:"ch",startsAt:String(record.startsAt)});items=[record];data={scheduleLiveTvRecording:record};}
-    else if(req.query.includes("CancelGuideRecording")) {expect(req.variables).toEqual({id:record.id});items=[{...record,status:"cancelled"}];data={cancelLiveTvRecording:items[0]};}
+    if(req.query.includes("ScheduleGuideRecording")) {expect(req.variables).toEqual({channelId:"ch",startsAt:record.startsAt});items=[record];data={recordLiveTvProgramme:record};}
+    else if(req.query.includes("CancelGuideRecording")) {expect(req.variables).toEqual({id:record.id});items=[{...record,status:"cancelled"}];data={stopLiveTvRecording:items[0]};}
     else data={liveTvRecordings:items};
     return new Response(JSON.stringify({data}));
   });vi.stubGlobal("fetch",fetch);
