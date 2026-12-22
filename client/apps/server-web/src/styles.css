@@ -700,6 +700,8 @@ input, select, textarea { background:#080f15; border:1px solid #263840; border-r
 .access-policy { gap: 18px; }
 .notice-card { padding: 12px 16px; margin-bottom: 1rem; border-radius: 1rem; border: 1px solid rgba(62, 213, 152, 0.28); color: var(--admin-good); }
 .update-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; margin-bottom: 1rem; border-radius: 1rem; border: 1px solid var(--admin-accent); }
+.update-notice > span { flex: 1 1 24rem; }
+.update-notice small { display: block; margin-top: 6px; }
 .nav-badge { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: var(--primary); color: #071113; font-size: 11px; line-height: 1.5; }
 .about-updates { display: grid; gap: 16px; }
 .update-available { display: grid; gap: 10px; justify-items: start; }

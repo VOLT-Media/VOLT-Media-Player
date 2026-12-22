@@ -93,6 +93,8 @@ pub struct MediaProbeReport {
     pub succeeded_sources: u32,
     pub failed_sources: u32,
     pub last_probed_source_id: Option<MediaSourceId>,
+    /// Nothing could be read, and the files are still waiting.
+    pub tool_missing: bool,
 }
 
 pub const DEFAULT_INGEST_CANDIDATES_PAGE_LIMIT: u32 = 100;

@@ -27,7 +27,7 @@ use crate::library::model::{
     SeriesConnection, SeriesDetail,
 };
 use crate::library::probe::ffprobe::FfprobeMediaSourceProber;
-use crate::library::probe::port::MediaSourceProber;
+use crate::library::probe::port::{MediaSourceProber, MediaToolMissing};
 use crate::library::record::IngestCandidateWithSourceRecord;
 use crate::library::repository::LibraryRepository;
 use crate::library::scanner::filesystem::LocalFilesystemScanner;
@@ -578,20 +578,24 @@ where
         })
     }
 
+    pub fn has_pending_probe_sources(&self) -> Result<bool> {
+        Ok(!self.repository.list_pending_probe_sources(1)?.is_empty())
+    }
+
     pub fn probe_pending_sources(&self, limit: u32) -> Result<MediaProbeReport> {
         let limit = limit.max(1);
         let pending_sources = self.repository.list_pending_probe_sources(limit)?;
-        let mut report = MediaProbeReport {
-            attempted_sources: 0,
-            succeeded_sources: 0,
-            failed_sources: 0,
-            last_probed_source_id: None,
-        };
+        let mut report = MediaProbeReport::default();
 
         let results = map_concurrently(&pending_sources, PROBES_AT_ONCE, |source| {
             self.prober.probe(&source.path)
         });
         for (source, result) in pending_sources.into_iter().zip(results) {
+            if matches!(&result, Err(error) if error.is::<MediaToolMissing>()) {
+                // The file may be fine: it keeps waiting until the tool is installed.
+                report.tool_missing = true;
+                continue;
+            }
             report.attempted_sources += 1;
             report.last_probed_source_id = Some(source.id);
             match result {

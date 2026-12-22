@@ -138,8 +138,8 @@ Metadata uses https://smg.scryer.media/ unless VOLT_SMG_BASE_URL is explicitly s
 Set that environment variable to a custom endpoint, or an empty value to disable.
 Optional: Volt_Server.exe --port 7071 --data-dir "D:\Volt data"
 volt.exe is also included for normal CLI/server operation.
-If FFmpeg/FFprobe are not bundled, configure them in Server Settings before
-scanning/transcoding. Windows firewall access for LAN clients needs the owner's
+If resources\media-tools has no ffmpeg.exe and ffprobe.exe, copy them there from
+ffmpeg.org before adding a library, then restart VOLT Server. Windows firewall access for LAN clients needs the owner's
 usual network approval. This is a portable app, not an installed Windows service.
 Licences are in THIRD-PARTY-NOTICES.txt and the licenses folder.
 '@

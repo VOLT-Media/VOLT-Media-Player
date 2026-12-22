@@ -79,6 +79,9 @@ export VOLT_TRICKPLAY_ARTIFACTS_DIR="${VOLT_TRICKPLAY_ARTIFACTS_DIR:-$data/artif
 export VOLT_WEB_ASSET_DIR="$here/resources/web"
 export VOLT_SMG_BASE_URL="${VOLT_SMG_BASE_URL-https://smg.scryer.media/}"
 export VOLT_MEDIA_FIXTURE_DIR="$here/resources/media-fixtures"
+export VOLT_MEDIA_TOOLS_BUNDLE_DIR="${VOLT_MEDIA_TOOLS_BUNDLE_DIR:-$here/resources/media-tools}"
+# Homebrew installs FFmpeg here, which is not always on the PATH.
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 cd "$data"
 echo "VOLT Server: open http://127.0.0.1:${VOLT_PORT:-7070}/admin/ to set it up."
 exec "$here/volt" serve --listen "0.0.0.0:${VOLT_PORT:-7070}"
@@ -88,7 +91,7 @@ cat > "$server/Read me.txt" <<'TXT'
 Double-click start-volt-server.command (or run it in Terminal) to start VOLT Server on port 7070.
 Then open http://127.0.0.1:7070/admin/ to create the owner account and add libraries.
 Data is kept in ~/Library/Application Support/VOLT/Server. Set VOLT_PORT to use another port.
-Install FFmpeg (for example with Homebrew: brew install ffmpeg) before scanning or transcoding.
+Install FFmpeg (for example with Homebrew: brew install ffmpeg) before adding a library.
 If macOS blocks the download, run: xattr -dr com.apple.quarantine <this folder>
 TXT
 for binary in "$server/volt" "$server"/tools/meilisearch/*; do sign "$binary"; done

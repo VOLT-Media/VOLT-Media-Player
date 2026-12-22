@@ -2,7 +2,7 @@
 """Uses a freshly installed VOLT server the way an owner would, over HTTP.
 
     check_server.py setup  <url> <state file> <media folder> [folder as the server sees it]
-    check_server.py verify <url> <state file> [expected version]
+    check_server.py verify <url> <state file>
 
 `setup` creates the owner, adds a film library, waits for the film and marks it watched.
 `verify` runs after a restart or an upgrade: the owner can still sign in, and the film
@@ -91,7 +91,7 @@ def setup(base, state, media, seen_as=None):
     Path(state).write_text(json.dumps({"film": film["Id"], "name": film["Name"]}))
 
 
-def verify(base, state, version=None):
+def verify(base, state):
     saved = json.loads(Path(state).read_text())
     token, user = sign_in(base)
     found = films(base, token, user)

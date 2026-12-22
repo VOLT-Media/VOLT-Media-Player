@@ -23,7 +23,7 @@ use volt_model::library::{
 };
 use volt_model::media_runtime::{
     HardwareAccelerationDecodePolicy, HardwareAccelerationPolicyMode,
-    HardwareAccelerationStackKind, HardwareAccelerationStatus,
+    HardwareAccelerationStackKind, HardwareAccelerationStatus, MediaRuntimeState,
 };
 use volt_model::operations::{
     HARDWARE_ACCELERATION_POLICY_CHANGED_TOPIC, HARDWARE_ACCELERATION_REVALIDATED_TOPIC,
@@ -539,6 +539,7 @@ impl App {
         handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
+        self.probe_waiting_sources();
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
         handles.extend(
             OperationsRuntime::spawn(self.operations.clone(), shutdown.clone()).into_handles(),
@@ -546,6 +547,24 @@ impl App {
         handles.extend(self.media_runtime.spawn_background_tasks(shutdown.clone()));
         handles.extend(PlaybackRuntime::spawn(self.playback.clone(), shutdown).into_handles());
         ServerBackgroundTasks { handles }
+    }
+
+    /// Starts reading files that a scan found and nothing has read yet, for instance
+    /// because the server stopped halfway or FFmpeg was missing.
+    fn probe_waiting_sources(&self) {
+        let started = self.library.has_pending_probe_sources().and_then(|waiting| {
+            if waiting {
+                self.jobs.run_job_now(
+                    &ActionContext::system(),
+                    &ActorContext::system(),
+                    crate::library::jobs::PROBE_PENDING_SOURCES_JOB_ID,
+                )?;
+            }
+            Ok(())
+        });
+        if let Err(error) = started {
+            tracing::warn!(%error, "files waiting to be read could not be started");
+        }
     }
 
     pub fn graphql_action_context(&self, request_is_remote: bool) -> ActionContext {
@@ -2587,7 +2606,19 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
-        Ok(self.media_runtime.status())
+        let status = self.media_runtime.status();
+        if status.probe.state == MediaRuntimeState::Ready
+            && status.stream_worker.state == MediaRuntimeState::Ready
+        {
+            return Ok(status);
+        }
+        // Someone may have installed FFmpeg since: look again, and read the files
+        // that were waiting for it.
+        let status = self.media_runtime.validate();
+        if status.probe.state == MediaRuntimeState::Ready {
+            self.probe_waiting_sources();
+        }
+        Ok(status)
     }
 
     pub fn hardware_acceleration_status(
