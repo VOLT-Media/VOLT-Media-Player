@@ -10,11 +10,16 @@ use crate::library::subscription::{
 use crate::library::types::{
     IngestCandidateConnectionType, LibraryEventHistoryInputType, LibraryEventType,
     LibraryIngestCandidateFilterInput, LibraryRootPipelineSummaryType, LibraryRootType,
-    MovieConnectionType, MovieDetailType, PlayerHomeType, PlayerLibraryPageType, PlayerLibraryType,
-    PlayerPlayableType, PlayerSearchResultsType, PlayerSeasonDetailType, PlayerTitleDetailType,
+    MovieConnectionType, MovieDetailType, PlayerHomeType, PlayerLibraryIndexEntryType,
+    PlayerLibraryPageType, PlayerLibraryType, PlayerPlayableType, PlayerSearchResultsType,
+    PlayerSeasonDetailType, PlayerTitleCardType, PlayerTitleDetailType,
     SeriesConnectionType, SeriesDetailType, parse_ingest_candidates_page_input,
     parse_library_browse_page_input,
 };
+use crate::titles::blocking;
+
+/// More than any screen shows, and few enough to answer quickly.
+const MAX_LIBRARY_TITLES: usize = 200;
 
 #[derive(Default)]
 pub struct LibraryQuery;
@@ -207,6 +212,39 @@ impl LibraryQuery {
         Ok(library.map(Into::into))
     }
 
+    /// Every title of a library with what is needed to sort and filter it. Null when there is
+    /// no such library.
+    async fn player_library_index(
+        &self,
+        ctx: &Context<'_>,
+        slug: String,
+    ) -> Result<Option<Vec<PlayerLibraryIndexEntryType>>> {
+        let entries = blocking(ctx, move |app, _, actor| {
+            app.player_library_index(&actor, slug.trim())
+        })
+        .await?;
+        Ok(entries.map(|entries| entries.into_iter().map(Into::into).collect()))
+    }
+
+    /// The cards of chosen titles of a library, in the order given.
+    async fn player_library_titles(
+        &self,
+        ctx: &Context<'_>,
+        slug: String,
+        title_refs: Vec<String>,
+    ) -> Result<Vec<PlayerTitleCardType>> {
+        if title_refs.len() > MAX_LIBRARY_TITLES {
+            return Err(async_graphql::Error::new(format!(
+                "at most {MAX_LIBRARY_TITLES} titles can be read at once"
+            )));
+        }
+        let cards = blocking(ctx, move |app, _, actor| {
+            app.player_library_titles(&actor, slug.trim(), &title_refs)
+        })
+        .await?;
+        Ok(cards.into_iter().map(Into::into).collect())
+    }
+
     async fn player_search(
         &self,
         ctx: &Context<'_>,
@@ -242,6 +280,8 @@ impl LibraryQuery {
                 || expected_year.is_some_and(|year| metadata["logoSelection"]["year"].as_u64() != Some(year)) {
                 metadata["logoUrl"] = serde_json::Value::Null;
             }
+            // In `metadata` so older players and servers keep understanding each other.
+            metadata["mediaInfo"] = serde_json::json!(title.media_info);
             let mut result: PlayerTitleDetailType = title.into();
             result.metadata = async_graphql::Json(metadata);
             result
@@ -271,7 +311,7 @@ impl LibraryQuery {
             let mut result: PlayerSeasonDetailType = season.into();
             for episode in &mut result.episodes {
                 episode.image_url = metadata["episodes"][format!("{}:{}", result.season_number, episode.episode_number)]
-                    .as_str().map(str::to_string);
+                    .as_str().map(str::to_string).or_else(|| Some(format!("/artwork/local/episode/{}", episode.episode_id)));
             }
             result
         }))

@@ -45,6 +45,7 @@ pub enum GlobalEntitlementType {
     OperationsManage,
     BackupsManage,
     ServerLifecycleManage,
+    LibraryWatchAll,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -168,10 +169,14 @@ impl SessionType {
         let actor = request_actor(ctx);
         let device = api
             .app
-            .devices(actor)
-            .map_err(|error| async_graphql::Error::new(error.to_string()))?
-            .into_iter()
-            .find(|device| device.id == device_id);
+            .session_device(
+                actor,
+                self.user_id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+                device_id,
+            )
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(device.map(DeviceType::from))
     }
 }
@@ -186,6 +191,27 @@ impl UserType {
     /// and cannot be demoted, disabled or deleted.
     async fn is_owner(&self, ctx: &Context<'_>) -> async_graphql::Result<bool> {
         is_owner(ctx, &self.id)
+    }
+
+    /// Whether this account uses two-step verification.
+    async fn two_step_enabled(&self, ctx: &Context<'_>) -> async_graphql::Result<bool> {
+        app_context(ctx)
+            .app
+            .account_authenticator_enabled(
+                request_actor(ctx),
+                self.id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+            )
+            .map_err(super::mutation::to_graphql_error)
+    }
+
+    /// Which libraries this account can watch. Requires permission to see users.
+    async fn library_access(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<crate::administration::UserLibraryAccessType> {
+        crate::administration::load_library_access(ctx, &self.id)
     }
 }
 
@@ -315,6 +341,8 @@ pub struct CreateUserInput {
     pub display_name: String,
     pub password: String,
     pub role: Option<AssignableRoleType>,
+    /// Libraries the account can watch. Every library when left out.
+    pub library_access: Option<crate::administration::UserLibraryAccessInput>,
 }
 
 #[derive(Debug, Clone, InputObject)]
@@ -426,6 +454,9 @@ impl From<volt_model::identity::access::GlobalEntitlement> for GlobalEntitlement
             volt_model::identity::access::GlobalEntitlement::BackupsManage => Self::BackupsManage,
             volt_model::identity::access::GlobalEntitlement::ServerLifecycleManage => {
                 Self::ServerLifecycleManage
+            }
+            volt_model::identity::access::GlobalEntitlement::LibraryWatchAll => {
+                Self::LibraryWatchAll
             }
         }
     }

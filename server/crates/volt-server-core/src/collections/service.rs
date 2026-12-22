@@ -1,7 +1,8 @@
 use anyhow::{Result, bail};
 use volt_model::collections::{
-    COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC, CollectionCreated,
-    CollectionItemsUpdated,
+    COLLECTION_CREATED_TOPIC, COLLECTION_DELETED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC,
+    COLLECTION_UPDATED_TOPIC, CollectionCreated, CollectionDeleted, CollectionItemsUpdated,
+    CollectionUpdated,
 };
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::CollectionId;
@@ -94,6 +95,71 @@ impl CollectionService {
             return Ok(Vec::new());
         }
         self.store.list_containing_item(item_id)
+    }
+
+    pub fn rename_with_action(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        collection_id: CollectionId,
+        name: &str,
+    ) -> Result<ActionCommit<Collection>> {
+        let name = normalize_name(Some(name))?;
+        let action_context = action_context.clone();
+        let store = self.store.clone();
+        self.store
+            .run_in_transaction("rename_collection_with_action", move |tx| {
+                let name = name.clone();
+                let action_context = action_context.clone();
+                let audit_actor = audit_actor.clone();
+                let store = store.clone();
+                Box::pin(async move {
+                    let collection = store.rename_in(tx, collection_id, name).await?;
+                    let event =
+                        insert_collection_updated_event_tx(tx, &action_context, &collection).await?;
+                    insert_collection_audit_tx(
+                        tx,
+                        &event,
+                        action_context.origin,
+                        audit_actor,
+                        "rename_collection",
+                        &collection,
+                    )
+                    .await?;
+                    Ok(ActionCommit::new(collection, event))
+                })
+            })
+    }
+
+    pub fn delete_with_action(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        collection_id: CollectionId,
+    ) -> Result<ActionCommit<Collection>> {
+        let action_context = action_context.clone();
+        let store = self.store.clone();
+        self.store
+            .run_in_transaction("delete_collection_with_action", move |tx| {
+                let action_context = action_context.clone();
+                let audit_actor = audit_actor.clone();
+                let store = store.clone();
+                Box::pin(async move {
+                    let collection = store.delete_in(tx, collection_id).await?;
+                    let event =
+                        insert_collection_deleted_event_tx(tx, &action_context, &collection).await?;
+                    insert_collection_audit_tx(
+                        tx,
+                        &event,
+                        action_context.origin,
+                        audit_actor,
+                        "delete_collection",
+                        &collection,
+                    )
+                    .await?;
+                    Ok(ActionCommit::new(collection, event))
+                })
+            })
     }
 
     pub fn add_items(
@@ -228,6 +294,43 @@ async fn insert_collection_created_event_tx(
             item_ids: collection.item_ids.clone(),
             created_at: collection.created_at,
             updated_at: collection.updated_at,
+        })?,
+    )
+    .await
+}
+
+async fn insert_collection_updated_event_tx(
+    tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
+    action_context: &ActionContext,
+    collection: &Collection,
+) -> Result<EventEnvelope> {
+    insert_event_log_row_tx(
+        tx,
+        COLLECTION_UPDATED_TOPIC.to_string(),
+        Some(action_context.correlation_id),
+        serde_json::to_value(CollectionUpdated {
+            collection_id: collection.id,
+            name: collection.name.clone(),
+            owner_user_id: collection.owner_user_id,
+            updated_at: collection.updated_at,
+        })?,
+    )
+    .await
+}
+
+async fn insert_collection_deleted_event_tx(
+    tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
+    action_context: &ActionContext,
+    collection: &Collection,
+) -> Result<EventEnvelope> {
+    insert_event_log_row_tx(
+        tx,
+        COLLECTION_DELETED_TOPIC.to_string(),
+        Some(action_context.correlation_id),
+        serde_json::to_value(CollectionDeleted {
+            collection_id: collection.id,
+            name: collection.name.clone(),
+            owner_user_id: collection.owner_user_id,
         })?,
     )
     .await

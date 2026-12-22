@@ -15,6 +15,7 @@ use crate::config::AppConfig;
 use crate::event_bus::EventBus;
 use crate::jobs::model::{JobExecutionOutcome, JobRegistration};
 use crate::jobs::registry::{JobExecutor, RegisteredJob};
+use crate::jobs::store::JobLane;
 use crate::persistence::assembly::DatastoreAssembly;
 use crate::persistence::migrations::MigrationMode;
 use crate::persistence::sql::blocking::wait_for_sql;
@@ -201,7 +202,7 @@ fn execution_error_recovery_terminalizes_runs_and_releases_concurrency() -> anyh
     let action = ActionContext::system();
     let queued = service.run_job_now(&action, &actor, "test.transient_lock")?;
     let run = service
-        .claim_next_queued_run()?
+        .claim_next_queued_run(JobLane::OnRequest)?
         .ok_or_else(|| anyhow!("queued run was not claimed"))?;
     assert_eq!(queued.run.id, run.id);
 
@@ -217,7 +218,116 @@ fn execution_error_recovery_terminalizes_runs_and_releases_concurrency() -> anyh
         finalized.error_code.as_deref(),
         Some(EXECUTION_INFRASTRUCTURE_FAILURE_CODE)
     );
-    assert_eq!(service.inner.store.count_running_runs()?, 0);
+    assert_eq!(
+        service.inner.store.count_running_runs(JobLane::OnRequest)?,
+        0
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn jobs_may_block_and_a_panicking_job_is_recorded_as_failed() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let service = jobs_service(temp.path())?;
+    for (id, executor, state) in [
+        (
+            "test.blocking",
+            Arc::new(BlockingExecutor) as Arc<dyn JobExecutor>,
+            JobRunState::Succeeded,
+        ),
+        ("test.panic", Arc::new(PanickingExecutor), JobRunState::Failed),
+    ] {
+        let owner = JobOwner {
+            kind: JobOwnerKind::FirstParty,
+            owner_id: "volt-core".to_string(),
+            family_key: id.to_string(),
+        };
+        register_job(
+            &service,
+            JobRegistration::new(id, id, owner, JobSchedule::Manual),
+            executor,
+        )?;
+        service.run_job_now(&ActionContext::system(), &ActorContext::system(), id)?;
+        let run = service
+            .claim_next_queued_run(JobLane::OnRequest)?
+            .ok_or_else(|| anyhow!("queued run was not claimed"))?;
+        service.execute_claimed_run(run.clone()).await;
+        let run = service
+            .get_run(&run.id)?
+            .ok_or_else(|| anyhow!("run missing"))?;
+        assert_eq!(run.state, state, "{id}: {:?}", run.error_code);
+    }
+    assert_eq!(
+        service.inner.store.count_running_runs(JobLane::OnRequest)?,
+        0
+    );
+    Ok(())
+}
+
+/// A library match keeps asking for its next run, which used to hold up everything that
+/// was on a schedule.
+#[test]
+fn scheduled_jobs_do_not_wait_for_other_work() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let service = jobs_service(temp.path())?;
+    let (action, system) = (ActionContext::system(), ActorContext::system());
+    let person = ActorContext {
+        is_system: false,
+        ..ActorContext::system()
+    };
+    let register = |id: &str, schedule| {
+        let owner = JobOwner {
+            kind: JobOwnerKind::FirstParty,
+            owner_id: "volt-core".to_string(),
+            family_key: id.to_string(),
+        };
+        register_job(
+            &service,
+            JobRegistration::new(id, id, owner, schedule),
+            Arc::new(NoopExecutor),
+        )
+    };
+    for id in ["test.match", "test.cast", "test.probe", "test.asked"] {
+        register(id, JobSchedule::Manual)?;
+    }
+    let every_minute = JobSchedule::Interval {
+        anchor_at_ms: 1,
+        interval_secs: 60,
+    };
+    register("test.watch_time", every_minute)?;
+    for id in ["test.match", "test.cast", "test.probe"] {
+        service.run_job_now(&action, &system, id)?;
+    }
+
+    let claim = |lane| -> anyhow::Result<String> {
+        let run = service.claim_next_queued_run(lane)?;
+        Ok(run.map_or_else(|| "nothing".to_string(), |run| run.job_id))
+    };
+    assert_eq!(claim(JobLane::Scheduled)?, "nothing");
+    assert_eq!(claim(JobLane::OnRequest)?, "test.match");
+    assert_eq!(claim(JobLane::OnRequest)?, "test.cast");
+
+    // Every place for requested work is taken now.
+    let due = service.enqueue_scheduled_run("test.watch_time", u64::MAX / 4)?;
+    assert!(due.is_some());
+    assert_eq!(
+        service.inner.store.count_running_runs(JobLane::OnRequest)?,
+        2
+    );
+    assert_eq!(
+        service.inner.store.count_running_runs(JobLane::Scheduled)?,
+        0
+    );
+    assert_eq!(claim(JobLane::Scheduled)?, "test.watch_time");
+    assert_eq!(
+        service.inner.store.count_running_runs(JobLane::Scheduled)?,
+        1
+    );
+
+    // What a person asks for goes ahead of work the server gave itself.
+    service.run_job_now(&action, &person, "test.asked")?;
+    assert_eq!(claim(JobLane::OnRequest)?, "test.asked");
+    assert_eq!(claim(JobLane::OnRequest)?, "test.probe");
     Ok(())
 }
 
@@ -285,5 +395,25 @@ impl JobExecutor for NoopExecutor {
         Ok(JobExecutionOutcome::succeeded(json!({
             "message": "executor completed"
         })))
+    }
+}
+
+/// Creates a blocking HTTP client, which is not allowed on an async worker.
+#[derive(Debug)]
+struct BlockingExecutor;
+
+impl JobExecutor for BlockingExecutor {
+    fn execute(&self, _context: &super::JobRunContext) -> anyhow::Result<JobExecutionOutcome> {
+        reqwest::blocking::Client::builder().build()?;
+        Ok(JobExecutionOutcome::succeeded(json!({})))
+    }
+}
+
+#[derive(Debug)]
+struct PanickingExecutor;
+
+impl JobExecutor for PanickingExecutor {
+    fn execute(&self, _context: &super::JobRunContext) -> anyhow::Result<JobExecutionOutcome> {
+        panic!("test panic")
     }
 }

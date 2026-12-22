@@ -48,6 +48,8 @@ pub struct MovieRecord {
     pub sort_title: Option<String>,
     pub summary: Option<String>,
     pub release_year: Option<u16>,
+    /// Exact upload date (YYYY-MM-DD), known for downloaded videos.
+    pub release_date: Option<String>,
     pub poster_url: Option<String>,
     pub runtime_ms: Option<u64>,
     pub status: Option<String>,

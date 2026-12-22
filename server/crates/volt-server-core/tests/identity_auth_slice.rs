@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use anyhow::{Context, Result};
 use tempfile::tempdir;
 use volt_model::common::time::TimestampMs;
@@ -122,30 +126,6 @@ fn set_session_created_at(app: &App, session_id: impl ToString, created_at_ms: u
         });
     }
     anyhow::bail!("no active datastore service");
-}
-
-fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-datastore-update".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("datastore update thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
 }
 
 fn sign_in_command(username: &str, password: &str, request_is_remote: bool) -> SignInCommand {
@@ -907,6 +887,8 @@ fn max_active_sessions_does_not_block_existing_authenticated_requests_case(
 ) -> Result<()> {
     let app = app_for_config(config, expected_engine)?;
     let system_actor = app.system_actor();
+    // The owner can never be limited to zero sessions, so test with another account.
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
     let user = app.create_user(CreateUserCommand {
         username: "existing-session".to_string(),
         display_name: "Existing Session".to_string(),
@@ -1019,7 +1001,8 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     let token=format!("{:06}",(u32::from_be_bytes(bytes)&0x7fff_ffff)%1_000_000);
     let other_actor=app.authenticate_access_token(&other.access_token,false)?;
     assert!(app.confirm_authenticator(&other_actor,password,token.clone()).is_err());
-    app.confirm_authenticator(&actor,password,token.clone())?;
+    // Authenticator apps show the code in two halves.
+    app.confirm_authenticator(&actor,password,format!("{} {}",&token[..3],&token[3..]))?;
     assert!(app.authenticator_enabled(&actor)?);
     assert!(app.authenticate_access_token(&other.access_token,false).is_err());
     let reason=app.sign_in(login()).expect_err("password alone must be refused");
@@ -1029,6 +1012,7 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     assert!(with_factor(&token).is_err());
     assert!(with_factor(&setup.recovery_codes[0]).is_ok());
     assert!(with_factor(&setup.recovery_codes[0]).is_err());
+    assert!(with_factor(&setup.recovery_codes[2].to_lowercase().replace('-'," ")).is_ok());
     assert!(app.disable_authenticator(&actor,"incorrect",setup.recovery_codes[1].clone()).is_err());
     app.disable_authenticator(&actor,password,setup.recovery_codes[1].clone())?;
     assert!(!app.authenticator_enabled(&actor)?);
@@ -1041,5 +1025,10 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     assert!(matches!(failure.downcast_ref::<FactorError>(),Some(FactorError::RateLimited)));
     let locked=app.confirm_authenticator(&actor,password,second_setup.recovery_codes[0].clone()).expect_err("lock must persist");
     assert!(matches!(locked.downcast_ref::<FactorError>(),Some(FactorError::RateLimited)));
+    // Only the server computer can remove it without a code.
+    let owner=actor.user_id().expect("owner");
+    assert!(app.reset_authenticator_with_action(&context,&actor,owner).is_err());
+    assert!(app.reset_authenticator_with_action(&context,&app.system_actor(),owner)?);
+    assert!(!app.reset_authenticator_with_action(&context,&app.system_actor(),owner)?);
     Ok(())
 }

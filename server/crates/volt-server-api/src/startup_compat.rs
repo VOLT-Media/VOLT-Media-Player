@@ -12,7 +12,7 @@ use tracing::warn;
 use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -345,7 +345,9 @@ fn first_setup_or_admin_actor(
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
     match setup_open(state) {
-        Ok(true) => return Ok(state.app.system_actor()),
+        // First-run setup is only open to the operator on the server itself.
+        Ok(true) if !is_remote_request(peer_addr) => return Ok(state.app.system_actor()),
+        Ok(true) => return Err(StatusCode::FORBIDDEN.into_response()),
         Ok(false) => {}
         Err(response) => return Err(response),
     }
@@ -358,7 +360,7 @@ fn admin_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());

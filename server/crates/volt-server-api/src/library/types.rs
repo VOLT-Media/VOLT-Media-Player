@@ -5,6 +5,7 @@ use crate::artwork::types::PrimaryArtworkType;
 use crate::audit::types::ConnectionPageInput;
 use crate::context::{app_context, request_actor};
 use crate::personalization::types::PersonalizedItemKindType;
+use volt_model::player::{PlayerLibraryIndexEntry, PlayerSavedTitle, PlayerUserItemKind};
 use volt_server_core::library::jobs::scan_root_job_id;
 use volt_server_core::library::model::{
     IngestCandidateFilter, IngestCandidatesPage, IngestCounts, LibraryBrowsePage,
@@ -12,6 +13,7 @@ use volt_server_core::library::model::{
 };
 
 #[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
 pub struct LibraryRootType {
     pub id: String,
     pub name: String,
@@ -19,6 +21,25 @@ pub struct LibraryRootType {
     pub collection_type: Option<String>,
     pub enabled: bool,
     pub scan_job_id: String,
+}
+
+#[ComplexObject]
+impl LibraryRootType {
+    async fn paths(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
+        let id = crate::library::external_videos::root_id(&self.id)?;
+        app_context(ctx)
+            .app
+            .managed_library_root_paths(request_actor(ctx), id)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))
+    }
+}
+
+#[derive(InputObject)]
+pub struct ConfigureLibraryRootInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub paths: Vec<String>,
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -296,6 +317,8 @@ pub struct PlayerLibraryType {
     pub name: String,
     pub slug: String,
     pub kind: PlayerLibraryKindType,
+    pub is_music: bool,
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -329,6 +352,8 @@ pub struct PlayerTitleCardType {
     pub subtitle: Option<String>,
     pub poster_url: Option<String>,
     pub backdrop_url: Option<String>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
     pub user_data: Option<PlayerUserItemDataType>,
 }
 
@@ -441,6 +466,104 @@ impl PlayerLibraryPageType {
         ctx: &Context<'_>,
     ) -> Result<Vec<crate::library::external_videos::ExternalVideoType>> {
         crate::library::external_videos::list(ctx, &self.library.id)
+    }
+}
+
+/// The most titles one collection or playlist returns at once.
+const MAX_SAVED_TITLES: u32 = 1_000;
+
+/// One saved movie, show or episode of a collection or playlist.
+#[derive(Debug, Clone, SimpleObject)]
+pub struct SavedTitleType {
+    /// The reference as it was saved, matching the list's `itemIds`.
+    pub item_id: String,
+    pub kind: PersonalizedItemKindType,
+    pub title: String,
+    pub episode_title: Option<String>,
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub library_slug: String,
+    pub title_slug: String,
+    pub season_slug: Option<String>,
+    pub playable_ref: Option<String>,
+}
+
+impl SavedTitleType {
+    pub(crate) fn load(
+        ctx: &Context<'_>,
+        item_ids: &[String],
+        limit: Option<u32>,
+    ) -> Result<Vec<Self>> {
+        let limit = limit.unwrap_or(MAX_SAVED_TITLES).min(MAX_SAVED_TITLES) as usize;
+        let titles = app_context(ctx)
+            .app
+            .player_saved_titles(request_actor(ctx), item_ids, limit)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(titles.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<PlayerSavedTitle> for SavedTitleType {
+    fn from(value: PlayerSavedTitle) -> Self {
+        Self {
+            item_id: value.item_id,
+            kind: match value.kind {
+                PlayerUserItemKind::Movie => PersonalizedItemKindType::Movie,
+                PlayerUserItemKind::Series => PersonalizedItemKindType::Series,
+                PlayerUserItemKind::Episode => PersonalizedItemKindType::Episode,
+            },
+            title: value.title,
+            episode_title: value.episode_title,
+            subtitle: value.subtitle,
+            poster_url: value.poster_url,
+            library_slug: value.library_slug,
+            title_slug: value.title_slug,
+            season_slug: value.season_slug,
+            playable_ref: value.playable_ref,
+        }
+    }
+}
+
+/// What sorting and filtering a library needs to know about one of its titles.
+#[derive(Debug, Clone, SimpleObject)]
+pub struct PlayerLibraryIndexEntryType {
+    pub title_ref: String,
+    pub title: String,
+    pub sort_title: Option<String>,
+    /// The release year, or the channel of a downloaded video.
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub year: Option<u16>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
+    pub added_at_ms: u64,
+    /// The critics' and viewers' score out of 10.
+    pub rating: Option<f64>,
+    /// A show's is the length of one episode.
+    pub runtime_ms: Option<u64>,
+    /// The best version there is: `4K`, `1080p`, `720p` or `SD`.
+    pub resolution: Option<String>,
+    pub genres: Vec<String>,
+    pub played: bool,
+}
+
+impl From<PlayerLibraryIndexEntry> for PlayerLibraryIndexEntryType {
+    fn from(value: PlayerLibraryIndexEntry) -> Self {
+        Self {
+            title_ref: value.title_ref,
+            title: value.title,
+            sort_title: value.sort_title,
+            subtitle: value.subtitle,
+            poster_url: value.poster_url,
+            year: value.year,
+            release_date: value.release_date,
+            added_at_ms: value.added_at_ms,
+            rating: value.rating,
+            runtime_ms: value.runtime_ms,
+            resolution: value.resolution,
+            genres: value.genres,
+            played: value.played,
+        }
     }
 }
 
@@ -1177,6 +1300,8 @@ impl From<volt_model::player::PlayerLibrary> for PlayerLibraryType {
             name: value.name,
             slug: value.slug,
             kind: value.kind.into(),
+            is_music: value.is_music,
+            collection_type: value.collection_type,
         }
     }
 }
@@ -1227,6 +1352,7 @@ impl From<volt_model::player::PlayerTitleCard> for PlayerTitleCardType {
                 value.poster_url.as_deref(),
             ),
             poster_url: value.poster_url,
+            release_date: value.release_date,
             user_data: value.user_data.map(Into::into),
         }
     }

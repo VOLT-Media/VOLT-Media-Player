@@ -415,6 +415,19 @@ fn owner_access_token(app: &App, client_device_id: &str) -> Result<String> {
     Ok(auth.access_token)
 }
 
+/// One runtime for all direct database work. A pooled PostgreSQL connection stops answering once
+/// the runtime that opened it is gone, so a runtime per call would break the next test step.
+fn sql_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("test database runtime")
+    });
+    &RUNTIME
+}
+
 fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
 where
     T: Send + 'static,
@@ -424,19 +437,13 @@ where
         let thread = std::thread::Builder::new().name("volt-api-playback-sql".to_string());
         return thread
             .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
+                sql_runtime().block_on(future)
             })?
             .join()
             .map_err(|_| anyhow::anyhow!("playback datastore thread panicked"))?;
     }
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
+    sql_runtime().block_on(future)
 }
 
 fn seed_hls_ready_session(
@@ -1803,6 +1810,80 @@ async fn end_playback_marks_completed_items_played() -> Result<()> {
     .await
 }
 
+#[tokio::test]
+async fn administrators_can_stop_a_stream_and_see_it_in_the_statistics() -> Result<()> {
+    run_datastore_case(|config, root, expected_engine| async move {
+        administrators_can_stop_a_stream_case(config, &root, expected_engine).await
+    })
+    .await
+}
+
+async fn administrators_can_stop_a_stream_case(
+    config: AppConfig,
+    root: &std::path::Path,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    assert_eq!(app.datastore().engine(), expected_engine);
+    let schema = build_schema(app.clone());
+    seed_hls_ready_session(&app, &root.join("volt.sqlite3"))?;
+    let auth = app.sign_in(SignInCommand {
+        username: "owner".to_string(),
+        password: "secret-password".to_string(),
+        device: DeviceRegistration {
+            client_device_id: "web-stop-stream".to_string(),
+            name: "Admin Browser".to_string(),
+            platform: "web".to_string(),
+        },
+        request_is_remote: false,
+    })?;
+    let owner = app.authenticate_access_token(&auth.access_token, false)?;
+    let run = async |query: String| -> Result<serde_json::Value> {
+        let response = schema.execute(graphql_request(&app, owner.clone(), &query)).await;
+        anyhow::ensure!(response.errors.is_empty(), "{}", response.errors[0].message);
+        Ok(response.data.into_json()?)
+    };
+    const ACTIVE: &str = "{ activePlaybackSessions(activeWithinMs: 60000) { session { id itemId } } }";
+    let active = run(ACTIVE.to_string()).await?;
+    let session = &active["activePlaybackSessions"][0]["session"];
+    let (id, movie) = (session["id"].as_str().context("session id")?, &session["itemId"]);
+    run(format!(
+        r#"mutation {{ reportPlaybackProgress(input: {{ playbackSessionId: "{id}", positionMs: 45000, isPaused: false }}) {{ id }} }}"#
+    ))
+    .await?;
+
+    let stop = |message: &str| {
+        format!(r#"mutation {{ stopStream(playbackSessionId: "{id}", message: "{message}") }}"#)
+    };
+    assert!(run(stop(&"x".repeat(201))).await.is_err());
+    assert_eq!(run(stop("Bedtime")).await?["stopStream"], true);
+    assert_eq!(run(ACTIVE.to_string()).await?["activePlaybackSessions"], serde_json::json!([]));
+    let again = run(stop("Bedtime")).await.unwrap_err().to_string();
+    assert!(again.contains("already ended"), "{again}");
+    // The player's next report learns why, rather than only that the stream is gone.
+    let report = run(format!(
+        r#"mutation {{ reportPlaybackProgress(input: {{ playbackSessionId: "{id}", positionMs: 46000, isPaused: false }}) {{ id }} }}"#
+    ))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert_eq!(report, "Stopped by the server administrator: Bedtime");
+
+    let statistics = run("{ playStatistics(days: 7, utcOffsetMinutes: 60) }".to_string()).await?;
+    let statistics = &statistics["playStatistics"];
+    assert_eq!(statistics["totalPlays"], 1);
+    assert_eq!(statistics["days"].as_array().context("days")?.len(), 7);
+    assert_eq!(statistics["days"][6]["plays"], 1);
+    assert_eq!(
+        statistics["titles"][0]["key"],
+        format!("movie:{}", movie.as_str().context("movie id")?)
+    );
+    assert_eq!(statistics["users"][0]["label"], "Owner");
+    assert_eq!(statistics["platforms"][0]["key"], "web");
+    assert!(run("{ playStatistics(days: 0) }".to_string()).await.is_err());
+    Ok(())
+}
+
 async fn end_playback_marks_completed_items_played_case(
     config: AppConfig,
     root: &std::path::Path,
@@ -2628,6 +2709,26 @@ async fn hls_routes_should_serve_master_manifest_variant_and_segments_case(
     assert!(subtitle_text.contains("WEBVTT"));
     assert!(subtitle_text.contains("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"));
     assert!(subtitle_text.contains("Hello"));
+
+    // A player asks for its subtitle file once, usually before the first segment exists.
+    if let Some(sqlite) = app.datastore().sqlite_services() {
+        let pool = sqlite.pool().clone();
+        sqlx::query("update playback_sessions set state = 'starting'")
+            .execute(&pool)
+            .await?;
+        let early = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media/leases/{lease_id}/subtitles/2"))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(early.status(), StatusCode::OK);
+        sqlx::query("update playback_sessions set state = 'ready'")
+            .execute(&pool)
+            .await?;
+    }
 
     let variant = router
         .clone()

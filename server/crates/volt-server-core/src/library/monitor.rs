@@ -87,7 +87,7 @@ where
         }
         let fingerprint = match library
             .root_paths(root.id)
-            .and_then(|paths| fingerprint(&paths, root.collection_type.as_deref() == Some("music")))
+            .and_then(|paths| fingerprint(&paths, root.collection_type.as_deref()))
         {
             Ok(fingerprint) => fingerprint,
             Err(error) => {
@@ -121,7 +121,7 @@ where
     Ok(())
 }
 
-fn fingerprint(paths: &[String], music: bool) -> Result<u64> {
+fn fingerprint(paths: &[String], collection_type: Option<&str>) -> Result<u64> {
     let mut hash = DefaultHasher::new();
     for root in paths {
         root.hash(&mut hash);
@@ -130,7 +130,11 @@ fn fingerprint(paths: &[String], music: bool) -> Result<u64> {
             .walk_with(std::path::Path::new(root), |listing, _| {
                 listing.path.hash(&mut hash);
                 for file in listing.files {
-                    let supported = if music { crate::app::music::is_audio(&file) } else { super::scanner::filesystem::looks_like_video(&file) };
+                    let supported = match collection_type {
+                        Some("music") => crate::app::music::is_audio(&file),
+                        Some(super::service::RETIRED_GAMES_COLLECTION_TYPE) => false,
+                        _ => super::scanner::filesystem::looks_like_video(&file),
+                    };
                     if !supported {
                         continue;
                     }
@@ -154,16 +158,16 @@ mod tests {
         let folder = temp.path().join("a/b/c/d/e");
         std::fs::create_dir_all(&folder)?;
         let roots = vec![temp.path().to_string_lossy().into_owned()];
-        let initial = fingerprint(&roots, false)?;
+        let initial = fingerprint(&roots, None)?;
         std::fs::write(folder.join("note.txt"), b"ignored")?;
-        assert_eq!(initial, fingerprint(&roots, false)?);
+        assert_eq!(initial, fingerprint(&roots, None)?);
         std::fs::write(folder.join("Movie.mkv"), b"first")?;
-        let added = fingerprint(&roots, false)?;
+        let added = fingerprint(&roots, None)?;
         assert_ne!(initial, added);
         std::fs::write(folder.join("Movie.mkv"), b"completed copy")?;
-        assert_ne!(added, fingerprint(&roots, false)?);
+        assert_ne!(added, fingerprint(&roots, None)?);
         std::fs::remove_file(folder.join("Movie.mkv"))?;
-        assert_eq!(initial, fingerprint(&roots, false)?);
+        assert_eq!(initial, fingerprint(&roots, None)?);
         Ok(())
     }
 }

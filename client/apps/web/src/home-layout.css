@@ -78,14 +78,39 @@
 }
 
 [data-device="television"] .home-layout { position: relative; }
+[data-device="television"] .browse-shell.is-home {
+  display: flex; flex-direction: column;
+  height: 100vh; height: 100svh; min-height: 0;
+}
+[data-device="television"] .browse-shell.is-home > .main-column {
+  flex: 1; min-height: 0; overflow: auto;
+  scroll-padding-block: 8px;
+  margin-left: 0; padding-left: var(--desktop-rail, 0px);
+}
+.home-first-view {
+  position: relative; display: flex; flex-direction: column; gap: inherit;
+  min-height: calc(100svh - 20px - max(3.3svh, env(safe-area-inset-bottom)) - 2.4 * var(--tv-meta-size));
+  box-sizing: border-box;
+}
+.home-first-view:not(:has(.home-continue)) { min-height: 0; }
 .tv-home-clock { position: absolute; z-index: 1; top: 1vh; right: 0; font: 500 1.2rem var(--font-mono); }
-.tv-home-hints { display: flex; align-items: center; gap: 1.5em; font: 500 1rem var(--font-mono); color: var(--fog); }
+.tv-home-hints {
+  flex: none; padding: 1em var(--browse-gutter) max(3.3svh, env(safe-area-inset-bottom));
+  padding-inline-start: calc(var(--desktop-rail, 0px) + var(--browse-gutter) + 4px);
+  background: var(--bg); pointer-events: none; display: flex; align-items: center; gap: 1.5em;
+  font: 500 1rem/1.4 var(--font-mono); color: var(--fog);
+}
+.tv-home-hints .hint-play { display: none; }
+.main-column:has([data-browse-primary]:focus, .home-feature button.primary-button[data-browse-item]:focus) + .tv-home-hints .hint-play { display: inline; }
+.main-column:has([data-browse-primary]:focus, .home-feature button.primary-button[data-browse-item]:focus) + .tv-home-hints .hint-select { display: none; }
 .tv-home-hints kbd { color: var(--paper); border: 1px solid var(--steel); border-radius: 4px; padding: 2px 5px; }
 [data-device="television"] .home-layout .hero-charge .elapsed { display: none; }
 #root [data-device="television"] .is-home .home-layout .home-feature {
-  min-height: 59svh;
+  min-height: 60svh;
   align-items: center;
 }
+#root [data-device="television"] .home-feature-copy .eyebrow { font-size: clamp(11px, .85vw, 18px); }
+[data-device="television"] .home-first-view .shelf-heading { margin-bottom: 2px; }
 #root [data-device="television"] .home-feature .preview-actions > button.secondary-button,
 #root [data-device="television"] .home-feature-copy > p { display: none; }
 #root [data-device="television"] .home-feature .hero-info {
@@ -94,13 +119,27 @@
 }
 #root [data-device="television"] .home-feature .hero-info > [aria-hidden] { display: none; }
 #root [data-device="television"] .tv-info-label { display: inline; font: 600 20px var(--font-body); }
-#root [data-device="television"] .home-layout .home-continue { --shelf-card: clamp(210px, 21vw, 560px); }
 #root [data-device="television"] .home-layout .home-continue .continue-play { position: relative; }
 #root [data-device="television"] .home-layout .continue-play .browse-caption {
-  position: absolute; inset: auto 0 0; padding: 44px 18px 20px;
+  position: absolute; inset: auto 0 0; padding: 2em 1em .85em;
+  font-size: var(--tv-caption-size);
+  justify-content: flex-start;
+  gap: .5em;
   background: linear-gradient(transparent,#08090de8); pointer-events: none;
 }
-#root [data-device="television"] .home-layout .continue-artwork .progress-meter { z-index: 1; }
+[data-device="television"] .tv-home-clock { font-size: clamp(11px, 1.15vw, 24px); }
+[data-device="television"] .home-layout .hero-charge { width: min(27vw, 100%); }
+[data-device="television"] .home-layout .hero-charge .tech-value,
+[data-device="television"] .home-shelf-toggle { font-size: var(--tv-meta-size); }
+[data-device="television"] .home-layout .continue-play .browse-caption > span {
+  min-width: 0; margin: 0; flex: 0 1 auto;
+}
+[data-device="television"] .home-layout .continue-play .browse-caption > strong { flex: 0 0 auto; max-width: 100%; }
+[data-device="television"] .home-layout .continue-play .browse-caption > strong:has(+ span) { max-width: 62%; }
+#root [data-device="television"] .home-layout .continue-play:has(.progress-meter) .browse-caption { padding-bottom: 1.9em; }
+#root [data-device="television"] .home-layout .continue-artwork .progress-meter {
+  z-index: 1; bottom: clamp(5px, .54vw, 11px);
+}
 #root .home-layout .continue-artwork .continue-play-icon { opacity: 0; }
 #root .home-layout .continue-play:is(:hover,:focus-visible) .continue-play-icon { opacity: 1; }
 

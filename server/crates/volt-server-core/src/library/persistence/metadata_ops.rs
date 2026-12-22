@@ -28,10 +28,16 @@ use crate::library::record::{
     EpisodeRecord, IngestCandidateWithSourceRecord, MediaSourceRecord, MovieRecord, SeasonRecord,
     SeriesRecord,
 };
-use crate::metadata::model::{ResolvedEpisodeMetadata, ResolvedExternalRef, ResolvedMovieMetadata};
+use crate::metadata::model::{
+    LockedField, ResolvedEpisodeMetadata, ResolvedExternalRef, ResolvedMovieMetadata,
+};
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx};
 
+use super::overrides::{
+    ChangedFields, find_owner_by_ref_tx, keep_locked_episode, keep_locked_movie,
+    keep_locked_series, load_override, load_refs_tx, lock_fields_tx,
+};
 use super::rows::{
     i64_from_u64, map_episode_record, map_episode_sql_row, map_ingest_candidate_with_source_record,
     map_movie_record, map_movie_sql_row, map_season_record, map_season_sql_row, map_series_record,
@@ -64,6 +70,14 @@ pub(super) async fn load_ingest_candidate_with_source_tx(
     .transpose()
 }
 
+fn incoming_poster(existing: Option<&str>, incoming: Option<&str>) -> Option<String> {
+    // Preserve a provider or custom poster when enrichment falls back to a file frame.
+    match incoming {
+        Some(url) if url.starts_with("/artwork/local/source/") => existing.filter(|url| !url.is_empty()).or(incoming),
+        _ => incoming,
+    }.map(str::to_owned)
+}
+
 pub(super) async fn upsert_movie_tx(
     transaction: &mut SqlTx<'_>,
     library_root_id: LibraryId,
@@ -74,17 +88,45 @@ pub(super) async fn upsert_movie_tx(
     let runtime_ms = metadata.runtime_ms.or(fallback_runtime_ms);
     let existing = if let Some(id) = existing_id {
         load_movie(SqlExec::Tx(transaction), id).await?
+    } else if metadata.provider.as_deref() == Some("local-youtube") {
+        // Downloads from different channels can have identical titles.
+        None
     } else {
-        find_movie_by_title_tx(
+        let named = find_movie_by_title_tx(
             transaction,
             library_root_id,
             &metadata.title,
             metadata.release_year,
         )
-        .await?
+        .await?;
+        match named {
+            Some(movie) => Some(movie),
+            None => {
+                let same_ref = find_owner_by_ref_tx(
+                    transaction,
+                    LibraryItemKind::Movie,
+                    library_root_id,
+                    &metadata.external_refs,
+                )
+                .await?;
+                match same_ref {
+                    Some(id) => load_movie(SqlExec::Tx(transaction), id.parse()?).await?,
+                    None => None,
+                }
+            }
+        }
     };
     if let Some(existing) = existing {
-        if should_apply_incoming_metadata(
+        let locked = load_override(
+            SqlExec::Tx(transaction),
+            LibraryItemKind::Movie,
+            &existing.id.to_string(),
+        )
+        .await?
+        .locked;
+        let mut metadata = metadata.clone();
+        keep_locked_movie(&mut metadata, &existing, &locked);
+        if metadata.provider.as_deref() == Some("local-youtube") || should_apply_incoming_metadata(
             existing.metadata_enrichment_state,
             metadata.enrichment_state,
         ) {
@@ -113,7 +155,11 @@ pub(super) async fn upsert_movie_tx(
                     SqlArg::OptText(metadata.sort_title.clone()),
                     SqlArg::OptText(metadata.summary.clone()),
                     opt_u16_arg(metadata.release_year),
-                    SqlArg::OptText(metadata.poster_url.clone()),
+                    SqlArg::OptText(if metadata.provider.as_deref() == Some("local-youtube") {
+                        metadata.poster_url.clone()
+                    } else {
+                        incoming_poster(existing.poster_url.as_deref(), metadata.poster_url.as_deref())
+                    }),
                     opt_u64_arg(runtime_ms, "runtime_ms")?,
                     SqlArg::OptText(metadata.status.clone()),
                     SqlArg::OptText(metadata.studio.clone()),
@@ -127,17 +173,20 @@ pub(super) async fn upsert_movie_tx(
                 ],
             )
             .await?;
-            sync_movie_genres_tx(transaction, existing.id, &metadata.genres).await?;
+            if !locked.contains(&LockedField::Genres) {
+                sync_movie_genres_tx(transaction, existing.id, &metadata.genres).await?;
+            }
         } else {
             SqlRuntime::execute(
                 SqlExec::Tx(transaction),
                 "
                 update movies
-                set metadata_complete = {},
+                set poster_url = COALESCE(poster_url, {}), metadata_complete = {},
                     updated_at_ms = {}
                 where movie_id = {}
                 ",
                 &[
+                    SqlArg::OptText(metadata.poster_url.clone()),
                     SqlArg::Bool(true),
                     SqlArg::I64(i64_from_u64(TimestampMs::now().0, "updated_at_ms")?),
                     SqlArg::Text(existing.id.to_string()),
@@ -203,6 +252,52 @@ pub(super) async fn upsert_movie_tx(
         .ok_or_else(|| anyhow!("movie not found after insert"))
 }
 
+/// Removing a poster hands it back to refreshes.
+fn released_poster(poster_url: Option<&str>) -> &'static [LockedField] {
+    if poster_url.is_none() {
+        &[LockedField::Poster]
+    } else {
+        &[]
+    }
+}
+
+async fn note_changed_refs_tx(
+    transaction: &mut SqlTx<'_>,
+    changed: &mut ChangedFields,
+    owner_kind: LibraryItemKind,
+    owner_id: &str,
+    refs: &[volt_model::library::MetadataExternalRef],
+) -> Result<()> {
+    let before = load_refs_tx(transaction, owner_kind, owner_id).await?;
+    let after = refs
+        .iter()
+        .map(|reference| {
+            (
+                reference.namespace.trim().to_string(),
+                reference.value.trim().to_string(),
+            )
+        })
+        .filter(|(namespace, value)| !namespace.is_empty() && !value.is_empty())
+        .collect();
+    changed.note(LockedField::ExternalRefs, &before, &after);
+    Ok(())
+}
+
+pub(super) async fn load_movie_genres_tx(
+    transaction: &mut SqlTx<'_>,
+    movie_id: MovieId,
+) -> Result<Vec<String>> {
+    SqlRuntime::fetch_all(
+        SqlExec::Tx(transaction),
+        "select genre from movie_genres where movie_id = {} order by position_index",
+        &[SqlArg::Text(movie_id.to_string())],
+    )
+    .await?
+    .iter()
+    .map(|row| row.text("genre"))
+    .collect()
+}
+
 async fn sync_movie_genres_tx(
     transaction: &mut SqlTx<'_>,
     movie_id: MovieId,
@@ -235,12 +330,34 @@ pub(super) async fn update_movie_metadata_tx(
     movie_id: MovieId,
     update: &UpdateMovieMetadata,
 ) -> Result<Option<MovieRecord>> {
-    if load_movie(SqlExec::Tx(transaction), movie_id)
-        .await?
-        .is_none()
-    {
+    let Some(existing) = load_movie(SqlExec::Tx(transaction), movie_id).await? else {
         return Ok(None);
+    };
+    let mut changed = ChangedFields::default();
+    changed.note(LockedField::Title, &existing.title, &update.title);
+    changed.note(LockedField::SortTitle, &existing.sort_title, &update.sort_title);
+    changed.note(LockedField::Summary, &existing.summary, &update.summary);
+    changed.note(LockedField::Year, &existing.release_year, &update.release_year);
+    if let Some(genres) = &update.genres {
+        let before = load_movie_genres_tx(transaction, movie_id).await?;
+        changed.note(LockedField::Genres, &before, &normalized_genres(genres));
     }
+    note_changed_refs_tx(
+        transaction,
+        &mut changed,
+        LibraryItemKind::Movie,
+        &movie_id.to_string(),
+        &update.external_refs,
+    )
+    .await?;
+    lock_fields_tx(
+        transaction,
+        LibraryItemKind::Movie,
+        &movie_id.to_string(),
+        changed.into_vec(),
+        &[],
+    )
+    .await?;
 
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
@@ -361,6 +478,14 @@ pub(super) async fn update_movie_poster_url_tx(
         return Ok(None);
     }
 
+    lock_fields_tx(
+        transaction,
+        LibraryItemKind::Movie,
+        &movie_id.to_string(),
+        poster_url.map(|_| LockedField::Poster),
+        released_poster(poster_url),
+    )
+    .await?;
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "
@@ -440,12 +565,32 @@ pub(super) async fn update_series_metadata_tx(
     series_id: SeriesId,
     update: &UpdateSeriesMetadata,
 ) -> Result<Option<SeriesRecord>> {
-    if load_series(SqlExec::Tx(transaction), series_id)
-        .await?
-        .is_none()
-    {
+    let Some(existing) = load_series(SqlExec::Tx(transaction), series_id).await? else {
         return Ok(None);
-    }
+    };
+    let mut changed = ChangedFields::default();
+    changed.note(LockedField::Title, &existing.title, &update.title);
+    changed.note(LockedField::SortTitle, &existing.sort_title, &update.sort_title);
+    changed.note(LockedField::Summary, &existing.summary, &update.summary);
+    changed.note(LockedField::Year, &existing.year, &update.release_year);
+    changed.note(LockedField::AiredOn, &existing.first_aired_on, &update.first_aired_on);
+    changed.note(LockedField::Poster, &existing.poster_url, &update.image_url);
+    note_changed_refs_tx(
+        transaction,
+        &mut changed,
+        LibraryItemKind::Series,
+        &series_id.to_string(),
+        &update.external_refs,
+    )
+    .await?;
+    lock_fields_tx(
+        transaction,
+        LibraryItemKind::Series,
+        &series_id.to_string(),
+        changed.into_vec(),
+        released_poster(update.image_url.as_deref()),
+    )
+    .await?;
 
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
@@ -566,6 +711,14 @@ pub(super) async fn update_series_poster_url_tx(
         return Ok(None);
     }
 
+    lock_fields_tx(
+        transaction,
+        LibraryItemKind::Series,
+        &series_id.to_string(),
+        poster_url.map(|_| LockedField::Poster),
+        released_poster(poster_url),
+    )
+    .await?;
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "
@@ -795,6 +948,31 @@ pub(super) async fn update_episode_metadata_tx(
         existing.season_id
     };
     let episode_number = update.episode_number.unwrap_or(existing.episode_number);
+    let mut changed = ChangedFields::default();
+    changed.note(LockedField::Title, &existing.title, &update.title);
+    changed.note(LockedField::Summary, &existing.summary, &update.summary);
+    changed.note(LockedField::AiredOn, &existing.aired_on, &update.aired_on);
+    changed.note(
+        LockedField::Number,
+        &(existing.season_id, existing.episode_number),
+        &(season_id, episode_number),
+    );
+    note_changed_refs_tx(
+        transaction,
+        &mut changed,
+        LibraryItemKind::Episode,
+        &episode_id.to_string(),
+        &update.external_refs,
+    )
+    .await?;
+    lock_fields_tx(
+        transaction,
+        LibraryItemKind::Episode,
+        &episode_id.to_string(),
+        changed.into_vec(),
+        &[],
+    )
+    .await?;
 
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
@@ -965,9 +1143,35 @@ pub(super) async fn upsert_series_tx(
     let existing = if let Some(id) = existing_id {
         load_series(SqlExec::Tx(transaction), id).await?
     } else {
-        find_series_by_title_tx(transaction, library_root_id, &metadata.title).await?
+        match find_series_by_title_tx(transaction, library_root_id, &metadata.title, metadata.year)
+            .await?
+        {
+            Some(series) => Some(series),
+            None => {
+                let same_ref = find_owner_by_ref_tx(
+                    transaction,
+                    LibraryItemKind::Series,
+                    library_root_id,
+                    &metadata.external_refs,
+                )
+                .await?;
+                match same_ref {
+                    Some(id) => load_series(SqlExec::Tx(transaction), id.parse()?).await?,
+                    None => None,
+                }
+            }
+        }
     };
     if let Some(existing) = existing {
+        let locked = load_override(
+            SqlExec::Tx(transaction),
+            LibraryItemKind::Series,
+            &existing.id.to_string(),
+        )
+        .await?
+        .locked;
+        let mut metadata = metadata.clone();
+        keep_locked_series(&mut metadata, &existing, &locked);
         if should_apply_incoming_metadata(
             existing.metadata_enrichment_state,
             metadata.enrichment_state,
@@ -1000,7 +1204,7 @@ pub(super) async fn upsert_series_tx(
                     SqlArg::OptText(metadata.summary.clone()),
                     opt_u16_arg(metadata.year),
                     SqlArg::OptText(metadata.first_aired_on.clone()),
-                    SqlArg::OptText(metadata.poster_url.clone()),
+                    SqlArg::OptText(incoming_poster(existing.poster_url.as_deref(), metadata.poster_url.as_deref())),
                     opt_u64_arg(metadata.runtime_ms, "runtime_ms")?,
                     SqlArg::OptText(metadata.status.clone()),
                     SqlArg::OptText(metadata.network.clone()),
@@ -1020,11 +1224,12 @@ pub(super) async fn upsert_series_tx(
                 SqlExec::Tx(transaction),
                 "
                 update series
-                set metadata_complete = {},
+                set poster_url = COALESCE(poster_url, {}), metadata_complete = {},
                     updated_at_ms = {}
                 where series_id = {}
                 ",
                 &[
+                    SqlArg::OptText(metadata.poster_url.clone()),
                     SqlArg::Bool(true),
                     SqlArg::I64(i64_from_u64(TimestampMs::now().0, "updated_at_ms")?),
                     SqlArg::Text(existing.id.to_string()),
@@ -1097,6 +1302,7 @@ pub(super) async fn find_series_by_title_tx(
     transaction: &mut SqlTx<'_>,
     library_root_id: LibraryId,
     title: &str,
+    year: Option<u16>,
 ) -> Result<Option<SeriesRecord>> {
     let sql = format!(
         "
@@ -1105,6 +1311,8 @@ pub(super) async fn find_series_by_title_tx(
                 from series
                 where library_root_id = {{}}
                   and title = {{}}
+                  and (year is null or {{}} is null or year = {{}})
+                order by case when year is null then 1 else 0 end
                 limit 1
                 "
     );
@@ -1114,6 +1322,8 @@ pub(super) async fn find_series_by_title_tx(
         &[
             SqlArg::Text(library_root_id.to_string()),
             SqlArg::Text(title.to_string()),
+            opt_u16_arg(year),
+            opt_u16_arg(year),
         ],
     )
     .await?
@@ -1193,6 +1403,58 @@ pub(super) async fn load_season_by_number_tx(
     .transpose()
 }
 
+/// Moves a file's episode when a better match gives it another number, so that watch
+/// progress moves along. An episode with other files, or a number that is already taken,
+/// is left alone and the file joins the other episode instead.
+pub(super) async fn renumber_episode_tx(
+    tx: &mut SqlTx<'_>,
+    episode_id: &str,
+    season: &SeasonRecord,
+    number: u32,
+) -> Result<()> {
+    let Some(episode) = load_episode(SqlExec::Tx(tx), episode_id.parse()?).await? else {
+        return Ok(());
+    };
+    let same_place = episode.season_id == season.id && episode.episode_number == number;
+    if same_place
+        || episode.series_id != season.series_id
+        || load_episode_by_number_tx(tx, season.id, number)
+            .await?
+            .is_some()
+    {
+        return Ok(());
+    }
+    let files = SqlRuntime::fetch_all(
+        SqlExec::Tx(tx),
+        "select media_source_id from media_sources
+          where owner_kind = 'episode' and owner_id = {} limit 2",
+        &[SqlArg::Text(episode_id.to_string())],
+    )
+    .await?;
+    if files.len() > 1 {
+        return Ok(());
+    }
+    SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "update episodes set season_id = {}, episode_number = {} where episode_id = {}",
+        &[
+            SqlArg::Text(season.id.to_string()),
+            SqlArg::I64(i64::from(number)),
+            SqlArg::Text(episode_id.to_string()),
+        ],
+    )
+    .await?;
+    let old_season = episode.season_id.to_string();
+    SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "delete from seasons where season_id = {}
+            and not exists (select 1 from episodes where season_id = {})",
+        &[SqlArg::Text(old_season.clone()), SqlArg::Text(old_season)],
+    )
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn upsert_episode_tx(
     transaction: &mut SqlTx<'_>,
     series_id: SeriesId,
@@ -1204,6 +1466,15 @@ pub(super) async fn upsert_episode_tx(
     if let Some(existing) =
         load_episode_by_number_tx(transaction, season_id, metadata.episode_number).await?
     {
+        let locked = load_override(
+            SqlExec::Tx(transaction),
+            LibraryItemKind::Episode,
+            &existing.id.to_string(),
+        )
+        .await?
+        .locked;
+        let mut metadata = metadata.clone();
+        keep_locked_episode(&mut metadata, &existing, &locked);
         if should_apply_incoming_metadata(
             existing.metadata_enrichment_state,
             metadata.enrichment_state,

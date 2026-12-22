@@ -2,6 +2,8 @@
 
 import json
 from collections import deque
+from ipaddress import ip_address
+import socket
 import subprocess
 import threading
 import time
@@ -26,6 +28,20 @@ def provider_attempts(candidates):
         if group:
             groups.append(group)
     return attempts
+
+
+def require_public_media_host(url):
+    """Add-on media comes from internet providers; never let one aim the server's
+    FFmpeg at this machine or the home network."""
+    target = urlsplit(url)
+    port = target.port or (443 if target.scheme == "https" else 80)
+    addresses = socket.getaddrinfo(target.hostname, port, type=socket.SOCK_STREAM)
+    if not addresses or any(
+        not ip_address(a[4][0].split("%", 1)[0]).is_global
+        or ip_address(a[4][0].split("%", 1)[0]).is_multicast
+        for a in addresses
+    ):
+        raise ValueError("Media URL must point to a public internet address")
 
 
 def remux_command(ffmpeg, resolved):
@@ -75,6 +91,7 @@ class Tuner(ThreadingHTTPServer):
         self.live = LiveChannels(menus)
         self.resolve_choice = None
         self.repositories = None
+        self.home = None
         self.health = StreamHealth(menus.allowed)
         self.menus.health = self.health
         self.health.thread.start()
@@ -134,7 +151,12 @@ class Handler(BaseHTTPRequestHandler):
             action, ident = key.split("/", 1)
             try:
                 if action == "menu":
-                    rows = server.live.listing() if ident == "live" else server.menus.listing(ident)
+                    if ident == "live":
+                        rows = server.live.listing()
+                    elif ident == "home":
+                        rows = server.home.listing() if server.home else []
+                    else:
+                        rows = server.menus.listing(ident)
                     body = json.dumps(rows).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -193,16 +215,18 @@ class Handler(BaseHTTPRequestHandler):
                     except (OSError, ValueError, RuntimeError, KeyError):
                         failures.add("resolve-failed")
                         continue
-                # Only expose standardized categories. Raw add-on errors can contain
-                # private media URLs or provider credentials.
-                reason = next((item for item in ("no-media", "resolve-timeout")
-                               if item in failures), "resolve-failed")
-                self.send_response(502, "No available provider could start this channel")
-                self.send_header("X-Volt-Live-Failure", reason)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
             finally:
+                # Free the slot before answering, so an immediate retry or channel
+                # change is not turned away as busy.
                 server.slot.release()
+            # Only expose standardized categories. Raw add-on errors can contain
+            # private media URLs or provider credentials.
+            reason = next((item for item in ("no-media", "resolve-timeout")
+                           if item in failures), "resolve-failed")
+            self.send_response(502, "No available provider could start this channel")
+            self.send_header("X-Volt-Live-Failure", reason)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     def stream(self, resolved, deadline):
         server = self.server
@@ -210,6 +234,7 @@ class Handler(BaseHTTPRequestHandler):
         process = None
         timer = None
         try:
+            require_public_media_host(media_request(resolved)[0])
             command = remux_command(server.ffmpeg(), resolved)
             with server.worker_lock:
                 if server.stopping.is_set():

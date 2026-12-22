@@ -61,6 +61,7 @@ pub(super) fn map_movie_sql_row(row: &SqlRow) -> Result<MovieRecord> {
         sort_title: row.opt_text("sort_title")?,
         summary: row.opt_text("summary")?,
         release_year: opt_u16_sql(row, "release_year")?,
+        release_date: row.opt_text("release_date")?,
         poster_url: row.opt_text("poster_url")?,
         runtime_ms: row
             .opt_i64("runtime_ms")?
@@ -268,6 +269,7 @@ pub(super) fn map_movie_record(row: &SqlRow) -> Result<MovieRecord> {
         sort_title: row.opt_text("sort_title")?,
         summary: row.opt_text("summary")?,
         release_year: opt_u16(row.opt_i64("release_year")?, "release_year")?,
+        release_date: row.opt_text("release_date")?,
         poster_url: row.opt_text("poster_url")?,
         runtime_ms: opt_u64(row.opt_i64("runtime_ms")?, "runtime_ms")?,
         status: row.opt_text("status")?,

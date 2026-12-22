@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Builds the Apple app and opens it on this Mac, an iPhone and an iPad simulator: apple.sh <out-dir>
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; project="$here/../../client/apps/apple-web/Volt.xcodeproj"
+out="$1"; mkdir -p "$out"; build="$(mktemp -d)"; failed=0
+make() { # make <destination>
+  xcodebuild -project "$project" -scheme Volt -configuration Debug -destination "$1" \
+    -derivedDataPath "$build" CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build > "$out/build.log" 2>&1 \
+    || { grep -E "error:|failed" "$out/build.log" || tail -50 "$out/build.log"; exit 1; }
+  grep "warning:.*apple-web" "$out/build.log" | sort -u || true
+}
+serve() { log="$out/$1.log"; python3 "$here/smoke_server.py" --log "$log" & server=$!; n=0; }
+expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
+# The first launch also watches a live channel: join it, go back, and carry on after a long pause.
+expect_live() {
+  [[ $n == 1 ]] || return 0
+  expect 60 "native-live-joined now"; expect 30 "native-live-advanced"; expect 15 "native-live-went-back ok"
+  expect 50 "native-live-resumed"
+}
+# A simulator's first launch can outlast the app's own page timeout, so start the app again then.
+open_app() { # open_app <pages expected in the log>
+  for attempt in 1 2 3 4 5; do
+    xcrun simctl launch --terminate-running-process "$device" app.volt.media "${arguments[@]}"
+    for ((i = 0; i < 90; i++)); do [[ $(grep -c "^page" "$log") -ge $1 ]] && return; sleep 1; done
+    echo "the app has not opened its page yet (attempt $attempt)"
+  done
+}
+arguments=(-voltServerAddress http://127.0.0.1:7199)
+
+echo "== Unit tests"
+xcodebuild test -project "$project" -scheme Volt -destination "platform=macOS" -derivedDataPath "$build" \
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > "$out/tests.log" 2>&1 \
+  || { grep -E "error:|failed|Failing" "$out/tests.log" | sort -u | head -60 || tail -50 "$out/tests.log"; failed=1; }
+grep -E "Executed [0-9]+ tests" "$out/tests.log" | tail -1 || true
+
+make "platform=macOS"
+echo "== macOS"
+serve macos
+for cookie in no yes; do
+  "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
+  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect_live; expect 60 "native-started-at (9|10)" $n
+  expect 5 "media cookie=yes"; expect 30 "native-position 1[46] " $n; sleep 1
+  screencapture -x "$out/macos-$cookie.png" || true
+  kill $app; wait $app 2>/dev/null || true
+done
+kill $server
+
+make "generic/platform=iOS Simulator"
+for kind in iPhone iPad; do
+  echo "== $kind"
+  device=$(xcrun simctl list devices available | grep -E "^ +$kind" | head -1 | grep -oE '[0-9A-F-]{36}')
+  xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" > /dev/null
+  xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
+  serve "$kind"
+  for cookie in no yes; do
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect_live; expect 90 "native-started-at (9|10)" $n
+    expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
+    xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
+    # Another app comes to the front: the film and the page following it carry on.
+    seen=$(grep -c "native-position .* hidden" "$log" || true)
+    xcrun simctl launch "$device" com.apple.mobilesafari
+    expect 60 "native-position .* hidden" $((seen + 5))
+    # The next title starts there too.
+    expect 60 "native-started-at 40" $n; expect 60 "native-position .* hidden next" $((n * 4))
+    xcrun simctl terminate "$device" app.volt.media
+  done
+  kill $server; xcrun simctl shutdown "$device"
+done
+exit $failed

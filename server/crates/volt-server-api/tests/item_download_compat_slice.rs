@@ -196,9 +196,9 @@ async fn item_download_should_return_not_found_for_unknown_item() -> Result<()> 
 }
 
 #[tokio::test]
-async fn item_file_should_allow_browse_when_download_is_disabled() -> Result<()> {
+async fn item_file_should_require_play_when_download_is_disabled() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
-        item_file_should_allow_browse_when_download_is_disabled_case(config, &root, expected_engine)
+        item_file_should_require_play_when_download_is_disabled_case(config, &root, expected_engine)
             .await
     })
     .await
@@ -225,7 +225,7 @@ async fn item_download_should_return_not_found_for_unknown_item_case(
     Ok(())
 }
 
-async fn item_file_should_allow_browse_when_download_is_disabled_case(
+async fn item_file_should_require_play_when_download_is_disabled_case(
     config: AppConfig,
     root: &std::path::Path,
     expected_engine: DatastoreEngine,
@@ -273,7 +273,34 @@ async fn item_file_should_allow_browse_when_download_is_disabled_case(
         },
         request_is_remote: false,
     })?;
-    let router = router(app);
+    let router = router(app.clone());
+
+    // Browse alone lists the title but must not hand out the original file.
+    let (browse_only_status, _headers, _body) = get(
+        router.clone(),
+        &format!("/Items/{movie_id}/File"),
+        Some(&viewer_auth.access_token),
+        None,
+    )
+    .await?;
+    assert_eq!(browse_only_status, StatusCode::FORBIDDEN);
+
+    app.grant_scoped_entitlement(GrantScopedEntitlementCommand {
+        user_id: viewer.id,
+        resource_kind: ScopedResourceKind::Library,
+        resource_id: root_id.to_string(),
+        entitlement: ScopedEntitlement::Library(LibraryAction::Play),
+    })?;
+    let viewer_auth = app.sign_in(SignInCommand {
+        username: "viewer".to_string(),
+        password: "secret-password".to_string(),
+        device: DeviceRegistration {
+            client_device_id: "item-file-play-viewer".to_string(),
+            name: "Viewer Web".to_string(),
+            platform: "web".to_string(),
+        },
+        request_is_remote: false,
+    })?;
 
     let (file_status, _file_headers, file_body) = get(
         router.clone(),

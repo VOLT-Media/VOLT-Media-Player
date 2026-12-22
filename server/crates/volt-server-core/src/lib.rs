@@ -3,6 +3,8 @@ pub mod app;
 pub mod artifacts;
 pub mod audit;
 pub mod authz;
+pub mod backups;
+pub mod casting;
 pub mod clients;
 pub mod collections;
 pub mod config;
@@ -16,6 +18,7 @@ pub mod media_runtime;
 pub mod metadata;
 pub mod notifications;
 pub mod operations;
+pub mod parallel;
 pub mod persistence;
 pub mod personalization;
 pub mod playback;
@@ -25,12 +28,18 @@ pub mod plugins;
 pub mod recommendations;
 pub mod retention;
 pub mod runtime;
+pub mod rate_limit;
+pub mod safe_fs;
 pub mod search;
 pub mod transcode;
 
 pub use app::{App, BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use config::AppConfig;
 
+pub mod media_segments;
+pub mod remote_access;
+pub mod remote_subtitles;
 pub mod trailers;
 
 pub mod live_tv;
+pub mod updates;

@@ -20,7 +20,7 @@ struct PlayerWindow: View {
     var body: some View {
         Group {
             if player.hasServer {
-                playerView
+                PlayerScreen(player: player, video: player.video) { editingServer = true }
             } else {
                 ServerForm(address: savedAddress, connect: connect)
             }
@@ -37,48 +37,6 @@ struct PlayerWindow: View {
         }
     }
 
-    private var playerView: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 18) {
-                Button(action: player.goBack) {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .disabled(!player.canGoBack)
-                Button(action: player.reload) {
-                    Label("Reload", systemImage: "arrow.clockwise")
-                }
-                Spacer()
-                Button {
-                    editingServer = true
-                } label: {
-                    Label("Server", systemImage: "server.rack")
-                }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .padding(.horizontal)
-            .frame(height: 44)
-            Divider()
-            ZStack {
-                WebSurface(webView: player.webView).id(ObjectIdentifier(player.webView))
-                if let error = player.error {
-                    VStack(spacing: 16) {
-                        Text("Couldn’t open Volt").font(.title2)
-                        Text(error).foregroundStyle(.secondary)
-                        Button("Try again", action: player.reload)
-                        Button("Change server") { editingServer = true }
-                    }
-                    .multilineTextAlignment(.center)
-                    .padding()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.regularMaterial)
-                } else if player.isLoading {
-                    ProgressView("Opening Volt").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                }
-            }
-        }
-    }
-
     private func startSavedServer() {
         if let server = ServerAddress(savedAddress) {
             player.connect(to: server)
@@ -89,6 +47,69 @@ struct PlayerWindow: View {
         savedAddress = server.origin.absoluteString
         player.connect(to: server)
         editingServer = false
+    }
+}
+
+/// The page, with native video beneath it. Fullscreen leaves only those two.
+@MainActor
+private struct PlayerScreen: View {
+    @ObservedObject var player: Player
+    @ObservedObject var video: NativeVideo
+    var editServer: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !video.isFullscreen {
+                toolbar
+                Divider()
+            }
+            ZStack {
+                if video.isActive { VideoSurface(surface: video.surface) }
+                WebSurface(webView: player.webView).id(ObjectIdentifier(player.webView))
+                if let error = player.error {
+                    VStack(spacing: 16) {
+                        Text("Couldn’t open Volt").font(.title2)
+                        Text(error).foregroundStyle(.secondary)
+                        Button("Try again", action: player.reload)
+                        Button("Change server", action: editServer)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.regularMaterial)
+                } else if player.isLoading {
+                    ProgressView("Opening Volt").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            .ignoresSafeArea(edges: video.isFullscreen ? .all : [])
+            .background(video.isActive ? Color.black : Color.clear, ignoresSafeAreaEdges: .bottom)
+        }
+        #if os(iOS)
+        .statusBarHidden(video.isFullscreen)
+        .persistentSystemOverlays(video.isFullscreen ? .hidden : .automatic)
+        #endif
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 18) {
+            Button(action: player.goBack) {
+                Label("Back", systemImage: "chevron.left")
+            }
+            .disabled(!player.canGoBack)
+            Button(action: player.reload) {
+                Label("Reload", systemImage: "arrow.clockwise")
+            }
+            Spacer()
+            Button {
+                editServer()
+            } label: {
+                Label("Server", systemImage: "server.rack")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .padding(.horizontal)
+        .frame(height: 44)
     }
 }
 
@@ -105,7 +126,7 @@ private struct ServerForm: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(submit)
             if !address.isEmpty && ServerAddress(address) == nil {
-                Text("Enter an HTTP or HTTPS server address, including its port if needed.")
+                Text("Enter the server address, including its port if needed. Servers outside your home network need https://.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -130,9 +151,9 @@ private struct ServerForm: View {
         let field = TextField("Server address", text: $address, prompt: Text("https://volt.example.com"))
             .autocorrectionDisabled()
         #if os(iOS)
-        field.keyboardType(.URL).textInputAutocapitalization(.never)
+        return field.keyboardType(.URL).textInputAutocapitalization(.never)
         #else
-        field
+        return field
         #endif
     }
 
@@ -144,6 +165,13 @@ private struct ServerForm: View {
 }
 
 #if os(iOS)
+private struct VideoSurface: UIViewRepresentable {
+    let surface: PlayerSurface
+
+    func makeUIView(context: Context) -> PlayerSurface { surface }
+    func updateUIView(_ surface: PlayerSurface, context: Context) {}
+}
+
 private struct WebSurface: UIViewRepresentable {
     let webView: WKWebView
 
@@ -151,6 +179,13 @@ private struct WebSurface: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 #else
+private struct VideoSurface: NSViewRepresentable {
+    let surface: PlayerSurface
+
+    func makeNSView(context: Context) -> PlayerSurface { surface }
+    func updateNSView(_ surface: PlayerSurface, context: Context) {}
+}
+
 private struct WebSurface: NSViewRepresentable {
     let webView: WKWebView
 

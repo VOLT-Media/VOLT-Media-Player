@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -31,12 +35,8 @@ fn retention_for_config(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<EventRetentionService> {
-    let datastore = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(DatastoreAssembly::connect(
-            config.datastore_config(MigrationMode::Apply)?,
-        ))?;
+    let settings = config.datastore_config(MigrationMode::Apply)?;
+    let datastore = run_datastore_future(async move { DatastoreAssembly::connect(settings).await })?;
     assert_eq!(datastore.engine(), expected_engine);
     Ok(EventRetentionService::new(datastore.retention_store()))
 }
@@ -238,30 +238,6 @@ fn set_all_event_times(app: &App, occurred_at_ms: u64) -> Result<()> {
         });
     }
     anyhow::bail!("no active datastore service");
-}
-
-fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-retention-sql".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("retention datastore thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
 }
 
 #[test]

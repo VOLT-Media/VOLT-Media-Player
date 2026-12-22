@@ -124,10 +124,11 @@ impl App {
             .map(|root| root.id)
             .filter(|root_id| parent_id.is_none_or(|parent_id| parent_id == *root_id))
             .collect::<Vec<_>>();
+        // `visible_movies` applies the profile's viewing rule, so restricted titles
+        // never contribute facet names.
         let mut studios = self
-            .library
-            .repository()
-            .list_movies(&root_ids)?
+            .library_for_actor(actor)?
+            .visible_movies(&root_ids)?
             .into_iter()
             .filter_map(|movie| movie.studio)
             .filter_map(|studio| {
@@ -155,7 +156,19 @@ impl App {
             .map(|root| root.id)
             .filter(|root_id| parent_id.is_none_or(|parent_id| parent_id == *root_id))
             .collect::<Vec<_>>();
-        let mut genres = self.library.repository().list_movie_genres(&root_ids)?;
+        let library = self.library_for_actor(actor)?;
+        let mut genres = if library.is_age_restricted() {
+            let repository = self.library.repository();
+            let mut genres = Vec::new();
+            for movie in library.visible_movies(&root_ids)? {
+                if movie.metadata_complete {
+                    genres.extend(repository.list_genres_for_movie(movie.id)?);
+                }
+            }
+            genres
+        } else {
+            self.library.repository().list_movie_genres(&root_ids)?
+        };
         genres.sort_by_key(|genre| genre.to_lowercase());
         genres.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
         Ok(genres)
@@ -196,12 +209,13 @@ impl App {
             Ok(())
         };
 
-        for movie in repository.list_movies(&root_ids)? {
+        let library = self.library_for_actor(actor)?;
+        for movie in library.visible_movies(&root_ids)? {
             for source in repository.list_media_sources_for_movie(movie.id)? {
                 collect_source(source.technical_details_json.as_deref())?;
             }
         }
-        for series in repository.list_series(&root_ids)? {
+        for series in library.visible_series(&root_ids)? {
             for episode in repository.list_episodes_for_series(series.id)? {
                 for source in repository.list_media_sources_for_episode(episode.id)? {
                     collect_source(source.technical_details_json.as_deref())?;
@@ -690,6 +704,15 @@ impl App {
         Ok(())
     }
 
+    /// Deletes the picture file an app uploaded, once another picture replaces it.
+    pub(super) fn remove_uploaded_primary_image(&self, item_id: &str) -> Result<()> {
+        let directory = self.item_primary_image_dir(item_id);
+        if directory.exists() {
+            remove_existing_primary_image_files(&directory, Path::new(""))?;
+        }
+        Ok(())
+    }
+
     fn item_primary_image_dir(&self, item_id: &str) -> PathBuf {
         let item_dir = uuid::Uuid::parse_str(item_id)
             .map(|id| id.to_string())
@@ -786,6 +809,35 @@ impl App {
         Ok(candidates)
     }
 
+    /// Fails unless `path` (resolved through any symlinks) sits inside the library
+    /// root's folder. Guards file writes and deletes next to media sources. A path
+    /// that does not exist yet is checked through its parent folder.
+    pub fn ensure_path_in_library_root(&self, root_id: LibraryId, path: &Path) -> Result<()> {
+        let root = self
+            .library
+            .repository()
+            .get_root(root_id)?
+            .ok_or_else(|| anyhow::anyhow!("library not found"))?;
+        let root = fs::canonicalize(&root.path)?;
+        let resolved = match fs::canonicalize(path) {
+            Ok(resolved) => resolved,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("path has no parent folder"))?;
+                let name = path
+                    .file_name()
+                    .ok_or_else(|| anyhow::anyhow!("path has no file name"))?;
+                fs::canonicalize(parent)?.join(name)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if !resolved.starts_with(&root) {
+            bail!("path is outside the library folder");
+        }
+        Ok(())
+    }
+
     pub fn delete_library_media_item(&self, actor: &ActorContext, item_id: &str) -> Result<()> {
         let sources = self.library.media_sources_for_item_id(item_id)?;
         if sources.is_empty() {
@@ -797,6 +849,7 @@ impl App {
             self.authz
                 .can_delete_library_content(actor, source.library_root_id)
                 .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+            self.ensure_path_in_library_root(source.library_root_id, Path::new(&source.path))?;
             if let Err(error) = fs::remove_file(&source.path)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
@@ -858,7 +911,7 @@ fn image_extension_from_content_type(content_type: &str) -> Option<&'static str>
         "image/gif" => Some("gif"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
-        "image/svg+xml" => Some("svg"),
+        // SVG can carry script, so uploaded images must be raster formats.
         "image/webp" => Some("webp"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
@@ -876,7 +929,6 @@ fn image_content_type_from_path(path: &Path) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "png" => Some("image/png"),
-        "svg" => Some("image/svg+xml"),
         "webp" => Some("image/webp"),
         "ico" => Some("image/x-icon"),
         _ => None,

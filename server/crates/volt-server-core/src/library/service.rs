@@ -34,6 +34,16 @@ use crate::library::scanner::filesystem::LocalFilesystemScanner;
 use crate::library::scanner::port::{LibraryScanSink, LibraryScanner};
 use crate::media_runtime::probe::MediaProbeBackend;
 use crate::media_runtime::service::MediaRuntimeService;
+use crate::parallel::map_concurrently;
+
+/// Reading a file's details is mostly waiting for the disk or a network share.
+const PROBES_AT_ONCE: usize = 4;
+
+/// Games libraries were removed along with the bundled emulator (Dec 2026).
+/// Libraries already saved with this type stay in the database so the owner's
+/// settings and files are untouched, but they are never scanned or shown in the
+/// player. The removed code is in volt-media/volt-media-player PR #5.
+pub const RETIRED_GAMES_COLLECTION_TYPE: &str = "games";
 
 #[derive(Debug, Clone)]
 pub struct LibraryService<R, S = LocalFilesystemScanner, P = FfprobeMediaSourceProber> {
@@ -146,6 +156,59 @@ where
             return Ok(vec![root.path]);
         }
         Ok(paths)
+    }
+
+    pub fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        mut command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRoot>> {
+        command.name = command.name.trim().to_string();
+        if command.name.is_empty() || command.paths.is_empty() {
+            bail!("a library requires a name and at least one folder");
+        }
+        let saved_paths = command.id.map(|id| self.root_paths(id)).transpose()?.unwrap_or_default();
+        let mut paths = Vec::with_capacity(command.paths.len());
+        for input in &command.paths {
+            let input = input.trim();
+            let path = if saved_paths.iter().any(|saved| saved == input) {
+                input.to_owned()
+            } else {
+                let input = Path::new(input);
+                if !input.is_absolute() {
+                    bail!("library folder paths must be absolute");
+                }
+                let path = fs::canonicalize(input).map_err(|error| {
+                    anyhow!("cannot open library folder {}: {error}", input.display())
+                })?;
+                if !path.is_dir() {
+                    bail!("library path is not a directory: {}", path.display());
+                }
+                path.to_string_lossy().into_owned()
+            };
+            if paths.contains(&path) {
+                bail!("duplicate library folder: {path}");
+            }
+            paths.push(path);
+        }
+        command.paths = paths;
+        command.collection_type = command
+            .collection_type
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty());
+        self.repository
+            .configure_root(action_context, audit_actor, command)
+    }
+
+    pub fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRoot>>> {
+        self.repository
+            .remove_root_by_id(action_context, audit_actor, id)
     }
 
     pub fn add_root(
@@ -465,6 +528,23 @@ where
         if root.collection_type.as_deref() == Some("music") {
             return self.music.refresh(root.id, &paths, observer);
         }
+        if root.collection_type.as_deref() == Some(RETIRED_GAMES_COLLECTION_TYPE) {
+            // Never walk the owner's game files as if they were videos.
+            return Ok(LibraryScanExecutionReport {
+                report: LibraryScanReport {
+                    root_id: root.id,
+                    discovered_sources: 0,
+                    unchanged_sources: 0,
+                    unavailable_sources: 0,
+                    changed_sources: 0,
+                    moved_sources: 0,
+                    pending_probe_sources: 0,
+                    ambiguous_move_fallbacks_attempted: 0,
+                    ambiguous_move_fallbacks_resolved: 0,
+                },
+                walk_summary: LibraryWalkSummary::default(),
+            });
+        }
         let mut sink = CollectingLibraryScanSink::new(observer);
         for path in paths {
             let summary = self.scanner.walk_root(
@@ -490,9 +570,8 @@ where
         }
         let walk_summary = sink.completed_paths;
         sink.observer.on_reconciling(root.id, &walk_summary)?;
-        let report = self
-            .repository
-            .reconcile_root_scan(&root, &sink.scanned_files)?;
+        let scan_complete = walk_summary.unreadable_directories == 0 && walk_summary.depth_cap_hits == 0;
+        let report = self.repository.reconcile_root_scan(&root, &sink.scanned_files, scan_complete)?;
         Ok(LibraryScanExecutionReport {
             report,
             walk_summary,
@@ -509,10 +588,13 @@ where
             last_probed_source_id: None,
         };
 
-        for source in pending_sources {
+        let results = map_concurrently(&pending_sources, PROBES_AT_ONCE, |source| {
+            self.prober.probe(&source.path)
+        });
+        for (source, result) in pending_sources.into_iter().zip(results) {
             report.attempted_sources += 1;
             report.last_probed_source_id = Some(source.id);
-            match self.prober.probe(&source.path) {
+            match result {
                 Ok(details) => {
                     self.repository.apply_probe_success(source.id, &details)?;
                     report.succeeded_sources += 1;
@@ -1148,7 +1230,7 @@ fn series_summary_from_record(
     }
 }
 
-fn media_source_summary_from_record(
+pub(crate) fn media_source_summary_from_record(
     record: crate::library::record::MediaSourceRecord,
 ) -> MediaSourceSummary {
     MediaSourceSummary {

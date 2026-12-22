@@ -33,6 +33,12 @@ pub struct PlayerLibrary {
     pub name: String,
     pub slug: String,
     pub kind: PlayerLibraryKind,
+    /// Music libraries report `Mixed` as their title kind; clients open these in
+    /// the music player instead of a title grid.
+    #[serde(default)]
+    pub is_music: bool,
+    #[serde(default)]
+    pub collection_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +52,47 @@ pub struct PlayerUserItemData {
     pub play_count: u32,
     pub last_played_at_ms: Option<u64>,
     pub updated_at_ms: u64,
+}
+
+/// What a collection or playlist shows for one saved movie, show or episode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerSavedTitle {
+    /// The reference as it was saved, which can lack its `movie:` style prefix.
+    pub item_id: String,
+    pub kind: PlayerUserItemKind,
+    /// The movie or show. For an episode, `episode_title` names the episode.
+    pub title: String,
+    pub episode_title: Option<String>,
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub library_slug: String,
+    pub title_slug: String,
+    pub season_slug: Option<String>,
+    /// Absent for a show, which opens instead of playing.
+    pub playable_ref: Option<String>,
+}
+
+/// What sorting and filtering a library needs to know about one of its titles.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayerLibraryIndexEntry {
+    pub title_ref: String,
+    pub title: String,
+    pub sort_title: Option<String>,
+    /// The release year, or the channel of a downloaded video.
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub year: Option<u16>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
+    pub added_at_ms: u64,
+    /// The critics' and viewers' score out of 10.
+    pub rating: Option<f64>,
+    /// A show's is the length of one episode.
+    pub runtime_ms: Option<u64>,
+    /// The best version there is: `4K`, `1080p`, `720p` or `SD`.
+    pub resolution: Option<String>,
+    pub genres: Vec<String>,
+    pub played: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +111,9 @@ pub struct PlayerTitleCard {
     pub summary: Option<String>,
     pub subtitle: Option<String>,
     pub poster_url: Option<String>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    #[serde(default)]
+    pub release_date: Option<String>,
     pub user_data: Option<PlayerUserItemData>,
 }
 
@@ -148,10 +198,45 @@ pub struct PlayerSeasonSummary {
     pub episode_count: u32,
 }
 
+/// What the file behind a title contains, for the title page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub video_bit_depth: Option<u32>,
+    pub frame_rate: Option<f64>,
+    pub bitrate_bps: Option<u64>,
+    pub audio: Vec<PlayerMediaAudio>,
+    pub subtitles: Vec<PlayerMediaSubtitle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaAudio {
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub profile: Option<String>,
+    pub channels: Option<u32>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaSubtitle {
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub is_forced: bool,
+    pub is_sdh: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTitleDetail {
     #[serde(default)]
     pub media_features: Vec<String>,
+    #[serde(default)]
+    pub media_info: Option<PlayerMediaInfo>,
     pub library: PlayerLibrary,
     pub title_ref: String,
     pub title_id: String,

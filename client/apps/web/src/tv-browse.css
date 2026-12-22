@@ -1,0 +1,57 @@
+/* Ten-foot browse screens from the TV boards: search keyboard, settings, key hints.
+   The boards are drawn at 1920px. Android TV lays pages out at 960px, so board
+   sizes are multiplied by --tv-px, which is 1px on the board's own width. */
+[data-device="television"] { --tv-px: clamp(.5px, calc(100vw / 1920), 2px); }
+/* The keyboard sits in a column of its own and stays put while results scroll. */
+[data-device="television"] .tv-search {
+  --tv-keyboard-width: calc(560 * var(--tv-px)); --tv-keyboard-space: calc(624 * var(--tv-px));
+  --tv-card-columns: 3; --tv-poster-columns: 4;
+  max-width: none; margin: 0; padding-inline-start: var(--tv-keyboard-space);
+}
+[data-device="television"] .tv-search > h1 { margin: 0 0 calc(24 * var(--tv-px)) calc(-1 * var(--tv-keyboard-space)); font-size: max(20px, 44 * var(--tv-px)); }
+[data-device="television"] .tv-search > .tv-keyboard {
+  float: left; position: sticky; top: calc(32 * var(--tv-px)); width: var(--tv-keyboard-width);
+  margin-inline: calc(-1 * var(--tv-keyboard-space)) calc(var(--tv-keyboard-space) - var(--tv-keyboard-width));
+}
+[data-device="television"] .tv-search .mobile-library-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#root [data-device="television"] .browse-shell .tv-search .channel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+[data-device="television"] .tv-search .mobile-search { min-height: calc(72 * var(--tv-px)); font-size: max(14px, 30 * var(--tv-px)); border-radius: calc(16 * var(--tv-px)); }
+[data-device="television"] .tv-search .mobile-search:focus-within { outline: none; }
+[data-device="television"] .mobile-search input:is(:focus, :focus-visible) { outline: none; }
+[data-device="television"] .tv-search .mobile-search svg { width: calc(30 * var(--tv-px)); height: calc(30 * var(--tv-px)); }
+
+.tv-keyboard { display: flex; flex-direction: column; gap: calc(12 * var(--tv-px)); }
+.tv-keyboard-keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: calc(10 * var(--tv-px)); }
+.tv-keyboard-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(10 * var(--tv-px)); }
+.tv-key {
+  min-height: calc(72 * var(--tv-px)); padding: 0; border: 0; border-radius: calc(14 * var(--tv-px)); background: #16181f; color: #f4f5f0;
+  font: 600 max(15px, 26 * var(--tv-px)) Inter, sans-serif; cursor: pointer; transition: transform 120ms;
+}
+.tv-key-wide { font-size: max(14px, 22 * var(--tv-px)); }
+.tv-key[aria-disabled="true"] { color: #6e7280; }
+[data-device="television"] .tv-key:is(:focus, :focus-visible) { background: #f4f5f0; color: #0b0c12; transform: scale(1.06); outline: 4px solid #5fd3d0; outline-offset: 3px; }
+
+/* Settings: large rows a remote can reach, one focused item at a time. */
+[data-device="television"] .mobile-settings { max-width: calc(1400 * var(--tv-px)); font-size: max(14px, 24 * var(--tv-px)); }
+[data-device="television"] .mobile-settings h1 { font-size: max(20px, 44 * var(--tv-px)); }
+[data-device="television"] .mobile-settings h2 { font-size: max(14px, 30 * var(--tv-px)); }
+[data-device="television"] .mobile-settings .settings-sections button { min-height: calc(60 * var(--tv-px)); padding: calc(12 * var(--tv-px)) calc(22 * var(--tv-px)); font-size: max(14px, 24 * var(--tv-px)); border-radius: calc(12 * var(--tv-px)); }
+[data-device="television"] .mobile-settings .settings-row { min-height: calc(76 * var(--tv-px)); font-size: max(14px, 24 * var(--tv-px)); padding-inline: calc(24 * var(--tv-px)); }
+[data-device="television"] .mobile-settings .settings-row input[role="switch"] { transform: scale(1.4); transform-origin: right center; }
+[data-device="television"] .mobile-settings .stream-quality legend { font-size: max(14px, 20 * var(--tv-px)); }
+[data-device="television"] .mobile-settings .stream-quality button { min-height: calc(60 * var(--tv-px)); padding: calc(12 * var(--tv-px)) calc(24 * var(--tv-px)); font-size: max(14px, 24 * var(--tv-px)); border-radius: calc(12 * var(--tv-px)); }
+[data-device="television"] .mobile-settings dl, [data-device="television"] .mobile-settings .settings-profile { font-size: max(14px, 22 * var(--tv-px)); }
+
+/* Remote hints sit at the foot of the screen, as on the TV home board. */
+[data-device="television"] .tv-home-hints kbd { font: 500 max(11px, 17 * var(--tv-px)) "JetBrains Mono", ui-monospace, monospace; padding: 3px calc(10 * var(--tv-px)); border: 2px solid #3a3e4c; border-radius: calc(6 * var(--tv-px)); color: #f4f5f0; background: none; }
+
+/* The music bar starts beside the menu rail instead of under it. */
+[data-device="television"] .browse-shell .studio-transport { left: var(--desktop-rail); }
+[data-device="television"] .browse-shell .music-studio :is(.studio-nav, .music-catalog, .studio-queue) button { scroll-margin-bottom: calc(200 * var(--tv-px)); }
+[data-device="television"] .browse-shell .studio-enqueue { border-radius: 10px; }
+
+/* A season opens on its episodes: the first row shows without scrolling. */
+[data-device="television"] .is-season .page-heading, [data-device="television"] .is-season .page-section__header { margin-bottom: 0; }
+[data-device="television"] .is-season .page-section { gap: calc(16 * var(--tv-px)); }
+[data-device="television"] .is-season .season-hero { min-height: calc(400 * var(--tv-px)); }
+[data-device="television"] .is-season .season-copy h2 { font-size: max(24px, 56 * var(--tv-px)); margin-block: 6px; }

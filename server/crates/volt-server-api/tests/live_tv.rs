@@ -1,5 +1,5 @@
 mod support;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::{
     body::{Body, to_bytes},
     extract::connect_info::MockConnectInfo,
@@ -333,6 +333,31 @@ fn generate_sample(ffmpeg: &str, fixture: &std::path::Path) -> Result<()> {
     assert!(generated.success());
     Ok(())
 }
+fn allow_loopback_addon_media(worker_root: &std::path::Path) -> Result<()> {
+    use std::io::Write;
+
+    let bridge = std::fs::read_dir(worker_root)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join("bridge.py")))
+        .find(|path| path.is_file())
+        .context("the add-on worker has not been unpacked")?;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(bridge)?
+        .write_all(b"\n\ndef require_public_media_host(url):\n    pass\n")?;
+    Ok(())
+}
+/// The server only accepts a configured tool path that exists, so look bare names up in PATH.
+fn command_path(command: &str) -> Result<std::path::PathBuf> {
+    let direct = std::path::PathBuf::from(command);
+    if direct.exists() {
+        return Ok(direct);
+    }
+    let file_name = format!("{command}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|directory| directory.join(&file_name))
+        .find(|path| path.is_file())
+        .with_context(|| format!("{command} is not installed"))
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()> {
     let directory = tempfile::tempdir()?;
@@ -344,7 +369,7 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
         database_path: directory.path().join("volt.sqlite3"),
         search_data_dir: directory.path().join("search"),
         playback_hls_root_dir: directory.path().join("hls"),
-        media_ffmpeg_path: Some(ffmpeg.into()),
+        media_ffmpeg_path: Some(command_path(&ffmpeg)?),
         smg_base_url: None,
         ..AppConfig::default()
     };
@@ -458,6 +483,12 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
     assert_eq!(menu["data"]["kodiMenu"], json!([]), "{menu}");
     assert!(app.manage_kodi(&viewer, kodi_id, "refresh", "").is_err());
     assert!(app.kodi_menu(&viewer, kodi_id, "../manage").is_err());
+    // Production playback refuses add-on media on private addresses, and this
+    // test's tuner is on loopback. Lift that only in this test's own copy of the
+    // worker; the refusal itself is covered by plugins/kodi/test_bridge.py.
+    allow_loopback_addon_media(&config.database_path.with_extension("volt-plugins"))?;
+    app.configure_live_tv(&actor, false, "pluto".into())?;
+    app.configure_live_tv(&actor, true, "pluto".into())?;
     // Restore an installed Python package in this test's private catalogue. The
     // repository installer is exercised separately without a network dependency.
     let package = directory.path().join("fixture-plugin");
@@ -493,7 +524,7 @@ else:
         ),
     )
     .await?;
-    sqlx::query("INSERT INTO installed VALUES('plugin.video.fixture','Fixture','1','video',?,1)")
+    sqlx::query("INSERT INTO installed(id,name,version,kind,path,visible) VALUES('plugin.video.fixture','Fixture','1','video',?,1)")
         .bind(package.to_string_lossy().as_ref())
         .execute(&db)
         .await?;
@@ -518,6 +549,20 @@ else:
     .await??;
     assert_eq!(live.as_array().unwrap().len(), 1);
     assert_eq!(live[0]["name"], "Sample");
+    // Published add-ons also offer their first page as a home screen row.
+    let home = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let home = tokio::task::block_in_place(|| app.kodi_menu(&viewer, kodi_id, "home"))?;
+            if home.as_array().is_some_and(|rows| !rows.is_empty()) {
+                return Ok::<_, anyhow::Error>(home);
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await??;
+    assert_eq!(home[0]["group"], "Fixture");
+    assert_eq!(home[0]["name"], "Sample");
+    assert_eq!(home[0]["groupId"], entries[0]["id"]);
     let selected = format!("kodi:{kodi_id}:{}", live[0]["id"].as_str().unwrap());
     let session = tokio::task::block_in_place(|| app.start_live_tv(&viewer, &selected))?;
     let manifest = router
@@ -545,7 +590,10 @@ else:
         .await?;
     assert_eq!(response.status(), StatusCode::OK);
     let sample = directory.path().join("kodi-output.ts");
-    std::fs::write(&sample, to_bytes(response.into_body(), 5 * 1024 * 1024).await?)?;
+    std::fs::write(
+        &sample,
+        to_bytes(response.into_body(), 5 * 1024 * 1024).await?,
+    )?;
     let decoded = std::process::Command::new(config.media_ffmpeg_path.as_ref().unwrap())
         .args(["-v", "error", "-i"])
         .arg(sample)

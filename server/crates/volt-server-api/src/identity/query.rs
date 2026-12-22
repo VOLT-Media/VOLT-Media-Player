@@ -3,7 +3,7 @@ use std::str::FromStr;
 use volt_model::identity::ids::UserId;
 use volt_server_core::app::{DEFAULT_EVENT_HISTORY_LIMIT, MAX_EVENT_HISTORY_LIMIT};
 
-use crate::context::{app_context, request_actor};
+use crate::context::{app_context, request_action, request_actor};
 use crate::devices::types::DeviceType;
 use crate::identity::subscription::{
     SessionEventFilter, session_event_from_envelope, validate_session_event_filter,
@@ -117,10 +117,13 @@ impl IdentityQuery {
         ctx: &Context<'_>,
     ) -> async_graphql::Result<OwnerBootstrapStatusType> {
         let api = app_context(ctx);
-        let allowed = api
-            .app
-            .owner_bootstrap_allowed()
-            .map_err(to_graphql_error)?;
+        // Only the server computer may create the owner, so other devices are told
+        // before they fill in a form that would be refused.
+        let allowed = !request_action(ctx).request_is_remote
+            && api
+                .app
+                .owner_bootstrap_allowed()
+                .map_err(to_graphql_error)?;
         Ok(OwnerBootstrapStatusType { allowed })
     }
 }

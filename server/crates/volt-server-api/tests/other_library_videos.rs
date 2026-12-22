@@ -42,13 +42,17 @@ async fn other_library_youtube_links_are_scoped_and_cascade_on_library_removal()
         trickplay_artifacts_dir: temp.path().join("trickplay"),
         ..AppConfig::default()
     };
-    let app = Arc::new(App::new(config)?);
+    let app = Arc::new(App::new(config.clone())?);
     let schema = build_schema(app.clone());
     let admin = app.system_actor();
     let anonymous = ActorContext::anonymous(false);
     let create = "mutation ($input: AddLibraryRootInput!) { addLibraryRoot(input: $input) { id } }";
     let mut roots = Vec::new();
-    for (name, kind) in [("Videos", "other"), ("Movies", "movies")] {
+    for (name, kind) in [
+        ("Videos", "youtube"),
+        ("Movies", "movies"),
+        ("Legacy", "other"),
+    ] {
         let path = temp.path().join(name);
         std::fs::create_dir(&path)?;
         let payload = data(
@@ -109,6 +113,32 @@ async fn other_library_youtube_links_are_scoped_and_cascade_on_library_removal()
         json!([{"id": "dQw4w9WgXcQ", "title": "Example"}])
     );
 
+    let pool = app.datastore().sqlite_services().unwrap().pool().clone();
+    sqlx::query(
+        "INSERT INTO library_external_videos (library_root_id, video_id, title) VALUES (?, ?, ?)",
+    )
+    .bind(&roots[2])
+    .bind("M7lc1UVf-VE")
+    .bind("Old link")
+    .execute(&pool)
+    .await?;
+    let all_fields = "query ($id: String!) { libraryExternalVideos(rootId: $id) { id title thumbnailUrl channel } }";
+    let saved = data(graphql(&schema, &admin, all_fields, json!({"id": roots[0]})).await)?;
+    drop(pool);
+    drop(schema);
+    drop(app);
+    let app = Arc::new(App::new(config)?);
+    let schema = build_schema(app.clone());
+    let admin = app.system_actor();
+    assert_eq!(
+        data(graphql(&schema, &admin, all_fields, json!({"id": roots[0]})).await)?,
+        saved
+    );
+    assert_eq!(
+        data(graphql(&schema, &admin, all_fields, json!({"id": roots[2]})).await)?["libraryExternalVideos"],
+        json!([{"id": "M7lc1UVf-VE", "title": "Old link", "channel": null, "thumbnailUrl": "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg"}])
+    );
+
     let remove = "mutation ($id: String!) {
         removeLibraryYoutubeVideo(rootId: $id, videoId: \"dQw4w9WgXcQ\")
     }";
@@ -134,9 +164,12 @@ async fn other_library_youtube_links_are_scoped_and_cascade_on_library_removal()
         .await,
     )?;
     let pool = app.datastore().sqlite_services().unwrap().pool().clone();
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM library_external_videos")
-        .fetch_one(&pool)
-        .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM library_external_videos WHERE library_root_id = ?",
+    )
+    .bind(&roots[0])
+    .fetch_one(&pool)
+    .await?;
     assert_eq!(count, 0);
     Ok(())
 }

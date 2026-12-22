@@ -50,7 +50,7 @@ export function ServerFolderPicker({ accessToken, onSelect, onClose }: {
     return () => abort.abort();
   }, [accessToken, current]);
 
-  return <section className="stack" aria-label="Browse server folders">
+  return <section className="stack folder-picker" aria-label="Browse server folders">
     <div className="dialog-actions">
       {current && <button type="button" className="secondary-button" onClick={() => setTrail(trail.slice(0, -1))}>Up one level</button>}
       <button type="button" className="secondary-button" onClick={onClose}>Close folder browser</button>
@@ -58,7 +58,7 @@ export function ServerFolderPicker({ accessToken, onSelect, onClose }: {
     <p className="field-help" aria-live="polite">{current?.Path ?? "Server drives"}</p>
     {loading ? <p role="status">Loading folders...</p> : error ? <p role="alert">{error}</p> :
       directories.length === 0 ? <p className="field-help">No subfolders found.</p> :
-        <ul aria-label="Folders" style={{ maxHeight: "12rem", overflow: "auto", margin: 0, paddingInlineStart: "1rem" }}>
+        <ul aria-label="Folders">
           {directories.map((entry) => <li key={entry.Path}>
             <button type="button" className="secondary-button" onClick={() => setTrail([...trail, entry])}>{entry.Name}</button>
           </li>)}

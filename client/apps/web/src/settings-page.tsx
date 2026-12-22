@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
+import { AccountSettings } from "./auth/account-settings";
+import { PlayerPreferencesSettings } from "./player/settings-section";
+import { ChangeServerButton } from "./television-app";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
 const qualities = [["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"],["480","480p"]] as const;
@@ -46,13 +49,15 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
     <nav aria-label="Settings sections" className="settings-sections">{["Playback","Appearance","Account","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
     <div className="settings-content"><div id="preferences-Account" data-selected={section === "Account"} className="settings-profile"><span className="settings-avatar" aria-hidden="true">{initials(name)}</span><div><strong>{name}</strong><small>{auth.viewer?.profile.role === "admin" ? "Administrator" : "Member"}</small></div>
       <Link to={PLAYER_SIGN_IN_ROUTE} state={{ switchAccount: true, from: "/player/settings" }}>Switch</Link>
+      <Link to="/player/link">Sign in a device</Link>
     </div>
+    <section id="account-security" data-selected={section === "Account"} aria-label="Account"><AccountSettings key={auth.viewer?.profile.id} runtime={runtime} auth={auth} /></section>
     <section id="preferences-Appearance" data-selected={section === "Appearance"} aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2><AppearanceControls /></section>
     <section id="preferences-Server" data-selected={section === "Server"} aria-labelledby="settings-server"><h2 id="settings-server">Server</h2><dl className="settings-group">
       <div><dt>{server?.name ?? "Volt server"}</dt><dd aria-live="polite">{loading ? "Connecting…" : server ? <span className="server-online">Connected</span> : "Details unavailable"}</dd></div>
       <div><dt>Address</dt><dd>{window.location.host}</dd></div>
       {server?.version && <div><dt>Version</dt><dd>{server.version}</dd></div>}
-    </dl>{!loading && !server && runtime.loadServerIdentity && <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry server details</button>}{adminRoute && <a className="settings-row" href={adminRoute}>Manage server <span aria-hidden="true">›</span></a>}</section>
+    </dl>{!loading && !server && runtime.loadServerIdentity && <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry server details</button>}<ChangeServerButton />{adminRoute && <a className="settings-row" href={adminRoute}>Manage server <span aria-hidden="true">›</span></a>}</section>
     <section id="preferences-Playback" data-selected={section === "Playback"} aria-labelledby="settings-playback"><h2 id="settings-playback">Playback</h2><div className="settings-group">
       <label className="settings-row">Autoplay next episode<input role="switch" type="checkbox" checked={autoplay} disabled={changingAutoplay} onChange={async event => {
         const enabled = event.currentTarget.checked;
@@ -66,7 +71,8 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
           try { localStorage.setItem("volt.streamingQuality/" + auth.viewer?.profile.id,value); setQuality(value); setPlaybackError(""); }
           catch { setPlaybackError("The streaming quality could not be saved on this device."); }
         }}>{label}</button>)}</div></fieldset>
-      {playbackError && <p role="alert">{playbackError}</p>}</div></section>
+      {playbackError && <p role="alert">{playbackError}</p>}</div>
+      <PlayerPreferencesSettings runtime={runtime} /></section>
     <section id="preferences-Your-library" data-selected={section === "Your library"} aria-labelledby="settings-library"><h2 id="settings-library">Your library</h2><div className="settings-group"><Link className="settings-row" to="/player/my-list">My List <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/collections">Collections <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/music">Music <span aria-hidden="true">›</span></Link></div></section>
   </div></section>;
 }

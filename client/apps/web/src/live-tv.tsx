@@ -1,10 +1,16 @@
 import { LiveGuide } from "./live-guide";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { BrowseIcon } from "./browse";
 import { NavLink, useSearchParams } from "react-router-dom";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseSkeleton } from "./loading";
 import { waitForLivePlaylist } from "./live-tv-playback";
+import { isTelevision, isTelevisionBackKey } from "./device";
+import { directionalTarget } from "./navigation";
+import { attachNativeVideo, nativeVideoBridge } from "./native-video";
+import { usePictureInPicture } from "./player/surface-hooks";
+import { RemoteIcon, useAirPlay } from "./remote/device-picker";
 import "./live-tv.css";
 export type LiveProgram = {
   title: string;
@@ -29,9 +35,11 @@ export type LiveTvGuide = {
   provider: { name: string; url: string } | null;
   channels: LiveChannel[];
 };
-export type KodiEntry = {id: string; name: string; folder: boolean};
+/** Home rows also name the add-on an entry came from and its top menu. */
+export type KodiEntry = {id: string; name: string; folder: boolean; group?: string; groupId?: string};
 
-export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
+/** Whether this server has Live TV switched on, so its links show only when useful. */
+export function useLiveTvEnabled(runtime: VoltRuntimeLike) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     let active = true;
@@ -54,6 +62,12 @@ export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
       window.removeEventListener("focus", refresh);
     };
   }, [runtime]);
+  return enabled;
+}
+
+export function LiveTvNavigation({ runtime, enabled: known }: { runtime: VoltRuntimeLike; enabled?: boolean }) {
+  const polled = useLiveTvEnabled(known === undefined ? runtime : NO_LIVE_TV_RUNTIME);
+  const enabled = known ?? polled;
   return enabled ? (
     <NavLink
       className={({ isActive }) => `nav-link${isActive ? " current" : ""}`}
@@ -63,13 +77,14 @@ export function LiveTvNavigation({ runtime }: { runtime: VoltRuntimeLike }) {
     </NavLink>
   ) : null;
 }
-export function LiveTvRoute({ runtime }: { runtime: VoltRuntimeLike }) {
+const NO_LIVE_TV_RUNTIME = {} as VoltRuntimeLike;
+export function LiveTvRoute({ runtime, onPlaying }: { runtime: VoltRuntimeLike; onPlaying?: () => void }) {
   const [params, setParams] = useSearchParams();
-  return <LiveTvPage runtime={runtime} channelId={params.get("channel")} onChannelOpened={() => {
+  return <LiveTvPage runtime={runtime} onPlaying={onPlaying} channelId={params.get("channel")} onChannelOpened={() => {
     const next = new URLSearchParams(params); next.delete("channel"); setParams(next,{replace:true});
   }} />;
 }
-export function LiveTvPage({ runtime, channelId, onChannelOpened }: { runtime: VoltRuntimeLike; channelId?: string | null; onChannelOpened?:()=>void }) {
+export function LiveTvPage({ runtime, channelId, onChannelOpened, onPlaying }: { runtime: VoltRuntimeLike; channelId?: string | null; onChannelOpened?:()=>void; onPlaying?: () => void }) {
   const [guide, setGuide] = useState<LiveTvGuide | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -103,28 +118,151 @@ export function LiveTvPage({ runtime, channelId, onChannelOpened }: { runtime: V
     <h1 className="sr-only">Live TV</h1>
     {error && <p role="alert">{error} <button onClick={() => setRetry(value => value+1)}>Retry guide</button></p>}
     {guide?.enabled ? <LiveGuide runtime={runtime} guide={guide} refresh={retry} onRefresh={() => setRetry(value=>value+1)}
-      channelId={channelId} onChannelOpened={onChannelOpened}/> : guide && <div className="live-tv-empty"><h2>Live TV is off</h2>
+      channelId={channelId} onChannelOpened={onChannelOpened} onPlaying={onPlaying}/> : guide && <div className="live-tv-empty"><h2>Live TV is off</h2>
       <p>Your server owner can enable it in Server settings → TV Guide. Live broadcasts are available to adult profiles.</p></div>}
   </section>;
 }
+/** The channel on lock screens, headsets and media keys, whose next and previous change channel. */
+function useLiveMediaSession({ channel, current, playing, onPlay, onPause, onStepChannel }: {
+  channel: LiveChannel;
+  current?: LiveProgram;
+  playing: boolean;
+  onPlay: () => void;
+  onPause: () => void;
+  onStepChannel?: (direction: -1 | 1) => void;
+}) {
+  const run = useEffectEvent((action: MediaSessionAction) => {
+    if (action === "play") onPlay();
+    else if (action === "nexttrack") onStepChannel?.(1);
+    else if (action === "previoustrack") onStepChannel?.(-1);
+    else onPause();
+  });
+  const title = current?.title ?? channel.name;
+  const artist = current ? channel.name : channel.sourceName;
+  useEffect(() => {
+    if (!navigator.mediaSession || typeof MediaMetadata === "undefined") return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title, artist });
+  }, [title, artist]);
+  const canStep = Boolean(onStepChannel);
+  useEffect(() => {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    const actions: MediaSessionAction[] = ["play", "pause", "stop", ...(canStep ? ["previoustrack" as const, "nexttrack" as const] : [])];
+    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try { session.setActionHandler(action, handler); } catch { /* This browser has no such button. */ }
+    };
+    actions.forEach(action => set(action, () => run(action)));
+    return () => actions.forEach(action => set(action, null));
+  }, [canStep]);
+  useEffect(() => {
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+  }, [playing]);
+  useEffect(() => () => {
+    if (!navigator.mediaSession) return;
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = "none";
+  }, []);
+}
+
+const PLAYER_ICONS = {
+  pip: "M3 5h18v14H3Zm9 7h6v4h-6Z",
+  fullscreen: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
+} as const;
+function PlayerIcon({ name }: { name: keyof typeof PLAYER_ICONS }) {
+  return <svg className="remote-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PLAYER_ICONS[name]} /></svg>;
+}
+
+/** A second failure this soon after reconnecting is shown instead of retried. */
+const RECONNECT_INTERVAL_MS = 60_000;
+
 export function LiveTvPlayer({
   runtime,
   channel,
   onClose,
   onUnavailable,
+  onPlaying,
+  current,
+  upcoming,
+  onStepChannel,
 }: {
   runtime: VoltRuntimeLike;
   channel: LiveChannel;
   onClose: () => void;
   onUnavailable?: () => void;
+  onPlaying?: () => void;
+  current?: LiveProgram;
+  upcoming?: LiveProgram;
+  onStepChannel?: (direction: -1 | 1) => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+  const attachVideo = useCallback((node: HTMLVideoElement | null) => { video.current = node; setVideoElement(node); }, []);
+  const stage = useRef<HTMLElement>(null);
+  const transport = useRef<HTMLButtonElement>(null);
+  const timeline = useRef<HTMLInputElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const television = isTelevision(navigator.userAgent);
+  // The apps draw video beneath the whole page, so there the channel covers the guide,
+  // as it always does on a TV, and brings its own controls.
+  const native = nativeVideoBridge() !== null;
+  const fullPage = television || native;
   const releaseSession = useRef<() => void>(() => {});
+  const wantsPlay = useRef(false);
+  const lost = useRef(false);
+  const reconnectedAt = useRef(-Infinity);
   const unavailable = useRef(onUnavailable);
   unavailable.current = onUnavailable;
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [controls, setControls] = useState(true);
+  const [timeshift, setTimeshift] = useState<{ start: number; edge: number; position: number } | null>(null);
+  const controlsTimer = useRef(0);
+  const focusTimelineOnReveal = useRef(false);
+  const liveSync = useRef<(() => number | null | undefined) | null>(null);
+
+  function hideControls() {
+    window.clearTimeout(controlsTimer.current);
+    focusTimelineOnReveal.current = false;
+    stage.current?.focus({ preventScroll: true });
+    setControls(false);
+  }
+
+  function showControls() {
+    setControls(true);
+    window.clearTimeout(controlsTimer.current);
+    if (playing) controlsTimer.current = window.setTimeout(hideControls, 4000);
+  }
+
+  useEffect(() => {
+    if (fullPage) stage.current?.focus({ preventScroll: true });
+  }, [fullPage]);
+  useLayoutEffect(() => {
+    if (!native) return;
+    document.documentElement.dataset.liveVideo = "true";
+    return () => { delete document.documentElement.dataset.liveVideo; };
+  }, [native]);
+  useEffect(() => () => {
+    // Fullscreen lasts from one channel to the next, and ends with the last one.
+    if (native && document.fullscreenElement && !document.querySelector(".live-tv-fullscreen")) void document.exitFullscreen();
+  }, [native]);
+  useEffect(() => {
+    if (!fullPage) return;
+    setControls(true);
+    if (playing) controlsTimer.current = window.setTimeout(hideControls, 4000);
+    return () => window.clearTimeout(controlsTimer.current);
+  }, [playing, fullPage]);
+  useEffect(() => {
+    if (!television || !controls || loading) return;
+    if (focusTimelineOnReveal.current && timeline.current) {
+      focusTimelineOnReveal.current = false;
+      timeline.current.focus({ preventScroll: true });
+    } else if (error || document.activeElement === stage.current || document.activeElement === document.body) {
+      (error ? retry.current : transport.current)?.focus({ preventScroll: true });
+    }
+  }, [controls, error, loading, television, timeshift !== null]);
   useEffect(() => {
     let active = true,
       id: string | undefined,
@@ -137,8 +275,11 @@ export function LiveTvPlayer({
     }
     releaseSession.current = release;
     const prepare = new AbortController();
+    lost.current = false;
     setLoading(true);
     setError("");
+    setPlaying(false);
+    setTimeshift(null);
     async function start() {
       try {
         if (!runtime.startLiveTv)
@@ -157,6 +298,11 @@ export function LiveTvPlayer({
         // permanently reject that source after the first startup response.
         await waitForLivePlaylist(session.streamUrl, prepare.signal, channel.id.startsWith("kodi:") ? 65_000 : 45_000);
         if (!active) return;
+        if (attachNativeVideo(v, true)) {
+          v.src = session.streamUrl;
+          void v.play();
+          return;
+        }
         const { default: Hls } = await import("hls.js");
         if (!active) return;
         const nativeHls = !!v.canPlayType("application/vnd.apple.mpegurl");
@@ -165,7 +311,7 @@ export function LiveTvPlayer({
           !/Chrome|Chromium|Edg\//.test(navigator.userAgent);
         const play = () =>
           void v.play().catch(() => {
-            if (active) setLoading(false); // Native controls allow a user gesture.
+            if (active) setLoading(false); // Allow a user gesture to start playback.
           });
         if (Hls.isSupported() && !(nativeHls && appleBrowser)) {
           // Chromium can advertise native HLS while its embedded media path
@@ -174,17 +320,14 @@ export function LiveTvPlayer({
             liveSyncDurationCount: 3,
             manifestLoadingTimeOut: 20000,
           });
+          liveSync.current = () => hls.latestLevelDetails?.live ? hls.liveSyncPosition : null;
           disposeHls = () => hls.destroy();
           hls.on(Hls.Events.ERROR, (_, data) => {
             if (data.fatal && active) {
-              release();
               console.warn(
                 `Volt Live TV playback failed: ${data.type}/${data.details} (HTTP ${data.response?.code ?? "unknown"})`,
               );
-              setLoading(false);
-              setError(
-                channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "The channel could not play. Check tuner reception or try another channel.",
-              );
+              failed.current("The channel could not play. Check tuner reception or try another channel.");
             }
           });
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -212,6 +355,7 @@ export function LiveTvPlayer({
     return () => {
       active = false;
       prepare.abort();
+      liveSync.current = null;
       disposeHls?.();
       const v = video.current;
       if (v) {
@@ -222,12 +366,153 @@ export function LiveTvPlayer({
       release();
     };
   }, [runtime, channel.id, attempt]);
-  return (
+
+  // A broadcast that was playing gets one new session by itself: a tuner drops out now and
+  // then, and the server gives a channel up while it stays paused.
+  const failed = useRef<(message: string) => void>(() => {});
+  failed.current = message => {
+    releaseSession.current();
+    setTimeshift(null);
+    if (wantsPlay.current && !loading && performance.now() - reconnectedAt.current > RECONNECT_INTERVAL_MS) {
+      reconnect();
+    } else if (!wantsPlay.current && !loading) {
+      lost.current = true;
+    } else {
+      setPlaying(false);
+      setLoading(false);
+      setError(channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : message);
+    }
+  };
+  function reconnect() {
+    reconnectedAt.current = performance.now();
+    setAttempt(value => value + 1);
+  }
+
+  function readTimeshift() {
+    const media = video.current;
+    if (!fullPage || !media) return null;
+    const sync = liveSync.current?.();
+    const managedEdge = typeof sync === "number" && Number.isFinite(sync) ? sync : null;
+    if (liveSync.current ? managedEdge === null : media.duration !== Infinity) return null;
+    const range = media.seekable;
+    if (!range.length) return null;
+    const start = range.start(range.length - 1);
+    const end = range.end(range.length - 1);
+    const edge = Math.min(end, managedEdge ?? end - 2);
+    return Number.isFinite(start) && Number.isFinite(edge) && edge - start > 2
+      ? { start, edge, position: Math.max(start, Math.min(edge, media.currentTime)) }
+      : null;
+  }
+
+  function seekLive(position: number) {
+    const window = readTimeshift();
+    const media = video.current;
+    if (!window || !media) return;
+    media.currentTime = Math.max(window.start, Math.min(window.edge, position));
+    setTimeshift({ ...window, position: media.currentTime });
+  }
+
+  function changePlayback(key = "MediaPlayPause") {
+    const media = video.current;
+    if (!media || loading || error) return;
+    if (lost.current) {
+      if (key !== "MediaPause") reconnect();
+      return;
+    }
+    if (media.paused && key !== "MediaPause") void media.play().catch(() => setPlaying(false));
+    else if (!media.paused && key !== "MediaPlay") media.pause();
+  }
+
+  useLiveMediaSession({
+    channel, current, playing, onStepChannel,
+    onPlay: () => changePlayback("MediaPlay"), onPause: () => changePlayback("MediaPause"),
+  });
+  const pictureInPicture = usePictureInPicture(native && !television ? videoElement : null);
+  const airPlay = useAirPlay(native && !television ? videoElement : null);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    // The channel's own element is replaced when the channel changes.
+    else void document.documentElement.requestFullscreen();
+  }
+
+  function onStageTap(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    if (controls && playing && !(event.target as Element).closest("button, input")) hideControls();
+    else showControls();
+  }
+
+  // Android's Back arrives as Escape on whatever has focus, which can be nothing at all.
+  const closeOnEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    onClose();
+  });
+  useEffect(() => {
+    if (!native || television) return;
+    const listener = (event: globalThis.KeyboardEvent) => closeOnEscape(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [native, television]);
+
+  function onStageKey(event: KeyboardEvent<HTMLElement>) {
+    if (!fullPage) return;
+    const key = event.key === " " && !(event.target as Element).closest("button, input") ? "MediaPlayPause" : event.key;
+    if (isTelevisionBackKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (television && controls && playing) hideControls();
+      else onClose();
+    } else if (key === "ChannelUp" || key === "ChannelDown") {
+      if (!onStepChannel) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onStepChannel(key === "ChannelUp" ? 1 : -1);
+    } else if (["MediaPlayPause", "MediaPlay", "MediaPause"].includes(key) || (key === "Enter" && !controls)) {
+      event.preventDefault();
+      event.stopPropagation();
+      showControls();
+      if (!event.repeat) changePlayback(key);
+    } else if (key === "MediaRewind" || key === "MediaFastForward" ||
+      (key === "ArrowLeft" || key === "ArrowRight") && (!controls || event.target === timeline.current)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const range = readTimeshift();
+      if (range) {
+        if (!controls) focusTimelineOnReveal.current = true;
+        showControls();
+        seekLive(range.position + (key === "MediaRewind" || key === "ArrowLeft" ? -10 : 10));
+      }
+    } else if (key === "Tab" || ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
+      showControls();
+      event.preventDefault();
+      event.stopPropagation();
+      const options = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input"))
+        .filter(option => !option.closest("[hidden]"));
+      if (options.length === 0) return;
+      const index = options.indexOf(document.activeElement as HTMLElement);
+      const direction = key === "ArrowUp" || key === "ArrowLeft" || (key === "Tab" && event.shiftKey) ? -1 : 1;
+      const primary = transport.current && options.includes(transport.current) ? transport.current : options[0];
+      const next = index < 0 ? primary : key === "Tab"
+        ? options[(index + direction + options.length) % options.length]
+        : directionalTarget(options[index], options, key);
+      next?.focus({ preventScroll: true });
+    }
+  }
+
+  const player = (
     <section
-      className="live-tv-player"
+      ref={stage}
+      className={`live-tv-player${fullPage ? " live-tv-fullscreen" : ""}`}
       aria-label={`${channel.name} live playback`}
+      role={fullPage ? "dialog" : undefined}
+      aria-modal={fullPage || undefined}
+      tabIndex={fullPage ? -1 : undefined}
+      onKeyDown={onStageKey}
+      onPointerMove={fullPage ? event => { if (event.pointerType !== "touch") showControls(); } : undefined}
+      onPointerUp={fullPage ? onStageTap : undefined}
     >
-      <header>
+      <header hidden={fullPage && !controls}>
         <button
           className="watch-icon-button"
           aria-label="Close live channel"
@@ -239,25 +524,70 @@ export function LiveTvPlayer({
         <span className="live-badge">LIVE</span>
       </header>
       <video
-        ref={video}
-        controls
+        ref={attachVideo}
+        controls={!fullPage}
         autoPlay
         playsInline
+        onDurationChange={() => setTimeshift(readTimeshift())}
+        onTimeUpdate={() => setTimeshift(readTimeshift())}
+        onPlay={() => {
+          wantsPlay.current = true;
+          // Play was pressed on the lock screen, after the server gave this session up.
+          if (lost.current) reconnect();
+        }}
+        onPause={() => {
+          wantsPlay.current = false;
+          setPlaying(false);
+        }}
         onPlaying={() => {
+          wantsPlay.current = true;
+          setPlaying(true);
           setLoading(false);
           setError("");
+          onPlaying?.();
         }}
-        onError={() => {
-          releaseSession.current();
-          setLoading(false);
-          setError(channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "No signal. Try another channel or check your tuner.");
-        }}
+        onError={() => failed.current("No signal. Try another channel or check your tuner.")}
       />
+      {fullPage && <div className="live-tv-osd" hidden={!controls}>
+        <div className="live-tv-programme">
+          {current && <strong>{current.title}</strong>}
+          {upcoming && <span>Up next · {upcoming.title}</span>}
+        </div>
+        {timeshift && <input
+          ref={timeline}
+          aria-label="Live timeline"
+          type="range"
+          min={timeshift.start}
+          max={timeshift.edge}
+          step="0.1"
+          value={timeshift.position}
+          onChange={event => seekLive(Number(event.currentTarget.value))}
+        />}
+        <div className="live-tv-transport">
+          <button ref={transport} type="button" className="primary-button"
+            aria-label={playing ? "Pause live channel" : "Play live channel"} disabled={loading || !!error}
+            onClick={() => changePlayback()}>{playing ? "Pause" : "Play"}</button>
+          {timeshift && timeshift.edge - timeshift.position > 2 && <button type="button" className="secondary-button"
+            onClick={() => { timeline.current?.focus({ preventScroll: true }); seekLive(timeshift.edge); }}>Return to Live</button>}
+          {native && !television && <div className="live-tv-icons">
+            {onStepChannel && <>
+              <button type="button" className="live-tv-icon-button" aria-label="Previous channel" onClick={() => onStepChannel(-1)}><RemoteIcon name="previous" /></button>
+              <button type="button" className="live-tv-icon-button" aria-label="Next channel" onClick={() => onStepChannel(1)}><RemoteIcon name="next" /></button>
+            </>}
+            {airPlay.available && <button type="button" className="live-tv-icon-button" aria-label="AirPlay" aria-pressed={airPlay.active}
+              onClick={airPlay.show}><RemoteIcon name="airplay" /></button>}
+            {pictureInPicture.available && <button type="button" className="live-tv-icon-button" aria-label="Picture in picture" aria-pressed={pictureInPicture.active}
+              onClick={pictureInPicture.toggle}><PlayerIcon name="pip" /></button>}
+            <button type="button" className="live-tv-icon-button" aria-label="Full screen" onClick={toggleFullscreen}><PlayerIcon name="fullscreen" /></button>
+          </div>}
+        </div>
+      </div>}
       {loading && !error && <p role="status">{channel.id.startsWith("kodi:") ? "Opening add-on stream…" : "Tuning in…"}</p>}
       {error && (
         <div className="live-tv-error">
           <p role="alert">{error}</p>
           <button
+            ref={retry}
             className="secondary-button"
             onClick={() => setAttempt((n) => n + 1)}
           >
@@ -267,6 +597,7 @@ export function LiveTvPlayer({
       )}
     </section>
   );
+  return native ? createPortal(player, document.body) : player;
 }
 
 

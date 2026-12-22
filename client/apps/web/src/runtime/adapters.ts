@@ -6,6 +6,7 @@ import { createClient } from "graphql-ws";
 import Hls from "hls.js";
 import { enrichPlaybackCapabilities } from "./media-capabilities";
 import { isTelevision } from "../device";
+import { nativePlaybackProfile } from "../native-video";
 
 export type GraphqlRequest = {
   query: string;
@@ -39,6 +40,8 @@ export class BrowserTransportAdapter {
     const response = await fetch(`${this.endpoint}/graphql`, {
       method: "POST",
       credentials: "include",
+      // Lets the last watch position reach the server when the tab is closing.
+      keepalive: /\b(reportPlaybackProgress|stopPlayback)\b/.test(normalized.query),
       headers: {
         "content-type": "application/json",
         ...(normalized.access_token
@@ -164,13 +167,30 @@ export class BrowserStorageAdapter {
   }
 }
 
+// Only the watch bridge registers HLS instances, and it removes them on teardown.
+export const managedWatchStreams = new WeakMap<HTMLVideoElement, Hls>();
+
 export class BrowserPlaybackAdapter {
   trySeekBuffered(leaseId: string, mediaTimeMs: number): boolean {
     const video = document.querySelector<HTMLVideoElement>("video[data-playback-lease]");
     if (!video || video.dataset.playbackLease !== leaseId || video.error || video.ended) return false;
     const target = mediaTimeMs / 1000;
-    for (let i = 0; i < video.buffered.length; i++) {
-      if (target >= video.buffered.start(i) && target + 0.25 <= video.buffered.end(i)) {
+    const buffered = video.buffered;
+    for (let i = 0; i < buffered.length; i++) {
+      if (target >= buffered.start(i) && target + 0.25 <= buffered.end(i)) {
+        video.currentTime = target;
+        return true;
+      }
+    }
+    // EVENT fragments stay available on this lease after publication. Setting
+    // currentTime lets hls.js prioritize that fragment even before it is buffered.
+    const playlist = managedWatchStreams.get(video)?.latestLevelDetails;
+    if (playlist?.type !== "EVENT") return false;
+    const seekable = video.seekable;
+    for (let i = 0; i < seekable.length; i++) {
+      if (target >= seekable.start(i) && target + 0.25 <= seekable.end(i) &&
+          playlist.fragments.some(fragment => fragment && !fragment.gap &&
+            target >= fragment.start && target < fragment.end)) {
         video.currentTime = target;
         return true;
       }
@@ -179,6 +199,9 @@ export class BrowserPlaybackAdapter {
   }
 
   async detectPlaybackProfile(): Promise<PlaybackProfile> {
+    // The Android TV app's native player reports what the TV itself can decode and show.
+    const native = nativePlaybackProfile();
+    if (native) return native;
     const profile = detectPlaybackClientProfile();
     return typeof window === "undefined" ? profile : enrichPlaybackCapabilities(profile);
   }
@@ -330,10 +353,7 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     supportsImageSubtitles: false,
     supportsHdr: false,
     supportsDolbyVision: false,
-    maxWidth: window.screen?.width ? Math.round(window.screen.width * window.devicePixelRatio) : null,
-    maxHeight: window.screen?.height
-      ? Math.round(window.screen.height * window.devicePixelRatio)
-      : null,
+    ...screenVideoLimits(),
     maxVideoBitDepth: null,
     maxVideoFrameRateMillifps: 120_000,
     maxVideoRefFrames: null,
@@ -344,6 +364,15 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     bandwidthHintBps: null,
     supportsHlsFmp4: supportsH264 && supportsAac && (supportsManagedHls || supportsNativeHls),
   };
+}
+
+/** The largest picture worth sending. A phone held upright still plays wide video, and
+ * every decoder here handles 1080p, so a small window never forces a conversion. */
+export function screenVideoLimits(): { maxWidth: number | null; maxHeight: number | null } {
+  if (!window.screen?.width || !window.screen.height) return { maxWidth: null, maxHeight: null };
+  const width = Math.round(window.screen.width * window.devicePixelRatio);
+  const height = Math.round(window.screen.height * window.devicePixelRatio);
+  return { maxWidth: Math.max(1920, width, height), maxHeight: Math.max(1080, Math.min(width, height)) };
 }
 
 function mediaElementSupportsType(media: HTMLMediaElement, contentType: string): boolean {

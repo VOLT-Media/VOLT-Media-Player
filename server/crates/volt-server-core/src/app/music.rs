@@ -73,9 +73,11 @@ impl MusicCatalog {
         {
             return Ok(index.clone());
         }
-        let index = Arc::new(scan(dir, &mut LibraryWalkProgress::default(), &mut |_| {
-            Ok(())
-        })?);
+        let mut progress = LibraryWalkProgress::default();
+        let index = Arc::new(scan(dir, &mut progress, &mut |_| Ok(()))?);
+        if progress.unreadable_directories > 0 {
+            return Ok(entry.as_ref().map_or(index, |(_, prior)| prior.clone()));
+        }
         *entry = Some((Instant::now(), index.clone()));
         Ok(index)
     }
@@ -93,12 +95,16 @@ impl MusicCatalog {
             let dir = fs::canonicalize(path)?;
             let cache = self.cache(&dir);
             let mut entry = cache.lock();
+            let unreadable_before = progress.unreadable_directories;
             let index = scan(&dir, &mut progress, &mut |progress| {
                 if observer.is_cancel_requested()? {
                     bail!("library scan cancelled");
                 }
                 observer.on_progress(progress)
             })?;
+            if progress.unreadable_directories > unreadable_before {
+                continue;
+            }
             let previous = entry.as_ref().map(|(_, index)| index);
             for track in index.albums.iter().flat_map(|a| &a.tracks) {
                 if previous.is_some_and(|old| old.files.contains_key(&track.id)) {
@@ -215,8 +221,14 @@ fn scan(
             }
         };
         progress.directories_visited += 1;
-        for entry in entries.flatten() {
+        let mut incomplete = false;
+        for entry in entries {
+            let Ok(entry) = entry else {
+                incomplete = true;
+                continue;
+            };
             let Ok(kind) = entry.file_type() else {
+                incomplete = true;
                 continue;
             };
             let path = entry.path();
@@ -298,6 +310,7 @@ fn scan(
                 track,
             ));
         }
+        progress.unreadable_directories += u64::from(incomplete);
     }
     for ((artist, title), mut tracks) in grouped {
         tracks.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
@@ -437,5 +450,40 @@ impl App {
             bail!("Music asset moved");
         }
         Ok(resolved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_music_refresh_keeps_previous_tracks() -> Result<()> {
+        struct DisconnectFolder(PathBuf);
+        impl LibraryScanObserver for DisconnectFolder {
+            fn on_progress(&mut self, progress: &LibraryWalkProgress) -> Result<()> {
+                if progress.directories_visited == 1 && self.0.exists() {
+                    fs::rename(&self.0, self.0.with_file_name("disconnected"))?;
+                }
+                Ok(())
+            }
+        }
+
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let album = root.join("album");
+        fs::create_dir(&album)?;
+        fs::write(album.join("track.mp3"), b"fixture")?;
+        let catalog = MusicCatalog::default();
+        let before = catalog.index(&root)?;
+        let report = catalog.refresh(
+            LibraryId::new(),
+            &[root.to_string_lossy().into_owned()],
+            &mut DisconnectFolder(album),
+        )?;
+        assert_eq!(report.walk_summary.unreadable_directories, 1);
+        assert_eq!(report.report.unavailable_sources, 0);
+        assert!(Arc::ptr_eq(&before, &catalog.index(&root)?));
+        Ok(())
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -35,8 +35,8 @@ use volt_model::personalization::{
 };
 use volt_model::playback::model::PlaybackItemKind;
 use volt_model::player::{
-    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSearchResults,
-    PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
+    PlayerHome, PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
+    PlayerSearchResults, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
 };
 use volt_model::search::{
     SearchHit, SearchInput, SearchOwnerKind, SearchResult, SearchSection, SearchSectionKind,
@@ -110,6 +110,7 @@ use crate::operations::runtime::OperationsRuntime;
 use crate::operations::service::OperationsService;
 use crate::persistence::assembly::DatastoreAssembly;
 use crate::persistence::migrations::MigrationMode;
+use crate::persistence::sql::blocking::wait_for_sql;
 use crate::personalization::model::{
     DisplayPreferences, PersonalizedItemKind, PersonalizedItemRef, UserItemData,
 };
@@ -128,8 +129,13 @@ use crate::search::runtime::SearchRuntime;
 use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
+mod account_links;
+mod account_security;
+mod administration;
+pub use administration::{ServerLink, StoppedPlayback};
 mod api_keys;
 mod artifacts;
+mod backups;
 mod clients;
 mod collections;
 mod configuration;
@@ -142,6 +148,8 @@ mod playback;
 mod playlists;
 pub mod music;
 mod recommendations;
+mod remote_access;
+mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -175,6 +183,13 @@ fn display_preferences_event_belongs_to_user(event: &EventEnvelope, user_id: Use
     }
 }
 
+fn ensure_personal_rating(rating: Option<f64>) -> Result<()> {
+    if rating.is_some_and(|value| !(0.0..=10.0).contains(&value)) {
+        bail!("a personal rating must be between 0 and 10");
+    }
+    Ok(())
+}
+
 fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) -> bool {
     match serde_json::from_value::<UserItemDataUpdated>(event.payload.clone()) {
         Ok(payload) => payload.user_id == user_id,
@@ -184,6 +199,7 @@ fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) 
 
 #[derive(Debug)]
 pub struct App {
+    abuse_limits: crate::rate_limit::AbuseLimits,
     config: AppConfig,
     datastore: DatastoreAssembly,
     event_bus: Arc<EventBus>,
@@ -213,10 +229,17 @@ pub struct App {
     search: SearchService,
     plugins: PluginService,
     configuration: ConfigurationService,
+    remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
     collections: CollectionService,
     playlists: PlaylistService,
     metadata_status_store: crate::metadata::smg::SmgEnrollmentStore,
+    backups: crate::backups::BackupService,
+    restart: watch::Sender<bool>,
+    tmdb: Arc<crate::metadata::tmdb::TmdbMetadataProvider>,
+    people: crate::metadata::people::PeopleService,
+    artwork: crate::metadata::artwork_cache::ArtworkCache,
+    updates: crate::updates::UpdateService,
 }
 
 fn log_metadata_provider_status(
@@ -341,11 +364,30 @@ impl App {
         log_metadata_provider_status(&config, &metadata_status_store);
         // The metadata provider owns blocking HTTP clients; construct them outside
         // Tokio's async context (also required by reqwest's debug runtime checks).
-        let metadata_provider = tokio::task::spawn_blocking(move || {
-            SmgMetadataProvider::from_config(&provider_config, enrollment_store)
-        }).await??.map(|provider| {
-            Arc::new(provider) as Arc<dyn crate::metadata::service::MetadataEnrichmentProvider>
-        });
+        let title_store = crate::metadata::title_store::TitleStore::new(datastore.datastore());
+        let credential_store = title_store.clone();
+        let (smg, tmdb, artwork) = tokio::task::spawn_blocking(move || {
+            let artwork = crate::metadata::artwork_cache::ArtworkCache::new(&provider_config)?;
+            let tmdb = crate::metadata::tmdb::TmdbMetadataProvider::new(
+                &provider_config,
+                crate::metadata::tmdb::TmdbCredentials::load(credential_store)?,
+                artwork.clone(),
+            )?;
+            let smg = SmgMetadataProvider::from_config(&provider_config, enrollment_store)?;
+            anyhow::Ok((smg, Arc::new(tmdb), artwork))
+        })
+        .await??;
+        let mut providers = Vec::<Arc<dyn crate::metadata::service::MetadataEnrichmentProvider>>::new();
+        if let Some(smg) = smg {
+            providers.push(Arc::new(smg));
+        }
+        providers.push(tmdb.clone());
+        let people = crate::metadata::people::PeopleService::new(
+            &config,
+            title_store,
+            tmdb.clone(),
+            artwork.clone(),
+        );
         let hardware_acceleration = HardwareAccelerationService::from_config_with_store(
             &config,
             datastore.hardware_acceleration_store(),
@@ -378,11 +420,29 @@ impl App {
         let player = PlayerService::new(library.clone(), playback.clone(), personalization.clone());
         let plugin_datastore = datastore.datastore();
         let configuration = ConfigurationService::new(datastore.datastore());
+        let backups = crate::backups::BackupService::new(
+            crate::backups::sqlite_database_path(&config)?,
+            configuration.clone(),
+        );
+        if backups.unsupported_reason().is_none() {
+            // A damaged setting must not keep the server from starting.
+            let schedule = backups
+                .settings()
+                .inspect_err(|error| tracing::warn!(%error, "using the default backup schedule"))
+                .unwrap_or_default()
+                .schedule();
+            jobs.register_job(
+                crate::backups::jobs::register_backup_job(backups.clone(), schedule),
+                None,
+            )?;
+        }
+        let updates = crate::updates::UpdateService::new(configuration.clone());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
         let app = Self {
+            abuse_limits: Default::default(),
             recommendations,
             audit,
             retention,
@@ -395,7 +455,9 @@ impl App {
             identity,
             devices,
             clients,
-            metadata: MetadataService::with_provider(library_repository.clone(), metadata_provider),
+            metadata: MetadataService::with_providers(library_repository.clone(), providers)
+                .with_local_video(&config)
+                .with_artwork(artwork.clone()),
             personalization,
             notifications: NotificationService::default(),
             playback,
@@ -407,10 +469,17 @@ impl App {
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
             configuration,
+            remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
             collections,
             playlists,
             metadata_status_store,
+            backups,
+            restart: watch::Sender::new(false),
+            tmdb,
+            people,
+            artwork,
+            updates,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -421,28 +490,8 @@ impl App {
     }
 
     pub fn installation_id(&self) -> Result<String> {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            let store = self.datastore.server_secret_store();
-            let thread = std::thread::Builder::new().name("volt-installation-id".to_string());
-            return thread
-                .spawn(move || {
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()?
-                        .block_on(store.ensure_installation_id())
-                })?
-                .join()
-                .map_err(|_| anyhow!("installation id thread panicked"))?;
-        }
-
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(
-                self.datastore
-                    .server_secret_store()
-                    .ensure_installation_id(),
-            )
+        let store = self.datastore.server_secret_store();
+        wait_for_sql(async move { store.ensure_installation_id().await })
     }
 
     pub fn datastore(&self) -> &DatastoreAssembly {
@@ -451,6 +500,26 @@ impl App {
 
     pub fn event_bus(&self) -> Arc<EventBus> {
         Arc::clone(&self.event_bus)
+    }
+
+    /// Asks the running server to stop and start again in the same process.
+    pub fn request_restart(&self) {
+        self.restart.send_replace(true);
+    }
+
+    pub async fn restart_requested(&self) {
+        let _ = self
+            .restart
+            .subscribe()
+            .wait_for(|requested| *requested)
+            .await;
+    }
+
+    /// Closes every database connection, so that the file can be replaced.
+    pub async fn close_datastore(&self) {
+        if let Some(services) = self.datastore.sqlite_services() {
+            services.pool().close().await;
+        }
     }
 
     pub fn start_server_background_tasks(&self) {
@@ -463,9 +532,11 @@ impl App {
         shutdown: watch::Receiver<bool>,
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
+        handles.push(self.updates.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
+        handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
@@ -603,6 +674,19 @@ impl App {
         self.library_for_actor(actor)?.series(&root_ids, page)
     }
 
+    /// The series a season belongs to, looked up directly by the season's id. The
+    /// caller still has to authorize the series.
+    pub fn season_series_id(
+        &self,
+        season_id: volt_model::identity::ids::SeasonId,
+    ) -> Result<Option<volt_model::identity::ids::SeriesId>> {
+        Ok(self
+            .library
+            .repository()
+            .get_season(season_id)?
+            .map(|season| season.series_id))
+    }
+
     pub fn series_detail(
         &self,
         actor: &ActorContext,
@@ -697,7 +781,7 @@ impl App {
         user_id: UserId,
         preferences: DisplayPreferences,
     ) -> Result<DisplayPreferences> {
-        self.ensure_display_preferences_user_access(actor, user_id)?;
+        self.ensure_display_preferences_write_access(actor, user_id)?;
         let commit = self.personalization.save_display_preferences_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -854,6 +938,29 @@ impl App {
             bail!("authenticated user required for user item data");
         };
         let item = self.authorized_personalized_item(actor, item_ref)?;
+        if item.kind == PersonalizedItemKind::Series {
+            // Watching a show means watching its episodes: next up, resume and the
+            // unwatched filter all read them, not the show's own record.
+            let episodes = self
+                .library
+                .repository()
+                .list_episodes_for_series(item.item_id.parse::<SeriesId>()?)?;
+            let mut items = vec![item];
+            items.extend(episodes.into_iter().map(|episode| PersonalizedItemRef {
+                kind: PersonalizedItemKind::Episode,
+                item_id: episode.id.to_string(),
+            }));
+            let mut commit = self.personalization.set_played_many_with_action(
+                action_context,
+                AuditActorRef::from_actor(actor),
+                user_id,
+                items,
+                played,
+                last_played_at_ms,
+            )?;
+            self.publish_action_commit(&commit)?;
+            return Ok(commit.value.swap_remove(0));
+        }
         let commit = self.personalization.set_played_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -861,6 +968,40 @@ impl App {
             &item,
             played,
             last_played_at_ms,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(commit.value)
+    }
+
+    /// Marks a group of items, such as every episode of a season, all or nothing.
+    pub fn set_user_items_played_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_refs: &[String],
+        played: bool,
+    ) -> Result<Vec<UserItemData>> {
+        const MAX_ITEMS: usize = 1_000;
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for user item data");
+        };
+        if item_refs.is_empty() || item_refs.len() > MAX_ITEMS {
+            bail!("between 1 and {MAX_ITEMS} items can be marked at once");
+        }
+        let items = item_refs
+            .iter()
+            .map(|item_ref| self.authorized_personalized_item(actor, item_ref.trim()))
+            .collect::<Result<Vec<_>>>()?;
+        if items.iter().any(|item| item.kind == PersonalizedItemKind::Series) {
+            bail!("mark a series on its own");
+        }
+        let commit = self.personalization.set_played_many_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            user_id,
+            items,
+            played,
+            None,
         )?;
         self.publish_action_commit(&commit)?;
         Ok(commit.value)
@@ -909,6 +1050,7 @@ impl App {
         item_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<UserItemData> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };
@@ -931,6 +1073,7 @@ impl App {
         playable_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<Option<UserItemData>> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };
@@ -946,6 +1089,21 @@ impl App {
         )?;
         self.publish_action_commit(&commit)?;
         Ok(Some(commit.value))
+    }
+
+    /// Saving another account's preferences needs user-management authority;
+    /// reading them only needs read access.
+    fn ensure_display_preferences_write_access(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> Result<()> {
+        if actor.is_system || actor.user_id() == Some(user_id) {
+            return Ok(());
+        }
+        self.authz
+            .can_manage_users(actor)
+            .map_err(|error| anyhow!(error.to_string()))
     }
 
     fn ensure_display_preferences_user_access(
@@ -1048,6 +1206,37 @@ impl App {
         )
     }
 
+    /// The titles of a library with what is needed to sort and filter them.
+    pub fn player_library_index(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+    ) -> Result<Option<Vec<PlayerLibraryIndexEntry>>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_index(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            actor.user_id(),
+            |poster| crate::metadata::artwork_cache::presentation(&self.config, poster),
+        )
+    }
+
+    /// The cards of chosen titles of a library, in the order they were asked for.
+    pub fn player_library_titles(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+        title_refs: &[String],
+    ) -> Result<Vec<PlayerTitleCard>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_titles(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            title_refs,
+            actor.user_id(),
+        )
+    }
+
     pub fn player_search(
         &self,
         actor: &ActorContext,
@@ -1122,6 +1311,71 @@ impl App {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?
             .playable_for_watch(VisiblePlayerRoots::new(&roots), playable_ref, user_id)
+    }
+
+    /// Titles of a collection or playlist that `actor` can open, at most `limit` of them.
+    pub fn player_saved_titles(
+        &self,
+        actor: &ActorContext,
+        item_ids: &[String],
+        limit: usize,
+    ) -> Result<Vec<PlayerSavedTitle>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?
+            .saved_titles(VisiblePlayerRoots::new(&roots), item_ids, limit)
+    }
+
+    pub fn managed_library_root_paths(
+        &self,
+        actor: &ActorContext,
+        id: LibraryId,
+    ) -> Result<Vec<String>> {
+        self.authz
+            .can_manage_library_roots(actor)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        self.library.root_paths(id)
+    }
+
+    pub fn configure_library_root(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<LibraryRootSummary> {
+        self.ensure_authorized(
+            action,
+            actor,
+            "configure_library_root",
+            self.authz.can_manage_library_roots(actor),
+        )?;
+        let commit =
+            self.library
+                .configure_root(action, AuditActorRef::from_actor(actor), command)?;
+        self.publish_action_commit(&commit)?;
+        self.register_library_scan_job(&commit.value)?;
+        Ok(commit.value)
+    }
+
+    pub fn remove_library_root_by_id(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        id: LibraryId,
+    ) -> Result<bool> {
+        self.ensure_authorized(
+            action,
+            actor,
+            "remove_library_root",
+            self.authz.can_manage_library_roots(actor),
+        )?;
+        if let Some(commit) =
+            self.library
+                .remove_root_by_id(action, AuditActorRef::from_actor(actor), id)?
+        {
+            self.publish_action_commit(&commit)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     pub fn add_library_root(
@@ -1457,7 +1711,7 @@ impl App {
             .can_manage_library_roots(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
 
-        let roots = self.library_roots(actor)?;
+        let roots = self.library.roots()?;
         let candidates = self
             .library
             .ingest_candidates_filtered(None, &IngestCandidateFilter::default())?;
@@ -2576,6 +2830,9 @@ impl App {
         self.authz
             .can_manage_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        if job_id == crate::backups::jobs::SERVER_BACKUP_JOB_ID {
+            self.sync_backup_schedule(&schedule)?;
+        }
         self.jobs
             .set_job_schedule(action_context, actor, job_id, schedule)
     }
@@ -2630,6 +2887,18 @@ impl App {
         self.audit.list(&filter, page)
     }
 
+    /// Names for the ids that audit entries mention, for showing them as sentences.
+    pub fn audit_log_names(
+        &self,
+        actor: &ActorContext,
+        entries: &[crate::audit::model::AuditEntry],
+    ) -> Result<HashMap<String, String>> {
+        self.authz
+            .can_read_operations(actor)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        self.audit.names(entries)
+    }
+
     pub fn audit_log_history(
         &self,
         actor: &ActorContext,
@@ -2662,6 +2931,11 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        // Raw events carry every user's private playlists, collections and shares,
+        // so the unfiltered history is for administrators only.
+        if !actor.is_admin() && !actor.is_system {
+            return Err(anyhow!("event history requires an administrator"));
+        }
         if limit == 0 {
             return Err(anyhow!("event history limit must be positive"));
         }
@@ -2786,6 +3060,10 @@ impl App {
             None,
         )?;
         self.jobs.register_job(crate::metadata::jobs::register_metadata_hydration_job(self.metadata.clone(), self.jobs.clone()), None)?;
+        self.jobs.register_job(
+            crate::metadata::people::register_refresh_credits_job(self.people.clone(), self.jobs.clone()),
+            None,
+        )?;
         for root in self.library.roots()? {
             self.register_library_scan_job(&root)?;
         }
@@ -2882,6 +3160,11 @@ fn merge_live_streaming_snapshot(
     }
 }
 
+mod titles;
+pub use titles::{
+    AdminTitle, MetadataSources, PersonDetails, PersonTitleDetails, TitleDetailsUpdate,
+    locked_field_names,
+};
 mod trailers;
 
 pub(crate) mod live_tv;

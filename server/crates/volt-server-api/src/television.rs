@@ -87,8 +87,15 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "authProviders"
                 | "ownerBootstrapStatus"
                 | "playerLibraries"
+                | "musicAlbums"
+                | "liveTvRecordings"
+                | "titleCredits"
+                | "person"
+                | "searchPeople"
                 | "playerHome"
                 | "playerLibrary"
+                | "playerLibraryIndex"
+                | "playerLibraryTitles"
                 | "playerSearch"
                 | "playerTitle"
                 | "playerSeason"
@@ -133,6 +140,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
             "requestClientAuthorization"
                 | "signIn"
                 | "signInBrowser"
+                | "signInBrowserWithQuickConnect"
                 | "refreshSession"
                 | "refreshBrowserSession"
                 | "signOut"
@@ -147,6 +155,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "prepareTrailer"
                 | "startLiveTv"
                 | "stopLiveTv"
+                | "scheduleLiveTvRecording"
+                | "cancelLiveTvRecording"
                 | "startPlayback"
                 | "startPlaybackForPlayable"
                 | "setPlaybackBookmarkPosition"
@@ -159,15 +169,19 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "setUserItemFavorite"
                 | "setUserItemFavoriteForPlayable"
                 | "setUserItemPlayed"
+                | "setUserItemsPlayed"
                 | "setUserItemPlayedForPlayable"
                 | "setUserItemRating"
                 | "setUserItemRatingForPlayable"
                 | "recordRecommendationInteractions"
                 | "createCollection"
+                | "renameCollection"
+                | "deleteCollection"
                 | "addCollectionItems"
                 | "removeCollectionItems"
                 | "createPlaylist"
                 | "updatePlaylist"
+                | "deletePlaylist"
                 | "addPlaylistItems"
                 | "movePlaylistItem"
                 | "removePlaylistItems"
@@ -264,8 +278,15 @@ mod tests {
         use volt_client_core::{
             devices::graphql as devices, identity::graphql as identity,
             library::graphql as library, personalization::graphql as personal,
-            playback::graphql as playback,
+            playback::graphql as playback, saved_lists::graphql as saved,
         };
+        let saved_lists = [
+            saved::saved_lists_query(),
+            saved::saved_collection_query(),
+            saved::saved_playlist_query(),
+        ];
+        let saved_changes =
+            saved::SAVED_LIST_OPERATIONS.map(|name| saved::saved_list_mutation(name).unwrap());
         // Check the requests used by both native and WASM clients, so adding
         // the TV boundary cannot silently break their browse/playback flow.
         for query in [
@@ -284,6 +305,19 @@ mod tests {
             personal::LOAD_DISPLAY_PREFERENCES_QUERY,
             personal::SAVE_DISPLAY_PREFERENCES_MUTATION,
             personal::SET_USER_ITEM_FAVORITE_FOR_PLAYABLE_MUTATION,
+            personal::SET_USER_ITEM_PLAYED_MUTATION,
+            personal::SET_USER_ITEMS_PLAYED_MUTATION,
+            personal::SET_USER_ITEM_RATING_MUTATION,
+            // Sent by the web player itself rather than the shared client.
+            "query { musicAlbums { id } }",
+            "query { liveTvRecordings }",
+            "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
+            "mutation { cancelLiveTvRecording(id: \"1\") }",
+            "query { titleCredits(itemId: \"1\") { position } }",
+            "query { searchPeople(query: \"al\") { id } }",
+            "query { playerLibraryIndex(slug: \"films\") { titleRef } }",
+            "query { playerLibraryTitles(slug: \"films\", titleRefs: []) { titleRef } }",
+            "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,
             playback::PLAYBACK_DECISION_FOR_PLAYABLE_QUERY,
             playback::ACTIVE_PLAYBACK_SESSIONS_FOR_PLAYABLE_QUERY,
@@ -295,7 +329,11 @@ mod tests {
             playback::SET_PLAYBACK_BOOKMARK_POSITION_FOR_PLAYABLE_MUTATION,
             volt_client_core::projection::event::CLIENT_INVALIDATION_HISTORY_QUERY,
             volt_client_core::projection::event::CLIENT_INVALIDATIONS_SUBSCRIPTION,
-        ] {
+        ]
+        .into_iter()
+        .chain(saved_lists.iter().map(String::as_str))
+        .chain(saved_changes)
+        {
             let document = async_graphql::parser::parse_query(query).unwrap();
             assert!(
                 document
@@ -331,6 +369,21 @@ mod tests {
         assert!(television_platform("flutter_android_tv"));
         assert!(!television_platform("flutter_android"));
     }
+    #[test]
+    fn quick_connect_sign_in_is_available_on_televisions() {
+        // The web client's TV sign-in screen sends exactly this mutation.
+        let doc = async_graphql::parser::parse_query(
+            "mutation SignInBrowserWithQuickConnect($secret:String!,$device:DeviceRegistrationInput!){signInBrowserWithQuickConnect(secret:$secret,device:$device){viewer{id}}}",
+        )
+        .unwrap();
+        assert!(doc.operations.iter().all(|(_, op)| player_selection(
+            &doc,
+            &op.node.selection_set.node,
+            op.node.ty,
+            &mut HashSet::new()
+        )));
+    }
+
     #[test]
     fn aliases_fragments_and_mutations_cannot_hide_admin_operations() {
         for query in [

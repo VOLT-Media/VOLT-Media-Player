@@ -7,8 +7,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use async_graphql::parser::types::{DocumentOperations, OperationType, Selection};
 use async_graphql::http::{ALL_WEBSOCKET_PROTOCOLS, GraphQLPlaygroundConfig, playground_source};
+use async_graphql::parser::types::{DocumentOperations, OperationType, Selection};
 use async_graphql::{Data, ErrorExtensions, MergedObject, MergedSubscription, Schema, ServerError};
 use async_graphql_axum::{GraphQLProtocol, GraphQLRequest, GraphQLResponse, GraphQLWebSocket};
 use axum::Router;
@@ -26,7 +26,7 @@ use axum::http::header::{
 };
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::watch;
@@ -34,8 +34,9 @@ use tokio_util::io::ReaderStream;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::{info, warn};
 use volt_model::identity::ids::{MediaSourceId, StreamLeaseId};
-use volt_server_core::operations::registry::RouteGroup;
+use volt_server_core::casting::CastSettings;
 use volt_server_core::clients::model::{AuthorizedClient, ClientAuthorizationState};
+use volt_server_core::operations::registry::RouteGroup;
 use volt_server_core::playback::service::{HlsSubtitleRendition, LeaseAccessError};
 use volt_server_core::{App, AppConfig};
 
@@ -75,7 +76,7 @@ use crate::operations::query::OperationsQuery;
 use crate::operations::subscription::OperationsSubscription;
 use crate::personalization::mutation::PersonalizationMutation;
 use crate::personalization::query::PersonalizationQuery;
-use crate::personalization::recommendations::{RecommendationQuery, RecommendationMutation};
+use crate::personalization::recommendations::{RecommendationMutation, RecommendationQuery};
 use crate::personalization::subscription::PersonalizationSubscription;
 use crate::playback::mutation::PlaybackMutation;
 use crate::playback::query::PlaybackQuery;
@@ -84,6 +85,7 @@ use crate::playlists::mutation::PlaylistsMutation;
 use crate::playlists::query::PlaylistsQuery;
 use crate::playlists::subscription::PlaylistsSubscription;
 use crate::search::query::SearchQuery;
+use crate::titles::{mutation::TitlesMutation, query::TitlesQuery};
 
 const DEFAULT_HLS_SUBTITLE_SEGMENT_LENGTH_SECS: u64 = 30;
 const HLS_SEGMENT_READY_WAIT: Duration = Duration::from_secs(2);
@@ -94,9 +96,14 @@ const CLIENT_NOT_AUTHORIZED_CODE: &str = "CLIENT_NOT_AUTHORIZED";
 /// Lets a waiting client ask the handshake about its pending request.
 const CLIENT_DEVICE_ID_HEADER_NAME: &str = "x-volt-client-device-id";
 /// GraphQL fields an unapproved client may call.
-const PUBLIC_GRAPHQL_FIELDS: [&str; 3] = [
+const PUBLIC_GRAPHQL_FIELDS: [&str; 7] = [
     "requestClientAuthorization",
     "clientAuthorizationStatus",
+    // Whoever holds an invite or password reset link proves it with the link's secret.
+    "accountLink",
+    "acceptInvite",
+    "acceptInviteBrowser",
+    "resetPasswordWithLink",
     "__typename",
 ];
 
@@ -105,12 +112,17 @@ pub(crate) struct ApiState {
     schema: VoltSchema,
     pub(crate) app: Arc<App>,
     web_assets: Option<WebAssets>,
+    pub(crate) quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+    pub(crate) sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
+    pub(crate) remote: Arc<crate::remote::RemoteHub>,
 }
 
 #[derive(Debug, Clone)]
 struct WebAppAssets {
     root_dir: PathBuf,
     index_path: PathBuf,
+    /// The page for televisions, which picks a build their browser can run.
+    television_index_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -143,10 +155,13 @@ struct HlsSubtitleSegmentQuery {
 
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
+    crate::backups::BackupsQuery,
     crate::live_tv::LiveTvQuery,
     EventsQuery,
     IdentityQuery,
+    crate::identity::links::AccountLinksQuery,
     ClientsQuery,
+    crate::administration::AdministrationQuery,
     JobsQuery,
     LibraryQuery,
     PlaybackQuery,
@@ -160,14 +175,20 @@ pub struct QueryRoot(
     RecommendationQuery,
     CollectionsQuery,
     PlaylistsQuery,
+    crate::remote_access::RemoteAccessQuery,
+    TitlesQuery,
+    crate::updates::UpdatesQuery,
 );
 
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(
+    crate::backups::BackupsMutation,
     crate::live_tv::LiveTvMutation,
     crate::trailers::TrailersMutation,
     IdentityMutation,
+    crate::identity::links::AccountLinksMutation,
     ClientsMutation,
+    crate::administration::AdministrationMutation,
     JobsMutation,
     LibraryMutation,
     PlaybackMutation,
@@ -179,6 +200,9 @@ pub struct MutationRoot(
     ArtworkMutation,
     ArtifactsMutation,
     OperationsMutation,
+    crate::remote_access::RemoteAccessMutation,
+    TitlesMutation,
+    crate::updates::UpdatesMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -200,6 +224,18 @@ pub struct SubscriptionRoot(
 pub type VoltSchema = Schema<QueryRoot, MutationRoot, SubscriptionRoot>;
 
 pub fn build_schema(app: Arc<App>) -> VoltSchema {
+    build_schema_with(
+        app,
+        crate::quick_connect_compat::QuickConnectRegistry::new(),
+        crate::sync_play_compat::SyncPlayHub::new(),
+    )
+}
+
+fn build_schema_with(
+    app: Arc<App>,
+    quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+    sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
+) -> VoltSchema {
     Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),
@@ -216,12 +252,37 @@ pub fn build_schema(app: Arc<App>) -> VoltSchema {
     .data(RequestClient::default())
     .data(RequestCookies::default())
     .data(ResponseCookies::default())
+    .data(quick_connect)
+    .data(sync_play)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
 
+/// Settings of the router that come from outside the app's own configuration.
+#[derive(Debug, Clone)]
+pub struct RouterOptions {
+    pub cast: CastSettings,
+    /// Where the server accepts plain HTTP. Chromecasts load video from here.
+    pub listen: Option<SocketAddr>,
+}
+
+impl Default for RouterOptions {
+    fn default() -> Self {
+        Self {
+            cast: CastSettings::from_env(),
+            listen: None,
+        }
+    }
+}
+
 pub fn build_router(app: Arc<App>) -> Router {
-    let schema = build_schema(app.clone());
+    build_router_with(app, RouterOptions::default())
+}
+
+pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
+    let quick_connect = crate::quick_connect_compat::QuickConnectRegistry::new();
+    let sync_play = crate::sync_play_compat::SyncPlayHub::new();
+    let schema = build_schema_with(app.clone(), quick_connect.clone(), sync_play.clone());
     let cors = build_cors_layer(app.config());
     let web_assets = resolve_web_assets(app.config());
     match &web_assets {
@@ -238,10 +299,14 @@ pub fn build_router(app: Arc<App>) -> Router {
             );
         }
     }
+    let remote = crate::remote::RemoteHub::new(app.clone(), options.cast, options.listen);
     let state = ApiState {
         schema,
         app,
+        remote,
         web_assets,
+        quick_connect,
+        sync_play,
     };
     // Volt data routes: only approved clients may reach them. GraphQL applies the
     // same rule per operation in `graphql_handler`; Jellyfin-compat routes keep
@@ -251,9 +316,43 @@ pub fn build_router(app: Arc<App>) -> Router {
             "/artwork/cache/{key}/{variant}",
             get(cached_artwork_handler),
         )
+        .route(
+            "/artwork/local/{kind}/{id}",
+            get(local_video_artwork_handler),
+        )
+        .route(
+            "/artwork/channel/{source_id}",
+            get(channel_avatar_handler),
+        )
+        .route(
+            "/artwork/person/{person_id}",
+            get(crate::titles::routes::person_photo),
+        )
+        .route(
+            "/artwork/title/{item_id}/{slot}",
+            axum::routing::post(crate::titles::routes::upload_title_artwork).layer(
+                axum::extract::DefaultBodyLimit::max(
+                    crate::titles::routes::MAX_ARTWORK_UPLOAD_BYTES,
+                ),
+            ),
+        )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
-        .route("/media/live-tv/{ticket}/{file}", get(crate::live_tv::stream))
-        .route("/media/trailers/{ticket}/trailer.mp4", get(crate::trailers::stream).head(crate::trailers::stream))
+        .route(
+            "/api/volt/backups/download/{ticket}",
+            get(crate::backups::download).head(crate::backups::download),
+        )
+        .route(
+            "/api/volt/backups/upload",
+            axum::routing::post(crate::backups::upload),
+        )
+        .route(
+            "/media/live-tv/{ticket}/{file}",
+            get(crate::live_tv::stream),
+        )
+        .route(
+            "/media/trailers/{ticket}/trailer.mp4",
+            get(crate::trailers::stream).head(crate::trailers::stream),
+        )
         .route(
             "/media/leases/{lease_id}/file",
             get(lease_file_get_handler).head(lease_file_head_handler),
@@ -301,6 +400,18 @@ pub fn build_router(app: Arc<App>) -> Router {
             "/artifacts/trickplay/{media_source_id}/{width}/{tile_name}",
             get(trickplay_artifact_tile_handler).head(trickplay_artifact_tile_head_handler),
         )
+        .route(
+            "/api/volt/remote/targets",
+            get(crate::remote::targets_handler),
+        )
+        .route(
+            "/api/volt/remote/targets/{target_id}/play",
+            post(crate::remote::play_handler),
+        )
+        .route(
+            "/api/volt/remote/targets/{target_id}/command",
+            post(crate::remote::command_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_authorized_client,
@@ -312,6 +423,10 @@ pub fn build_router(app: Arc<App>) -> Router {
         .route("/graphql", get(graphql_ws_handler).post(graphql_handler))
         .route("/health", get(health_handler))
         .route("/api/volt/handshake", get(handshake_handler))
+        .route(
+            "/api/volt/remote-check/{code}",
+            get(crate::remote_access::probe_handler),
+        )
         .merge(crate::jellyfin_compat_routes::router())
         .merge(client_gated)
         .route("/metrics", get(metrics_handler))
@@ -322,40 +437,293 @@ pub fn build_router(app: Arc<App>) -> Router {
     } else {
         router
     };
-    router
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            measure_upload,
-        ))
-        .layer(middleware::from_fn(promote_jellyfin_query_token))
+    let common_layers = |router: Router<ApiState>| {
+        router
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                measure_upload,
+            ))
+            .layer(middleware::from_fn(promote_jellyfin_query_token))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                crate::remote_access::note_visit,
+            ))
+            .layer(middleware::from_fn(classify_proxied_peer))
+            .layer(middleware::from_fn(harden_response_headers))
+    };
+    common_layers(router)
         .layer(cors)
+        // These have CORS rules of their own, so they join outside that layer.
+        .merge(common_layers(receiver_router(&state)))
         .with_state(state)
 }
 
-pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
-    let router = build_router(app.clone());
+/// Streams for AirPlay and Chromecast screens, which fetch the video themselves and
+/// have no Volt sign-in. The lease id is the key: see
+/// [`App::lease_allows_receiver`]. Everything else about a lease (permissions,
+/// expiry, revoked sessions) is checked by the handlers, as on `/media/leases`.
+fn receiver_router(state: &ApiState) -> Router<ApiState> {
+    Router::new()
+        .route(
+            "/media/receivers/{lease_id}/file",
+            get(lease_file_get_handler).head(lease_file_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/master.m3u8",
+            get(hls_master_manifest_handler).head(hls_master_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/variant.m3u8",
+            get(hls_variant_manifest_handler).head(hls_variant_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/native-vod.m3u8",
+            get(hls_variant_manifest_handler).head(hls_variant_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/segments/{segment_id}",
+            get(hls_segment_handler).head(hls_segment_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}/subtitles.m3u8",
+            get(hls_subtitle_manifest_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}/stream.vtt",
+            get(lease_subtitle_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}",
+            get(lease_subtitle_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/artwork/{key}/{variant}",
+            get(receiver_artwork_handler),
+        )
+        .layer(middleware::from_fn_with_state(state.clone(), require_receiver_lease))
+}
+
+async fn require_receiver_lease(
+    State(state): State<ApiState>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    // The page a Chromecast plays from is on google.com and sends no credentials. A
+    // Volt web app on another address does send them, which rules out the wildcard.
+    let origin = request
+        .headers()
+        .get(axum::http::header::ORIGIN)
+        .filter(|origin| {
+            let allowed = &state.app.config().web_allowed_origins;
+            allowed.iter().any(|known| known.as_bytes() == origin.as_bytes())
+        })
+        .cloned();
+    let lease = request
+        .uri()
+        .path()
+        .strip_prefix("/media/receivers/")
+        .and_then(|path| path.split('/').next())
+        .and_then(|lease| lease.parse::<StreamLeaseId>().ok());
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else if lease.is_some_and(|lease| state.app.lease_allows_receiver(&lease)) {
+        next.run(request).await
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    };
+    let headers = response.headers_mut();
+    if let Some(origin) = origin {
+        headers.insert("access-control-allow-origin", origin);
+        headers.insert(
+            "access-control-allow-credentials",
+            HeaderValue::from_static("true"),
+        );
+    } else {
+        headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    }
+    for (name, value) in [
+        ("vary", "Origin"),
+        ("access-control-allow-methods", "GET, HEAD, OPTIONS"),
+        ("access-control-allow-headers", "Range, Content-Type, Accept-Encoding"),
+        (
+            "access-control-expose-headers",
+            "Accept-Ranges, Content-Length, Content-Range, Content-Type",
+        ),
+    ] {
+        headers.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+    }
+    response
+}
+
+async fn receiver_artwork_handler(
+    state: State<ApiState>,
+    AxumPath((_, key, variant)): AxumPath<(String, String, String)>,
+) -> Response {
+    cached_artwork_handler(state, AxumPath((key, variant))).await
+}
+
+/// Browsers must never sniff a response into an active type, and an image opened
+/// directly as a page must not be able to run script on the server origin.
+async fn harden_response_headers(request: axum::extract::Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    let is_image = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("image/"));
+    if is_image && !headers.contains_key("content-security-policy") {
+        headers.insert(
+            HeaderName::from_static("content-security-policy"),
+            HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
+        );
+    }
+    response
+}
+
+/// A peer on this computer or the home network that forwards a request for someone
+/// else is a reverse proxy, not that person. Every handler classifies requests by the
+/// socket peer, so replace a proxied peer before any handler sees it: the proxy's own
+/// appended `X-Forwarded-For`/`X-Real-IP` address when it is not loopback, otherwise
+/// an unspecified address. Either way the request never counts as coming from the server
+/// computer, and counts as away from home unless the reported address is private.
+async fn classify_proxied_peer(mut request: axum::extract::Request, next: Next) -> Response {
+    // Tests supply the peer through `MockConnectInfo`, which the extractor
+    // falls back to when no real connection info is present.
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0)
+        .or_else(|| {
+            request
+                .extensions()
+                .get::<axum::extract::connect_info::MockConnectInfo<SocketAddr>>()
+                .map(|info| info.0)
+        });
+    if let Some(peer) = peer
+        && !is_away_from_home(peer)
+        && let Some(forwarded) = forwarded_client_ip(request.headers())
+    {
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(forwarded, peer.port())));
+    }
+    next.run(request).await
+}
+
+/// The client address a loopback proxy reports, or `None` when the request was
+/// not forwarded. Never returns a loopback address.
+pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAddr> {
+    let forwarded = ["forwarded", "x-forwarded-for", "x-real-ip"]
+        .iter()
+        .any(|name| headers.contains_key(*name));
+    if !forwarded {
+        return None;
+    }
+    let reported = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .or_else(|| headers.get("x-real-ip").and_then(|value| value.to_str().ok()))
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+        // `::ffff:127.0.0.1` is loopback too, and must not pass as this computer.
+        .map(|ip| ip.to_canonical())
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    Some(reported.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)))
+}
+
+/// Why [`serve`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServeOutcome {
+    Stopped,
+    /// The caller should open the data again and serve once more.
+    Restart,
+}
+
+/// How long open streams may hold up a restart.
+const RESTART_GRACE: Duration = Duration::from_secs(10);
+
+pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
+    app.remote_access_service().set_http_address(listen);
+    let router = build_router_with(
+        app.clone(),
+        RouterOptions {
+            listen: Some(listen),
+            ..RouterOptions::default()
+        },
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let background_tasks = app.spawn_server_background_tasks(shutdown_rx);
+    let background_tasks = app.spawn_server_background_tasks(shutdown_rx.clone());
     let listener = tokio::net::TcpListener::bind(listen).await?;
     info!("volt API listening on http://{listen}");
+    let https = tokio::spawn(crate::https::serve(app.clone(), router.clone(), shutdown_rx));
+    let restarting = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let shutdown_signal = {
         let shutdown_tx = shutdown_tx.clone();
+        let app = app.clone();
+        let restarting = Arc::clone(&restarting);
         async move {
-            wait_for_server_shutdown().await;
+            tokio::select! {
+                _ = wait_for_server_shutdown() => {}
+                _ = app.restart_requested() => {
+                    restarting.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             let _ = shutdown_tx.send(true);
         }
     };
 
-    let result = axum::serve(
+    let server = axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal)
-    .await;
+    .into_future();
+    let restart_deadline = async {
+        app.restart_requested().await;
+        tokio::time::sleep(RESTART_GRACE).await;
+    };
+    let result = tokio::select! {
+        result = server => result,
+        _ = restart_deadline => {
+            warn!("closing streams that are still open, to restart the server");
+            Ok(())
+        }
+    };
     let _ = shutdown_tx.send(true);
-    background_tasks.wait().await;
+    let _ = https.await;
     result?;
-    Ok(())
+    if !restarting.load(std::sync::atomic::Ordering::Relaxed) {
+        background_tasks.wait().await;
+        return Ok(ServeOutcome::Stopped);
+    }
+    info!("restarting the server");
+    let close = async {
+        if tokio::time::timeout(RESTART_GRACE, background_tasks.wait())
+            .await
+            .is_err()
+        {
+            warn!("some background work did not stop in time for the restart");
+        }
+        if tokio::time::timeout(RESTART_GRACE, app.close_datastore())
+            .await
+            .is_err()
+        {
+            warn!("the database was still in use when the restart began");
+        }
+    };
+    tokio::pin!(close);
+    tokio::select! {
+        _ = &mut close => Ok(ServeOutcome::Restart),
+        // Someone stopped the server while it was restarting.
+        _ = wait_for_server_shutdown() => {
+            close.await;
+            Ok(ServeOutcome::Stopped)
+        }
+    }
 }
 
 async fn wait_for_server_shutdown() {
@@ -384,6 +752,19 @@ async fn graphql_handler(
     let response_cookies = ResponseCookies::default();
     let request = request.into_inner();
     let request_client = resolve_request_client(&state.app, &headers, peer_addr);
+    if !graphql_request_within_limits(&request) {
+        return finish_tracked_request(
+            &state.app,
+            RouteGroup::Graphql,
+            started_at,
+            (
+                StatusCode::BAD_REQUEST,
+                "GraphQL operation repeats an expensive field or selects too many fields",
+            )
+                .into_response(),
+            false,
+        );
+    }
     if request_client.client.is_none() && !graphql_request_is_public(&request) {
         return finish_tracked_request(
             &state.app,
@@ -393,7 +774,13 @@ async fn graphql_handler(
             false,
         );
     }
-    let actor = match request_actor(&state.app, &headers, request_is_remote) {
+    // GraphQL enforces client approval per operation above, and a denied client
+    // must still be able to ask for approval again.
+    let actor = match account_actor(
+        &state.app,
+        &headers,
+        is_away_from_home(peer_addr),
+    ) {
         Ok(actor) => actor,
         Err(response) => {
             return finish_tracked_request(
@@ -539,9 +926,18 @@ async fn handshake_handler(
         product: "volt",
         protocol: HANDSHAKE_PROTOCOL_VERSION,
         client_authorization,
+        // An unclaimed server says so to every client: nobody could approve one yet,
+        // and only this computer can create the owner.
         owner_setup_required: identity
             .as_ref()
-            .map(|identity| identity.owner_setup_required),
+            .map(|identity| identity.owner_setup_required)
+            .or_else(|| {
+                state
+                    .app
+                    .owner_bootstrap_allowed()
+                    .is_ok_and(|unclaimed| unclaimed)
+                    .then_some(true)
+            }),
         server_id: identity.as_ref().map(|identity| identity.id.clone()),
         server_name: identity.as_ref().map(|identity| identity.name.clone()),
         version: identity.map(|identity| identity.version),
@@ -586,6 +982,7 @@ async fn graphql_ws_handler(
             .on_upgrade(move |stream| async move {
                 // A socket can outlive client approval, a login session or a role
                 // change. Revalidate before accepting operations and delivering data.
+                let restarting_app = app.clone();
                 let authorization = Arc::new(parking_lot::Mutex::new(None));
                 let incoming_authorization = authorization.clone();
                 let outgoing_authorization = authorization.clone();
@@ -595,16 +992,25 @@ async fn graphql_ws_handler(
                 let outgoing_headers = headers_for_init.clone();
                 let (sink, input) = stream.split();
                 let input = input.map(move |message| {
-                    validate_socket_authorization(&incoming_app, &incoming_headers,
-                        &incoming_authorization.lock(), peer_addr)?;
+                    validate_socket_authorization(
+                        &incoming_app,
+                        &incoming_headers,
+                        &incoming_authorization.lock(),
+                        peer_addr,
+                    )?;
                     message
                 });
                 let sink = sink.with(move |message| {
-                    let result = validate_socket_authorization(&outgoing_app, &outgoing_headers,
-                        &outgoing_authorization.lock(), peer_addr).map(|()| message);
+                    let result = validate_socket_authorization(
+                        &outgoing_app,
+                        &outgoing_headers,
+                        &outgoing_authorization.lock(),
+                        peer_addr,
+                    )
+                    .map(|()| message);
                     std::future::ready(result)
                 });
-                GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
+                let socket = GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
                     .with_data(data)
                     .on_connection_init(move |payload| {
                         let app = app.clone();
@@ -616,7 +1022,7 @@ async fn graphql_ws_handler(
                                 &app,
                                 &headers,
                                 payload.clone(),
-                                request_is_remote,
+                                is_away_from_home(peer_addr),
                             )?;
                             *authorization.lock() = Some((payload, actor.clone()));
                             let mut data = Data::default();
@@ -625,8 +1031,13 @@ async fn graphql_ws_handler(
                             Ok(data)
                         }
                     })
-                    .serve()
-                    .await;
+                    .serve();
+                // A restart closes the data this socket reads. Closing the socket makes
+                // the client connect to the new one.
+                tokio::select! {
+                    _ = socket => {}
+                    _ = restarting_app.restart_requested() => {}
+                }
             })
             .into_response(),
         false,
@@ -683,10 +1094,17 @@ async fn operations_compat_redirect_handler() -> impl IntoResponse {
     Redirect::temporary("/admin/operations")
 }
 
-async fn web_fallback_handler(State(state): State<ApiState>, headers: HeaderMap, uri: Uri, method: Method) -> Response {
-    if uri.path().starts_with("/admin/") && (request_display(&headers).television
-        || approved_client_for_headers(&state.app, &headers).is_some_and(|client|
-            crate::television::television_platform(&client.platform))) {
+async fn web_fallback_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    uri: Uri,
+    method: Method,
+) -> Response {
+    if uri.path().starts_with("/admin/")
+        && (request_display(&headers).television
+            || approved_client_for_headers(&state.app, &headers)
+                .is_some_and(|client| crate::television::television_platform(&client.platform)))
+    {
         return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Volt</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to Volt</a></body>")).into_response();
     }
     let Some(web_assets) = state.web_assets.as_ref() else {
@@ -718,8 +1136,13 @@ async fn web_fallback_handler(State(state): State<ApiState>, headers: HeaderMap,
         return serve_static_asset(requested_path, head_only, content_type).await;
     }
 
+    let index_path = app_assets
+        .television_index_path
+        .as_ref()
+        .filter(|_| request_display(&headers).television)
+        .unwrap_or(&app_assets.index_path);
     serve_static_asset(
-        app_assets.index_path.clone(),
+        index_path.clone(),
         head_only,
         "text/html; charset=utf-8".to_string(),
     )
@@ -728,18 +1151,20 @@ async fn web_fallback_handler(State(state): State<ApiState>, headers: HeaderMap,
 
 async fn lease_file_get_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, false).await
+    lease_file_response(state, lease_id, headers, false, is_away_from_home(peer_addr)).await
 }
 
 async fn lease_file_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, true).await
+    lease_file_response(state, lease_id, headers, true, is_away_from_home(peer_addr)).await
 }
 
 async fn lease_file_response(
@@ -747,12 +1172,13 @@ async fn lease_file_response(
     lease_id: String,
     headers: HeaderMap,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
     let Ok(lease_id) = lease_id.parse::<StreamLeaseId>() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
 
-    let access = match state.app.lease_file_access(&lease_id) {
+    let access = match state.app.lease_file_access(&lease_id, request_is_remote) {
         Ok(access) => access,
         Err(LeaseAccessError::Unknown | LeaseAccessError::WrongScope) => {
             return StatusCode::NOT_FOUND.into_response();
@@ -826,25 +1252,44 @@ async fn lease_file_response(
     response
 }
 
+#[derive(Default, serde::Deserialize)]
+struct HlsMasterQuery {
+    /// `off` leaves text subtitles out, for players that get them separately.
+    subtitles: Option<String>,
+}
+
 async fn hls_master_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsMasterQuery>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, false).await
+    hls_master_manifest_response(state, lease_id, query, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_master_manifest_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsMasterQuery>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, true).await
+    hls_master_manifest_response(state, lease_id, query, true, is_away_from_home(peer_addr)).await
 }
 
-async fn hls_master_manifest_response(state: ApiState, lease_id: String, head_only: bool) -> Response {
-    let access = match resolve_hls_manifest(&state.app, &lease_id).await {
+async fn hls_master_manifest_response(
+    state: ApiState,
+    lease_id: String,
+    query: HlsMasterQuery,
+    head_only: bool,
+    request_is_remote: bool,
+) -> Response {
+    let mut access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
         Ok(access) => access,
         Err(response) => return response,
     };
+    if query.subtitles.as_deref() == Some("off") {
+        access.subtitle_renditions.clear();
+    }
 
     let bandwidth = access.bitrate_bps.unwrap_or(8_000_000);
     let mut attributes = vec![
@@ -884,7 +1329,14 @@ async fn hls_master_manifest_response(state: ApiState, lease_id: String, head_on
             .map(hls_subtitle_media_line),
     );
     manifest_lines.push(format!("#EXT-X-STREAM-INF:{}", attributes.join(",")));
-    manifest_lines.push(if access.native_vod { "native-vod.m3u8" } else { "variant.m3u8" }.to_string());
+    manifest_lines.push(
+        if access.native_vod {
+            "native-vod.m3u8"
+        } else {
+            "variant.m3u8"
+        }
+        .to_string(),
+    );
     let manifest = format!("{}\n", manifest_lines.join("\n"));
     let mut response = if head_only {
         Response::new(Body::empty())
@@ -928,65 +1380,171 @@ fn hls_quote_attribute(value: &str) -> String {
 
 async fn hls_variant_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, false).await
+    hls_variant_manifest_response(state, lease_id, query, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_variant_manifest_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, true).await
+    hls_variant_manifest_response(state, lease_id, query, true, is_away_from_home(peer_addr)).await
+}
+
+#[derive(Default, serde::Deserialize)]
+struct HlsReloadQuery {
+    #[serde(rename = "_HLS_msn")]
+    msn: Option<String>,
+    #[serde(rename = "_HLS_part")]
+    part: Option<String>,
+}
+
+enum PlaylistReload {
+    Ordinary,
+    Available,
+    Wait(Duration),
+}
+
+fn playlist_reload(contents: &str, query: &HlsReloadQuery) -> Result<PlaylistReload, StatusCode> {
+    if !contents
+        .lines()
+        .any(|line| line == "#EXT-X-PLAYLIST-TYPE:EVENT")
+    {
+        return Ok(PlaylistReload::Ordinary);
+    }
+    if contents.lines().any(|line| line == "#EXT-X-ENDLIST") {
+        return Ok(PlaylistReload::Available);
+    }
+    // This worker publishes whole segments only.
+    if query.part.is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let Some(raw_msn) = query.msn.as_deref() else {
+        return Ok(PlaylistReload::Available);
+    };
+    if !raw_msn.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let msn = raw_msn
+        .parse::<u64>()
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let first = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:"))
+        .unwrap_or("0")
+        .parse::<u64>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let count = contents
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .count() as u64;
+    let next = first
+        .checked_add(count)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    if msn < next {
+        return Ok(PlaylistReload::Available);
+    }
+    if msn > next.saturating_add(1) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let target = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("#EXT-X-TARGETDURATION:"))
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(PlaylistReload::Wait(Duration::from_secs(
+        target.saturating_mul(3).min(30),
+    )))
 }
 
 async fn hls_variant_manifest_response(
     state: ApiState,
     lease_id: String,
+    query: HlsReloadQuery,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
-    let access = match resolve_hls_manifest(&state.app, &lease_id).await {
+    let access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
         Ok(access) => access,
         Err(response) => return response,
     };
     let manifest_path = access.work_directory.join("variant.m3u8");
-    match tokio::fs::read_to_string(manifest_path).await {
-        Ok(contents) => match rewrite_hls_variant_manifest(&contents) {
-            Ok(rewritten) => {
-                let mut response = if head_only {
-                    Response::new(Body::empty())
-                } else {
-                    Response::new(Body::from(rewritten.clone()))
-                };
-                *response.status_mut() = StatusCode::OK;
-                let headers = response.headers_mut();
-                let _ = insert_header(headers, CONTENT_TYPE, "application/vnd.apple.mpegurl");
-                let _ = insert_header(headers, CONTENT_LENGTH, &rewritten.len().to_string());
-                response
+    let started_at = Instant::now();
+    let mut waited = false;
+    let (contents, blocking) = loop {
+        let contents = match tokio::fs::read_to_string(&manifest_path).await {
+            Ok(contents) => contents,
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        };
+        if access.native_vod {
+            break (contents, false);
+        }
+        match playlist_reload(&contents, &query) {
+            Ok(PlaylistReload::Ordinary) => break (contents, false),
+            Ok(PlaylistReload::Available) => break (contents, true),
+            Ok(PlaylistReload::Wait(limit)) if started_at.elapsed() < limit => {
+                waited = true;
+                // FFmpeg atomically replaces append-only EVENT playlists. Poll their size
+                // so a slow encoder does not cause repeated reads of a full film's index.
+                let size = contents.len() as u64;
+                loop {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    match tokio::fs::metadata(&manifest_path).await {
+                        Ok(metadata) if metadata.len() != size => break,
+                        Ok(_) if started_at.elapsed() < limit => continue,
+                        Ok(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
             }
-            Err(error) => {
-                warn!(lease_id, %error, "refusing to serve invalid HLS variant manifest");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            }
-        },
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+            Ok(PlaylistReload::Wait(_)) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Err(status) => return status.into_response(),
+        }
+    };
+    if waited && let Err(response) = resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
+        return response;
     }
+    let rewritten = match rewrite_hls_variant_manifest(&contents, blocking) {
+        Ok(rewritten) => rewritten,
+        Err(error) => {
+            warn!(lease_id, %error, "refusing to serve invalid HLS variant manifest");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let length = rewritten.len();
+    let mut response = if head_only {
+        Response::new(Body::empty())
+    } else {
+        Response::new(Body::from(rewritten))
+    };
+    let headers = response.headers_mut();
+    let _ = insert_header(headers, CONTENT_TYPE, "application/vnd.apple.mpegurl");
+    let _ = insert_header(headers, CONTENT_LENGTH, &length.to_string());
+    response
 }
 
 async fn hls_segment_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, false).await
+    hls_segment_response(state, lease_id, segment_id, headers, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_segment_head_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, true).await
+    hls_segment_response(state, lease_id, segment_id, headers, true, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_segment_response(
@@ -995,30 +1553,41 @@ async fn hls_segment_response(
     segment_id: String,
     headers: HeaderMap,
     head_only: bool,
+    request_is_remote: bool,
 ) -> Response {
     if !valid_segment_identity(&segment_id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let access = match resolve_hls_lease(&state.app, &lease_id) {
+    let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
     };
     let segment_path = if access.native_vod {
-        let Ok(lease_id) = lease_id.parse::<StreamLeaseId>() else { return StatusCode::BAD_REQUEST.into_response(); };
-        match state.app.lease_native_vod_segment(&lease_id, &segment_id).await {
+        let Ok(lease_id) = lease_id.parse::<StreamLeaseId>() else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        match state
+            .app
+            .lease_native_vod_segment(&lease_id, request_is_remote, &segment_id)
+            .await
+        {
             Ok(path) => path,
             Err(error) => return map_lease_access_error(error),
         }
-    } else { access.work_directory.join(segment_id) };
+    } else {
+        access.work_directory.join(segment_id)
+    };
     serve_hls_segment_file(segment_path, headers, head_only).await
 }
 
 async fn hls_subtitle_manifest_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleManifestQuery>,
 ) -> Response {
-    let access = match resolve_hls_lease(&state.app, &lease_id) {
+    let request_is_remote = is_away_from_home(peer_addr);
+    let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
     };
@@ -1079,6 +1648,7 @@ fn hls_subtitle_manifest(runtime_ms: Option<u64>, segment_length_secs: u64) -> S
 
 async fn lease_subtitle_handler(
     State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleSegmentQuery>,
 ) -> Response {
@@ -1094,6 +1664,7 @@ async fn lease_subtitle_handler(
 
     match state.app.lease_subtitle_access(
         &lease_id,
+        is_away_from_home(peer_addr),
         stream_index,
         range_ms,
         query.copy_timestamps.unwrap_or(false),
@@ -1142,7 +1713,7 @@ async fn subtitle_artifact_handler(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1199,7 +1770,7 @@ async fn primary_artwork_put_handler(
     let Some(content_type) = request_content_type(&headers) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1226,7 +1797,7 @@ async fn primary_artwork_delete_handler(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1254,7 +1825,7 @@ async fn primary_artwork_response(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1365,7 +1936,7 @@ async fn trickplay_artifact_tile_response(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1387,11 +1958,12 @@ fn parse_trickplay_tile_name(tile_name: &str) -> Option<u32> {
 async fn resolve_hls_manifest(
     app: &Arc<App>,
     lease_id: &str,
+    request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::playback::service::HlsLeaseAccess, Response> {
     let lease_id = lease_id
         .parse::<StreamLeaseId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    app.lease_hls_manifest_access(&lease_id)
+    app.lease_hls_manifest_access(&lease_id, request_is_remote)
         .await
         .map_err(map_lease_access_error)
 }
@@ -1399,11 +1971,12 @@ async fn resolve_hls_manifest(
 fn resolve_hls_lease(
     app: &Arc<App>,
     lease_id: &str,
+    request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::playback::service::HlsLeaseAccess, Response> {
     let lease_id = lease_id
         .parse::<StreamLeaseId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    app.lease_hls_access(&lease_id)
+    app.lease_hls_access(&lease_id, request_is_remote)
         .map_err(map_lease_access_error)
 }
 
@@ -1572,9 +2145,11 @@ fn resolve_web_app_assets(root_dir: PathBuf) -> Option<WebAppAssets> {
     if !index_path.is_file() {
         return None;
     }
+    let television_index_path = Some(root_dir.join("tv.html")).filter(|path| path.is_file());
     Some(WebAppAssets {
         root_dir,
         index_path,
+        television_index_path,
     })
 }
 
@@ -1632,7 +2207,7 @@ fn valid_segment_identity(segment_id: &str) -> bool {
         && !segment_id.contains("..")
 }
 
-fn rewrite_hls_variant_manifest(contents: &str) -> Result<String, String> {
+fn rewrite_hls_variant_manifest(contents: &str, blocking: bool) -> Result<String, String> {
     let mut rewritten = Vec::new();
     for line in contents.lines() {
         if line.starts_with("#EXT-X-MAP:") {
@@ -1650,6 +2225,9 @@ fn rewrite_hls_variant_manifest(contents: &str) -> Result<String, String> {
             continue;
         }
         rewritten.push(line.to_string());
+        if blocking && line == "#EXT-X-PLAYLIST-TYPE:EVENT" {
+            rewritten.push("#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES".to_owned());
+        }
     }
     Ok(rewritten.join("\n"))
 }
@@ -1753,7 +2331,7 @@ fn header_token(headers: &HeaderMap, name: &'static str) -> Option<String> {
 fn media_browser_auth_params(value: &str) -> Option<&str> {
     const SCHEME: &str = "MediaBrowser";
 
-    (value.len() >= SCHEME.len() && value[..SCHEME.len()].eq_ignore_ascii_case(SCHEME))
+    (value.len() >= SCHEME.len() && value.get(..SCHEME.len()).is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME)))
         .then(|| value[SCHEME.len()..].trim())
 }
 
@@ -1875,7 +2453,7 @@ fn append_response_cookies(response: &mut Response, cookies: Vec<String>) {
     }
 }
 
-fn is_https_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
@@ -1891,14 +2469,57 @@ pub(crate) fn request_actor(
     headers: &HeaderMap,
     request_is_remote: bool,
 ) -> std::result::Result<volt_server_core::authz::model::ActorContext, Response> {
+    if let Some(token) = presented_client_token(headers)
+        && client_is_blocked(app.client_for_token(&token).ok().flatten().as_ref())
+    {
+        return Err(client_not_authorized_response());
+    }
+    account_actor(app, headers, request_is_remote)
+}
+
+/// The account behind the request's access token, without the denied-client check.
+fn account_actor(
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    request_is_remote: bool,
+) -> std::result::Result<volt_server_core::authz::model::ActorContext, Response> {
     match access_token(headers) {
         Some(token) => authenticate_http_token(app, &token, request_is_remote),
         None => Ok(app.anonymous_actor(request_is_remote)),
     }
 }
 
+/// A device on the home network (private, link-local or unique-local address).
+fn is_home_network(peer_addr: SocketAddr) -> bool {
+    match peer_addr.ip().to_canonical() {
+        std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => {
+            let first = ip.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// A client the owner has denied or revoked must not get back in through the
+/// compatibility routes, which otherwise only check the account.
+pub(crate) fn client_is_blocked(client: Option<&AuthorizedClient>) -> bool {
+    client.is_some_and(|client| {
+        matches!(
+            client.state,
+            ClientAuthorizationState::Denied | ClientAuthorizationState::Revoked
+        )
+    })
+}
+
 pub(crate) fn is_remote_request(peer_addr: SocketAddr) -> bool {
-    !peer_addr.ip().is_loopback()
+    !peer_addr.ip().to_canonical().is_loopback()
+}
+
+/// Whether the viewer is outside this server's home network, which is what a user's
+/// remote access setting and the internet bitrate cap are about. Rules that need the
+/// server computer itself, such as first-run setup, use [`is_remote_request`].
+pub(crate) fn is_away_from_home(peer_addr: SocketAddr) -> bool {
+    is_remote_request(peer_addr) && !is_home_network(peer_addr)
 }
 
 /// The client token a request carries: the `X-Volt-Client` header, else the
@@ -1933,11 +2554,7 @@ fn is_local_request(peer_addr: SocketAddr, headers: &HeaderMap) -> bool {
             .all(|name| !headers.contains_key(*name))
 }
 
-fn resolve_request_client(
-    app: &App,
-    headers: &HeaderMap,
-    peer_addr: SocketAddr,
-) -> RequestClient {
+fn resolve_request_client(app: &App, headers: &HeaderMap, peer_addr: SocketAddr) -> RequestClient {
     let presented_token = presented_client_token(headers);
     let client = presented_token
         .as_deref()
@@ -1951,9 +2568,77 @@ fn resolve_request_client(
 }
 
 fn request_display(headers: &HeaderMap) -> crate::television::RequestDisplay {
-    crate::television::RequestDisplay { television: headers.get(axum::http::header::USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(crate::television::television_user_agent) }
+    crate::television::RequestDisplay {
+        television: headers
+            .get(axum::http::header::USER_AGENT)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(crate::television::television_user_agent),
+    }
+}
+
+/// Top-level fields an operation may select at most once, because each one walks a
+/// whole library or hits the database for an unauthenticated caller.
+const SINGLE_USE_GRAPHQL_FIELDS: [&str; 7] = [
+    "accountLink",
+    "acceptInvite",
+    "acceptInviteBrowser",
+    "resetPasswordWithLink",
+    "musicAlbums",
+    "clientAuthorizationStatus",
+    "requestClientAuthorization",
+];
+/// Top-level fields (aliases included) one operation may select.
+const MAX_TOP_LEVEL_GRAPHQL_FIELDS: usize = 64;
+
+/// Rejects operations that multiply server work through aliases: too many
+/// top-level fields, or an expensive field selected more than once.
+fn graphql_request_within_limits(request: &async_graphql::Request) -> bool {
+    let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
+        // Let the executor report the syntax error.
+        return true;
+    };
+    let mut names = Vec::new();
+    for (_, operation) in document.operations.iter() {
+        collect_top_level_fields(&document, &operation.node.selection_set.node, &mut names, 0);
+    }
+    if names.len() > MAX_TOP_LEVEL_GRAPHQL_FIELDS {
+        return false;
+    }
+    SINGLE_USE_GRAPHQL_FIELDS
+        .iter()
+        .all(|expensive| names.iter().filter(|name| name == expensive).count() <= 1)
+}
+
+fn collect_top_level_fields(
+    document: &async_graphql::parser::types::ExecutableDocument,
+    selection_set: &async_graphql::parser::types::SelectionSet,
+    names: &mut Vec<String>,
+    depth: usize,
+) {
+    if depth > 8 || names.len() > MAX_TOP_LEVEL_GRAPHQL_FIELDS {
+        return;
+    }
+    for selection in &selection_set.items {
+        match &selection.node {
+            Selection::Field(field) => names.push(field.node.name.node.to_string()),
+            Selection::InlineFragment(fragment) => collect_top_level_fields(
+                document,
+                &fragment.node.selection_set.node,
+                names,
+                depth + 1,
+            ),
+            Selection::FragmentSpread(spread) => {
+                if let Some(fragment) = document.fragments.get(&spread.node.fragment_name.node) {
+                    collect_top_level_fields(
+                        document,
+                        &fragment.node.selection_set.node,
+                        names,
+                        depth + 1,
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// True when every top-level field of the operation belongs to the public
@@ -2015,11 +2700,10 @@ fn authorized_socket_client(
 ) -> async_graphql::Result<RequestClient> {
     let mut request_client = resolve_request_client(app, headers, peer_addr);
     if request_client.client.is_none() {
-        let payload_token = serde_json::from_value::<WebsocketConnectionInitPayload>(
-            payload.clone(),
-        )
-        .unwrap_or_default()
-        .client_token;
+        let payload_token =
+            serde_json::from_value::<WebsocketConnectionInitPayload>(payload.clone())
+                .unwrap_or_default()
+                .client_token;
         if let Some(token) = payload_token {
             request_client.client = approved_client_for_token(app, &token);
             request_client.presented_token = Some(token);
@@ -2032,23 +2716,38 @@ fn authorized_socket_client(
     Ok(request_client)
 }
 
-type SocketAuthorization = Option<(serde_json::Value, volt_server_core::authz::model::ActorContext)>;
+type SocketAuthorization = Option<(
+    serde_json::Value,
+    volt_server_core::authz::model::ActorContext,
+)>;
 
 fn validate_socket_authorization(
-    app: &Arc<App>, headers: &HeaderMap, authorization: &SocketAuthorization, peer: SocketAddr,
+    app: &Arc<App>,
+    headers: &HeaderMap,
+    authorization: &SocketAuthorization,
+    peer: SocketAddr,
 ) -> std::result::Result<(), axum::Error> {
-    let Some((payload, original_actor)) = authorization else { return Ok(()); };
-    let reject = || axum::Error::new(std::io::Error::new(std::io::ErrorKind::PermissionDenied,
-        "socket authorization changed; reconnect required"));
+    let Some((payload, original_actor)) = authorization else {
+        return Ok(());
+    };
+    let reject = || {
+        axum::Error::new(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "socket authorization changed; reconnect required",
+        ))
+    };
     authorized_socket_client(app, headers, payload, peer).map_err(|_| reject())?;
-    let mut current = authenticated_socket_actor(app, headers, payload.clone(), is_remote_request(peer))
-        .map_err(|_| reject())?;
+    let mut current =
+        authenticated_socket_actor(app, headers, payload.clone(), is_away_from_home(peer))
+            .map_err(|_| reject())?;
     // Session activity timestamps and other concurrent sign-ins are not changes
     // to this connection's access. The remaining fields describe its permissions.
     current.session = original_actor.session.clone();
     current.user = original_actor.user.clone();
     current.active_session_count = original_actor.active_session_count;
-    if &current != original_actor { return Err(reject()); }
+    if &current != original_actor {
+        return Err(reject());
+    }
     Ok(())
 }
 
@@ -2209,11 +2908,78 @@ mod tests {
     use super::rewrite_hls_variant_manifest;
 
     #[test]
+    fn a_forwarded_visitor_never_passes_as_the_server_computer() {
+        use super::{HeaderMap, forwarded_client_ip};
+        assert_eq!(forwarded_client_ip(&HeaderMap::new()), None);
+        for (reported, expected) in [
+            ("203.0.113.9", "203.0.113.9"),
+            ("127.0.0.1, 192.168.1.50", "192.168.1.50"),
+            ("127.0.0.1", "0.0.0.0"),
+            ("::1", "0.0.0.0"),
+            ("::ffff:127.0.0.1", "0.0.0.0"),
+            ("nonsense", "0.0.0.0"),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-for", reported.parse().unwrap());
+            assert_eq!(
+                forwarded_client_ip(&headers),
+                Some(expected.parse().unwrap()),
+                "{reported}"
+            );
+        }
+    }
+
+    #[test]
+    fn blocking_event_reload_uses_complete_segment_sequence_numbers() {
+        use super::{HlsReloadQuery, PlaylistReload, StatusCode, playlist_reload};
+        let event = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:12\n#EXTINF:2,\nsegment_00012.m4s\n";
+        let query = |msn: &str| HlsReloadQuery {
+            msn: Some(msn.to_owned()),
+            part: None,
+        };
+        assert!(matches!(
+            playlist_reload(event, &query("12")),
+            Ok(PlaylistReload::Available)
+        ));
+        for msn in ["13", "14"] {
+            assert!(
+                matches!(playlist_reload(event, &query(msn)), Ok(PlaylistReload::Wait(limit)) if limit.as_secs() == 6)
+            );
+        }
+        for msn in ["15", "-1", "", "abc"] {
+            assert!(matches!(
+                playlist_reload(event, &query(msn)),
+                Err(StatusCode::BAD_REQUEST)
+            ));
+        }
+        let invalid_part = HlsReloadQuery {
+            msn: None,
+            part: Some("0".into()),
+        };
+        assert!(matches!(
+            playlist_reload(event, &invalid_part),
+            Err(StatusCode::BAD_REQUEST)
+        ));
+        let ended = format!("{event}#EXT-X-ENDLIST\n");
+        assert!(matches!(
+            playlist_reload(&ended, &invalid_part),
+            Ok(PlaylistReload::Available)
+        ));
+        assert!(
+            rewrite_hls_variant_manifest(event, true)
+                .unwrap()
+                .contains("#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES")
+        );
+    }
+
+    #[test]
     fn socket_authorization_rejects_changed_roles_and_revoked_clients() -> anyhow::Result<()> {
         use super::*;
-        use volt_server_core::clients::model::{ClientAuthorizationRequestCommand, ClientSelector};
-        use volt_server_core::identity::model::{CreateUserCommand, SignInCommand, DeviceRegistration};
         use volt_model::identity::access::AssignableRole;
+        use volt_server_core::clients::model::{ClientAuthorizationRequestCommand, ClientSelector};
+        use volt_server_core::identity::model::{
+            CreateUserCommand, DeviceRegistration, SignInCommand,
+        };
         let root = tempfile::tempdir()?;
         let mut config = AppConfig::default();
         config.database_path = root.path().join("volt.sqlite3");
@@ -2221,32 +2987,62 @@ mod tests {
         config.smg_base_url = None;
         let app = Arc::new(App::new(config)?);
         app.bootstrap_owner("owner", "Owner", "test-password")?;
-        let user = app.create_user_as_with_action(&app.system_action_context(), &app.system_actor(), CreateUserCommand {
-            username: "socket-test".into(), display_name: "Socket".into(), password: "test-password".into(), role: AssignableRole::Admin,
-        })?;
-        let outcome = app.request_client_authorization_with_action(&app.system_action_context(), ClientAuthorizationRequestCommand {
-            client_device_id: "socket-test".into(), name: "Socket".into(), platform: "test".into(),
-            request_is_local: true, request_is_remote: false, remote_address: Some("127.0.0.1".into()), presented_token: None,
-        })?;
+        let user = app.create_user_as_with_action(
+            &app.system_action_context(),
+            &app.system_actor(),
+            CreateUserCommand {
+                username: "socket-test".into(),
+                display_name: "Socket".into(),
+                password: "test-password".into(),
+                role: AssignableRole::Admin,
+            },
+        )?;
+        let outcome = app.request_client_authorization_with_action(
+            &app.system_action_context(),
+            ClientAuthorizationRequestCommand {
+                client_device_id: "socket-test".into(),
+                name: "Socket".into(),
+                platform: "test".into(),
+                request_is_local: true,
+                request_is_remote: false,
+                remote_address: Some("127.0.0.1".into()),
+                presented_token: None,
+            },
+        )?;
         let token = outcome.client_token.unwrap();
         let session = app.sign_in(SignInCommand {
-            username: "socket-test".into(), password: "test-password".into(), request_is_remote: false,
-            device: DeviceRegistration { client_device_id: "socket-test".into(), name: "Socket".into(), platform: "test".into() },
+            username: "socket-test".into(),
+            password: "test-password".into(),
+            request_is_remote: false,
+            device: DeviceRegistration {
+                client_device_id: "socket-test".into(),
+                name: "Socket".into(),
+                platform: "test".into(),
+            },
         })?;
         let peer = "127.0.0.1:1234".parse()?;
         let headers = HeaderMap::new();
         let payload = serde_json::json!({"accessToken":session.access_token, "clientToken": token});
-        let actor = authenticated_socket_actor(&app, &headers, payload.clone(), false).map_err(|e| anyhow::anyhow!(e.message))?;
+        let actor = authenticated_socket_actor(&app, &headers, payload.clone(), false)
+            .map_err(|e| anyhow::anyhow!(e.message))?;
         let snapshot = Some((payload, actor));
         assert!(validate_socket_authorization(&app, &headers, &snapshot, peer).is_ok());
         app.set_user_role(&app.system_actor(), user.profile.id, AssignableRole::User)?;
-        assert!(validate_socket_authorization(&app, &headers, &snapshot, peer).is_err(), "an old admin socket must not retain admin permissions");
+        assert!(
+            validate_socket_authorization(&app, &headers, &snapshot, peer).is_err(),
+            "an old admin socket must not retain admin permissions"
+        );
         let (payload, _) = snapshot.unwrap();
-        let actor = authenticated_socket_actor(&app, &headers, payload.clone(), false).map_err(|e| anyhow::anyhow!(e.message))?;
+        let actor = authenticated_socket_actor(&app, &headers, payload.clone(), false)
+            .map_err(|e| anyhow::anyhow!(e.message))?;
         let snapshot = Some((payload, actor));
         assert!(validate_socket_authorization(&app, &headers, &snapshot, peer).is_ok());
         let client = app.client_for_device_id("socket-test")?.unwrap();
-        app.revoke_client_with_action(&app.system_action_context(), &app.system_actor(), ClientSelector::Id(client.id))?;
+        app.revoke_client_with_action(
+            &app.system_action_context(),
+            &app.system_actor(),
+            ClientSelector::Id(client.id),
+        )?;
         assert!(validate_socket_authorization(&app, &headers, &snapshot, peer).is_err());
         Ok(())
     }
@@ -2261,7 +3057,8 @@ mod tests {
             "segment_00000.m4s\n",
         );
 
-        let rewritten = rewrite_hls_variant_manifest(manifest).expect("manifest should rewrite");
+        let rewritten =
+            rewrite_hls_variant_manifest(manifest, false).expect("manifest should rewrite");
 
         assert!(rewritten.contains("URI=\"segments/init.mp4\",BYTERANGE=\"720@0\""));
         assert!(rewritten.contains("segments/segment_00000.m4s"));
@@ -2271,7 +3068,8 @@ mod tests {
     fn variant_manifest_rewrite_should_reject_invalid_segment_identity() {
         let manifest = "#EXTM3U\n#EXTINF:4.0,\n../segment_00000.m4s\n";
 
-        let error = rewrite_hls_variant_manifest(manifest).expect_err("manifest should fail");
+        let error =
+            rewrite_hls_variant_manifest(manifest, false).expect_err("manifest should fail");
 
         assert!(error.contains("invalid HLS segment identity"));
     }
@@ -2280,9 +3078,111 @@ mod tests {
     fn variant_manifest_rewrite_should_reject_invalid_init_identity() {
         let manifest = "#EXTM3U\n#EXT-X-MAP:URI=\"../init.mp4\"\n";
 
-        let error = rewrite_hls_variant_manifest(manifest).expect_err("manifest should fail");
+        let error =
+            rewrite_hls_variant_manifest(manifest, false).expect_err("manifest should fail");
 
         assert!(error.contains("invalid HLS init segment identity"));
+    }
+}
+
+async fn local_video_artwork_handler(
+    State(state): State<ApiState>,
+    AxumPath((kind, id)): AxumPath<(String, String)>,
+    headers: HeaderMap,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let source = match kind.as_str() {
+        "source" => match id.parse::<MediaSourceId>() {
+            Ok(id) => state.app.playback_media_source(&actor, id),
+            Err(_) => return StatusCode::NOT_FOUND.into_response(),
+        },
+        "episode" => state.app.file_media_source(&actor, &id),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let source = match source {
+        Ok(Some(source)) => source,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return bad_request_or_forbidden_response(error.to_string()),
+    };
+    let path = volt_server_core::metadata::local_video::thumbnail_path(
+        state.app.config(),
+        source.id,
+        &source.source_signature_value,
+    );
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        // Two encoder lanes bound CPU use and serialize requests for the same source.
+        static LANES: [tokio::sync::Mutex<()>; 2] =
+            [const { tokio::sync::Mutex::const_new(()) }; 2];
+        let lane = usize::from(source.id.0.as_bytes()[15]) % LANES.len();
+        let guard = LANES[lane].lock().await;
+        let app = state.app.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            volt_server_core::metadata::local_video::LocalVideoMetadata::new(app.config())
+                .thumbnail(&source)
+        })
+        .await;
+        if !matches!(result, Ok(Ok(_))) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    }
+    match tokio::fs::read(path).await {
+        Ok(bytes) => (
+            [
+                (CONTENT_TYPE, "image/webp"),
+                (CACHE_CONTROL, "private, no-cache"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The channel picture for a downloaded video, looked up on YouTube once and cached.
+async fn channel_avatar_handler(
+    State(state): State<ApiState>,
+    AxumPath(source_id): AxumPath<String>,
+    headers: HeaderMap,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(source_id) = source_id.parse::<MediaSourceId>() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let source = match state.app.playback_media_source(&actor, source_id) {
+        Ok(Some(source)) => source,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => return bad_request_or_forbidden_response(error.to_string()),
+    };
+    // One lookup at a time keeps a full Subscriptions row from bursting requests at YouTube.
+    static LOOKUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = LOOKUP.lock().await;
+    let app = state.app.clone();
+    let avatar = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        use volt_server_core::metadata::channel_avatar;
+        let lookup = channel_avatar::lookup_for_source(app.config(), &source)?;
+        channel_avatar::channel_avatar(app.config(), &lookup).ok().flatten()
+    })
+    .await;
+    match avatar {
+        Ok(Some(avatar)) => (
+            [
+                (CONTENT_TYPE, avatar.content_type),
+                (CACHE_CONTROL, "private, max-age=86400"),
+            ],
+            avatar.bytes,
+        )
+            .into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -2297,7 +3197,16 @@ async fn cached_artwork_handler(
     ) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match tokio::fs::read(path).await {
+    let bytes = match tokio::fs::read(&path).await {
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound && variant == "background.webp" =>
+        {
+            // Some provider releases supply only a poster. Landscape browse tiles still need an image.
+            tokio::fs::read(path.with_file_name("poster.webp")).await
+        }
+        result => result,
+    };
+    match bytes {
         Ok(bytes) => (
             [
                 (CONTENT_TYPE, "image/webp"),

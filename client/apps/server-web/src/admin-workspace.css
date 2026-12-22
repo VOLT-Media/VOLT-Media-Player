@@ -130,6 +130,12 @@
 #root .app-shell .library-studio__rail { grid-column:1; grid-row:1; }
 #root .app-shell .library-attention { grid-column:2; grid-row:1; }
 #root .app-shell .library-studio__queue,#root .app-shell .library-studio__inspector { grid-column:1/-1; grid-row:auto; min-width:0; }
+.saved-video-list { display:grid; gap:10px; list-style:none; margin:18px 0 0; padding:0; }
+.saved-video-list li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.saved-video-link { display:flex; align-items:center; gap:12px; min-width:0; color:inherit; overflow-wrap:anywhere; }
+.saved-video-link small { display:block; opacity:.75; }
+.saved-video-thumbnail { display:grid; place-items:center; width:clamp(64px, 16vw, 112px); aspect-ratio:16/9; flex:none; border-radius:6px; overflow:hidden; background:rgba(127,127,127,.16); }
+.saved-video-thumbnail img { width:100%; height:100%; object-fit:cover; }
 .library-attention .panel-card__body > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 0; border-bottom:1px solid var(--steel); }
 .library-attention .panel-card__body > div > strong { margin-left:auto; }
 .library-attention .panel-card__body > div:last-child { border:0; }
@@ -145,3 +151,13 @@
   #root .app-shell .library-studio,#root .app-shell .tv-settings-stack { grid-template-columns:minmax(0,1fr); }
   #root .app-shell .library-studio > *,#root .app-shell .tv-settings-stack > * { grid-column:1; grid-row:auto; }
 }
+/* Add-ons: repository links, installed cards and home-screen switches. */
+.kodi-add { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto; gap:12px; align-items:end; }
+.kodi-add .kodi-help { grid-column:1/-1; margin:0; color:var(--fog); }
+.kodi-status { color:var(--fog); }
+.kodi-switch { align-items:flex-start; min-height:44px; }
+.kodi-switch small { color:var(--fog); }
+.kodi-repository { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:12px 0; border-bottom:1px solid var(--steel); }
+.kodi-repository span { display:grid; gap:2px; }
+.kodi-repository small { color:var(--fog); }
+@media(max-width:620px) { .kodi-add { grid-template-columns:minmax(0,1fr); } }

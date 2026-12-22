@@ -1,24 +1,37 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use volt_model::common::time::TimestampMs;
-use volt_model::library::{MediaSourceTechnicalDetails, MetadataEnrichmentState};
+use volt_model::library::{
+    LibraryItemKind, MediaSourceTechnicalDetails, MetadataEnrichmentState,
+};
 
+use super::artwork_cache::{ArtworkCache, ProviderArtwork};
+use super::filename::{parse_media_path, split_movie_title_and_year, tagged_id};
 use crate::library::record::IngestCandidateWithSourceRecord;
 use crate::library::repository::LibraryRepository;
 use crate::metadata::model::{
-    EnrichmentOutcome, EpisodeSeed, MetadataResolutionReport, MetadataSeed,
-    ResolvedEpisodeMetadata, ResolvedExternalRef, ResolvedMetadata, ResolvedMovieMetadata,
-    ResolvedSeriesMetadata,
+    CandidateContext, EnrichmentOutcome, EpisodeSeed, MetadataResolutionReport, MetadataSeed,
+    MovieSeed, ResolvedEpisodeMetadata, ResolvedExternalRef, ResolvedMetadata,
+    ResolvedMovieMetadata, ResolvedSeriesMetadata, TitleKind, TitleMatch, TitlePin, TitleRef,
 };
+
+/// Titles from TMDB are refreshed weekly. They change rarely and TMDB asks clients to
+/// keep request numbers down.
+const TMDB_REFRESH_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+type Provider = Arc<dyn MetadataEnrichmentProvider>;
 
 #[derive(Debug, Clone)]
 pub struct MetadataService<R, Resolver = LocalMetadataResolver> {
     repository: R,
     resolver: Resolver,
-    provider: Option<Arc<dyn MetadataEnrichmentProvider>>,
+    /// Metadata sources, the preferred one first.
+    providers: Vec<Provider>,
+    local_video: Option<super::local_video::LocalVideoMetadata>,
+    artwork: Option<ArtworkCache>,
 }
 
 impl<R> MetadataService<R, LocalMetadataResolver>
@@ -26,24 +39,37 @@ where
     R: LibraryRepository,
 {
     pub fn new(repository: R) -> Self {
-        Self {
-            repository,
-            resolver: LocalMetadataResolver,
-            provider: None,
-        }
+        Self::with_providers(repository, Vec::new())
     }
 
-    pub fn with_provider(
-        repository: R,
-        provider: Option<Arc<dyn MetadataEnrichmentProvider>>,
-    ) -> Self {
+    pub fn with_provider(repository: R, provider: Option<Provider>) -> Self {
+        Self::with_providers(repository, provider.into_iter().collect())
+    }
+
+    /// Looks titles up in `providers`, trying the next one when a source does not know
+    /// the title.
+    pub fn with_providers(repository: R, providers: Vec<Provider>) -> Self {
         Self {
             repository,
             resolver: LocalMetadataResolver,
-            provider,
+            providers,
+            local_video: None,
+            artwork: None,
         }
     }
 }
+
+/// A file waiting for its title, with what is known about it.
+struct PendingFile<Seed> {
+    candidate: IngestCandidateWithSourceRecord,
+    seed: Seed,
+    context: CandidateContext,
+    /// An id written in the file or folder name.
+    tagged: Option<TitleRef>,
+}
+
+type PendingMovie = PendingFile<MovieSeed>;
+type PendingEpisode = PendingFile<EpisodeSeed>;
 
 impl<R, Resolver> MetadataService<R, Resolver>
 where
@@ -53,53 +79,126 @@ where
     pub fn with_resolver_and_provider(
         repository: R,
         resolver: Resolver,
-        provider: Option<Arc<dyn MetadataEnrichmentProvider>>,
+        provider: Option<Provider>,
     ) -> Self {
         Self {
             repository,
             resolver,
-            provider,
+            providers: provider.into_iter().collect(),
+            local_video: None,
+            artwork: None,
         }
     }
 
+    pub fn with_local_video(mut self, config: &crate::config::AppConfig) -> Self {
+        self.local_video = Some(super::local_video::LocalVideoMetadata::new(config));
+        self
+    }
+
+    /// Keeps pictures an admin chose when a refresh brings new artwork.
+    pub fn with_artwork(mut self, artwork: ArtworkCache) -> Self {
+        self.artwork = Some(artwork);
+        self
+    }
+
+    pub fn repository(&self) -> &R {
+        &self.repository
+    }
+
+    /// The sources that can answer now, the preferred one first.
+    pub fn ready_providers(&self) -> impl Iterator<Item = &Provider> {
+        self.providers.iter().filter(|provider| provider.is_ready())
+    }
+
+    fn local_poster(&self, source: crate::library::record::MediaSourceRecord) -> Option<String> {
+        let local = self.local_video.as_ref()?;
+        let source = crate::library::service::media_source_summary_from_record(source);
+        local
+            .thumbnail(&source)
+            .inspect_err(|error| {
+                tracing::debug!(source_id = %source.id, %error, "local video artwork unavailable");
+            })
+            .ok()
+            .map(|_| format!("/artwork/local/source/{}", source.id))
+    }
+
     pub fn queue_periodic_hydration(&self) -> Result<u64> {
-        if self.provider.is_none() {
+        if self.ready_providers().next().is_none() {
             return Ok(0);
         }
-        self.repository.queue_metadata_hydration()
+        let fresh_since = TimestampMs::now()
+            .0
+            .saturating_sub(TMDB_REFRESH_AFTER.as_millis() as u64);
+        self.repository
+            .queue_metadata_hydration(super::tmdb::TMDB_PROVIDER_KEY, fresh_since)
     }
 
     pub fn resolve_pending_metadata(&self, limit: u32) -> Result<MetadataResolutionReport> {
         let pending = self
             .repository
             .list_pending_metadata_candidates(limit.max(1))?;
-        let mut report = MetadataResolutionReport {
-            attempted_candidates: 0,
-            resolved_movies: 0,
-            resolved_episodes: 0,
-            failed_candidates: 0,
-            smg_enriched_movies: 0,
-            smg_enriched_episodes: 0,
-            local_fallback_movies: 0,
-            local_fallback_episodes: 0,
-            provider_misses: 0,
-            provider_ambiguities: 0,
-            provider_errors: 0,
-            batch_search_requests_sent: 0,
-            detail_hydrations_sent: 0,
-            last_candidate_id: None,
-        };
+        self.resolve_candidates(pending)
+    }
 
-        let mut movie_pending = Vec::new();
-        let mut episode_pending = Vec::new();
+    /// Resolves up to `limit` files of one title now.
+    pub fn resolve_title(
+        &self,
+        kind: LibraryItemKind,
+        id: &str,
+        limit: usize,
+    ) -> Result<MetadataResolutionReport> {
+        let mut candidates = self.repository.list_title_candidates(kind, id)?;
+        candidates.truncate(limit);
+        self.resolve_candidates(candidates)
+    }
 
-        for candidate in pending {
+    fn resolve_candidates(
+        &self,
+        pending: Vec<IngestCandidateWithSourceRecord>,
+    ) -> Result<MetadataResolutionReport> {
+        let mut report = MetadataResolutionReport::default();
+        let mut movies = Vec::<PendingMovie>::new();
+        let mut episodes = Vec::<PendingEpisode>::new();
+        let mut youtube_roots = std::collections::HashMap::new();
+        let contexts = self.repository.candidate_contexts(&pending)?;
+        for (candidate, context) in pending.into_iter().zip(contexts) {
             report.attempted_candidates += 1;
             report.last_candidate_id = Some(candidate.candidate.id);
 
+            let id = candidate.source.library_root_id;
+            let youtube = match youtube_roots.entry(id) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(
+                    self.repository
+                        .get_root(id)?
+                        .is_some_and(|root| root.collection_type.as_deref() == Some("youtube")),
+                ),
+            };
+            if youtube {
+                self.resolve_youtube(candidate, &mut report)?;
+                continue;
+            }
+            let path = candidate.source.relative_path.clone();
             match self.resolver.extract_seed(&candidate) {
-                Ok(MetadataSeed::Movie(seed)) => movie_pending.push((candidate, seed)),
-                Ok(MetadataSeed::Episode(seed)) => episode_pending.push((candidate, seed)),
+                Ok(MetadataSeed::Movie(seed)) => movies.push(PendingFile {
+                    candidate,
+                    seed,
+                    context,
+                    tagged: tagged_id(&path, false),
+                }),
+                Ok(MetadataSeed::Episode(mut seed)) => {
+                    if let Some((season, episode)) = context.episode_number {
+                        seed.season_number = season;
+                        seed.episode_number = episode;
+                        seed.aired_on = None;
+                    }
+                    episodes.push(PendingFile {
+                        candidate,
+                        seed,
+                        context,
+                        tagged: tagged_id(&path, true),
+                    });
+                }
                 Err(_) => {
                     self.repository
                         .mark_metadata_failed(candidate.candidate.id)?;
@@ -108,228 +207,427 @@ where
             }
         }
 
-        let movie_outcomes = self.enrich_movies(&movie_pending, &mut report)?;
-        for ((candidate, seed), outcome) in movie_pending.into_iter().zip(movie_outcomes) {
-            let metadata = match outcome {
-                Some(EnrichmentOutcome::Enriched(metadata)) => {
-                    report.resolved_movies += 1;
-                    report.smg_enriched_movies += 1;
-                    metadata
-                }
-                Some(EnrichmentOutcome::NoMatch) => {
-                    report.provider_misses += 1;
-                    report.resolved_movies += 1;
-                    report.local_fallback_movies += 1;
-                    self.resolver.resolve_movie_fallback(&candidate, &seed)?
-                }
-                Some(EnrichmentOutcome::Ambiguous) => {
-                    report.provider_ambiguities += 1;
-                    report.resolved_movies += 1;
-                    report.local_fallback_movies += 1;
-                    self.resolver.resolve_movie_fallback(&candidate, &seed)?
-                }
-                Some(EnrichmentOutcome::ProviderError(_)) => {
-                    report.provider_errors += 1;
-                    report.resolved_movies += 1;
-                    report.local_fallback_movies += 1;
-                    self.resolver.resolve_movie_fallback(&candidate, &seed)?
-                }
-                None => {
-                    report.resolved_movies += 1;
-                    report.local_fallback_movies += 1;
-                    self.resolver.resolve_movie_fallback(&candidate, &seed)?
-                }
-            };
-
-            if self
-                .repository
-                .resolve_movie_candidate(candidate.candidate.id, &metadata)
-                .is_err()
-            {
-                self.repository
-                    .mark_metadata_failed(candidate.candidate.id)?;
-                report.resolved_movies = report.resolved_movies.saturating_sub(1);
-                report.failed_candidates += 1;
-                if metadata.enrichment_state == MetadataEnrichmentState::SmgEnriched {
-                    report.smg_enriched_movies = report.smg_enriched_movies.saturating_sub(1);
-                } else {
-                    report.local_fallback_movies = report.local_fallback_movies.saturating_sub(1);
-                }
-            }
+        let outcomes = self.enrich_movies(&movies, &mut report);
+        for (file, outcome) in movies.into_iter().zip(outcomes) {
+            self.save_movie(file, outcome, &mut report)?;
         }
-
-        let episode_outcomes = self.enrich_episodes(&episode_pending, &mut report)?;
-        for ((candidate, seed), outcome) in episode_pending.into_iter().zip(episode_outcomes) {
-            let metadata = match outcome {
-                Some(EnrichmentOutcome::Enriched(metadata)) => {
-                    report.resolved_episodes += 1;
-                    report.smg_enriched_episodes += 1;
-                    metadata
-                }
-                Some(EnrichmentOutcome::NoMatch) => {
-                    report.provider_misses += 1;
-                    report.resolved_episodes += 1;
-                    report.local_fallback_episodes += 1;
-                    self.resolver.resolve_episode_fallback(&candidate, &seed)?
-                }
-                Some(EnrichmentOutcome::Ambiguous) => {
-                    report.provider_ambiguities += 1;
-                    report.resolved_episodes += 1;
-                    report.local_fallback_episodes += 1;
-                    self.resolver.resolve_episode_fallback(&candidate, &seed)?
-                }
-                Some(EnrichmentOutcome::ProviderError(_)) => {
-                    report.provider_errors += 1;
-                    report.resolved_episodes += 1;
-                    report.local_fallback_episodes += 1;
-                    self.resolver.resolve_episode_fallback(&candidate, &seed)?
-                }
-                None => {
-                    report.resolved_episodes += 1;
-                    report.local_fallback_episodes += 1;
-                    self.resolver.resolve_episode_fallback(&candidate, &seed)?
-                }
-            };
-
-            if self
-                .repository
-                .resolve_episode_candidate(candidate.candidate.id, &metadata)
-                .is_err()
-            {
-                self.repository
-                    .mark_metadata_failed(candidate.candidate.id)?;
-                report.resolved_episodes = report.resolved_episodes.saturating_sub(1);
-                report.failed_candidates += 1;
-                if metadata.enrichment_state == MetadataEnrichmentState::SmgEnriched {
-                    report.smg_enriched_episodes = report.smg_enriched_episodes.saturating_sub(1);
-                } else {
-                    report.local_fallback_episodes =
-                        report.local_fallback_episodes.saturating_sub(1);
-                }
-            }
+        let outcomes = self.enrich_episodes(&episodes, &mut report);
+        for (file, outcome) in episodes.into_iter().zip(outcomes) {
+            self.save_episode(file, outcome, &mut report)?;
         }
-
         Ok(report)
+    }
+
+    fn resolve_youtube(
+        &self,
+        candidate: IngestCandidateWithSourceRecord,
+        report: &mut MetadataResolutionReport,
+    ) -> Result<()> {
+        let info = self
+            .local_video
+            .as_ref()
+            .map(|local| local.download_info(&candidate.source.path))
+            .unwrap_or_default();
+        let release_date = info.release_date().map(|date| date.to_string());
+        let seed = MovieSeed {
+            release_year: info.release_year(),
+            title: info
+                .title
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| candidate.source.display_name.clone()),
+        };
+        let mut metadata = self.resolver.resolve_movie_fallback(&candidate, &seed)?;
+        metadata.studio = info.channel;
+        metadata.summary = info.description;
+        metadata.provider = Some("local-youtube".into());
+        metadata.poster_url = self.local_poster(candidate.source);
+        if let Ok(movie) = self
+            .repository
+            .resolve_movie_candidate(candidate.candidate.id, &metadata)
+        {
+            self.repository
+                .set_movie_release_date(movie.id, release_date)?;
+            report.resolved_movies += 1;
+            report.local_fallback_movies += 1;
+        } else {
+            self.repository
+                .mark_metadata_failed(candidate.candidate.id)?;
+            report.failed_candidates += 1;
+        }
+        Ok(())
+    }
+
+    fn save_movie(
+        &self,
+        file: PendingMovie,
+        outcome: Option<EnrichmentOutcome<ResolvedMovieMetadata>>,
+        report: &mut MetadataResolutionReport,
+    ) -> Result<()> {
+        let mut metadata = match count_outcome(outcome, report) {
+            Some(metadata) => metadata,
+            None => self
+                .resolver
+                .resolve_movie_fallback(&file.candidate, &file.seed)?,
+        };
+        if metadata.poster_url.is_none() {
+            metadata.poster_url = self.local_poster(file.candidate.source);
+        }
+        let candidate_id = file.candidate.candidate.id;
+        let title = file.context.title_id.and_then(|id| id.parse().ok());
+        match self
+            .repository
+            .resolve_movie_candidate_into(candidate_id, &metadata, title)
+        {
+            Ok(movie) => {
+                report.resolved_movies += 1;
+                if metadata.enrichment_state == MetadataEnrichmentState::SmgEnriched {
+                    report.smg_enriched_movies += 1;
+                } else {
+                    report.local_fallback_movies += 1;
+                }
+                if let Some(poster) =
+                    self.rebased_poster(movie.poster_url.as_deref(), metadata.poster_url.as_deref())
+                {
+                    self.repository
+                        .update_movie_poster_url(movie.id, Some(&poster))?;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%candidate_id, %error, "movie metadata could not be saved");
+                self.repository.mark_metadata_failed(candidate_id)?;
+                report.failed_candidates += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn save_episode(
+        &self,
+        file: PendingEpisode,
+        outcome: Option<EnrichmentOutcome<ResolvedEpisodeMetadata>>,
+        report: &mut MetadataResolutionReport,
+    ) -> Result<()> {
+        let mut metadata = match count_outcome(outcome, report) {
+            Some(metadata) => metadata,
+            None => self
+                .resolver
+                .resolve_episode_fallback(&file.candidate, &file.seed)?,
+        };
+        if metadata.series.poster_url.is_none() {
+            metadata.series.poster_url = self.local_poster(file.candidate.source);
+        }
+        let candidate_id = file.candidate.candidate.id;
+        let series = file.context.title_id.and_then(|id| id.parse().ok());
+        match self
+            .repository
+            .resolve_episode_candidate_into(candidate_id, &metadata, series)
+        {
+            Ok(episode) => {
+                report.resolved_episodes += 1;
+                if metadata.series.enrichment_state == MetadataEnrichmentState::SmgEnriched {
+                    report.smg_enriched_episodes += 1;
+                } else {
+                    report.local_fallback_episodes += 1;
+                }
+                let incoming = metadata.series.poster_url.as_deref();
+                if self.artwork.is_some() && incoming.is_some() {
+                    let current = self
+                        .repository
+                        .get_series(episode.series_id)?
+                        .and_then(|series| series.poster_url);
+                    if let Some(poster) = self.rebased_poster(current.as_deref(), incoming) {
+                        self.repository
+                            .update_series_poster_url(episode.series_id, Some(&poster))?;
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%candidate_id, %error, "episode metadata could not be saved");
+                self.repository.mark_metadata_failed(candidate_id)?;
+                report.failed_candidates += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// The new address of a title whose picture an admin chose, after a refresh brought
+    /// other artwork and details. None when nothing changed.
+    fn rebased_poster(&self, current: Option<&str>, incoming: Option<&str>) -> Option<String> {
+        let (current, incoming) = (current?, incoming?);
+        if current == incoming {
+            return None;
+        }
+        self.artwork
+            .as_ref()?
+            .rebase_custom(current, incoming)
+            .inspect_err(|error| tracing::warn!(%error, "chosen artwork could not be refreshed"))
+            .ok()
+            .flatten()
+            .filter(|poster| poster != current)
+    }
+
+    /// Looks one title up by its id, in every source that knows that kind of id.
+    pub fn movie_by_ref(&self, reference: &TitleRef) -> Result<Option<ResolvedMovieMetadata>> {
+        self.first_answer(|provider| provider.movie_by_ref(reference))
+    }
+
+    pub fn episodes_by_ref(
+        &self,
+        reference: &TitleRef,
+        seeds: &[EpisodeSeed],
+    ) -> Result<Option<Vec<ResolvedEpisodeMetadata>>> {
+        self.first_answer(|provider| provider.episodes_by_ref(reference, seeds))
+    }
+
+    /// The first source with an answer. A failure counts only when no source has one.
+    pub fn first_answer<T>(
+        &self,
+        ask: impl Fn(&dyn MetadataEnrichmentProvider) -> Result<Option<T>>,
+    ) -> Result<Option<T>> {
+        let mut failure = None;
+        for provider in self.ready_providers() {
+            match ask(provider.as_ref()) {
+                Ok(Some(answer)) => return Ok(Some(answer)),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(provider = provider.key(), %error, "metadata lookup failed");
+                    failure = Some(error);
+                }
+            }
+        }
+        failure.map_or(Ok(None), Err)
     }
 
     fn enrich_movies(
         &self,
-        candidates: &[(
-            IngestCandidateWithSourceRecord,
-            crate::metadata::model::MovieSeed,
-        )],
+        files: &[PendingMovie],
         report: &mut MetadataResolutionReport,
-    ) -> Result<Vec<Option<EnrichmentOutcome<ResolvedMovieMetadata>>>> {
-        let Some(provider) = &self.provider else {
-            return Ok(vec![None; candidates.len()]);
-        };
-        if candidates.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut deduped = Vec::new();
-        let mut dedupe = BTreeMap::<(String, Option<u16>), usize>::new();
-        let mut positions = Vec::with_capacity(candidates.len());
-
-        for (_, seed) in candidates {
-            let key = (seed.title.clone(), seed.release_year);
-            let index = *dedupe.entry(key).or_insert_with(|| {
-                let next_index = deduped.len();
-                deduped.push(seed.clone());
-                next_index
-            });
-            positions.push(index);
-        }
-
-        // A provider failure (unconfigured enrollment, SMG outage) must not block the
-        // catalogue: fall back to local metadata; periodic hydration retries SMG later.
-        let (results, batch_count, detail_count) = match provider.enrich_movies(&deduped) {
-            Ok(result) => result,
-            Err(error) => {
-                tracing::warn!(%error, candidates = candidates.len(), "SMG movie enrichment failed; using local metadata");
-                let message = error.to_string();
-                return Ok(vec![
-                    Some(EnrichmentOutcome::ProviderError(message));
-                    candidates.len()
-                ]);
-            }
-        };
-        report.batch_search_requests_sent = report
-            .batch_search_requests_sent
-            .saturating_add(batch_count);
-        report.detail_hydrations_sent = report.detail_hydrations_sent.saturating_add(detail_count);
-
-        Ok(positions
-            .into_iter()
-            .map(|index| results.get(index).cloned())
-            .collect())
+    ) -> Vec<Option<EnrichmentOutcome<ResolvedMovieMetadata>>> {
+        self.enrich(
+            files,
+            report,
+            |seed| (seed.title.clone(), seed.release_year),
+            |reference, seeds| {
+                Ok(self
+                    .movie_by_ref(reference)?
+                    .map(|movie| vec![movie; seeds.len()]))
+            },
+            |provider, seeds| provider.enrich_movies(seeds),
+        )
     }
 
     fn enrich_episodes(
         &self,
-        candidates: &[(IngestCandidateWithSourceRecord, EpisodeSeed)],
+        files: &[PendingEpisode],
         report: &mut MetadataResolutionReport,
-    ) -> Result<Vec<Option<EnrichmentOutcome<ResolvedEpisodeMetadata>>>> {
-        let Some(provider) = &self.provider else {
-            return Ok(vec![None; candidates.len()]);
-        };
-        if candidates.is_empty() {
-            return Ok(Vec::new());
-        }
+    ) -> Vec<Option<EnrichmentOutcome<ResolvedEpisodeMetadata>>> {
+        self.enrich(
+            files,
+            report,
+            |seed| {
+                (
+                    seed.series_title.clone(),
+                    seed.season_number,
+                    seed.episode_number,
+                )
+            },
+            |reference, seeds| self.episodes_by_ref(reference, seeds),
+            |provider, seeds| provider.enrich_episodes(seeds),
+        )
+    }
 
-        let mut deduped = Vec::new();
-        let mut dedupe = BTreeMap::<(String, u32, u32), usize>::new();
-        let mut positions = Vec::with_capacity(candidates.len());
+    /// Finds each file's title: by the match an admin chose, by an id in the file name,
+    /// then by name in each source. None means no source was asked.
+    fn enrich<Seed: Clone, Key: Ord, T: Clone>(
+        &self,
+        files: &[PendingFile<Seed>],
+        report: &mut MetadataResolutionReport,
+        key: impl Fn(&Seed) -> Key,
+        by_ref: impl Fn(&TitleRef, &[Seed]) -> Result<Option<Vec<T>>>,
+        by_name: impl Fn(
+            &dyn MetadataEnrichmentProvider,
+            &[Seed],
+        ) -> Result<(Vec<EnrichmentOutcome<T>>, u32, u32)>,
+    ) -> Vec<Option<EnrichmentOutcome<T>>> {
+        let mut outcomes = vec![None; files.len()];
+        let mut open = vec![true; files.len()];
 
-        for (_, seed) in candidates {
-            let key = (
-                seed.series_title.clone(),
-                seed.season_number,
-                seed.episode_number,
-            );
-            let index = *dedupe.entry(key).or_insert_with(|| {
-                let next_index = deduped.len();
-                deduped.push(seed.clone());
-                next_index
-            });
-            positions.push(index);
-        }
-
-        // A provider failure (unconfigured enrollment, SMG outage) must not block the
-        // catalogue: fall back to local metadata; periodic hydration retries SMG later.
-        let (results, batch_count, detail_count) = match provider.enrich_episodes(&deduped) {
-            Ok(result) => result,
-            Err(error) => {
-                tracing::warn!(%error, candidates = candidates.len(), "SMG episode enrichment failed; using local metadata");
-                let message = error.to_string();
-                return Ok(vec![
-                    Some(EnrichmentOutcome::ProviderError(message));
-                    candidates.len()
-                ]);
+        let mut known = BTreeMap::<(TitleRef, bool), Vec<usize>>::new();
+        for (index, file) in files.iter().enumerate() {
+            match (&file.context.pin, &file.tagged) {
+                (Some(TitlePin::FileDetails), _) => open[index] = false,
+                (Some(TitlePin::Title(reference)), _) => {
+                    // A chosen match is final. When it cannot be read now, the title keeps
+                    // what it has instead of being searched by name again.
+                    open[index] = false;
+                    known
+                        .entry((reference.clone(), true))
+                        .or_default()
+                        .push(index);
+                }
+                (None, Some(reference)) => known
+                    .entry((reference.clone(), false))
+                    .or_default()
+                    .push(index),
+                (None, None) => {}
             }
-        };
-        report.batch_search_requests_sent = report
-            .batch_search_requests_sent
-            .saturating_add(batch_count);
-        report.detail_hydrations_sent = report.detail_hydrations_sent.saturating_add(detail_count);
+        }
+        for ((reference, chosen), indexes) in known {
+            let seeds = indexes
+                .iter()
+                .map(|index| files[*index].seed.clone())
+                .collect::<Vec<_>>();
+            report.detail_hydrations_sent = report.detail_hydrations_sent.saturating_add(1);
+            match by_ref(&reference, &seeds) {
+                Ok(Some(values)) => {
+                    for (index, value) in indexes.into_iter().zip(values) {
+                        outcomes[index] = Some(EnrichmentOutcome::Enriched(value));
+                        open[index] = false;
+                    }
+                }
+                Ok(None) if chosen => {
+                    for index in indexes {
+                        outcomes[index] = Some(EnrichmentOutcome::NoMatch);
+                    }
+                }
+                Err(error) if chosen => {
+                    for index in indexes {
+                        outcomes[index] = Some(EnrichmentOutcome::ProviderError(error.to_string()));
+                    }
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
 
-        Ok(positions
-            .into_iter()
-            .map(|index| results.get(index).cloned())
-            .collect())
+        for provider in self.ready_providers() {
+            let asked = (0..files.len())
+                .filter(|index| open[*index])
+                .collect::<Vec<_>>();
+            if asked.is_empty() {
+                break;
+            }
+            let mut seeds = Vec::new();
+            let mut unique = BTreeMap::new();
+            let positions = asked
+                .iter()
+                .map(|index| {
+                    let seed = &files[*index].seed;
+                    *unique.entry(key(seed)).or_insert_with(|| {
+                        seeds.push(seed.clone());
+                        seeds.len() - 1
+                    })
+                })
+                .collect::<Vec<_>>();
+            // A source that is down must not block the catalogue: the next source or the
+            // file's own details are used, and periodic hydration tries again later.
+            let results = match by_name(provider.as_ref(), &seeds) {
+                Ok((results, searches, details)) => {
+                    report.batch_search_requests_sent =
+                        report.batch_search_requests_sent.saturating_add(searches);
+                    report.detail_hydrations_sent =
+                        report.detail_hydrations_sent.saturating_add(details);
+                    results
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        provider = provider.key(), %error, titles = seeds.len(),
+                        "metadata source failed"
+                    );
+                    vec![EnrichmentOutcome::ProviderError(error.to_string()); seeds.len()]
+                }
+            };
+            for (index, position) in asked.into_iter().zip(positions) {
+                let Some(outcome) = results.get(position).cloned() else {
+                    continue;
+                };
+                open[index] = match &outcome {
+                    EnrichmentOutcome::Enriched(_) => false,
+                    // An outage must not swap a title over to another source.
+                    EnrichmentOutcome::ProviderError(_) => {
+                        files[index].context.provider.as_deref() != Some(provider.key())
+                    }
+                    EnrichmentOutcome::NoMatch | EnrichmentOutcome::Ambiguous => true,
+                };
+                outcomes[index] = Some(outcome);
+            }
+        }
+        outcomes
     }
 }
 
+/// Counts a lookup result and returns the details it found.
+fn count_outcome<T>(
+    outcome: Option<EnrichmentOutcome<T>>,
+    report: &mut MetadataResolutionReport,
+) -> Option<T> {
+    match outcome {
+        Some(EnrichmentOutcome::Enriched(value)) => return Some(value),
+        Some(EnrichmentOutcome::NoMatch) => report.provider_misses += 1,
+        Some(EnrichmentOutcome::Ambiguous) => report.provider_ambiguities += 1,
+        Some(EnrichmentOutcome::ProviderError(_)) => report.provider_errors += 1,
+        None => {}
+    }
+    None
+}
+
+/// A database of films and shows. Only the two `enrich` functions are required.
 pub trait MetadataEnrichmentProvider: Send + Sync + std::fmt::Debug {
+    /// The name saved with every title this source supplied.
+    fn key(&self) -> &'static str {
+        super::smg::SMG_PROVIDER_KEY
+    }
+
+    /// False when the source has no key or address and need not be asked.
+    fn is_ready(&self) -> bool {
+        true
+    }
+
     fn enrich_movies(
         &self,
-        seeds: &[crate::metadata::model::MovieSeed],
+        seeds: &[MovieSeed],
     ) -> Result<(Vec<EnrichmentOutcome<ResolvedMovieMetadata>>, u32, u32)>;
 
     fn enrich_episodes(
         &self,
         seeds: &[EpisodeSeed],
     ) -> Result<(Vec<EnrichmentOutcome<ResolvedEpisodeMetadata>>, u32, u32)>;
+
+    /// None when this source does not know the id.
+    fn movie_by_ref(&self, _reference: &TitleRef) -> Result<Option<ResolvedMovieMetadata>> {
+        Ok(None)
+    }
+
+    /// One entry for each seed. Episodes the source does not list keep their file name.
+    fn episodes_by_ref(
+        &self,
+        _reference: &TitleRef,
+        _seeds: &[EpisodeSeed],
+    ) -> Result<Option<Vec<ResolvedEpisodeMetadata>>> {
+        Ok(None)
+    }
+
+    /// Search results for an admin to choose from.
+    fn search_titles(
+        &self,
+        _kind: TitleKind,
+        _query: &str,
+        _year: Option<u16>,
+    ) -> Result<Vec<TitleMatch>> {
+        Ok(Vec::new())
+    }
+
+    fn title_by_ref(&self, _kind: TitleKind, _reference: &TitleRef) -> Result<Option<TitleMatch>> {
+        Ok(None)
+    }
+
+    /// Pictures of a title for an admin to choose from.
+    fn artwork_options(
+        &self,
+        _kind: TitleKind,
+        _references: &[TitleRef],
+    ) -> Result<Vec<ProviderArtwork>> {
+        Ok(Vec::new())
+    }
 }
 
 pub trait MetadataResolver: Send + Sync + Clone + std::fmt::Debug {
@@ -364,17 +662,7 @@ pub struct LocalMetadataResolver;
 
 impl MetadataResolver for LocalMetadataResolver {
     fn extract_seed(&self, candidate: &IngestCandidateWithSourceRecord) -> Result<MetadataSeed> {
-        let relative_path = candidate.source.relative_path.replace('\\', "/");
-        let file_stem = Path::new(&candidate.source.relative_path)
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .ok_or_else(|| anyhow!("media source path has no valid file stem"))?;
-
-        if let Some(episode) = parse_episode_seed(&relative_path, file_stem) {
-            return Ok(MetadataSeed::Episode(episode));
-        }
-
-        Ok(MetadataSeed::Movie(parse_movie_seed(file_stem)?))
+        parse_media_path(&candidate.source.relative_path)
     }
 
     fn resolve_movie_fallback(
@@ -405,12 +693,13 @@ impl MetadataResolver for LocalMetadataResolver {
         candidate: &IngestCandidateWithSourceRecord,
         seed: &EpisodeSeed,
     ) -> Result<ResolvedEpisodeMetadata> {
+        let (title, year) = split_movie_title_and_year(&seed.series_title);
         Ok(ResolvedEpisodeMetadata {
             series: ResolvedSeriesMetadata {
-                title: seed.series_title.clone(),
+                title,
                 sort_title: None,
                 summary: None,
-                year: None,
+                year,
                 first_aired_on: None,
                 poster_url: None,
                 runtime_ms: None,
@@ -429,7 +718,7 @@ impl MetadataResolver for LocalMetadataResolver {
             title: seed.episode_title.clone(),
             summary: None,
             runtime_ms: source_runtime_ms(candidate),
-            aired_on: None,
+            aired_on: seed.aired_on.clone(),
             is_filler: false,
             is_recap: false,
             external_refs: Vec::new(),
@@ -438,238 +727,6 @@ impl MetadataResolver for LocalMetadataResolver {
             enriched_at_ms: TimestampMs::now().0,
         })
     }
-}
-
-fn parse_movie_seed(file_stem: &str) -> Result<crate::metadata::model::MovieSeed> {
-    let cleaned = clean_title(file_stem);
-    if cleaned.is_empty() {
-        bail!("movie title could not be derived from filename");
-    }
-
-    let (title, release_year) = split_movie_title_and_year(&cleaned);
-    if title.is_empty() {
-        bail!("movie title could not be derived from filename");
-    }
-
-    Ok(crate::metadata::model::MovieSeed {
-        title,
-        release_year,
-    })
-}
-
-fn parse_episode_seed(relative_path: &str, file_stem: &str) -> Option<EpisodeSeed> {
-    let segments = relative_path.split('/').collect::<Vec<_>>();
-    let marker = parse_sxxexx_marker(file_stem).or_else(|| {
-        segments
-            .iter()
-            .find_map(|segment| parse_sxxexx_marker(segment))
-    });
-    if let Some(marker) = marker {
-        let series_title = infer_series_title(&segments, file_stem, marker.start)?;
-        let episode_title = clean_episode_title(file_stem[marker.end..].trim());
-        return Some(EpisodeSeed {
-            series_title,
-            season_number: marker.season_number,
-            episode_number: marker.episode_number,
-            episode_title: if episode_title.is_empty() {
-                format!("Episode {}", marker.episode_number)
-            } else {
-                episode_title
-            },
-        });
-    }
-
-    let season_number = segments
-        .iter()
-        .find_map(|segment| parse_number_after_prefix(segment, "season"))?;
-    let episode_number = parse_number_after_prefix(file_stem, "episode")
-        .or_else(|| parse_leading_number(file_stem))?;
-    let series_title = infer_series_title_from_segments(&segments)?;
-    Some(EpisodeSeed {
-        series_title,
-        season_number,
-        episode_number,
-        episode_title: infer_episode_title_without_marker(file_stem, episode_number),
-    })
-}
-
-pub fn clean_title(raw: &str) -> String {
-    raw.chars()
-        .map(|character| match character {
-            '.' | '_' => ' ',
-            _ => character,
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim_matches(|character: char| matches!(character, '-' | ' '))
-        .to_string()
-}
-
-fn infer_series_title(segments: &[&str], file_stem: &str, marker_start: usize) -> Option<String> {
-    infer_series_title_from_segments(segments).or_else(|| {
-        let prefix = clean_title(file_stem[..marker_start].trim());
-        if prefix.is_empty() {
-            None
-        } else {
-            Some(prefix)
-        }
-    })
-}
-
-fn infer_series_title_from_segments(segments: &[&str]) -> Option<String> {
-    let first = segments.first()?;
-    if first.is_empty() || is_season_segment(first) {
-        return None;
-    }
-    let title = clean_title(first);
-    if title.is_empty() { None } else { Some(title) }
-}
-
-fn infer_episode_title_without_marker(file_stem: &str, episode_number: u32) -> String {
-    let cleaned = clean_title(file_stem);
-    let suffix = cleaned
-        .strip_prefix("Episode ")
-        .and_then(|rest| rest.split_once(' '))
-        .map(|(_, title)| title.trim().to_string())
-        .unwrap_or(cleaned);
-    if suffix.is_empty() {
-        format!("Episode {episode_number}")
-    } else {
-        suffix
-    }
-}
-
-fn clean_episode_title(raw: &str) -> String {
-    clean_title(raw.trim_matches(|character: char| matches!(character, '-' | '_' | '.' | ' ')))
-}
-
-pub fn split_movie_title_and_year(cleaned: &str) -> (String, Option<u16>) {
-    if let Some((title, year)) = split_parenthesized_year(cleaned) {
-        return (title, Some(year));
-    }
-    if let Some((title, year)) = split_trailing_year_token(cleaned) {
-        return (title, Some(year));
-    }
-    (cleaned.to_string(), None)
-}
-
-fn split_parenthesized_year(value: &str) -> Option<(String, u16)> {
-    // Release names can end in a copy number or edition, e.g. Movie (2007) ... (104).
-    // Find the first actual year instead of treating the last parentheses as the year.
-    for (open, _) in value.match_indices('(') {
-        let Some(relative_close) = value[open + 1..].find(')') else {
-            continue;
-        };
-        let close = open + 1 + relative_close;
-        let Some(year) = parse_year(&value[open + 1..close]) else {
-            continue;
-        };
-        let title = clean_title(value[..open].trim());
-        if !title.is_empty() {
-            return Some((title, year));
-        }
-    }
-    None
-}
-
-fn split_trailing_year_token(value: &str) -> Option<(String, u16)> {
-    let (title, year) = value.rsplit_once(' ')?;
-    let year = parse_year(year)?;
-    let title = clean_title(title);
-    if title.is_empty() {
-        None
-    } else {
-        Some((title, year))
-    }
-}
-
-fn parse_year(value: &str) -> Option<u16> {
-    let year = value.parse::<u16>().ok()?;
-    if (1900..=2100).contains(&year) {
-        Some(year)
-    } else {
-        None
-    }
-}
-
-fn parse_number_after_prefix(value: &str, prefix: &str) -> Option<u32> {
-    let lowered = value.to_ascii_lowercase();
-    let index = lowered.find(prefix)?;
-    parse_digits(&value[index + prefix.len()..])
-}
-
-fn parse_leading_number(value: &str) -> Option<u32> {
-    parse_digits(value)
-}
-
-fn parse_digits(value: &str) -> Option<u32> {
-    let digits = value
-        .chars()
-        .skip_while(|character| !character.is_ascii_digit())
-        .take_while(|character| character.is_ascii_digit())
-        .collect::<String>();
-    if digits.is_empty() {
-        None
-    } else {
-        digits.parse::<u32>().ok()
-    }
-}
-
-fn is_season_segment(value: &str) -> bool {
-    value.to_ascii_lowercase().contains("season")
-}
-
-#[derive(Debug, Clone, Copy)]
-struct EpisodeMarker {
-    start: usize,
-    end: usize,
-    season_number: u32,
-    episode_number: u32,
-}
-
-fn parse_sxxexx_marker(value: &str) -> Option<EpisodeMarker> {
-    let bytes = value.as_bytes();
-    for start in 0..bytes.len() {
-        let first = bytes[start];
-        if first != b'S' && first != b's' {
-            continue;
-        }
-        let Some(season_digits) = parse_fixed_digits(bytes, start + 1, 2)
-            .or_else(|| parse_fixed_digits(bytes, start + 1, 1))
-        else {
-            continue;
-        };
-        let e_index = start + 1 + season_digits.1;
-        let Some(&e) = bytes.get(e_index) else {
-            continue;
-        };
-        if e != b'E' && e != b'e' {
-            continue;
-        }
-        let Some(episode_digits) = parse_fixed_digits(bytes, e_index + 1, 2)
-            .or_else(|| parse_fixed_digits(bytes, e_index + 1, 1))
-        else {
-            continue;
-        };
-        return Some(EpisodeMarker {
-            start,
-            end: e_index + 1 + episode_digits.1,
-            season_number: season_digits.0,
-            episode_number: episode_digits.0,
-        });
-    }
-    None
-}
-
-fn parse_fixed_digits(bytes: &[u8], start: usize, len: usize) -> Option<(u32, usize)> {
-    let slice = bytes.get(start..start + len)?;
-    if !slice.iter().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let digits = std::str::from_utf8(slice).ok()?;
-    Some((digits.parse::<u32>().ok()?, len))
 }
 
 fn source_runtime_ms(candidate: &IngestCandidateWithSourceRecord) -> Option<u64> {
@@ -697,47 +754,11 @@ mod tests {
         MetadataStatus,
     };
 
-    use super::{
-        LocalMetadataResolver, MetadataResolver, clean_title, parse_movie_seed,
-        split_movie_title_and_year,
-    };
+    use super::{LocalMetadataResolver, MetadataResolver};
     use crate::library::record::{
         IngestCandidateRecord, IngestCandidateWithSourceRecord, MediaSourceRecord,
     };
     use crate::metadata::model::{MetadataSeed, ResolvedMetadata};
-
-    #[test]
-    fn clean_title_should_normalize_common_filename_separators() {
-        assert_eq!(clean_title("The.Show_S01E02"), "The Show S01E02");
-    }
-
-    #[test]
-    fn split_movie_title_and_year_should_extract_parenthesized_year() {
-        assert_eq!(
-            split_movie_title_and_year("The Movie (2024)"),
-            ("The Movie".to_string(), Some(2024))
-        );
-    }
-
-    #[test]
-    fn release_suffix_and_copy_number_do_not_hide_the_movie_year() -> Result<()> {
-        let seed = parse_movie_seed("The Simpsons Movie (2007) - 1080p - release (104)")?;
-        assert_eq!(seed.title, "The Simpsons Movie");
-        assert_eq!(seed.release_year, Some(2007));
-        assert_eq!(
-            split_movie_title_and_year("(500) Days of Summer (2009) (Director's Cut)"),
-            ("(500) Days of Summer".into(), Some(2009))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn parse_movie_seed_should_accept_titles_without_a_year() -> Result<()> {
-        let parsed = parse_movie_seed("Just A Movie")?;
-        assert_eq!(parsed.title, "Just A Movie");
-        assert_eq!(parsed.release_year, None);
-        Ok(())
-    }
 
     #[test]
     fn resolver_should_classify_sxxexx_paths_as_episodes() -> Result<()> {
@@ -751,6 +772,7 @@ mod tests {
                 season_number: 1,
                 episode_number: 2,
                 episode_title: "Pilot".to_string(),
+                aired_on: None,
             })
         );
         Ok(())

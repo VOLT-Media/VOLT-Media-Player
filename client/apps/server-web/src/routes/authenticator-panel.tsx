@@ -1,23 +1,37 @@
-import { useState, type FormEvent } from "react";
+import qrcode from "qrcode-generator";
+import { useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "urql";
-import { expectGraphqlResult } from "../graphql";
+import { authenticatorLink, spacedKey } from "@volt/web-ui";
+import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useSessionClient } from "../session";
 import { Panel } from "../ui";
 
 type Setup = { secret:string; recoveryCodes:string[] };
-export function AuthenticatorPanel({owner}:{owner:boolean}) {
+
+/** The setup key as a QR code, in the format every authenticator app reads. */
+function SetupCode({secret,username}:{secret:string;username:string}) {
+  const svg=useMemo(()=>{
+    const qr=qrcode(0,"M");
+    qr.addData(authenticatorLink(secret,username));
+    qr.make();
+    return qr.createSvgTag({cellSize:6,margin:2,scalable:true});
+  },[secret,username]);
+  return <div className="authenticator-qr" role="img" aria-label="QR code for your authenticator app" dangerouslySetInnerHTML={{__html:svg}}/>;
+}
+
+export function AuthenticatorPanel({username}:{username:string}) {
   const client=useSessionClient();
   const [status,refresh]=useQuery<{authenticatorEnabled:boolean}>({query:"query MyAuthenticator { authenticatorEnabled }",requestPolicy:"network-only"});
   const [setup,setSetup]=useState<Setup | null>(null);
   const [password,setPassword]=useState("");
   const [code,setCode]=useState("");
   const [saved,setSaved]=useState(false);
+  const [copied,setCopied]=useState("");
   const [busy,setBusy]=useState(false);
   const [confirmDisable,setConfirmDisable]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const enabled=status.data?.authenticatorEnabled;
-  if (!owner && !enabled) return null;
   async function submit(e:FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -32,10 +46,10 @@ export function AuthenticatorPanel({owner}:{owner:boolean}) {
         setSetup(null);setSaved(false);setNotice("Two-step verification enabled. Other sessions were signed out.");
       } else {
         const data=await expectGraphqlResult<{beginAuthenticator:Setup},{currentPassword:string}>(client.mutation("mutation BeginAuthenticator($currentPassword:String!){beginAuthenticator(currentPassword:$currentPassword)}",{currentPassword:password}).toPromise());
-        setSetup(data.beginAuthenticator);setSaved(false);return;
+        setSetup(data.beginAuthenticator);setSaved(false);setCopied("");return;
       }
       setPassword("");setCode("");refresh({requestPolicy:"network-only"});
-    } catch(reason) {setError(reason instanceof Error ? reason.message : "Unable to update two-step verification.");}
+    } catch(reason) {setError(graphqlErrorMessage(reason as Error));}
     finally {setBusy(false);}
   }
   return <Panel title="Two-step verification">
@@ -43,12 +57,17 @@ export function AuthenticatorPanel({owner}:{owner:boolean}) {
       <form onSubmit={submit} className="stack">
         <p>{enabled ? "On · Sign-ins require an authenticator code or a single-use recovery code." : "Use a time-based authenticator app to protect password sign-ins."}</p>
         <label>Current password for two-step verification<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
-        {setup && <><p>In your authenticator, add a time-based account named Volt using this setup key.</p><code>{setup.secret}</code>
+        {setup && <><p>Scan this with an authenticator app on your phone.</p><SetupCode secret={setup.secret} username={username}/>
+          <p>Can't scan it? Add a time-based account named Volt with this setup key instead.</p><code>{spacedKey(setup.secret)}</code>
           <p>Save these single-use recovery codes somewhere private before continuing. They appear once.</p>
           <ul aria-label="Recovery codes">{setup.recoveryCodes.map(value=><li key={value}><code>{value}</code></li>)}</ul>
-          <label><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)} required/> I saved my recovery codes</label>
+          <div className="card-actions"><button type="button" className="secondary-button" onClick={async()=>{
+            try {await navigator.clipboard.writeText(setup.recoveryCodes.join("\n"));setCopied("Copied.");}
+            catch {setCopied("This browser can't copy from here. Select the codes and copy them.");}
+          }}>Copy recovery codes</button><span role="status">{copied}</span></div>
+          <label className="checkbox-field"><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)} required/> I saved my recovery codes</label>
           <small>Setup expires in ten minutes. Enabling verification signs out your other sessions.</small></>}
-        {(setup || enabled) && <label>{enabled ? "Authenticator or recovery code" : "Six-digit authenticator code"}<input required autoComplete="one-time-code" maxLength={enabled ? 32 : 6} value={code} onChange={e=>setCode(e.target.value)}/></label>}
+        {(setup || enabled) && <label>{enabled ? "Authenticator or recovery code" : "Six-digit authenticator code"}<input required autoComplete="one-time-code" maxLength={enabled ? 32 : 7} value={code} onChange={e=>setCode(e.target.value)}/></label>}
         {confirmDisable && <p role="status">Disable two-step verification for this account?</p>}
         <div className="card-actions"><button className={enabled ? "secondary-button" : "primary-button"} disabled={busy || !password || (!!setup && (!code || !saved)) || (!!enabled && !code)}>{enabled ? confirmDisable ? "Confirm disable" : "Disable verification" : setup ? "Verify and enable" : "Set up authenticator"}</button>
           {(setup || confirmDisable) && <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setSetup(null);setConfirmDisable(false);setSaved(false);setPassword("");setCode("");setError("");}}>Cancel</button>}</div>

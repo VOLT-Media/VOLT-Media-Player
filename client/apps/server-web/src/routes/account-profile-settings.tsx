@@ -33,7 +33,7 @@ export function AccountProfileSettings({ userId, profile, admin, editable }: {
   const [saved, setSaved] = useState(false);
   const [resetPrompt, setResetPrompt] = useState(false);
   const [temporaryPin, setTemporaryPin] = useState("");
-  useEffect(() => { setTemporaryPin(""); setResetPrompt(false); }, [userId]);
+  useEffect(() => { setTemporaryPin(""); setResetPrompt(false); setSaved(false); }, [userId]);
   async function resetPin() {
     if (busy) return;
     setBusy(true); setError(null); setTemporaryPin("");
@@ -54,7 +54,7 @@ export function AccountProfileSettings({ userId, profile, admin, editable }: {
     const preset = profile?.ageGroup ?? "ADULT";
     setMaximum(profile?.maxUkAge === undefined ? limits[preset] : profile.maxUkAge);
     setHideUnrated(profile?.hideUnrated ?? preset !== "ADULT");
-    setAge(preset); setPin(""); setConfirm(""); setRemove(false); setSaved(false); setError(null);
+    setAge(preset); setPin(""); setConfirm(""); setRemove(false); setError(null);
   }, [userId, profile?.ageGroup, profile?.pinEnabled, profile?.maxUkAge, profile?.hideUnrated]);
 
   async function save(event: FormEvent) {
@@ -101,10 +101,10 @@ export function AccountProfileSettings({ userId, profile, admin, editable }: {
       </label>
       {pin ? <label>Confirm PIN<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={confirm} disabled={busy} onChange={event => setConfirm(event.target.value)} /></label> : null}
       {profile?.pinEnabled ? <label className="checkbox-field"><input type="checkbox" checked={remove} disabled={busy} onChange={event => { setRemove(event.target.checked); setPin(""); setConfirm(""); setSaved(false); }} />Remove account PIN</label> : null}
-      <p className="muted">Leave the PIN blank to keep it unchanged. Changing a PIN locks this account on its devices; enter the new PIN to continue.</p>
+      <p className="muted">Leave the PIN blank to keep it unchanged. Changing a PIN locks this account on its other devices until the new PIN is entered.</p>
       {error ? <p className="error-card" role="alert">{error}</p> : null}
       {saved ? <p role="status">Account settings saved.</p> : null}
       <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save account settings"}</button>
-    </> : <p className="permission-note">Only an administrator can change these settings. Only the owner can change their own PIN.</p>}
+    </> : <p className="permission-note">Only an administrator can change these settings, and only the owner can change the owner’s. Everyone can set their own PIN in the player, under Settings and Account.</p>}
   </form>;
 }

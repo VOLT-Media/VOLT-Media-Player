@@ -3,8 +3,12 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
 use volt_model::events::envelope::EventEnvelope;
-use volt_model::identity::ids::{LibraryId, MediaSourceId, PlaybackSessionId, StreamLeaseId};
+use volt_model::identity::ids::{
+    LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId,
+};
+use volt_model::identity::ids::{EpisodeId, MovieId};
 use volt_model::library::{
+    LibraryItemKind,
     LIBRARY_SUBTITLE_ARTIFACT_DELETED_TOPIC, LIBRARY_SUBTITLE_ARTIFACT_UPLOADED_TOPIC,
     LibrarySubtitleArtifactDeleted, LibrarySubtitleArtifactUploaded, MediaSourceAvailability,
     MediaSourceSummary,
@@ -239,6 +243,23 @@ impl App {
         Ok(true)
     }
 
+    /// Sources whose lyric sidecars `actor` may change: writing files beside shared
+    /// media needs metadata management, not just Browse.
+    pub fn lyric_media_sources_for_write(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Vec<MediaSourceSummary>> {
+        let sources = self.lyric_media_sources(actor, item_id)?;
+        for source in &sources {
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            self.ensure_path_in_library_root(source.library_root_id, std::path::Path::new(&source.path))?;
+        }
+        Ok(sources)
+    }
+
     pub fn lyric_media_sources(
         &self,
         actor: &ActorContext,
@@ -300,9 +321,16 @@ impl App {
         actor: &ActorContext,
         media_id: &str,
     ) -> Result<Option<MediaSourceSummary>> {
+        // The File route returns the original bytes, so it needs Play or Download,
+        // not just Browse.
         self.media_source_for_resolved_item(actor, media_id, |app, actor, library_id| {
+            let can_play = app.authz.can_start_playback(actor).is_ok()
+                && app.authz.can_play_library(actor, library_id).is_ok();
+            if can_play {
+                return Ok(());
+            }
             app.authz
-                .can_browse_library(actor, library_id)
+                .can_download_library(actor, library_id)
                 .map_err(|error| anyhow!(error.to_string()))
         })
     }
@@ -338,7 +366,7 @@ impl App {
         &self,
         actor: &ActorContext,
         media_id: &str,
-        authorize: impl FnOnce(&Self, &ActorContext, LibraryId) -> Result<()>,
+        authorize: impl Fn(&Self, &ActorContext, LibraryId) -> Result<()>,
     ) -> Result<Option<MediaSourceSummary>> {
         self.ensure_media_age(actor,media_id)?;
         let item = match self.playback.resolve_item(media_id) {
@@ -355,6 +383,10 @@ impl App {
         };
         if source.availability != MediaSourceAvailability::Available {
             return Ok(None);
+        }
+        // A merged version may live in a different library than its title.
+        if source.library_root_id != item.library_root_id {
+            authorize(self, actor, source.library_root_id)?;
         }
         Ok(Some(source))
     }
@@ -671,12 +703,25 @@ impl App {
             "playback_decision",
             self.authz.can_start_playback(actor),
         )?;
-        self.ensure_media_age(actor,&input.media_id)?;
         let item = self.playback.resolve_item(&input.media_id)?;
+        self.ensure_item_age(
+            actor,
+            &format!("{}:{}", item.item_kind.as_str(), item.item_id),
+        )?;
         self.authz
             .can_play_library(actor, item.library_root_id)
             .map_err(|error| anyhow!(error.to_string()))?;
-        self.playback.playback_decision(actor, input)
+        // Merged versions can carry sources from other libraries; only offer the
+        // ones this actor may play.
+        let item_root = item.library_root_id;
+        self.playback
+            .playback_decision_for_item(actor, input, item, &|source| {
+                source.library_root_id == item_root
+                    || self
+                        .authz
+                        .can_play_library(actor, source.library_root_id)
+                        .is_ok()
+            })
     }
 
     pub fn start_playback_with_action(
@@ -757,6 +802,22 @@ impl App {
         // them out of the audit log to avoid turning routine playback liveness into
         // audit noise; start/stop remain the durable operator-visible milestones.
         let session = self.playback.report_playback_progress(actor, input)?;
+        // Position-only heartbeats are written at most every few seconds per
+        // session; pause, mute, volume and state changes are always written.
+        let signature = format!(
+            "{}|{}|{}|{:?}",
+            session.state.as_str(),
+            session.is_paused,
+            session.is_muted,
+            session.volume_level
+        );
+        if !self
+            .abuse_limits
+            .progress_events
+            .should_record(&session.id.to_string(), &signature)
+        {
+            return Ok(session);
+        }
         let event = self.audit.record_event(
             action_context,
             PLAYBACK_PROGRESS_REPORTED_TOPIC,
@@ -941,30 +1002,53 @@ impl App {
         Ok(session)
     }
 
+    /// The person behind a session that is still signed in, with today's
+    /// permissions. For work that outlives a request, such as a cast.
+    pub fn actor_for_active_session(
+        &self,
+        session_id: SessionId,
+        request_is_remote: bool,
+    ) -> Result<ActorContext> {
+        self.identity
+            .actor_for_active_session(session_id, request_is_remote)
+    }
+
+    /// Whether a TV that isn't a Volt client (an AirPlay or Chromecast receiver)
+    /// may fetch this lease's stream. Unknown leases answer `false`.
+    pub fn lease_allows_receiver(&self, lease_id: &StreamLeaseId) -> bool {
+        self.playback
+            .lease_allows_receiver(lease_id)
+            .inspect_err(|error| tracing::warn!(%error, "failed to check receiver access"))
+            .unwrap_or(false)
+    }
+
     pub fn lease_file_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<DirectLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_file_access(lease_id)
     }
 
     pub fn lease_hls_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<HlsLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_hls_access(lease_id)
     }
 
     pub async fn lease_hls_manifest_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<HlsLeaseAccess, LeaseAccessError> {
-        match self.lease_hls_access(lease_id) {
+        match self.lease_hls_access(lease_id, request_is_remote) {
             Err(LeaseAccessError::WorkerStarting) => {
                 self.playback.wait_for_hls_startup(lease_id).await;
-                self.lease_hls_access(lease_id)
+                self.lease_hls_access(lease_id, request_is_remote)
             }
             result => result,
         }
@@ -973,21 +1057,23 @@ impl App {
     pub async fn lease_native_vod_segment(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
         segment_id: &str,
     ) -> Result<std::path::PathBuf, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_native_vod_segment(lease_id, segment_id).await
     }
 
     pub fn lease_subtitle_access(
         &self,
         lease_id: &StreamLeaseId,
+        request_is_remote: bool,
         stream_index: u32,
         range_ms: Option<std::ops::Range<u64>>,
         copy_timestamps: bool,
         add_vtt_time_map: bool,
     ) -> Result<SubtitleLeaseAccess, LeaseAccessError> {
-        self.ensure_lease_profile(lease_id).map_err(|_| LeaseAccessError::Unknown)?;
+        self.ensure_lease_profile(lease_id, request_is_remote).map_err(|_| LeaseAccessError::Unknown)?;
         self.playback.lease_subtitle_access(
             lease_id,
             stream_index,
@@ -1015,5 +1101,171 @@ fn personalized_item_ref_for_playback_session(session: &PlaybackSession) -> Pers
             PlaybackItemKind::Episode => PersonalizedItemKind::Episode,
         },
         item_id: session.item_id.clone(),
+    }
+}
+
+impl App {
+    /// Remote subtitle search for `item_id` (Jellyfin `RemoteSearch/Subtitles`).
+    /// `Ok(None)` when the item has no playable file. Like Jellyfin this needs
+    /// permission to manage the library's metadata.
+    pub fn search_remote_subtitles(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        language_iso3: &str,
+    ) -> Result<Option<Vec<crate::remote_subtitles::RemoteSubtitle>>> {
+        let Some(query) = self.remote_subtitle_query(action_context, actor, item_id, language_iso3)?
+        else {
+            return Ok(None);
+        };
+        let config = crate::remote_subtitles::OpenSubtitlesConfig::from_env()
+            .ok_or_else(|| anyhow::anyhow!("remote subtitles are not configured: set VOLT_OPENSUBTITLES_API_KEY"))?;
+        crate::remote_subtitles::OpenSubtitlesClient::new(config)?
+            .search(&query)
+            .map(Some)
+    }
+
+    /// Downloads a search result and stores it next to the item like an upload.
+    pub fn download_remote_subtitle(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        subtitle_id: &str,
+    ) -> Result<bool> {
+        let id = crate::remote_subtitles::RemoteSubtitleId::parse(subtitle_id)
+            .ok_or_else(|| anyhow::anyhow!("unknown remote subtitle id"))?;
+        if self
+            .remote_subtitle_query(action_context, actor, item_id, &id.language_iso3)?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let config = crate::remote_subtitles::OpenSubtitlesConfig::from_env()
+            .ok_or_else(|| anyhow::anyhow!("remote subtitles are not configured: set VOLT_OPENSUBTITLES_API_KEY"))?;
+        let subtitle = crate::remote_subtitles::OpenSubtitlesClient::new(config)?.download(&id)?;
+        self.upload_subtitle_with_action(
+            action_context,
+            actor,
+            item_id,
+            UploadSubtitleInput {
+                language: subtitle.language_iso3,
+                format: subtitle.format,
+                is_forced: subtitle.forced,
+                is_hearing_impaired: subtitle.hearing_impaired,
+                data: BASE64_STANDARD.encode(subtitle.bytes),
+            },
+        )
+    }
+
+    fn remote_subtitle_query(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_id: &str,
+        language_iso3: &str,
+    ) -> Result<Option<crate::remote_subtitles::SubtitleQuery>> {
+        use crate::library::repository::LibraryRepository as _;
+        let Some(source) = self
+            .library
+            .media_sources_for_item_id(item_id)?
+            .into_iter()
+            .find(|source| source.availability == MediaSourceAvailability::Available)
+        else {
+            return Ok(None);
+        };
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "search_remote_subtitles",
+            self.authz
+                .can_manage_library_metadata(actor, source.library_root_id),
+        )?;
+        let repo = self.library.repository();
+        let refs = |kind: LibraryItemKind, owner: String| {
+            repo.list_external_refs_for_owner(kind, &owner).unwrap_or_default()
+        };
+        let pick = |refs: &[crate::library::record::MetadataExternalRefRecord], ns: &str| {
+            refs.iter()
+                .find(|r| r.namespace.eq_ignore_ascii_case(ns))
+                .map(|r| r.value.clone())
+        };
+        let mut query = crate::remote_subtitles::SubtitleQuery {
+            language: language_iso3.trim().to_ascii_lowercase(),
+            file_path: Some(source.path.clone()),
+            ..Default::default()
+        };
+        let trimmed = item_id.trim();
+        if let Ok(movie_id) = trimmed.parse::<MovieId>()
+            && let Some(movie) = repo.get_movie(movie_id)?
+        {
+            let external = refs(LibraryItemKind::Movie, movie.id.to_string());
+            query.title = movie.title;
+            query.year = movie.release_year;
+            query.imdb_id = pick(&external, "imdb");
+            query.tmdb_id = pick(&external, "tmdb");
+        } else if let Ok(episode_id) = trimmed.parse::<EpisodeId>()
+            && let Some(episode) = repo.get_episode(episode_id)?
+        {
+            let external = refs(LibraryItemKind::Series, episode.series_id.to_string());
+            query.is_episode = true;
+            query.episode_number = Some(episode.episode_number);
+            query.season_number = repo.get_season(episode.season_id)?.map(|s| s.season_number);
+            if let Some(series) = repo.get_series(episode.series_id)? {
+                query.title = series.title;
+                query.year = series.year;
+            }
+            query.imdb_id = pick(&external, "imdb");
+            query.tmdb_id = pick(&external, "tmdb");
+        }
+        if query.title.trim().is_empty() {
+            query.title = source.display_name.clone();
+        }
+        Ok(Some(query))
+    }
+}
+
+impl App {
+    /// Intro / credits / recap segments for a movie or episode the caller has
+    /// already checked is visible. Starts detection when needed, so a season's
+    /// first request may return nothing while it is analysed.
+    pub fn media_segments(&self, item_id: &str) -> Result<Vec<crate::media_segments::MediaSegment>> {
+        self.media_segment_service().segments(item_id)
+    }
+
+    pub fn media_segment_service(&self) -> crate::media_segments::MediaSegmentService {
+        let ffmpeg = crate::media_runtime::process::resolve_tool_path(
+            &self.config,
+            "ffmpeg",
+            self.config.media_ffmpeg_path.as_deref(),
+        )
+        .path;
+        crate::media_segments::MediaSegmentService::new(
+            self.datastore().datastore(),
+            self.library.repository().clone(),
+            ffmpeg,
+        )
+    }
+}
+
+impl App {
+    /// `movie:<id>` / `episode:<id>` for a Jellyfin item id, for clients that
+    /// navigate by playable reference (SyncPlay queues).
+    pub fn playable_ref_for_item_id(&self, item_id: &str) -> Option<String> {
+        use crate::library::repository::LibraryRepository as _;
+        let repo = self.library.repository();
+        let id = item_id.trim();
+        if let Ok(movie_id) = id.parse::<MovieId>()
+            && repo.get_movie(movie_id).ok().flatten().is_some()
+        {
+            return Some(format!("movie:{movie_id}"));
+        }
+        if let Ok(episode_id) = id.parse::<EpisodeId>()
+            && repo.get_episode(episode_id).ok().flatten().is_some()
+        {
+            return Some(format!("episode:{episode_id}"));
+        }
+        None
     }
 }

@@ -83,6 +83,10 @@ impl OperationsService {
         self.inner.repository.viewing_history()
     }
 
+    pub fn play_statistics(&self, days: u32, utc_offset_minutes: i32) -> Result<super::model::PlayStatistics> {
+        self.inner.repository.play_statistics(days, utc_offset_minutes)
+    }
+
     pub fn viewer_overview(&self) -> Result<Vec<super::model::ViewerOverview>> {
         self.inner.repository.viewer_overview()
     }

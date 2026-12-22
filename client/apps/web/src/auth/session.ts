@@ -1,5 +1,6 @@
-import { browserPlatform } from "../device";
-import { browserDeviceId, normalizeFromUnknown, type DeviceRegistration } from "@volt/web-foundation";
+import { browserPlatform, isTelevision } from "../device";
+import { browserDeviceId, normalizeAuthSnapshot, normalizeFromUnknown, type DeviceRegistration } from "@volt/web-foundation";
+import type { VoltRuntimeLike } from "../runtime/module";
 
 // Browser-side models for the client authorisation contract in
 // docs/accounts-and-client-authorization.md. Field names follow the server
@@ -70,6 +71,9 @@ export function browserClientDevice(): DeviceRegistration {
 
 function browserDeviceName(): string {
   const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (isTelevision(agent)) return /web0s/i.test(agent) ? "Volt on LG TV" : /tizen/i.test(agent) ? "Volt on Samsung TV" : "Volt on TV";
+  const mobile = /iPad/.test(agent) ? "iPad" : /iPhone/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : null;
+  if (mobile) return `Volt on ${mobile}`;
   const browser = /Edg\//.test(agent)
     ? "Edge"
     : /Firefox\//.test(agent)
@@ -97,10 +101,37 @@ export function readActiveAccount(): ActiveAccount | null {
 }
 
 export function writeActiveAccount(account: ActiveAccount | null): void {
-  const store = storage();
-  if (!store) return;
-  if (account) store.setItem(ACTIVE_ACCOUNT_KEY, JSON.stringify(account));
-  else store.removeItem(ACTIVE_ACCOUNT_KEY);
+  try {
+    const store = storage();
+    if (account) store?.setItem(ACTIVE_ACCOUNT_KEY, JSON.stringify(account));
+    else store?.removeItem(ACTIVE_ACCOUNT_KEY);
+  } catch {
+    // The active account is a browser hint. The runtime owns the session.
+  }
+}
+
+/** Adds the account that just signed in to this browser's account picker. */
+export async function rememberSignedInAccount(runtime: VoltRuntimeLike, serverId: string): Promise<void> {
+  const snapshot = normalizeAuthSnapshot(runtime.authSnapshot());
+  const profile = snapshot.viewer?.profile;
+  if (!snapshot.is_authenticated || !profile) {
+    throw new Error("Browser session did not reach an authenticated state.");
+  }
+  const account: SavedAccount = {
+    serverId,
+    userId: profile.id,
+    username: profile.username,
+    displayName: profile.display_name,
+    avatarUrl: null,
+    lastUsedAtMs: 0,
+    signedIn: true,
+  };
+  try {
+    await runtime.rememberAccount?.(account);
+  } catch (caught) {
+    console.warn("Failed to remember browser account", caught);
+  }
+  writeActiveAccount({ serverId, userId: profile.id });
 }
 
 export function isClientNotAuthorized(error: unknown): boolean {
@@ -115,6 +146,8 @@ const FRIENDLY_ERRORS: Record<string, string> = {
   USERNAME_TAKEN: "That username is already taken.",
   PASSWORD_TOO_SHORT: `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`,
   CLIENT_STATE_CONFLICT: "This browser's approval changed on the server. Try again.",
+  ACCOUNT_LINK_UNAVAILABLE: "This link has expired or was already used. Ask for a new one.",
+  DEVICE_BLOCKED: "The server owner has blocked this browser. Ask them to allow it first.",
   CLIENT_NOT_AUTHORIZED: "This browser isn't approved on the server yet.",
 };
 
@@ -122,6 +155,8 @@ const FRIENDLY_ERRORS: Record<string, string> = {
 export function errorMessage(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === "string" && FRIENDLY_ERRORS[code]) return FRIENDLY_ERRORS[code]!;
+  if (/invalid username or password/i.test(String(error))) return "That username and password don't match. Check both and try again.";
+  if (/invalid current password/i.test(String(error))) return "That isn't your current password.";
   if (error instanceof Error) return error.message;
   return String(error);
 }
@@ -200,7 +235,13 @@ export function passwordStrength(password: string): PasswordStrength {
   return { score: 1, label: "Fair" };
 }
 
-/** Validation shared by owner setup and account creation. */
+export function passwordProblem(password: string, confirmation: string): string | null {
+  if (password.length < PASSWORD_MIN_LENGTH) return `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`;
+  if (password !== confirmation) return "Passwords do not match.";
+  return null;
+}
+
+/** Validation shared by owner setup, invites and account creation. */
 export function validateNewAccount(input: {
   displayName: string;
   username: string;
@@ -210,9 +251,5 @@ export function validateNewAccount(input: {
   if (!input.displayName.trim()) return "Display name is required.";
   if (!input.username.trim()) return "Username is required.";
   if (/\s/.test(input.username.trim())) return "Usernames cannot contain spaces.";
-  if (input.password.length < PASSWORD_MIN_LENGTH) {
-    return `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`;
-  }
-  if (input.password !== input.confirmPassword) return "Passwords do not match.";
-  return null;
+  return passwordProblem(input.password, input.confirmPassword);
 }

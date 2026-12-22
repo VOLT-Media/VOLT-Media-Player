@@ -50,6 +50,7 @@ mod decision;
 mod hls;
 mod hls_worker;
 mod native_vod;
+mod receiver;
 
 pub use access::{
     DirectLeaseAccess, HlsLeaseAccess, HlsSubtitleRendition, LeaseAccessError, SubtitleLeaseAccess,
@@ -74,6 +75,8 @@ use hls::{
     hls_tone_map_hdr_to_sdr_from_decision_json as hls_tone_map_hdr_to_sdr,
 };
 use hls_worker::{ActiveWorkerHandle, WorkerCommand};
+pub use receiver::CHROMECAST_FAMILY;
+use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;
 const VARIANT_PLAYLIST_NAME: &str = "variant.m3u8";
@@ -105,6 +108,25 @@ struct PlaybackRuntimeState {
     live_worker_leases: Mutex<HashSet<StreamLeaseId>>,
     vod_locks: Mutex<HashMap<StreamLeaseId, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     worker_slots: Mutex<HashMap<PlaybackSessionId, std::sync::Weak<()>>>,
+    stopped_streams: Mutex<HashMap<PlaybackSessionId, StoppedStream>>,
+}
+
+/// Players reconnect by themselves when a stream disappears. After an administrator
+/// stops one, that same title stays blocked on that device for this long, so the
+/// player shows the reason instead of quietly starting again.
+const STOPPED_STREAM_HOLD_MS: u64 = 60_000;
+
+/// A player that was paused or asleep still gets the reason when it comes back this
+/// much later, so it does not take the stop for a lost connection.
+const STOPPED_STREAM_MEMORY_MS: u64 = 24 * 60 * 60 * 1_000;
+
+#[derive(Debug)]
+struct StoppedStream {
+    user_id: UserId,
+    device_id: DeviceId,
+    item_id: String,
+    stopped_at_ms: u64,
+    reason: String,
 }
 
 #[derive(Debug, Clone)]
@@ -129,6 +151,8 @@ struct CachedDecision {
     output_video_codec: HlsOutputVideoCodec,
     tone_map_hdr_to_sdr: bool,
     native_vod: bool,
+    /// Where the stream is played besides this client (see `receiver`).
+    receiver: ReceiverAccess,
     expires_at_ms: u64,
 }
 
@@ -236,6 +260,18 @@ where
         &self,
         actor: &ActorContext,
         input: &PlaybackDecisionInput,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
+    ) -> Result<PlaybackDecision> {
+        let item = self.resolve_item(&input.media_id)?;
+        self.playback_decision_for_item(actor, input, item, source_allowed)
+    }
+
+    pub(crate) fn playback_decision_for_item(
+        &self,
+        actor: &ActorContext,
+        input: &PlaybackDecisionInput,
+        item: ResolvedPlaybackItem,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
     ) -> Result<PlaybackDecision> {
         self.cleanup_stale_state()?;
         self.cleanup_decisions();
@@ -249,10 +285,10 @@ where
             bail!("device-bound session required for playback");
         };
 
-        let item = self.resolve_item(&input.media_id)?;
         let selected = self.select_source(
             actor,
             &item,
+            source_allowed,
             &input.playback_profile,
             input.selected_audio_track_index,
             input.selected_subtitle_track_index,
@@ -280,7 +316,11 @@ where
             output_video_codec: selected.output_video_codec,
             tone_map_hdr_to_sdr: selected.tone_map_hdr_to_sdr,
             native_vod: native_vod::uses_native_hls(&input.playback_profile)
-                && matches!(selected.recommended_method, PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode),
+                && matches!(
+                    selected.recommended_method,
+                    PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
+                ),
+            receiver: ReceiverAccess::for_profile(&input.playback_profile),
             expires_at_ms: now_ms + Duration::from_secs(DECISION_TTL_SECS).as_millis() as u64,
         };
         self.state
@@ -350,10 +390,24 @@ where
         self.store.recent_bookmarks(user_id, limit)
     }
 
-    pub(crate) fn decision_item_for_actor(&self, actor: &ActorContext, id: &PlaybackDecisionId) -> Result<String> {
-        let decision=self.state.decision_cache.lock().get(id).cloned().ok_or_else(||anyhow!("Playback decision has expired."))?;
-        self.ensure_decision_actor(actor,&decision)?;
-        Ok(format!("{}:{}",decision.item_kind.as_str(),decision.item_id))
+    pub(crate) fn decision_item_for_actor(
+        &self,
+        actor: &ActorContext,
+        id: &PlaybackDecisionId,
+    ) -> Result<String> {
+        let decision = self
+            .state
+            .decision_cache
+            .lock()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Playback decision has expired."))?;
+        self.ensure_decision_actor(actor, &decision)?;
+        Ok(format!(
+            "{}:{}",
+            decision.item_kind.as_str(),
+            decision.item_id
+        ))
     }
 
     pub fn start_playback(
@@ -374,7 +428,12 @@ where
         if decision.recommended_method == PlaybackMethod::Unsupported {
             bail!("selected playback decision is unsupported");
         }
-        self.preempt_device_sessions(decision.user_id, decision.device_id)?;
+        self.ensure_stream_not_stopped(&decision)?;
+        // A cast plays on another screen, so it neither replaces nor is replaced by
+        // what this device is playing itself.
+        if !decision.receiver.is_cast() {
+            self.preempt_device_sessions(decision.user_id, decision.device_id)?;
+        }
 
         let bookmark = self.bookmark_for_identity(decision.user_id, &decision)?;
         let start_position_ms = input.start_position_ms.unwrap_or_else(|| {
@@ -442,20 +501,22 @@ where
             work_directory,
         };
 
-        let startup_deadline_at_ms = if !decision.native_vod && matches!(
-            decision.recommended_method,
-            PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
-        ) {
+        let startup_deadline_at_ms = if !decision.native_vod
+            && matches!(
+                decision.recommended_method,
+                PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
+            ) {
             Some(now_ms + self.startup_timeout.as_millis() as u64)
         } else {
             None
         };
 
-        let session_state = if decision.recommended_method == PlaybackMethod::DirectFile || decision.native_vod {
-            PlaybackState::Ready
-        } else {
-            PlaybackState::Starting
-        };
+        let session_state =
+            if decision.recommended_method == PlaybackMethod::DirectFile || decision.native_vod {
+                PlaybackState::Ready
+            } else {
+                PlaybackState::Starting
+            };
         let selected_subtitle_track = decision
             .subtitle_tracks
             .iter()
@@ -548,6 +609,7 @@ where
             self.prepare_native_vod(&decision, &lease)?;
             decision_value["native_vod"] = serde_json::Value::Bool(true);
         }
+        decision.receiver.record(&mut decision_value);
         let decision_json = serde_json::to_string(&decision_value)?;
         self.store.start_playback(StartPlaybackWrite {
             session: PlaybackSessionWrite {
@@ -578,10 +640,21 @@ where
             lease: lease.clone(),
         })?;
 
-        if !decision.native_vod && let Some(prepared_worker) = prepared_worker {
+        let workspace_usage_bytes = prepared_worker
+            .as_ref()
+            .map(|worker| worker.workspace_usage_bytes);
+        if !decision.native_vod
+            && let Some(prepared_worker) = prepared_worker
+        {
             self.launch_hls_worker(prepared_worker);
         }
-        let _ = self.record_runtime_snapshot();
+        if let (Some(operations), Some(usage)) = (&self.operations, workspace_usage_bytes) {
+            if let Ok(snapshot) = self.runtime_snapshot_with_workspace_usage(usage) {
+                operations.record_streaming_snapshot(snapshot);
+            }
+        } else {
+            let _ = self.record_runtime_snapshot();
+        }
 
         Ok(PlaybackStartPayload {
             session: self
@@ -589,15 +662,19 @@ where
                 .map(to_public_session)
                 .ok_or_else(|| anyhow!("playback session disappeared"))?,
             lease: to_public_lease(lease.clone()),
-            delivery: native_vod::delivery(decision.recommended_method, &lease.stream_lease_id, decision.native_vod),
+            delivery: decision.receiver.delivery(native_vod::delivery(
+                decision.recommended_method,
+                &lease.stream_lease_id,
+                decision.native_vod,
+            )),
             audio_tracks: decision.audio_tracks.clone(),
             audio_track_switch_policy: audio_track_switch_policy_for_method(
                 decision.recommended_method,
             ),
-            subtitle_tracks: subtitle_tracks_with_delivery(
+            subtitle_tracks: decision.receiver.subtitle_tracks(subtitle_tracks_with_delivery(
                 &lease.stream_lease_id,
                 &decision.subtitle_tracks,
-            ),
+            )),
             client_start_offset_ms: hls_positions.client_start_offset_ms,
             seek_alignment: hls_positions.seek_alignment,
             bookmark_position_ms: bookmark.and_then(|bookmark| {
@@ -702,6 +779,7 @@ where
         }
 
         let native_vod = native_vod::is_native_vod(&session.decision_json);
+        let receiver = ReceiverAccess::from_decision_json(&session.decision_json);
         if session.selected_method == PlaybackMethod::DirectFile || native_vod {
             let now_ms = TimestampMs::now().0;
             self.store.record_direct_seek(DirectSeekWrite {
@@ -721,8 +799,15 @@ where
                 bookmark_position_hint(refreshed.position_ms, refreshed.runtime_ms);
             return Ok(PlaybackSeekPayload {
                 session: to_public_session(refreshed),
-                lease: to_public_lease(StreamLeaseRow { requested_position_ms: input.position_ms, ..lease.clone() }),
-                delivery: native_vod::delivery(session.selected_method, &lease.stream_lease_id, native_vod),
+                lease: to_public_lease(StreamLeaseRow {
+                    requested_position_ms: input.position_ms,
+                    ..lease.clone()
+                }),
+                delivery: receiver.delivery(native_vod::delivery(
+                    session.selected_method,
+                    &lease.stream_lease_id,
+                    native_vod,
+                )),
                 audio_tracks: track_options.audio_tracks,
                 audio_track_switch_policy: audio_track_switch_policy_for_method(
                     PlaybackMethod::DirectFile,
@@ -827,7 +912,7 @@ where
         Ok(PlaybackSeekPayload {
             session: to_public_session(refreshed),
             lease: to_public_lease(new_lease),
-            delivery: delivery_urls(session.selected_method, &active_lease_id),
+            delivery: receiver.delivery(delivery_urls(session.selected_method, &active_lease_id)),
             audio_tracks: track_options.audio_tracks,
             audio_track_switch_policy: audio_track_switch_policy_for_method(
                 session.selected_method,
@@ -849,9 +934,7 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
-        if matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
-            bail!("playback session has already ended");
-        }
+        self.ensure_session_running(&session)?;
         if input
             .volume_level
             .is_some_and(|volume_level| volume_level > 100)
@@ -907,9 +990,7 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
-        if matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
-            bail!("playback session has already ended");
-        }
+        self.ensure_session_running(&session)?;
 
         let now_ms = TimestampMs::now().0;
         let active_lease_id = session.active_lease_id;
@@ -927,6 +1008,73 @@ where
             .ok_or_else(|| anyhow!("playback session disappeared during ping"))
     }
 
+    /// Ends someone's stream for an administrator, who the caller has already
+    /// authorised. The viewer keeps their place and is shown `reason`.
+    pub fn stop_playback_session(
+        &self,
+        playback_session_id: PlaybackSessionId,
+        reason: String,
+    ) -> Result<PlaybackSession> {
+        self.cleanup_stale_state()?;
+        let session = self
+            .load_session(playback_session_id)?
+            .filter(|session| {
+                !matches!(session.state, PlaybackState::Ended | PlaybackState::Failed)
+            })
+            .ok_or_else(|| anyhow!("That stream has already ended."))?;
+        let now_ms = TimestampMs::now().0;
+        {
+            let mut stopped = self.state.stopped_streams.lock();
+            stopped.retain(|_, stream| {
+                now_ms.saturating_sub(stream.stopped_at_ms) < STOPPED_STREAM_MEMORY_MS
+            });
+            stopped.insert(
+                playback_session_id,
+                StoppedStream {
+                    user_id: session.user_id,
+                    device_id: session.device_id,
+                    item_id: session.item_id.clone(),
+                    stopped_at_ms: now_ms,
+                    reason,
+                },
+            );
+        }
+        let position_ms = session.position_ms;
+        self.end_loaded_session(session, position_ms)
+    }
+
+    fn ensure_stream_not_stopped(&self, decision: &CachedDecision) -> Result<()> {
+        let now_ms = TimestampMs::now().0;
+        let stopped = self.state.stopped_streams.lock();
+        let held = stopped.values().find(|stream| {
+            stream.user_id == decision.user_id
+                && stream.device_id == decision.device_id
+                && stream.item_id == decision.item_id
+                && now_ms.saturating_sub(stream.stopped_at_ms) < STOPPED_STREAM_HOLD_MS
+        });
+        match held {
+            Some(stream) => bail!("{}", stream.reason),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses updates for a finished session, with the administrator's reason when
+    /// that is why it finished.
+    fn ensure_session_running(&self, session: &PlaybackSessionRow) -> Result<()> {
+        if !matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
+            return Ok(());
+        }
+        match self
+            .state
+            .stopped_streams
+            .lock()
+            .get(&session.playback_session_id)
+        {
+            Some(stream) => bail!("{}", stream.reason),
+            None => bail!("playback session has already ended"),
+        }
+    }
+
     pub fn end_playback_session(
         &self,
         actor: &ActorContext,
@@ -937,11 +1085,19 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
+        self.end_loaded_session(session, input.position_ms)
+    }
 
+    fn end_loaded_session(
+        &self,
+        session: PlaybackSessionRow,
+        position_ms: u64,
+    ) -> Result<PlaybackSession> {
+        let playback_session_id = session.playback_session_id;
         let now_ms = TimestampMs::now().0;
         self.store.end_session(EndPlaybackWrite {
-            playback_session_id: input.playback_session_id,
-            position_ms: input.position_ms,
+            playback_session_id,
+            position_ms,
             updated_at_ms: now_ms,
             bookmark: BookmarkWrite {
                 user_id: session.user_id,
@@ -949,18 +1105,18 @@ where
                 item_kind: session.item_kind,
                 item_id: session.item_id.clone(),
                 media_source_id: session.media_source_id,
-                position_ms: input.position_ms,
+                position_ms,
                 runtime_ms: session.runtime_ms,
                 updated_at_ms: now_ms,
             },
         })?;
-        if let Some(worker) = self.state.workers.lock().remove(&input.playback_session_id) {
+        if let Some(worker) = self.state.workers.lock().remove(&playback_session_id) {
             let _ = worker
                 .command_tx
                 .send(WorkerCommand::Stop(WorkerStopReason::End));
         }
         let _ = self.record_runtime_snapshot();
-        self.load_session(input.playback_session_id)?
+        self.load_session(playback_session_id)?
             .map(to_public_session)
             .ok_or_else(|| anyhow!("playback session disappeared during end"))
     }
@@ -969,14 +1125,7 @@ where
         self.cleanup_stale_state()?;
         self.cleanup_decisions();
         let now_ms = TimestampMs::now().0;
-        let idle_before_ms = now_ms.saturating_sub(self.worker_idle_ttl.as_millis() as u64);
-        for session_id in self.store.idle_worker_session_ids(idle_before_ms)? {
-            if let Some(worker) = self.state.workers.lock().get(&session_id).cloned() {
-                let _ = worker
-                    .command_tx
-                    .send(WorkerCommand::Stop(WorkerStopReason::Idle));
-            }
-        }
+        self.stop_idle_workers(self.worker_idle_ttl)?;
 
         let expired_work_dirs = self.store.expired_work_dirs(now_ms)?;
         let active_leases = self
@@ -1099,6 +1248,7 @@ where
         &self,
         actor: &ActorContext,
         item: &ResolvedPlaybackItem,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
         playback_profile: &PlaybackProfile,
         selected_audio_track_index: Option<u32>,
         selected_subtitle_track_index: Option<u32>,
@@ -1107,6 +1257,7 @@ where
         for source in &item.media_sources {
             if source.availability != MediaSourceAvailability::Available
                 || source.probe_status != MediaSourceProbeStatus::Ready
+                || !source_allowed(source)
             {
                 continue;
             }
@@ -1140,8 +1291,12 @@ where
             let subtitle_tracks = self
                 .artifacts
                 .subtitle_tracks_for_source(source, &details)?;
-            let selected_audio_track =
-                choose_audio_track(&details.audio_tracks, selected_audio_track_index)?;
+            let selected_audio_track = decision::prefer_playable_audio_track(
+                &details.audio_tracks,
+                choose_audio_track(&details.audio_tracks, selected_audio_track_index)?,
+                selected_audio_track_index.is_some(),
+                playback_profile,
+            );
             let selected_subtitle_track =
                 choose_playback_subtitle_track(&subtitle_tracks, selected_subtitle_track_index)?;
             let selected_audio_track_index = selected_audio_track.map(|track| track.stream_index);
@@ -1165,7 +1320,10 @@ where
                 self.remote_bitrate_cap_bps,
                 self.transcode.supports_hls_remux()
                     && (!native_vod::uses_native_hls(playback_profile)
-                        || self.artifacts.ready_seek_artifact(source.id)?.is_some_and(|artifact| !artifact.seek_points_ms.is_empty())),
+                        || self
+                            .artifacts
+                            .ready_seek_artifact(source.id)?
+                            .is_some_and(|artifact| !artifact.seek_points_ms.is_empty())),
                 self.transcode.supports_hls_transcode(),
                 &self.transcode_output_preferences,
             );
@@ -1273,7 +1431,9 @@ where
         let now_ms = TimestampMs::now().0;
         let sessions = self
             .store
-            .preempt_device_sessions(user_id, device_id, now_ms)?;
+            .preempt_device_sessions(user_id, device_id, now_ms, |row| {
+                !ReceiverAccess::from_decision_json(&row.decision_json).is_cast()
+            })?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -1313,6 +1473,13 @@ where
     }
 
     pub fn runtime_snapshot(&self) -> Result<StreamingSnapshot> {
+        self.runtime_snapshot_with_workspace_usage(self.hls_workspace_usage_bytes()?)
+    }
+
+    fn runtime_snapshot_with_workspace_usage(
+        &self,
+        workspace_usage_bytes: u64,
+    ) -> Result<StreamingSnapshot> {
         let seek_artifact_counts =
             self.artifacts
                 .seek_artifact_counts(None)
@@ -1333,7 +1500,7 @@ where
                 .active_session_count_for_method(PlaybackMethod::HlsTranscode)?,
             active_hls_workers: self.state.workers.lock().len() as u64,
             worker_limit: self.max_concurrent_workers as u64,
-            workspace_usage_bytes: self.hls_workspace_usage_bytes()?,
+            workspace_usage_bytes,
             workspace_budget_bytes: self.hls_workspace_budget_bytes,
             seek_artifacts_ready: seek_artifact_counts.ready as u64,
             seek_artifacts_pending: seek_artifact_counts.pending as u64,
@@ -1377,10 +1544,15 @@ where
         let track_options = self.track_options_for_session(&session, &lease.stream_lease_id)?;
         let selected_method = session.selected_method;
         let native_vod = native_vod::is_native_vod(&session.decision_json);
+        let receiver = ReceiverAccess::from_decision_json(&session.decision_json);
         Ok(ActivePlaybackSession {
             session: to_public_session(session),
             lease: to_public_lease(lease.clone()),
-            delivery: native_vod::delivery(selected_method, &lease.stream_lease_id, native_vod),
+            delivery: receiver.delivery(native_vod::delivery(
+                selected_method,
+                &lease.stream_lease_id,
+                native_vod,
+            )),
             audio_tracks: track_options.audio_tracks,
             audio_track_switch_policy: audio_track_switch_policy_for_method(selected_method),
             subtitle_tracks: track_options.subtitle_tracks,
@@ -1523,12 +1695,13 @@ where
         lease_id: &StreamLeaseId,
     ) -> Result<SessionTrackOptions> {
         let (source, details) = self.source_and_details_for_session(session)?;
-        let subtitle_tracks = subtitle_tracks_with_delivery(
-            lease_id,
-            &self
-                .artifacts
-                .subtitle_tracks_for_source(&source, &details)?,
-        );
+        let subtitle_tracks = ReceiverAccess::from_decision_json(&session.decision_json)
+            .subtitle_tracks(subtitle_tracks_with_delivery(
+                lease_id,
+                &self
+                    .artifacts
+                    .subtitle_tracks_for_source(&source, &details)?,
+            ));
         let audio_tracks = details
             .audio_tracks
             .into_iter()
@@ -1723,7 +1896,9 @@ fn subtitle_tracks_with_delivery(
         .iter()
         .cloned()
         .map(|mut track| {
-            track.delivery_url = if track.status == PlaybackSubtitleTrackStatus::Ready
+            // A pending track has an address too: the first request for it starts the
+            // extraction, and answers 503 until the text is there.
+            track.delivery_url = if track.status != PlaybackSubtitleTrackStatus::Unavailable
                 && !track.requires_transcode
             {
                 Some(format!(

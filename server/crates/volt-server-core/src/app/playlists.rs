@@ -144,6 +144,22 @@ impl App {
         Ok(playlist)
     }
 
+    /// Only the owner or an administrator can delete a playlist; people it is shared with cannot.
+    pub fn delete_playlist_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        playlist_id: PlaylistId,
+    ) -> Result<()> {
+        self.administerable_playlist(actor, playlist_id)?;
+        let commit = self.playlists.delete_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            playlist_id,
+        )?;
+        self.publish_action_commit(&commit)
+    }
+
     pub fn add_playlist_items(
         &self,
         actor: &ActorContext,

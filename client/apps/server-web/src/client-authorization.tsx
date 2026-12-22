@@ -11,6 +11,8 @@ import {
 
 import { browserDeviceId, resolveBrowserEndpoint, type DeviceRegistration } from "@volt/web-foundation";
 
+import { OwnerSetupElsewhere } from "@volt/web-ui";
+
 import { FullPageMessage } from "./ui";
 
 /** Shared with the browser player: one browser is one authorised client. */
@@ -33,6 +35,8 @@ export type ClientGateState =
   | { kind: "approved" }
   | { kind: "pending"; pairingCode: string | null }
   | { kind: "rejected"; state: "DENIED" | "REVOKED" }
+  /** No owner yet, and only the server computer may create one. */
+  | { kind: "owner-setup-elsewhere" }
   | { kind: "error"; message: string };
 
 type ClientAuthorizationContextValue = {
@@ -83,23 +87,23 @@ async function postGraphql<TData>(
   return payload.data;
 }
 
-async function isApprovedByHandshake(endpoint: string, clientDeviceId: string): Promise<boolean> {
+async function readHandshake(endpoint: string, clientDeviceId: string): Promise<{ approved: boolean; ownerSetupRequired: boolean }> {
   const response = await fetch(
     `${endpoint}/api/volt/handshake?clientDeviceId=${encodeURIComponent(clientDeviceId)}`,
     { credentials: "include", cache: "no-store" },
   );
   if (response.status === 404) {
     // Servers without client authorization have nothing to approve.
-    return true;
+    return { approved: true, ownerSetupRequired: false };
   }
   if (!response.ok) {
     throw new Error(`Couldn't reach the server (${response.status}).`);
   }
-  const body = (await response.json()) as { product?: string; clientAuthorization?: string };
+  const body = (await response.json()) as { product?: string; clientAuthorization?: string; ownerSetupRequired?: boolean | null };
   if (body.product !== "volt") {
     throw new Error("This address is not a Volt server.");
   }
-  return body.clientAuthorization === "approved";
+  return { approved: body.clientAuthorization === "approved", ownerSetupRequired: body.ownerSetupRequired === true };
 }
 
 const REQUEST_FIELDS = `
@@ -221,11 +225,17 @@ export function ClientAuthorizationProvider({
     void (async () => {
       pollDelayRef.current = MIN_POLL_SECONDS;
       try {
-        if (await isApprovedByHandshake(endpoint, device.clientDeviceId)) {
+        const handshake = await readHandshake(endpoint, device.clientDeviceId);
+        if (handshake.approved) {
           if (active) setState({ kind: "approved" });
           return;
         }
-        apply(await requestAuthorization(endpoint, device));
+        const request = await requestAuthorization(endpoint, device);
+        if (handshake.ownerSetupRequired && request.state !== "APPROVED") {
+          if (active) setState({ kind: "owner-setup-elsewhere" });
+          return;
+        }
+        apply(request);
       } catch (error) {
         if (active) {
           setState({
@@ -271,6 +281,10 @@ function ClientAuthorizationScreen({
     return <FullPageMessage title="Connecting to Volt" body="Checking this browser with your server…" />;
   }
 
+  if (state.kind === "owner-setup-elsewhere") {
+    return <div className="sign-in-page"><OwnerSetupElsewhere path="/admin/" onRetry={onRetry} /></div>;
+  }
+
   const address = typeof window === "undefined" ? "" : window.location.host;
 
   return (
@@ -289,7 +303,7 @@ function ClientAuthorizationScreen({
               </div>
             ) : null}
             <p>
-              Approve it from a signed-in admin under <strong>Clients</strong>, or on the server run{" "}
+              Approve it from a signed-in admin under <strong>Devices</strong>, or on the server run{" "}
               <code>volt clients approve {state.pairingCode ?? "<code>"}</code>. This page continues on
               its own once approved.
             </p>

@@ -627,6 +627,8 @@ query LoadPlayerLibraries {
     name
     slug
     kind
+    isMusic
+    collectionType
   }
 }
 "#;
@@ -794,20 +796,9 @@ query LoadPlayerHome {
 }
 "#;
 
-macro_rules! player_library_query {
-    ($extra:literal) => {
-        concat!(r#"
-query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
-  playerLibrary(slug: $slug, page: $page) {
-"#, $extra, r#"    library {
-      id
-      name
-      slug
-      kind
-    }
-    totalCount
-    items {
-      titleRef
+macro_rules! player_card_fields {
+    ($extra:expr) => {
+        concat!(r#"      titleRef
       titleId
       kind
       title
@@ -881,7 +872,7 @@ query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
       subtitle
       posterUrl
       backdropUrl
-      userData {
+"#, $extra, r#"      userData {
         itemRef
         itemKind
         itemId
@@ -892,16 +883,53 @@ query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
         lastPlayedAtMs
         updatedAtMs
       }
-    }
+"#)
+    };
+}
+
+macro_rules! player_library_query {
+    ($extra:literal, $library_extra:literal) => {
+        player_library_query!($extra, $library_extra, "")
+    };
+    ($extra:literal, $library_extra:literal, $item_extra:literal) => {
+        concat!(r#"
+query LoadPlayerLibrary($slug: String!, $page: ConnectionPageInput) {
+  playerLibrary(slug: $slug, page: $page) {
+"#, $extra, r#"    library {
+      id
+      name
+      slug
+      kind
+"#, $library_extra, r#"    }
+    totalCount
+    items {
+"#, player_card_fields!($item_extra), r#"    }
   }
 }
 "#)
     };
 }
 
-pub const LOAD_PLAYER_LIBRARY_QUERY: &str = player_library_query!("");
-pub const LOAD_WEB_PLAYER_LIBRARY_QUERY: &str =
-    player_library_query!("    externalVideos { id title url }\n");
+pub const LOAD_PLAYER_LIBRARY_QUERY: &str = player_library_query!("", "");
+pub const LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY: &str =
+    player_library_query!("    externalVideos { id title url channel thumbnailUrl }\n", "");
+pub const LOAD_WEB_PLAYER_LIBRARY_QUERY: &str = player_library_query!(
+    "    externalVideos { id title url channel thumbnailUrl }\n",
+    "      collectionType\n",
+    "      releaseDate\n"
+);
+
+/// The cards of chosen titles, in the order given.
+pub const LOAD_PLAYER_LIBRARY_TITLES_QUERY: &str = concat!(
+    r#"
+query LoadPlayerLibraryTitles($slug: String!, $titleRefs: [String!]!) {
+  playerLibraryTitles(slug: $slug, titleRefs: $titleRefs) {
+"#,
+    player_card_fields!("      releaseDate\n"),
+    r#"  }
+}
+"#
+);
 
 pub const LOAD_PLAYER_SEARCH_QUERY: &str = r#"
 query LoadPlayerSearch($query: String!, $page: ConnectionPageInput, $favoritesOnly: Boolean) {

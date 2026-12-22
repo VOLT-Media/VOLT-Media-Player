@@ -7,6 +7,7 @@ const PROBE_TIMEOUT_MS = 700;
 function decodingSupported(
   configuration: MediaDecodingConfiguration,
   signal?: AbortSignal,
+  accepts: (result: MediaCapabilitiesDecodingInfo) => boolean = () => true,
 ): Promise<boolean> {
   if (!navigator.mediaCapabilities?.decodingInfo || signal?.aborted) {
     return Promise.resolve(false);
@@ -24,7 +25,7 @@ function decodingSupported(
 
     try {
       void navigator.mediaCapabilities.decodingInfo(configuration)
-        .then(result => finish(result.supported), unsupported);
+        .then(result => finish(result.supported && accepts(result)), unsupported);
     } catch {
       unsupported();
     }
@@ -62,6 +63,25 @@ function mseSupports(contentType: string): boolean {
   } catch { return false; }
 }
 
+/** A 4K file plays untouched on a smaller screen when the hardware decodes it; sending
+ * the original costs the server nothing, converting it is the most expensive thing it does. */
+async function decodesUhdSmoothly(
+  profile: PlaybackProfile, type: MediaDecodingType, routeSupports: (contentType: string) => boolean,
+): Promise<boolean> {
+  const contentTypes: Record<string, string> = {
+    h264: 'video/mp4; codecs="avc1.640033"', hevc: 'video/mp4; codecs="hvc1.1.6.L153.B0"',
+    av1: 'video/mp4; codecs="av01.0.12M.08"', vp9: 'video/webm; codecs="vp09.00.51.08"',
+  };
+  const probes = profile.supportedVideoCodecs.map(async ({ codec }) => {
+    const contentType = contentTypes[codec];
+    if (!contentType || !routeSupports(contentType)) return true;
+    return decodingSupported({ type, video: {
+      contentType, width: 3840, height: 2160, bitrate: 25_000_000, framerate: 30,
+    } }, undefined, result => result.smooth && result.powerEfficient);
+  });
+  return probes.length > 0 && (await Promise.all(probes)).every(Boolean);
+}
+
 export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Promise<PlaybackProfile> {
   const nativeHls = profile.supportsNativeHls === true;
   const needsMse = !nativeHls && profile.supportsManagedHls === true;
@@ -85,7 +105,7 @@ export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Prom
     { codec: "eac3", contentType: 'audio/mp4; codecs="ec-3"', channels: [8, 6, 2], baseline: false },
   ];
 
-  const [audio, hdr, dolby] = await Promise.all([
+  const [audio, hdr, dolby, smoothUhd] = await Promise.all([
     Promise.all(audioCandidates.map(async candidate => {
       if (!candidate.contentType || !routeSupports(candidate.contentType)) {
         return candidate.baseline ? { codec: candidate.codec, maxChannels: 2 } : null;
@@ -116,6 +136,7 @@ export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Prom
       });
       return maxLevel ? { profile: profileNumber, maxLevel } : null;
     })),
+    decodesUhdSmoothly(profile, type, routeSupports),
   ]);
   const dolbyProfiles = dolby.filter(value => value !== null);
   return {
@@ -129,6 +150,6 @@ export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Prom
     supportedDolbyVisionProfiles: dolbyProfiles,
     // The probe above validates 4K decode; a phone's CSS screen size must not
     // force a Dolby source through SDR conversion simply to fit the viewport.
-    ...(hdr || dolbyProfiles.length > 0 ? { maxWidth: 3840, maxHeight: 2160 } : {}),
+    ...(hdr || dolbyProfiles.length > 0 || smoothUhd ? { maxWidth: 3840, maxHeight: 2160 } : {}),
   };
 }

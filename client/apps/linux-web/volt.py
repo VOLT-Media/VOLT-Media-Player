@@ -1,34 +1,91 @@
 #!/usr/bin/env python3
 """Volt desktop player for GTK 3 and WebKitGTK 4.1."""
+import ipaddress
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2
+from gi.repository import Gdk, GLib, Gtk, WebKit2
+
+
+HOME_NETWORK_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost")
+
+
+def is_home_network_host(host):
+    """This computer, a private or link-local IP address, or a home-network name."""
+    host = host.strip("[]").rstrip(".").lower()
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return (host == "localhost" or "." not in host
+                or host.endswith(HOME_NETWORK_SUFFIXES))
+    # 100.64.0.0/10 covers VPN overlays such as Tailscale that reach a home server.
+    return (ip.is_loopback or ip.is_private or ip.is_link_local
+            or ip in ipaddress.ip_network("100.64.0.0/10"))
 
 
 def player_url(address):
-    parts = urlsplit(address.strip())
+    address = address.strip()
+    if address and "://" not in address:
+        # People type "192.168.1.50:7070". Plain HTTP is only for the home network.
+        host = urlsplit(f"http://{address}").hostname
+        address = f"{'http' if host and is_home_network_host(host) else 'https'}://{address}"
+    parts = urlsplit(address)
     if (parts.scheme not in {"https", "http"} or not parts.hostname
             or parts.username is not None or parts.query or parts.fragment
             or parts.path.rstrip("/") not in {"", "/player"}):
-        raise ValueError("Enter the server address, for example http://volt.example.com:7070")
+        raise ValueError("Enter the server address, for example http://192.168.1.50:7070")
+    # Passwords and session tokens must never cross the internet unencrypted.
+    if parts.scheme == "http" and not is_home_network_host(parts.hostname):
+        raise ValueError("Servers outside your home network need an https:// address")
     # Validate the port before passing the address to WebKit.
     _ = parts.port
     return f"{parts.scheme}://{parts.netloc}/player/"
+
+
+def same_origin(first, second):
+    def origin(address):
+        parts = urlsplit(address)
+        return parts.scheme, parts.hostname, parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+    try:
+        return origin(first) == origin(second)
+    except ValueError:
+        return False
+
+
+def create_browser():
+    # WebKitGTK forgets cookies when the app closes unless they are given a file,
+    # which would sign the viewer out on every launch.
+    data = Path(GLib.get_user_data_dir()) / "volt"
+    data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    manager = WebKit2.WebsiteDataManager(
+        base_data_directory=str(data),
+        base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "volt"))
+    context = WebKit2.WebContext.new_with_website_data_manager(manager)
+    context.get_cookie_manager().set_persistent_storage(
+        str(data / "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
+    # Playback starts after the player prepares its stream, too late to count as a click.
+    policies = WebKit2.WebsitePolicies(autoplay=WebKit2.AutoplayPolicy.ALLOW)
+    browser = WebKit2.WebView(web_context=context, website_policies=policies)
+    browser.get_settings().set_enable_fullscreen(True)
+    return browser
 
 
 class Player(Gtk.Window):
     def __init__(self):
         super().__init__(title="Volt")
         self.set_default_size(1200, 800)
-        self.connect("destroy", Gtk.main_quit)
+        self.connect("destroy", lambda _: Gtk.main_level() and Gtk.main_quit())
         self.connect("key-press-event", self.on_key)
-        self.browser = WebKit2.WebView()
-        self.browser.get_settings().set_enable_fullscreen(True)
+        self.browser = create_browser()
+        self.choosing = False
+        self.browser.connect("decide-policy", self.on_policy)
+        self.browser.connect("load-failed", self.on_load_failed)
+        self.browser.connect("web-process-terminated", self.on_terminated)
         self.browser.connect("enter-fullscreen", self.on_fullscreen, True)
         self.browser.connect("leave-fullscreen", self.on_fullscreen, False)
         self.add(self.browser)
@@ -51,13 +108,59 @@ class Player(Gtk.Window):
         return False
 
     def on_key(self, widget, event):
-        from gi.repository import Gdk
         if event.state & Gdk.ModifierType.CONTROL_MASK and event.keyval == Gdk.KEY_l:
             self.choose_server()
             return True
         return False
 
-    def choose_server(self):
+    def open_outside(self, address):
+        if urlsplit(address).scheme in {"http", "https"}:
+            try:
+                Gtk.show_uri_on_window(self, address, Gdk.CURRENT_TIME)
+            except GLib.Error as error:
+                print(f"Volt could not open {address}: {error.message}")
+
+    def on_policy(self, browser, decision, kind):
+        """Keep the server in this window and send other sites to the system browser."""
+        if kind not in {WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                        WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION}:
+            return False
+        action = decision.get_navigation_action()
+        address = action.get_request().get_uri()
+        new_window = kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION
+        if same_origin(address, self.address):
+            if not new_window:
+                return False
+            browser.load_uri(address)
+        elif new_window or action.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED:
+            if action.is_user_gesture():
+                self.open_outside(address)
+        else:
+            return False
+        decision.ignore()
+        return True
+
+    def on_load_failed(self, browser, event, address, error):
+        if error.matches(WebKit2.NetworkError.quark(), WebKit2.NetworkError.CANCELLED) \
+                or error.matches(WebKit2.PolicyError.quark(),
+                                 WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE):
+            return True
+        GLib.idle_add(self.choose_server, f"Volt could not be opened: {error.message}")
+        return True
+
+    def on_terminated(self, browser, reason):
+        GLib.idle_add(self.choose_server, "The player closed unexpectedly. Choose Connect to reopen it.")
+
+    def choose_server(self, problem=""):
+        if self.choosing:
+            return
+        self.choosing = True
+        try:
+            self.ask_for_server(problem)
+        finally:
+            self.choosing = False
+
+    def ask_for_server(self, problem):
         dialog = Gtk.Dialog(title="Connect to Volt", transient_for=self, modal=True)
         dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Connect", Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.OK)
@@ -66,7 +169,7 @@ class Player(Gtk.Window):
         box = dialog.get_content_area()
         box.set_border_width(12)
         box.add(entry)
-        message = Gtk.Label()
+        message = Gtk.Label(label=problem, wrap=True, max_width_chars=44)
         box.add(message)
         dialog.show_all()
         while dialog.run() == Gtk.ResponseType.OK:

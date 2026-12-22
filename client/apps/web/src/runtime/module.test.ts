@@ -1,9 +1,49 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { RuntimeEvent, VoltRuntimeLike } from "./module";
-import { normalizeFromWasm, wrapWasmRuntime } from "./module";
+import { normalizeFromWasm, renewExpiringSession, SESSION_RENEW_MARGIN_MS, wrapWasmRuntime } from "./module";
+
+describe("browser session renewal", () => {
+  const auth = (expiresInMs: number) => ({
+    is_authenticated: true,
+    access_token_expires_at_ms: Date.now() + expiresInMs,
+    viewer: {profile: {id: "user-1"}},
+  });
+
+  it("renews an access token that is about to expire before the next request", async () => {
+    const order: string[] = [];
+    const runtime = wrapWasmRuntime({
+      authSnapshot: () => auth(60_000),
+      refreshBrowserSession: vi.fn(async (userId: string | null) => { order.push(`refresh:${userId}`); }),
+      loadPlayerHome: vi.fn(async () => { order.push("home"); return {}; }),
+    } as unknown as VoltRuntimeLike);
+    await runtime.loadPlayerHome();
+    expect(order).toEqual(["refresh:user-1", "home"]);
+  });
+
+  it("leaves a fresh token alone and ignores a failed renewal", async () => {
+    const refresh = vi.fn().mockRejectedValue(new Error("offline"));
+    const runtime = {refreshBrowserSession: refresh} as unknown as VoltRuntimeLike;
+    await renewExpiringSession(runtime, auth(SESSION_RENEW_MARGIN_MS * 2) as never);
+    expect(refresh).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(renewExpiringSession(runtime, auth(1_000) as never)).resolves.toBeUndefined();
+    expect(refresh).toHaveBeenCalledWith("user-1");
+    warn.mockRestore();
+  });
+});
 
 describe("runtime module wasm normalization", () => {
+  it("asks again when the menu is still empty, and caches it once titles are counted", async () => {
+    const load = vi.fn().mockResolvedValueOnce({discoveryNavigation: {movies: 0, shows: 0, anime: 0}})
+      .mockResolvedValue({discoveryNavigation: {movies: 1, shows: 0, anime: 0}});
+    const runtime = wrapWasmRuntime({loadDiscoveryNavigation: load} as unknown as VoltRuntimeLike);
+    await runtime.loadDiscoveryNavigation();
+    await expect(runtime.loadDiscoveryNavigation()).resolves.toEqual({discoveryNavigation: {movies: 1, shows: 0, anime: 0}});
+    await runtime.loadDiscoveryNavigation();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps browse results cached through maintenance events but refreshes changed libraries", async () => {
     let emit: (event: RuntimeEvent) => void = () => {};
     const load = vi.fn().mockResolvedValue({playerHome: {}});
@@ -139,6 +179,24 @@ describe("runtime module wasm normalization", () => {
     await Promise.all([rejected, rejectedTitle, lock]);
     expect(title).not.toHaveBeenCalled();
     await runtime.loadPlayerTitle("movies", "new");
+    expect(title).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads again, without an error, when someone else's account changes during a read", async () => {
+    let emit: (event: RuntimeEvent) => void = () => {};
+    const releases: Array<(value: unknown) => void> = [];
+    const home = vi.fn(() => new Promise(resolve => { releases.push(resolve); }));
+    const title = vi.fn().mockResolvedValue({ playerTitle: { title: "Silo" } });
+    const runtime = wrapWasmRuntime({ loadPlayerHome: home, loadPlayerTitle: title, subscribe: (listener: typeof emit) => { emit = listener; } } as unknown as VoltRuntimeLike);
+    const pending = runtime.loadPlayerHome();
+    const queued = runtime.loadPlayerTitle("shows", "silo");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    emit({ kind: "data_invalidated", changedScopes: ["identity"] } as RuntimeEvent);
+    releases[0]({ playerHome: { stale: true } });
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]({ playerHome: { stale: false } });
+    await expect(pending).resolves.toEqual({ playerHome: { stale: false } });
+    await expect(queued).resolves.toEqual({ playerTitle: { title: "Silo" } });
     expect(title).toHaveBeenCalledTimes(1);
   });
 

@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -73,7 +77,7 @@ where
         return Ok(());
     };
 
-    let admin_pool = wait_for_sql({
+    let admin_pool = run_datastore_future({
         let raw_url = raw_url.clone();
         async move {
             sqlx::PgPool::connect(&raw_url)
@@ -86,7 +90,7 @@ where
         uuid::Uuid::now_v7().simple()
     );
 
-    wait_for_sql({
+    run_datastore_future({
         let admin_pool = admin_pool.clone();
         let schema = schema.clone();
         async move {
@@ -105,7 +109,7 @@ where
         case(config, temp.path())
     })();
 
-    wait_for_sql({
+    run_datastore_future({
         let schema = schema.clone();
         async move {
             sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -204,30 +208,6 @@ fn store_library_repository(app: &App) -> Result<StoreLibraryRepository> {
     Err(anyhow::anyhow!("app datastore is not configured"))
 }
 
-fn wait_for_sql<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-sql-runtime".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("sql runtime thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
-}
-
 fn create_media_file(root: &Path, relative_path: &str, bytes: &[u8]) -> Result<()> {
     let path = root.join(relative_path);
     if let Some(parent) = path.parent() {
@@ -297,7 +277,7 @@ fn seed_existing_source(
         let pool = sqlite.pool().clone();
         let media_source_id_text_for_candidate = media_source_id_text.clone();
         let root_id_text_for_candidate = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -344,7 +324,7 @@ fn seed_existing_source(
         let pool = postgres.pool().clone();
         let media_source_id_text_for_candidate = media_source_id_text.clone();
         let root_id_text_for_candidate = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -445,7 +425,7 @@ fn seed_incomplete_movie_and_series(
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
         let root_id_text_for_series = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into movies (
                     movie_id, library_root_id, title, summary, release_year, metadata_complete, created_at_ms, updated_at_ms
@@ -471,7 +451,7 @@ fn seed_incomplete_movie_and_series(
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
         let root_id_text_for_series = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into movies (
                     movie_id, library_root_id, title, summary, release_year, metadata_complete, created_at_ms, updated_at_ms
@@ -515,7 +495,7 @@ fn insert_episode_with_mismatched_season(app: &App, root_id: LibraryId) -> Resul
 
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into series (series_id, library_root_id, title, summary, metadata_complete, created_at_ms, updated_at_ms) values (?1, ?2, 'Series A', null, 1, ?3, ?3)",
             )
@@ -557,7 +537,7 @@ fn insert_episode_with_mismatched_season(app: &App, root_id: LibraryId) -> Resul
         })
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into series (series_id, library_root_id, title, summary, metadata_complete, created_at_ms, updated_at_ms) values ($1, $2, 'Series A', null, true, $3, $3)",
             )
@@ -612,7 +592,7 @@ fn insert_media_source_with_missing_movie_owner(app: &App, root_id: LibraryId) -
 
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             match sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -641,7 +621,7 @@ fn insert_media_source_with_missing_movie_owner(app: &App, root_id: LibraryId) -
         })
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             match sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -870,7 +850,7 @@ fn reconcile_uses_deep_fingerprint_fallback_for_ambiguous_moves_case(
             "collision",
         )?,
     ];
-    let report = repository.reconcile_root_scan(&root_record, &scanned_files)?;
+    let report = repository.reconcile_root_scan(&root_record, &scanned_files, true)?;
     let candidates = repository.list_ingest_candidates(Some(root.id))?;
     let moved = candidates
         .iter()
@@ -966,7 +946,7 @@ fn reconcile_marks_ambiguous_moves_as_new_when_fallback_cannot_resolve_case(
             "collision",
         )?,
     ];
-    let report = repository.reconcile_root_scan(&root_record, &scanned_files)?;
+    let report = repository.reconcile_root_scan(&root_record, &scanned_files, true)?;
     let candidates = repository.list_ingest_candidates(Some(root.id))?;
     let missing = candidates
         .iter()
@@ -1476,6 +1456,97 @@ fn resolve_pending_metadata_should_promote_episodes_into_series_detail_surface_c
 }
 
 #[test]
+fn watched_state_should_agree_between_a_show_and_its_episodes() -> Result<()> {
+    run_datastore_case(watched_state_should_agree_between_a_show_and_its_episodes_case)
+}
+
+fn watched_state_should_agree_between_a_show_and_its_episodes_case(
+    config: AppConfig,
+    base: &Path,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = app_for_config(config, expected_engine)?;
+    let system = app.system_actor();
+    let root_path = create_library_root_path(base, "tv")?;
+    for name in ["S01E01 - One", "S01E02 - Two"] {
+        create_media_file(
+            Path::new(&root_path),
+            &format!("Station Eleven/Season 01/{name}.mkv"),
+            name.as_bytes(),
+        )?;
+    }
+    let root = app.add_library_root(
+        &system,
+        AddLibraryRoot {
+            name: "TV".to_string(),
+            path: root_path,
+            collection_type: None,
+        },
+    )?;
+    app.scan_library_root(&system, root.id)?;
+    let repository = store_library_repository(&app)?;
+    for candidate in app.library_ingest_candidates(&system, Some(root.id))? {
+        repository.apply_probe_success(candidate.media_source.id, &stub_technical_details())?;
+    }
+    app.resolve_pending_library_metadata(&system, 10)?;
+
+    let owner = app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    let mut actor = system.clone();
+    actor.user = Some(owner);
+    let library = app.player_libraries(&actor)?.remove(0);
+    let title = app
+        .player_library(&actor, &library.slug, Default::default())?
+        .expect("library")
+        .items
+        .remove(0);
+    let action = app.system_action_context();
+    let state = || -> Result<(bool, Vec<String>, Vec<bool>)> {
+        let detail = app
+            .player_title(&actor, &library.slug, &title.title_slug)?
+            .expect("title");
+        let season = app
+            .player_season(&actor, &library.slug, &title.title_slug, &detail.seasons[0].season_slug)?
+            .expect("season");
+        Ok((
+            detail.user_data.is_some_and(|data| data.played),
+            season.episodes.iter().map(|episode| format!("episode:{}", episode.episode_id)).collect(),
+            season
+                .episodes
+                .iter()
+                .map(|episode| episode.user_data.as_ref().is_some_and(|data| data.played))
+                .collect(),
+        ))
+    };
+    let (played, episodes, watched) = state()?;
+    assert_eq!((played, watched), (false, vec![false, false]));
+
+    // A show passes its state on to every episode, both ways.
+    app.set_user_item_played(&actor, &title.title_ref, true, None)?;
+    assert_eq!(state()?.2, vec![true, true]);
+    app.set_user_item_played(&actor, &title.title_ref, false, None)?;
+    assert_eq!(state()?.2, vec![false, false]);
+
+    // A show counts as watched only once all of its episodes are.
+    app.set_user_item_played(&actor, &episodes[0], true, None)?;
+    assert!(!state()?.0);
+    app.set_user_items_played_with_action(&action, &actor, &episodes, true)?;
+    assert!(state()?.0);
+
+    // A group is all or nothing, and never holds a whole show.
+    let mixed = [episodes[0].clone(), title.title_ref.clone()];
+    assert!(app.set_user_items_played_with_action(&action, &actor, &mixed, false).is_err());
+    assert!(app.set_user_items_played_with_action(&action, &actor, &[], false).is_err());
+    assert_eq!(state()?.2, vec![true, true]);
+
+    for rating in [-1.0, 10.5, f64::NAN] {
+        assert!(app.set_user_item_rating(&actor, &title.title_ref, Some(rating)).is_err());
+    }
+    app.set_user_item_rating(&actor, &title.title_ref, Some(8.0))?;
+    assert_eq!(app.user_item_data(&actor, &title.title_ref)?.personal_rating, Some(8.0));
+    Ok(())
+}
+
+#[test]
 fn incomplete_movie_and_series_are_hidden_from_detail_surfaces() -> Result<()> {
     run_datastore_case(incomplete_movie_and_series_are_hidden_from_detail_surfaces_case)
 }
@@ -1631,7 +1702,7 @@ fn periodic_hydration_preserves_movie_identity_when_provider_title_changes() -> 
         repository.apply_probe_success(candidate.media_source.id, &stub_technical_details())?;
         let original = repository
             .resolve_movie_candidate(candidate.id, &smg_movie_metadata("Original", Some(2026)))?;
-        assert_eq!(repository.queue_metadata_hydration()?, 1);
+        assert_eq!(repository.queue_metadata_hydration("", 0)?, 1);
         assert_eq!(repository.list_pending_metadata_candidates(10)?.len(), 1);
         let updated = repository.resolve_movie_candidate(
             candidate.id,
@@ -1647,6 +1718,15 @@ fn periodic_hydration_preserves_movie_identity_when_provider_title_changes() -> 
 
 #[test]
 fn copied_media_cannot_steal_the_existing_sources_identity() -> Result<()> {
+    check_copy_identity(true)
+}
+
+#[test]
+fn incomplete_scans_preserve_unseen_sources_and_copy_identity() -> Result<()> {
+    check_copy_identity(false)
+}
+
+fn check_copy_identity(scan_complete: bool) -> Result<()> {
     run_datastore_case(|config, base, engine| {
         let app = app_for_config(config, engine)?;
         let actor = app.system_actor();
@@ -1679,22 +1759,24 @@ fn copied_media_cannot_steal_the_existing_sources_identity() -> Result<()> {
             scanned_file(&copy, folder, "same-signature")?,
             scanned_file(&original, folder, "same-signature")?,
         ];
-        let report = repository.reconcile_root_scan(&record, &files)?;
+        if !scan_complete {
+            let gone = folder.with_file_name("temporarily-offline");
+            std::fs::rename(folder, &gone)?;
+            assert!(app.scan_library_root(&actor, root.id).is_err());
+            std::fs::rename(gone, folder)?;
+        }
+        let visible = if scan_complete { &files[..] } else { &files[..1] };
+        let report = repository.reconcile_root_scan(&record, visible, scan_complete)?;
+        assert_eq!(report.unavailable_sources, 0);
         assert_eq!(report.moved_sources, 0);
         assert_eq!(report.discovered_sources, 1);
         let sources = repository.list_ingest_candidates(Some(root.id))?;
         assert_eq!(sources.len(), 2);
-        assert!(
-            sources
-                .iter()
-                .find(|item| item.source.id == original_id)
-                .unwrap()
-                .source
-                .path
-                .ends_with("Z Original (2020).mkv")
-        );
+        let original = &sources.iter().find(|item| item.source.id == original_id).unwrap().source;
+        assert!(original.path.ends_with("Z Original (2020).mkv"));
+        assert_eq!(original.availability, MediaSourceAvailability::Available);
         files.reverse();
-        let next = repository.reconcile_root_scan(&record, &files)?;
+        let next = repository.reconcile_root_scan(&record, &files, true)?;
         assert_eq!(next.unchanged_sources, 2);
         assert_eq!(next.discovered_sources + next.moved_sources, 0);
         Ok(())

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "urql";
 import { Panel, StatTile, StatusChip, formatDurationMs } from "../ui";
 import { useHandleGraphqlError } from "../session";
+import { StopStreamDialog } from "./stop-stream-dialog";
 import { platformName, playbackName, stateName, type Viewer } from "./viewer-overview";
 
 export type UploadPoint = { occurredAtMs: number; localBytesPerSec: number; remoteBytesPerSec: number };
@@ -72,7 +73,7 @@ export function UploadGraph({ points, systemPoints = [] }: { points: UploadPoint
   </div>;
 }
 
-export function StreamingAnalytics({ children, systemUploadPoints = [], hours = 1, watchingOnly = false }: { children?: ReactNode; systemUploadPoints?: SystemUploadPoint[]; hours?: number; watchingOnly?: boolean }) {
+export function StreamingAnalytics({ children, systemUploadPoints = [], hours = 1, watchingOnly = false, canStop = false }: { canStop?: boolean; children?: ReactNode; systemUploadPoints?: SystemUploadPoint[]; hours?: number; watchingOnly?: boolean }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(timer); }, []);
   const input = useMemo(() => ({ startMs: now - hours * 3_600_000, endMs: now }), [now, hours]);
@@ -81,22 +82,24 @@ export function StreamingAnalytics({ children, systemUploadPoints = [], hours = 
   if (result.error && !result.data) return <div className="error-card" role="alert">We couldn’t load streaming activity. <button className="secondary-button" onClick={() => retry({ requestPolicy: "network-only" })}>Try again</button></div>;
   if (!result.data) return <Panel title="Streaming activity"><AdminSkeleton label="Loading server activity…" /></Panel>;
   const active = result.data.viewingHistory.filter(session => session.active);
-  if (watchingOnly) return <ActiveStreams active={active} detailed />;
+  if (watchingOnly) return <ActiveStreams active={active} detailed canStop={canStop} onStopped={() => retry({ requestPolicy: "network-only" })} />;
   const latest = result.data.uploadHistory.at(-1);
   const viewers = result.data.viewerOverview;
   return <div className="streaming-analytics">
     {result.error && <p className="error-card" role="status">Updates are temporarily unavailable. Showing the last received activity.</p>}
-    <div className="summary-strip overview-summary"><StatTile label="Watching now" value={viewers.reduce((sum, viewer) => sum + viewer.activeStreams, 0)} hint="Active streams" /><StatTile label="Your users" value={viewers.length} hint="Accounts on this server" />
-      <StatTile label="Titles played" value={viewers.reduce((sum, viewer) => sum + viewer.movies + viewer.tv + viewer.anime, 0)} hint="Distinct movies & episodes per user" /><StatTile label="Playback sessions" value={viewers.reduce((sum, viewer) => sum + viewer.plays, 0)} hint="Across all retained history" /><StatTile label="Bandwidth" value={latest ? rate(Number(latest.localBytesPerSec) + Number(latest.remoteBytesPerSec)) : "—"} hint={latest ? "Latest measured upload" : "Waiting for upload data"} /></div>
+    <div className="summary-strip overview-summary"><StatTile label="Watching now" value={viewers.reduce((sum, viewer) => sum + viewer.activeStreams, 0)} hint={active.length ? "Streams playing" : "Nothing playing"} /><StatTile label="People" value={viewers.length} hint="Accounts on this server" />
+      <StatTile label="Plays" value={viewers.reduce((sum, viewer) => sum + viewer.plays, 0)} hint="In all saved history" /><StatTile label="Bandwidth" value={latest ? rate(Number(latest.localBytesPerSec) + Number(latest.remoteBytesPerSec)) : "—"} hint={latest ? "Sent to viewers in the last minute" : "Waiting for upload data"} /></div>
+    <ActiveStreams active={active} canStop={canStop} onStopped={() => retry({ requestPolicy: "network-only" })} />
     <div className="admin-monitor-grid"><UploadGraph points={result.data.uploadHistory} systemPoints={systemUploadPoints} />{children}</div>
-    <ActiveStreams active={active} />
-    <a href="/admin/users/history" className="admin-section-link">Users &amp; watch history →</a>
   </div>;
 }
 
-function ActiveStreams({ active, detailed = false }: { active: ViewingSession[]; detailed?: boolean }) {
+function ActiveStreams({ active, detailed = false, canStop = false, onStopped }: { active: ViewingSession[]; detailed?: boolean; canStop?: boolean; onStopped: () => void }) {
+  const [stopping, setStopping] = useState<ViewingSession | null>(null);
+  const dialog = stopping && <StopStreamDialog session={stopping} onStopped={onStopped} onClose={() => setStopping(null)} />;
+  const stopButton = (session: ViewingSession) => canStop && <button type="button" className="secondary-button stream-stop" aria-label={`Stop ${session.userName}’s stream`} onClick={() => setStopping(session)}>Stop</button>;
   const streams = <div className={detailed ? "active-streams admin-stream-grid" : "active-streams admin-stream-list"}>{active.length === 0 ? <div className="quiet-streams"><span aria-hidden="true">▷</span><div><strong>All quiet right now</strong><p className="muted-copy">When someone presses play, you’ll see them here.</p></div></div> : active.map(session =>
       <article className="stream-card" key={session.id}><div className="stream-card-top"><span className="viewer-avatar">{session.userName.slice(0, 1)}</span><div><strong>{session.userName}</strong><p>{session.deviceName} · {platformName(session.platform)}</p></div><StatusChip tone="good">{stateName(session)}</StatusChip></div>
-        <h3>{session.title}</h3><div className="stream-progress"><span style={{ width: `${session.runtimeMs ? Math.min(100, session.positionMs / session.runtimeMs * 100) : 0}%` }} /></div><div className="stream-caption"><span>{formatDurationMs(session.positionMs)} / {formatDurationMs(session.runtimeMs)}</span><span>{playbackName(session.mode)}</span></div>{detailed && <dl className="stream-facts"><div><dt>Device</dt><dd>{session.deviceName}</dd></div><div><dt>Platform</dt><dd>{platformName(session.platform)}</dd></div><div><dt>Stream</dt><dd>{playbackName(session.mode)}</dd></div><div><dt>Started</dt><dd>{new Date(Number(session.startedAtMs)).toLocaleTimeString()}</dd></div></dl>}</article>)}</div>;
-  return detailed ? streams : <Panel title="Watching now">{streams}<a className="admin-section-link" href="/admin/watching">Open live view →</a></Panel>;
+        <h3>{session.title}</h3><div className="stream-progress"><span style={{ width: `${session.runtimeMs ? Math.min(100, session.positionMs / session.runtimeMs * 100) : 0}%` }} /></div><div className="stream-caption"><span>{formatDurationMs(session.positionMs)} / {formatDurationMs(session.runtimeMs)}</span><span>{playbackName(session.mode)}</span></div>{detailed && <dl className="stream-facts"><div><dt>Device</dt><dd>{session.deviceName}</dd></div><div><dt>Platform</dt><dd>{platformName(session.platform)}</dd></div><div><dt>Stream</dt><dd>{playbackName(session.mode)}</dd></div><div><dt>Started</dt><dd>{new Date(Number(session.startedAtMs)).toLocaleTimeString()}</dd></div></dl>}{stopButton(session)}</article>)}</div>;
+  return detailed ? <>{streams}{dialog}</> : <Panel title="Watching now">{streams}{dialog}</Panel>;
 }

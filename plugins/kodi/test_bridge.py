@@ -49,6 +49,13 @@ else:
 
 
 class AdapterTest(unittest.TestCase):
+    def setUp(self):
+        # Test providers serve media from this machine; production playback
+        # refuses private addresses (see bridge.require_public_media_host).
+        allow_local_media = patch("bridge.require_public_media_host")
+        allow_local_media.start()
+        self.addCleanup(allow_local_media.stop)
+
     @unittest.skipUnless(os.name == "nt", "Windows path handling")
     def test_windows_package_paths(self):
         for path, expected in [
@@ -79,7 +86,7 @@ class AdapterTest(unittest.TestCase):
             runtime = Runtime(Path(folder) / "host")
             try:
                 with runtime.repo.db() as db:
-                    db.execute("INSERT INTO installed VALUES(?,?,?,?,?,?)",
+                    db.execute("INSERT INTO installed(id,name,version,kind,path,visible) VALUES(?,?,?,?,?,?)",
                                (ident, "Demo", "1", "video", str(package), 1))
                 menus = Menus(runtime.browse, runtime.repo.allowed)
                 root = menus.listing("root")[0]["id"]
@@ -256,6 +263,19 @@ class AdapterTest(unittest.TestCase):
         for url in ["file:///sample.ts", "https://example.org/v|Cookie=a%0D%0Ab"]:
             with self.assertRaises(ValueError):
                 remux_command("ffmpeg", url)
+
+
+class PrivateAddressTest(unittest.TestCase):
+    def test_media_and_repositories_refuse_private_addresses(self):
+        from bridge import require_public_media_host
+        from repositories import public_https
+
+        for url in ["http://127.0.0.1:8080/admin", "http://192.168.1.1/", "http://[::1]/"]:
+            with self.assertRaises(ValueError):
+                require_public_media_host(url)
+        for url in ["https://127.0.0.1/repo.xml", "https://10.0.0.5/addons.xml"]:
+            with self.assertRaises(ValueError):
+                public_https(url)
 
 
 if __name__ == "__main__":

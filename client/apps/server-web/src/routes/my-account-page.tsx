@@ -52,9 +52,9 @@ function TransferOwnership({ ownerId }: {ownerId: string}) {
   if (notice) return <Panel title="Transfer ownership"><p role="status">{notice}</p></Panel>;
   if (result.error) return <Panel title="Transfer ownership"><p role="alert">Unable to load account ownership.</p>
     <button className="secondary-button" onClick={()=>reload({requestPolicy:"network-only"})}>Try again</button></Panel>;
-  if (!owner || owner.id!==ownerId) return <AuthenticatorPanel owner={false}/>;
+  if (!owner || owner.id!==ownerId) return null;
   const keyStatus=result.data?.serverSigningKeyStatus;
-  return <><AuthenticatorPanel owner/><Panel title="Rotate server credentials"><div className="stack">
+  return <><Panel title="Rotate server credentials"><div className="stack">
     <p>Rotating the signing key ends every session on this server. Everyone, including you, must sign in again.</p>
     {keyStatus && <dl><dt>Key fingerprint</dt><dd><code>{keyStatus.fingerprint}</code></dd><dt>Key last set</dt><dd>{new Date(keyStatus.updatedAtMs).toLocaleString()}</dd></dl>}
     <label>Owner password for key rotation<input type="password" autoComplete="current-password" value={rotationPassword} onChange={event=>setRotationPassword(event.target.value)}/></label>
@@ -155,6 +155,7 @@ export function MyAccountPage({ auth }: { auth: AuthSnapshot }) {
           invalidate(["identity","sessions","audit"]); setNotice("Server signing key rotated.");
         }} />
       </Panel>
+      {id && <AuthenticatorPanel key={`two-step-${id}`} username={auth.viewer?.profile.username ?? ""}/>}
       {id && <TransferOwnership key={id} ownerId={id}/>}
     </div>
   </PageSection>;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, Path as AxumPath, Query, State};
+use axum::extract::{ConnectInfo, Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use tracing::warn;
@@ -23,7 +23,7 @@ pub(crate) async fn item_collections_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,

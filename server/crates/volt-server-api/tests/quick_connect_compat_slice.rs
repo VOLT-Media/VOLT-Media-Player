@@ -67,72 +67,174 @@ async fn request(
     Ok((status, String::from_utf8(body.to_vec())?))
 }
 
+async fn request_with_headers(
+    router: axum::Router,
+    method: Method,
+    uri: &str,
+    authorization: &str,
+    body: Option<Value>,
+) -> Result<(StatusCode, String)> {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(AUTHORIZATION, authorization);
+    let body = if let Some(body) = body {
+        builder = builder.header(CONTENT_TYPE, "application/json");
+        Body::from(serde_json::to_vec(&body)?)
+    } else {
+        Body::empty()
+    };
+    let response = router.oneshot(builder.body(body)?).await?;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await?;
+    Ok((status, String::from_utf8(body.to_vec())?))
+}
+
+const TV_AUTHORIZATION: &str = r#"MediaBrowser Client="Volt TV", Device="Living Room TV", DeviceId="tv-device-1", Version="1.2.3""#;
+
 #[tokio::test]
-async fn quick_connect_enabled_should_report_false_without_authentication() -> Result<()> {
+async fn quick_connect_enabled_should_report_true_without_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
-        quick_connect_enabled_should_report_false_without_authentication_case(
-            config,
-            expected_engine,
+        let app = Arc::new(App::new(config)?);
+        assert_eq!(app.datastore().engine(), expected_engine);
+        let (status, body) =
+            request(router(app), Method::GET, "/QuickConnect/Enabled", None, None).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "true");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn quick_connect_should_sign_in_a_device_after_a_user_approves_its_code() -> Result<()> {
+    run_datastore_case(|config, expected_engine| async move {
+        let app = Arc::new(App::new(config)?);
+        assert_eq!(app.datastore().engine(), expected_engine);
+        let token = owner_access_token(&app, "quick-connect-owner-phone")?;
+        let router = router(app);
+
+        let (status, body) = request_with_headers(
+            router.clone(),
+            Method::POST,
+            "/QuickConnect/Initiate",
+            TV_AUTHORIZATION,
+            None,
         )
-        .await
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let initiated: Value = serde_json::from_str(&body)?;
+        assert_eq!(initiated["Authenticated"], false);
+        assert_eq!(initiated["DeviceId"], "tv-device-1");
+        assert_eq!(initiated["DeviceName"], "Living Room TV");
+        assert_eq!(initiated["AppName"], "Volt TV");
+        let secret = initiated["Secret"].as_str().context("secret")?.to_string();
+        let code = initiated["Code"].as_str().context("code")?.to_string();
+        assert_eq!(code.len(), 6);
+
+        // Not approved yet: polling says so and the secret cannot sign in.
+        let (status, body) = request(
+            router.clone(),
+            Method::GET,
+            &format!("/QuickConnect/Connect?secret={secret}"),
+            None,
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(serde_json::from_str::<Value>(&body)?["Authenticated"], false);
+        let (status, _) = request(
+            router.clone(),
+            Method::POST,
+            "/Users/AuthenticateWithQuickConnect",
+            None,
+            Some(json!({ "Secret": secret })),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let (status, body) = request(
+            router.clone(),
+            Method::POST,
+            &format!("/QuickConnect/Authorize?code={code}"),
+            Some(&token),
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "true");
+
+        let (status, body) = request(
+            router.clone(),
+            Method::GET,
+            &format!("/QuickConnect/Connect?Secret={secret}"),
+            None,
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(serde_json::from_str::<Value>(&body)?["Authenticated"], true);
+
+        let (status, body) = request(
+            router.clone(),
+            Method::POST,
+            "/Users/AuthenticateWithQuickConnect",
+            None,
+            Some(json!({ "Secret": secret })),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let auth: Value = serde_json::from_str(&body)?;
+        let tv_token = auth["AccessToken"].as_str().context("access token")?.to_string();
+        assert_eq!(auth["User"]["Name"], "owner");
+        assert_eq!(auth["SessionInfo"]["DeviceId"], "tv-device-1");
+
+        // The new token works, and the secret is single-use.
+        let (status, _) =
+            request(router.clone(), Method::GET, "/Users/Me", Some(&tv_token), None).await?;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = request(
+            router,
+            Method::POST,
+            "/Users/AuthenticateWithQuickConnect",
+            None,
+            Some(json!({ "Secret": secret })),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        Ok(())
     })
     .await
-}
-
-async fn quick_connect_enabled_should_report_false_without_authentication_case(
-    config: AppConfig,
-    expected_engine: DatastoreEngine,
-) -> Result<()> {
-    let app = Arc::new(App::new(config)?);
-    assert_eq!(app.datastore().engine(), expected_engine);
-    let router = router(app);
-
-    let (status, body) = request(router, Method::GET, "/QuickConnect/Enabled", None, None).await?;
-
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, "false");
-
-    Ok(())
 }
 
 #[tokio::test]
-async fn quick_connect_disabled_routes_should_return_disabled_status() -> Result<()> {
+async fn quick_connect_unknown_secret_and_code_are_not_found() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
-        quick_connect_disabled_routes_should_return_disabled_status_case(config, expected_engine)
-            .await
+        let app = Arc::new(App::new(config)?);
+        assert_eq!(app.datastore().engine(), expected_engine);
+        let token = owner_access_token(&app, "quick-connect-unknown-owner")?;
+        let router = router(app);
+        let (status, _) = request(
+            router.clone(),
+            Method::GET,
+            "/QuickConnect/Connect?secret=abc123",
+            None,
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = request(
+            router,
+            Method::POST,
+            "/QuickConnect/Authorize?code=000000x",
+            Some(&token),
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        Ok(())
     })
     .await
-}
-
-async fn quick_connect_disabled_routes_should_return_disabled_status_case(
-    config: AppConfig,
-    expected_engine: DatastoreEngine,
-) -> Result<()> {
-    let app = Arc::new(App::new(config)?);
-    assert_eq!(app.datastore().engine(), expected_engine);
-    app.bootstrap_owner("owner", "Owner", "secret-password")?;
-    let router = router(app);
-
-    for (method, uri, body) in [
-        (Method::POST, "/QuickConnect/Initiate", None),
-        (Method::GET, "/QuickConnect/Connect?secret=abc123", None),
-        (
-            Method::POST,
-            "/Users/AuthenticateWithQuickConnect",
-            Some(json!({ "Secret": "abc123" })),
-        ),
-        (
-            Method::POST,
-            "/Users/AuthenticateWithQuickConnect",
-            Some(json!({ "secret": "abc123" })),
-        ),
-    ] {
-        let (status, body_text) = request(router.clone(), method, uri, None, body).await?;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
-        assert_eq!(body_text, "Quick connect is disabled", "{uri}");
-    }
-
-    Ok(())
 }
 
 #[tokio::test]
@@ -196,9 +298,9 @@ async fn quick_connect_routes_should_validate_required_values_case(
 }
 
 #[tokio::test]
-async fn quick_connect_authorize_should_require_authentication_and_remain_disabled() -> Result<()> {
+async fn quick_connect_authorize_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
-        quick_connect_authorize_should_require_authentication_and_remain_disabled_case(
+        quick_connect_authorize_should_require_authentication_case(
             config,
             expected_engine,
         )
@@ -207,7 +309,7 @@ async fn quick_connect_authorize_should_require_authentication_and_remain_disabl
     .await
 }
 
-async fn quick_connect_authorize_should_require_authentication_and_remain_disabled_case(
+async fn quick_connect_authorize_should_require_authentication_case(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<()> {
@@ -234,8 +336,7 @@ async fn quick_connect_authorize_should_require_authentication_and_remain_disabl
         None,
     )
     .await?;
-    assert_eq!(authenticated, StatusCode::UNAUTHORIZED);
-    assert_eq!(body, "Quick connect is disabled");
+    assert_eq!(authenticated, StatusCode::NOT_FOUND, "{body}");
 
     Ok(())
 }

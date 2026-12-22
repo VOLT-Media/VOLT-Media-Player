@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 mod migration_assets;
 
 const SECRET_ENV: &str = "VOLT_SMG_REGISTRATION_SECRET";
+const TMDB_KEY_ENV: &str = "VOLT_TMDB_API_KEY";
 const OBFUSCATION_KEY: &[u8] = b"volt-smg-obfuscation-v1";
 
 fn main() {
     println!("cargo:rerun-if-env-changed={SECRET_ENV}");
+    println!("cargo:rerun-if-env-changed={TMDB_KEY_ENV}");
     println!("cargo:rerun-if-changed=build.rs");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR should be set"));
@@ -17,10 +19,27 @@ fn main() {
 
     let output_path = out_dir.join("smg_embedded_secret.rs");
 
-    let secret = env::var(SECRET_ENV).ok().filter(|value| !value.is_empty());
-    let contents = match secret {
-        Some(secret) => {
-            let obfuscated = secret
+    fs::write(
+        output_path,
+        embedded_value("EMBEDDED_SMG_REGISTRATION_SECRET", SECRET_ENV),
+    )
+    .expect("should write embedded SMG secret module");
+    fs::write(
+        out_dir.join("tmdb_embedded_key.rs"),
+        embedded_value("EMBEDDED_TMDB_API_KEY", TMDB_KEY_ENV),
+    )
+    .expect("should write embedded TMDB key module");
+}
+
+/// Rust source for a constant that holds the obfuscated value of a build variable.
+fn embedded_value(constant: &str, variable: &str) -> String {
+    let value = env::var(variable)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    match value {
+        Some(value) => {
+            let obfuscated = value
                 .as_bytes()
                 .iter()
                 .enumerate()
@@ -29,15 +48,10 @@ fn main() {
                         ^ (index as u8).wrapping_mul(31)
                 })
                 .collect::<Vec<_>>();
-            format!(
-                "pub const EMBEDDED_SMG_REGISTRATION_SECRET: Option<&[u8]> = Some(&{:?});\n",
-                obfuscated
-            )
+            format!("pub const {constant}: Option<&[u8]> = Some(&{obfuscated:?});\n")
         }
-        None => "pub const EMBEDDED_SMG_REGISTRATION_SECRET: Option<&[u8]> = None;\n".to_string(),
-    };
-
-    fs::write(output_path, contents).expect("should write embedded SMG secret module");
+        None => format!("pub const {constant}: Option<&[u8]> = None;\n"),
+    }
 }
 
 fn compile_migration_bundle(out_dir: &Path) {

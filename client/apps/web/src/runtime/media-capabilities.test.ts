@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackProfile } from "@volt/web-foundation";
 import { enrichPlaybackCapabilities } from "./media-capabilities";
+import { screenVideoLimits } from "./adapters";
 
 const profile = {
   browserFamily: "test", supportedDirectPlayContainers: ["mp4"],
@@ -134,5 +135,33 @@ describe("device capability negotiation", () => {
     expect((await enrichPlaybackCapabilities(profile)).supportedAudioCodecs.length).toBe(3);
     decoder(config => config.audio?.contentType.includes("mp4a") === true);
     expect((await enrichPlaybackCapabilities(profile)).supportedAudioCodecs.map(codec => codec.codec)).toEqual(["aac"]);
+  });
+});
+
+describe("picture size limits", () => {
+  const originalCapabilities = Object.getOwnPropertyDescriptor(navigator, "mediaCapabilities");
+  afterEach(() => {
+    vi.restoreAllMocks(); vi.unstubAllGlobals();
+    if (originalCapabilities) Object.defineProperty(navigator, "mediaCapabilities", originalCapabilities);
+    else Reflect.deleteProperty(navigator, "mediaCapabilities");
+  });
+
+  it("plays 1080p untouched on small windows and upright phones", () => {
+    vi.stubGlobal("screen", { width: 390, height: 844 });
+    vi.stubGlobal("devicePixelRatio", 3);
+    expect(screenVideoLimits()).toEqual({ maxWidth: 2532, maxHeight: 1170 });
+    vi.stubGlobal("screen", { width: 1366, height: 768 });
+    vi.stubGlobal("devicePixelRatio", 1);
+    expect(screenVideoLimits()).toEqual({ maxWidth: 1920, maxHeight: 1080 });
+  });
+
+  it.each([[true, 3840], [false, 1920]])("allows 4K originals only when hardware decodes them (%s)", async (efficient, width) => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    Object.defineProperty(navigator, "mediaCapabilities", { configurable: true, value: {
+      decodingInfo: vi.fn(async () => ({ supported: true, smooth: true, powerEfficient: efficient })),
+    } });
+    const result = await enrichPlaybackCapabilities({ ...profile, maxWidth: 1920, maxHeight: 1080 });
+    expect(result.maxWidth).toBe(width);
   });
 });

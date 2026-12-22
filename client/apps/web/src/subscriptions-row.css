@@ -1,0 +1,27 @@
+/* Channel row at the top of video libraries. */
+.subscriptions { margin: 0 0 18px; min-width: 0; }
+.subscriptions h2 { margin: 0 0 12px; font: 700 clamp(17px, 1.3vw, 22px)/1.2 var(--font-body); letter-spacing: -.015em; }
+.subscriptions-row {
+  display: flex; gap: clamp(14px, 1.4vw, 24px); overflow-x: auto; padding: 4px 4px 8px;
+  margin-inline: -4px; scrollbar-width: none; scroll-snap-type: x proximity;
+}
+.subscriptions-row::-webkit-scrollbar { display: none; }
+.subscription {
+  flex: none; display: grid; justify-items: center; gap: 8px; width: clamp(76px, 6.4vw, 104px);
+  padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; scroll-snap-align: start;
+}
+.subscription-avatar {
+  display: grid; place-items: center; overflow: hidden; width: clamp(64px, 5.4vw, 88px); aspect-ratio: 1;
+  border-radius: 50%; box-shadow: 0 0 0 2px transparent; color: #fff; font: 700 clamp(18px, 1.5vw, 24px) var(--font-body);
+  transition: box-shadow 160ms, transform 160ms, opacity 160ms;
+}
+.subscription-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.subscription-all { background: #ffffff14; font-size: 15px; }
+.subscription-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12.5px var(--font-body); }
+.subscription:hover .subscription-avatar { transform: scale(1.05); }
+.subscription:hover .subscription-name, .subscription[aria-pressed="true"] .subscription-name { color: var(--paper, #fff); }
+.subscription[aria-pressed="true"] .subscription-avatar { box-shadow: 0 0 0 3px var(--primary); }
+.subscriptions-row:has(.subscription[aria-pressed="true"]:not(:first-child)) .subscription[aria-pressed="false"] .subscription-avatar { opacity: .55; }
+.subscription:focus-visible { outline: none; }
+.subscription:focus-visible .subscription-avatar { box-shadow: 0 0 0 3px var(--primary), 0 0 0 6px #ffffff40; }
+@media (prefers-reduced-motion: reduce) { .subscription-avatar { transition: none; } }

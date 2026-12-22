@@ -11,6 +11,9 @@ async-graphql.workspace = true
 async-graphql-axum.workspace = true
 axum.workspace = true
 chrono.workspace = true
+rustls.workspace = true
+socket2.workspace = true
+tokio-rustls.workspace = true
 jsonwebtoken.workspace = true
 md-5.workspace = true
 mime_guess.workspace = true
@@ -25,15 +28,21 @@ tokio-util.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 url.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 volt-model = { path = "../../../shared/crates/volt-model" }
 volt-server-core = { path = "../volt-server-core" }
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
+data-encoding = "2.10"
+rcgen.workspace = true
+reqwest.workspace = true
 sqlx.workspace = true
+tokio-tungstenite = "0.28"
 tempfile.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 tracing-subscriber.workspace = true
 tower.workspace = true
+volt-server-core = { path = "../volt-server-core", features = ["cast-simulator"] }
 volt-client-core = { path = "../../../client/core/volt-client-core" }

@@ -24,16 +24,21 @@ use crate::library::record::{
     MetadataExternalRefRecord, MovieRecord, SeasonRecord, SeriesRecord,
 };
 use crate::library::repository::LibraryRepository;
-use crate::metadata::model::{ResolvedEpisodeMetadata, ResolvedMovieMetadata};
+use crate::metadata::model::{
+    CandidateContext, LockedField, ResolvedEpisodeMetadata, ResolvedMovieMetadata, TitleOverride,
+    TitlePin,
+};
 use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, StoreDatastore};
 
 mod metadata_ops;
+mod overrides;
 mod root_ops;
 mod rows;
 mod scan_ops;
 
 use metadata_ops::*;
+use overrides::{candidate_contexts_tx, load_override, reset_title_tx};
 use rows::*;
 use scan_ops::*;
 
@@ -76,6 +81,7 @@ const MOVIE_SELECT_COLUMNS: &str = "
     sort_title,
     summary,
     release_year,
+    release_date,
     poster_url,
     runtime_ms,
     status,
@@ -144,6 +150,29 @@ impl LibraryRepository for StoreLibraryRepository {
         root_ops::list_root_paths(self.datastore(), root_id)
     }
 
+    fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRootSummary>> {
+        root_ops::configure_root(self.datastore(), action_context, audit_actor, command)
+    }
+
+    fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRootSummary>>> {
+        root_ops::remove_root(
+            self.datastore(),
+            action_context,
+            audit_actor,
+            root_ops::RootSelector::Id(id),
+        )
+    }
+
     fn add_root(
         &self,
         action_context: &ActionContext,
@@ -159,7 +188,12 @@ impl LibraryRepository for StoreLibraryRepository {
         audit_actor: AuditActorRef,
         command: RemoveLibraryRoot,
     ) -> Result<Option<ActionCommit<LibraryRootSummary>>> {
-        root_ops::remove_root_by_name(self.datastore(), action_context, audit_actor, command)
+        root_ops::remove_root(
+            self.datastore(),
+            action_context,
+            audit_actor,
+            root_ops::RootSelector::Name(command.name),
+        )
     }
 
     fn add_root_path_by_name(
@@ -301,20 +335,113 @@ impl LibraryRepository for StoreLibraryRepository {
         })
     }
 
-    fn queue_metadata_hydration(&self) -> Result<u64> {
+    fn queue_metadata_hydration(&self, skip_provider: &str, fresh_since_ms: u64) -> Result<u64> {
         let datastore = self.datastore();
+        let skip_provider = skip_provider.to_string();
         wait_for_sql(async move {
             SqlRuntime::run_in_transaction(&datastore, "queue_metadata_hydration", move |tx| {
+                let skip_provider = skip_provider.clone();
                 Box::pin(async move {
-                    SqlRuntime::execute(SqlExec::Tx(tx),
+                    let fresh_since = SqlArg::I64(i64_from_u64(fresh_since_ms, "fresh_since_ms")?);
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
                         "UPDATE ingest_candidates SET metadata_status = 'pending'
                          WHERE metadata_status != 'pending' AND ingest_status != 'unavailable'
                          AND media_source_id IN (SELECT s.media_source_id FROM media_sources s
                              JOIN library_roots r ON r.library_root_id = s.library_root_id
-                             WHERE s.probe_status = 'ready' AND s.availability_status = 'available' AND r.enabled = {})",
-                        &[SqlArg::Bool(true)]).await
+                             WHERE s.probe_status = 'ready' AND s.availability_status = 'available' AND r.enabled = {}
+                             AND NOT EXISTS (SELECT 1 FROM movies m
+                                 WHERE s.owner_kind = 'movie' AND m.movie_id = s.owner_id
+                                 AND m.metadata_provider = {} AND m.metadata_enriched_at_ms > {})
+                             AND NOT EXISTS (SELECT 1 FROM episodes e
+                                 WHERE s.owner_kind = 'episode' AND e.episode_id = s.owner_id
+                                 AND e.metadata_provider = {} AND e.metadata_enriched_at_ms > {}))",
+                        &[
+                            SqlArg::Bool(true),
+                            SqlArg::Text(skip_provider.clone()),
+                            fresh_since.clone(),
+                            SqlArg::Text(skip_provider),
+                            fresh_since,
+                        ],
+                    )
+                    .await
                 })
-            }).await
+            })
+            .await
+        })
+    }
+
+    fn candidate_contexts(
+        &self,
+        candidates: &[IngestCandidateWithSourceRecord],
+    ) -> Result<Vec<CandidateContext>> {
+        let datastore = self.datastore();
+        let candidates = std::sync::Arc::new(candidates.to_vec());
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "metadata_candidate_contexts", move |tx| {
+                let candidates = std::sync::Arc::clone(&candidates);
+                Box::pin(async move { candidate_contexts_tx(tx, &candidates).await })
+            })
+            .await
+        })
+    }
+
+    fn list_title_candidates(
+        &self,
+        owner_kind: LibraryItemKind,
+        owner_id: &str,
+    ) -> Result<Vec<IngestCandidateWithSourceRecord>> {
+        let datastore = self.datastore();
+        let mut sql = ingest_candidates_runtime_select();
+        sql.push_str(match owner_kind {
+            LibraryItemKind::Movie => " where s.owner_kind = 'movie' and s.owner_id = {}",
+            LibraryItemKind::Series => {
+                " where s.owner_kind = 'episode' and s.owner_id in (
+                      select episode_id from episodes where series_id = {})"
+            }
+            _ => return Ok(Vec::new()),
+        });
+        sql.push_str(
+            " and c.ingest_status != 'unavailable' and s.availability_status = 'available'
+              and s.probe_status = 'ready' order by s.relative_path, s.media_source_id",
+        );
+        let owner_id = owner_id.to_string();
+        wait_for_sql(async move {
+            SqlRuntime::fetch_all(datastore.read_exec(), &sql, &[SqlArg::Text(owner_id)])
+                .await?
+                .iter()
+                .map(map_ingest_candidate_with_source_record)
+                .collect()
+        })
+    }
+
+    fn title_override(
+        &self,
+        owner_kind: LibraryItemKind,
+        owner_id: &str,
+    ) -> Result<TitleOverride> {
+        let datastore = self.datastore();
+        let owner_id = owner_id.to_string();
+        wait_for_sql(async move {
+            load_override(datastore.read_exec(), owner_kind, &owner_id).await
+        })
+    }
+
+    fn reset_title(
+        &self,
+        owner_kind: LibraryItemKind,
+        owner_id: &str,
+        pin: Option<TitlePin>,
+    ) -> Result<()> {
+        let datastore = self.datastore();
+        let owner_id = owner_id.to_string();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "reset_title_match", move |tx| {
+                let owner_id = owner_id.clone();
+                let pin = pin.clone();
+                Box::pin(async move { reset_title_tx(tx, owner_kind, &owner_id, pin).await })
+            })
+            .await
         })
     }
 
@@ -353,6 +480,15 @@ impl LibraryRepository for StoreLibraryRepository {
         candidate_id: IngestCandidateId,
         metadata: &ResolvedMovieMetadata,
     ) -> Result<MovieRecord> {
+        self.resolve_movie_candidate_into(candidate_id, metadata, None)
+    }
+
+    fn resolve_movie_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedMovieMetadata,
+        title: Option<MovieId>,
+    ) -> Result<MovieRecord> {
         let datastore = self.datastore();
         let metadata = metadata.clone();
         wait_for_sql(async move {
@@ -374,7 +510,8 @@ impl LibraryRepository for StoreLibraryRepository {
                             .as_deref()
                             .filter(|_| candidate.source.owner_kind == Some(LibraryItemKind::Movie))
                             .map(str::parse)
-                            .transpose()?,
+                            .transpose()?
+                            .or(title),
                     )
                     .await?;
                     attach_source_owner_tx(
@@ -384,15 +521,18 @@ impl LibraryRepository for StoreLibraryRepository {
                         movie.id.to_string(),
                     )
                     .await?;
+                    let refs_locked =
+                        refs_locked_tx(tx, LibraryItemKind::Movie, &movie.id.to_string()).await?;
                     sync_external_refs_tx(
                         tx,
                         LibraryItemKind::Movie,
                         &movie.id.to_string(),
                         &metadata.external_refs,
-                        should_preserve_existing_refs(
-                            movie.metadata_enrichment_state,
-                            metadata.enrichment_state,
-                        ),
+                        refs_locked
+                            || should_preserve_existing_refs(
+                                movie.metadata_enrichment_state,
+                                metadata.enrichment_state,
+                            ),
                     )
                     .await?;
                     mark_metadata_complete_tx(tx, candidate_id).await?;
@@ -410,6 +550,16 @@ impl LibraryRepository for StoreLibraryRepository {
         candidate_id: IngestCandidateId,
         metadata: &ResolvedEpisodeMetadata,
     ) -> Result<EpisodeRecord> {
+        self.resolve_episode_candidate_into(candidate_id, metadata, None)
+    }
+
+    fn resolve_episode_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedEpisodeMetadata,
+        series: Option<SeriesId>,
+    ) -> Result<EpisodeRecord> {
+        let target_series = series;
         let datastore = self.datastore();
         let metadata = metadata.clone();
         wait_for_sql(async move {
@@ -435,21 +585,29 @@ impl LibraryRepository for StoreLibraryRepository {
                         tx,
                         candidate.candidate.library_root_id,
                         &metadata.series,
-                        existing_series_id,
+                        existing_series_id.or(target_series),
                     )
                     .await?;
+                    let refs_locked =
+                        refs_locked_tx(tx, LibraryItemKind::Series, &series.id.to_string()).await?;
                     sync_external_refs_tx(
                         tx,
                         LibraryItemKind::Series,
                         &series.id.to_string(),
                         &metadata.series.external_refs,
-                        should_preserve_existing_refs(
-                            series.metadata_enrichment_state,
-                            metadata.series.enrichment_state,
-                        ),
+                        refs_locked
+                            || should_preserve_existing_refs(
+                                series.metadata_enrichment_state,
+                                metadata.series.enrichment_state,
+                            ),
                     )
                     .await?;
                     let season = upsert_season_tx(tx, series.id, metadata.season_number).await?;
+                    if candidate.source.owner_kind == Some(LibraryItemKind::Episode)
+                        && let Some(id) = candidate.source.owner_id.as_deref()
+                    {
+                        renumber_episode_tx(tx, id, &season, metadata.episode_number).await?;
+                    }
                     let episode = upsert_episode_tx(
                         tx,
                         series.id,
@@ -465,21 +623,43 @@ impl LibraryRepository for StoreLibraryRepository {
                         episode.id.to_string(),
                     )
                     .await?;
+                    let refs_locked =
+                        refs_locked_tx(tx, LibraryItemKind::Episode, &episode.id.to_string()).await?;
                     sync_external_refs_tx(
                         tx,
                         LibraryItemKind::Episode,
                         &episode.id.to_string(),
                         &metadata.external_refs,
-                        should_preserve_existing_refs(
-                            episode.metadata_enrichment_state,
-                            metadata.enrichment_state,
-                        ),
+                        refs_locked
+                            || should_preserve_existing_refs(
+                                episode.metadata_enrichment_state,
+                                metadata.enrichment_state,
+                            ),
                     )
                     .await?;
                     mark_metadata_complete_tx(tx, candidate_id).await?;
                     load_episode(SqlExec::Tx(tx), episode.id)
                         .await?
                         .ok_or_else(|| anyhow!("episode not found after metadata resolution"))
+                })
+            })
+            .await
+        })
+    }
+
+    fn set_movie_release_date(&self, movie_id: MovieId, date: Option<String>) -> Result<()> {
+        let datastore = self.datastore();
+        wait_for_sql(async move {
+            SqlRuntime::run_in_transaction(&datastore, "set_movie_release_date", move |tx| {
+                let date = date.clone();
+                Box::pin(async move {
+                    SqlRuntime::execute(
+                        SqlExec::Tx(tx),
+                        "update movies set release_date = {} where movie_id = {}",
+                        &[SqlArg::OptText(date), SqlArg::Text(movie_id.to_string())],
+                    )
+                    .await?;
+                    Ok(())
                 })
             })
             .await
@@ -610,6 +790,35 @@ impl LibraryRepository for StoreLibraryRepository {
         })
     }
 
+    fn best_video_widths(&self, root_id: LibraryId) -> Result<HashMap<String, u32>> {
+        let datastore = self.datastore();
+        let root = SqlArg::Text(root_id.to_string());
+        wait_for_sql(async move {
+            let rows = SqlRuntime::fetch_all(
+                datastore.read_exec(),
+                "
+            select owner_id as title_id, max(width) as width
+            from media_sources
+            where library_root_id = {} and owner_kind = 'movie'
+              and availability_status = 'available' and width is not null
+            group by owner_id
+            union all
+            select episodes.series_id as title_id, max(media_sources.width) as width
+            from media_sources
+            join episodes on episodes.episode_id = media_sources.owner_id
+            where media_sources.library_root_id = {} and media_sources.owner_kind = 'episode'
+              and media_sources.availability_status = 'available' and media_sources.width is not null
+            group by episodes.series_id
+            ",
+                &[root.clone(), root],
+            )
+            .await?;
+            rows.iter()
+                .map(|row| Ok((row.text("title_id")?, u32::try_from(row.i64("width")?)?)))
+                .collect()
+        })
+    }
+
     fn list_movie_genres(&self, root_ids: &[LibraryId]) -> Result<Vec<String>> {
         if root_ids.is_empty() {
             return Ok(Vec::new());
@@ -641,6 +850,22 @@ impl LibraryRepository for StoreLibraryRepository {
                 .iter()
                 .map(|row| row.text("genre"))
                 .collect::<Result<Vec<_>>>()?)
+        })
+    }
+
+    fn list_genres_for_movie(&self, movie_id: MovieId) -> Result<Vec<String>> {
+        let datastore = self.datastore();
+        let params = vec![SqlArg::Text(movie_id.to_string())];
+        wait_for_sql(async move {
+            let rows = SqlRuntime::fetch_all(
+                datastore.read_exec(),
+                "select genre from movie_genres where movie_id = {} order by position_index",
+                &params,
+            )
+            .await?;
+            rows.iter()
+                .map(|row| row.text("genre"))
+                .collect::<Result<Vec<_>>>()
         })
     }
 
@@ -1668,6 +1893,7 @@ impl LibraryRepository for StoreLibraryRepository {
         &self,
         root: &LibraryRootRecord,
         scanned_files: &[ScannedMediaFile],
+        scan_complete: bool,
     ) -> Result<LibraryScanReport> {
         let datastore = self.datastore();
         let root = root.clone();
@@ -1730,6 +1956,11 @@ impl LibraryRepository for StoreLibraryRepository {
                                 report.changed_sources += 1;
                                 report.pending_probe_sources += 1;
                             }
+                            continue;
+                        }
+
+                        if !scan_complete {
+                            unresolved_new.push(scanned_index);
                             continue;
                         }
 
@@ -1826,7 +2057,8 @@ impl LibraryRepository for StoreLibraryRepository {
                     }
 
                     for (index, source) in existing_sources.iter().enumerate() {
-                        if matched[index]
+                        if !scan_complete
+                            || matched[index]
                             || source.availability == MediaSourceAvailability::Unavailable
                         {
                             continue;
@@ -2069,6 +2301,15 @@ fn sql_in_clause(values_len: usize) -> String {
         .join(", ")
 }
 
+async fn refs_locked_tx(
+    tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
+    owner_kind: LibraryItemKind,
+    owner_id: &str,
+) -> Result<bool> {
+    let title_override = load_override(SqlExec::Tx(tx), owner_kind, owner_id).await?;
+    Ok(title_override.locked.contains(&LockedField::ExternalRefs))
+}
+
 async fn text_column_values(
     tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
     sql: &str,
@@ -2093,6 +2334,20 @@ async fn delete_owner_projection_rows(
     args.push(SqlArg::Text(owner_kind.to_string()));
     args.extend(owner_ids.iter().cloned().map(SqlArg::Text));
 
+    for table in [
+        "title_metadata_overrides",
+        "title_credits",
+        "title_credit_state",
+    ] {
+        SqlRuntime::execute(
+            SqlExec::Tx(tx),
+            &format!(
+                "delete from {table} where owner_kind = {{}} and owner_id in ({id_placeholders})"
+            ),
+            &args,
+        )
+        .await?;
+    }
     SqlRuntime::execute(
         SqlExec::Tx(tx),
         &format!(

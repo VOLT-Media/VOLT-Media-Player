@@ -99,6 +99,8 @@ pub struct ClientAuthorizationRequestCommand {
 pub enum AutoApproval {
     FirstRun,
     TrustedLoopback,
+    /// The device holds a valid invite or password reset link.
+    AccountLink,
 }
 
 impl AutoApproval {
@@ -106,6 +108,7 @@ impl AutoApproval {
         match self {
             Self::FirstRun => "first_run",
             Self::TrustedLoopback => "trusted_loopback",
+            Self::AccountLink => "account_link",
         }
     }
 }
@@ -202,7 +205,7 @@ pub struct ServerIdentity {
 }
 
 pub const DEFAULT_SERVER_NAME: &str = "Volt";
-pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const SERVER_VERSION: &str = crate::updates::CURRENT_VERSION;
 
 /// Normalises user-entered pairing codes: case-insensitive, separators optional.
 pub fn normalize_pairing_code(value: &str) -> Option<String> {

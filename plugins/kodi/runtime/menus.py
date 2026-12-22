@@ -99,6 +99,19 @@ class Menus:
                 for choice in ("no", "yes"):
                     label = f'{prompt[choice]} — {message}'
                     rows.append((label, parent, True))
+        self.remember(key, parent if key != "root" else "", rows, prompt, session, reply)
+        return self.snapshot(key)
+
+    def node(self, path, folder, owner):
+        """Register one add-on path and return the key clients use for it."""
+        ident = hashlib.sha256(f"{owner}:{folder}:{path}".encode()).hexdigest()
+        with self.lock:
+            self.nodes[ident] = (path, folder, owner)
+            self.nodes.move_to_end(ident)
+        return ident
+
+    def remember(self, key, parent, rows, prompt=None, session="", reply=None):
+        allowed = self.allowed()
         entries = {}
         with self.lock:
             for index, (label, path, folder) in enumerate(rows):
@@ -133,7 +146,7 @@ class Menus:
             self.folders.move_to_end(key)
             if len(self.folders) > 32:
                 self.folders.popitem(last=False)
-        return self.snapshot(key)
+        return list(entries.values())
 
     def reply_for(self, key):
         with self.lock:

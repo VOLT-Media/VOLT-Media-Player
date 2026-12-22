@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, anyhow, bail};
@@ -55,6 +55,38 @@ pub struct ExternalSubtitleUpload {
     pub bytes: Vec<u8>,
 }
 
+/// Holds a file's place in the in-progress set until its subtitles are done, even if
+/// the thread preparing them panics.
+struct SubtitlesInProgress {
+    sources: Arc<Mutex<HashSet<MediaSourceId>>>,
+    media_source_id: MediaSourceId,
+}
+
+impl SubtitlesInProgress {
+    fn claim(
+        sources: &Arc<Mutex<HashSet<MediaSourceId>>>,
+        media_source_id: MediaSourceId,
+    ) -> Option<Self> {
+        sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(media_source_id)
+            .then(|| Self {
+                sources: sources.clone(),
+                media_source_id,
+            })
+    }
+}
+
+impl Drop for SubtitlesInProgress {
+    fn drop(&mut self) {
+        self.sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.media_source_id);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ArtifactService {
     store: Arc<ArtifactStore>,
@@ -64,6 +96,8 @@ pub struct ArtifactService {
     seek_backend: Arc<dyn SeekArtifactBackend>,
     trickplay_backend: Arc<dyn TrickplayArtifactBackend>,
     operations: Option<OperationsService>,
+    /// Files whose subtitles are being extracted for someone who is watching them.
+    subtitles_in_progress: Arc<Mutex<HashSet<MediaSourceId>>>,
 }
 
 impl ArtifactService {
@@ -89,6 +123,7 @@ impl ArtifactService {
             seek_backend: media_runtime.seek_backend(),
             trickplay_backend: media_runtime.trickplay_backend(),
             operations: None,
+            subtitles_in_progress: Arc::default(),
         })
     }
 
@@ -110,6 +145,15 @@ impl ArtifactService {
             let _ = fs::remove_file(stale_path);
         }
         self.cleanup_source_directory_if_unused(source.id)?;
+
+        // A subtitle file beside the video takes milliseconds, so it is ready right away.
+        for record in self.store.load_subtitle_records_for_source(source.id)? {
+            if record.delivery_kind == SubtitleDeliveryKind::ExternalText
+                && record.status == SubtitleArtifactStatus::Pending
+            {
+                self.derive_subtitle(&record)?;
+            }
+        }
 
         self.store
             .load_subtitle_records_for_source(source.id)
@@ -153,7 +197,7 @@ impl ArtifactService {
             upload.is_forced,
             upload.is_sdh,
         )?;
-        fs::write(&sidecar_path, &upload.bytes)?;
+        crate::safe_fs::create_new_no_follow(&sidecar_path, &upload.bytes)?;
 
         let stream_index = match next_external_subtitle_stream_index(
             &self.load_records_for_source(upload.media_source_id)?,
@@ -240,26 +284,78 @@ impl ArtifactService {
         for record in self.list_pending_records(limit)? {
             report.attempted_tracks += 1;
             report.last_media_source_id = Some(record.media_source_id);
-            match self.derive_record(&record) {
-                Ok(artifact_path) => {
-                    self.mark_ready(record.media_source_id, record.stream_index, &artifact_path)?;
-                    report.ready_tracks += 1;
-                }
-                Err(error) => {
-                    self.mark_failed(
-                        record.media_source_id,
-                        record.stream_index,
-                        &error.to_string(),
-                    )?;
-                    if let Some(operations) = self.operations.as_ref() {
-                        operations.record_subtitle_artifact_failure();
-                    }
-                    report.failed_tracks += 1;
-                }
+            if self.derive_subtitle(&record)? {
+                report.ready_tracks += 1;
+            } else {
+                report.failed_tracks += 1;
             }
         }
         self.cleanup_orphaned_source_directories()?;
         Ok(report)
+    }
+
+    /// Extracts one pending track and records the outcome. True when it is ready.
+    fn derive_subtitle(&self, record: &SubtitleArtifactRecord) -> Result<bool> {
+        match self.derive_record(record) {
+            Ok(artifact_path) => {
+                self.mark_ready(record.media_source_id, record.stream_index, &artifact_path)?;
+                Ok(true)
+            }
+            Err(error) => {
+                self.mark_failed(
+                    record.media_source_id,
+                    record.stream_index,
+                    &error.to_string(),
+                )?;
+                if let Some(operations) = self.operations.as_ref() {
+                    operations.record_subtitle_artifact_failure();
+                }
+                Ok(false)
+            }
+        }
+    }
+
+    /// Whether a track is still waiting for extraction. Asking also starts it, in the
+    /// background and with this track first: a viewer should not wait for a library job.
+    pub(crate) fn subtitle_is_being_prepared(
+        &self,
+        media_source_id: MediaSourceId,
+        stream_index: u32,
+    ) -> Result<bool> {
+        let pending =
+            |record: &SubtitleArtifactRecord| record.status == SubtitleArtifactStatus::Pending;
+        if !self
+            .load_record(media_source_id, stream_index)?
+            .as_ref()
+            .is_some_and(pending)
+        {
+            return Ok(false);
+        }
+        let Some(in_progress) =
+            SubtitlesInProgress::claim(&self.subtitles_in_progress, media_source_id)
+        else {
+            return Ok(true);
+        };
+        let artifacts = self.clone();
+        std::thread::Builder::new()
+            .name("volt-subtitles".to_string())
+            .spawn(move || {
+                let _in_progress = in_progress;
+                let result = artifacts
+                    .load_records_for_source(media_source_id)
+                    .and_then(|mut records| {
+                        records.retain(pending);
+                        records.sort_by_key(|record| record.stream_index != stream_index);
+                        for record in &records {
+                            artifacts.derive_subtitle(record)?;
+                        }
+                        Ok(())
+                    });
+                if let Err(error) = result {
+                    tracing::warn!(%media_source_id, %error, "subtitles could not be prepared");
+                }
+            })?;
+        Ok(true)
     }
 
     pub fn subtitle_vtt(
@@ -878,13 +974,15 @@ fn unique_upload_subtitle_path(
         base_name.push_str(".sdh");
     }
 
+    // `symlink_metadata` also sees dangling symlinks, which `exists()` reports as vacant.
+    let vacant = |path: &Path| fs::symlink_metadata(path).is_err();
     let first = parent.join(format!("{base_name}.{format}"));
-    if !first.exists() {
+    if vacant(&first) {
         return Ok(first);
     }
     for counter in 0..10_000 {
         let candidate = parent.join(format!("{base_name}.{counter}.{format}"));
-        if !candidate.exists() {
+        if vacant(&candidate) {
             return Ok(candidate);
         }
     }
@@ -997,7 +1095,8 @@ fn discover_external_sidecars(source_path: &Path) -> Result<Vec<DiscoveredSideca
         };
         for entry in read_dir.flatten() {
             let path = entry.path();
-            if !path.is_file() {
+            // Never pick up a symlinked sidecar: it could point at any server file.
+            if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
                 continue;
             }
             let Some(extension) = path
@@ -1093,7 +1192,8 @@ fn subtitle_source_revision(path: &Path) -> Result<String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|error| anyhow!("subtitle file has invalid modification time: {error}"))?
         .as_millis();
-    Ok(format!("{}-{modified_at_ms}", metadata.len()))
+    // The suffix counts changes to the conversion, so subtitles converted before one are redone.
+    Ok(format!("{}-{modified_at_ms}-v2", metadata.len()))
 }
 
 fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<()> {
@@ -1102,7 +1202,10 @@ fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let contents = fs::read_to_string(source_path)?;
+    if fs::symlink_metadata(source_path)?.file_type().is_symlink() {
+        bail!("subtitle sidecar is a symbolic link");
+    }
+    let contents = decode_subtitle(&fs::read(source_path)?);
     let normalized = match extension.as_str() {
         "vtt" => ensure_webvtt_header(&contents),
         "srt" => srt_to_webvtt(&contents),
@@ -1111,6 +1214,22 @@ fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<
     };
     fs::write(output_path, normalized)?;
     Ok(())
+}
+
+/// Reads subtitle text in whatever encoding it was saved in, with plain line endings. Many
+/// downloaded subtitles are not UTF-8.
+fn decode_subtitle(bytes: &[u8]) -> String {
+    let encoding = match encoding_rs::Encoding::for_bom(bytes) {
+        Some((encoding, _)) => encoding,
+        None if std::str::from_utf8(bytes).is_ok() => encoding_rs::UTF_8,
+        None => {
+            let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
+            detector.feed(bytes, true);
+            detector.guess(None, chardetng::Utf8Detection::Deny)
+        }
+    };
+    let (text, _, _) = encoding.decode(bytes);
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn ensure_webvtt_header(contents: &str) -> String {
@@ -1122,22 +1241,40 @@ fn ensure_webvtt_header(contents: &str) -> String {
     }
 }
 
+/// Cues are separated by exactly one blank line, because everything that later cuts or shifts
+/// the subtitles splits them there.
 fn srt_to_webvtt(contents: &str) -> String {
-    let trimmed = contents.trim_start_matches('\u{feff}');
-    let mut lines = Vec::new();
-    lines.push("WEBVTT".to_string());
-    lines.push(String::new());
-    for line in trimmed.lines() {
-        if line.trim().chars().all(|char| char.is_ascii_digit()) {
+    let mut output = vec!["WEBVTT".to_string()];
+    let mut lines = contents.trim_start_matches('\u{feff}').lines().peekable();
+    let mut in_cue = false;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        let is_cue_number = trimmed.chars().all(|character| character.is_ascii_digit())
+            && lines.peek().is_some_and(|next| next.contains("-->"));
+        if trimmed.is_empty() || is_cue_number {
             continue;
         }
-        if line.contains("-->") {
-            lines.push(line.replace(',', "."));
-        } else {
-            lines.push(line.to_string());
+        if trimmed.contains("-->") {
+            let timing = trimmed.replace(',', ".");
+            output.push(String::new());
+            output.push(match parse_webvtt_time_range(&timing) {
+                Some((start, end)) => format!(
+                    "{} --> {}",
+                    format_webvtt_timestamp(start),
+                    format_webvtt_timestamp(end)
+                ),
+                None => timing,
+            });
+            in_cue = true;
+        } else if in_cue {
+            let text = strip_ass_tags(trimmed);
+            if !text.is_empty() {
+                output.push(text);
+            }
         }
     }
-    lines.join("\n")
+    output.push(String::new());
+    output.join("\n")
 }
 
 fn ass_to_webvtt(contents: &str) -> String {
@@ -1327,7 +1464,9 @@ fn format_webvtt_timestamp(value_ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, channel};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use anyhow::Result;
     use tempfile::tempdir;
@@ -1342,8 +1481,9 @@ mod tests {
     };
 
     use super::{
-        ArtifactService, add_webvtt_time_map, ass_to_webvtt, filter_webvtt_range,
-        parse_sidecar_suffix, shift_webvtt, subtitle_candidates_for_source,
+        ArtifactService, SubtitleArtifactStatus, add_webvtt_time_map, ass_to_webvtt,
+        decode_subtitle, filter_webvtt_range, parse_sidecar_suffix, shift_webvtt, srt_to_webvtt,
+        subtitle_candidates_for_source,
         subtitle_font_attachment_requests,
     };
     use crate::config::AppConfig;
@@ -1527,6 +1667,41 @@ mod tests {
         assert!(mapped.contains("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"));
         assert_eq!(mapped.matches("X-TIMESTAMP-MAP=").count(), 1);
         assert_eq!(add_webvtt_time_map(&mapped), mapped);
+    }
+
+    #[test]
+    fn srt_conversion_keeps_cues_apart_and_keeps_numbers_that_are_spoken() {
+        let converted = srt_to_webvtt(
+            "\u{feff}1\n0:00:01,000 --> 0:00:02,000\n{\\an8}How many?\n\n2\n00:00:03,000 --> 00:00:04,000\n42\n\n\n3\n00:00:05,000 --> 00:00:06,000\nFirst\n\nSecond\n",
+        );
+        assert_eq!(
+            converted,
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHow many?\n\n00:00:03.000 --> 00:00:04.000\n42\n\n00:00:05.000 --> 00:00:06.000\nFirst\nSecond\n"
+        );
+
+        let resumed = shift_webvtt(&converted, 2_500);
+        assert!(!resumed.contains("How many?"));
+        assert!(resumed.contains("00:00:00.500 --> 00:00:01.500\n42"));
+        assert!(resumed.contains("First\nSecond"));
+    }
+
+    #[test]
+    fn subtitles_are_read_in_the_encoding_they_were_saved_in() {
+        let western = "Voilà, le garçon était déjà là. Où êtes-vous allé, chérie ?\r\n";
+        let russian = "Привет, как дела? Мы давно тебя ждали, заходи скорее.\r\n";
+        for (text, encoding) in [
+            (western, encoding_rs::WINDOWS_1252),
+            (russian, encoding_rs::WINDOWS_1251),
+            (russian, encoding_rs::UTF_8),
+        ] {
+            let (bytes, _, _) = encoding.encode(text);
+            assert_eq!(decode_subtitle(&bytes), text.replace("\r\n", "\n"));
+        }
+        let utf16 = [0xff, 0xfe]
+            .into_iter()
+            .chain(western.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect::<Vec<_>>();
+        assert_eq!(decode_subtitle(&utf16), western.replace("\r\n", "\n"));
     }
 
     #[test]
@@ -1722,6 +1897,111 @@ mod tests {
         service.cleanup_orphaned_source_directories()?;
 
         assert!(!orphan_dir.exists());
+        Ok(())
+    }
+
+    /// Extracts only once the test lets it, and refuses stream 4.
+    #[derive(Debug)]
+    struct GatedSubtitleBackend {
+        gate: Mutex<Receiver<()>>,
+        extracted: Mutex<Vec<u32>>,
+    }
+
+    impl SubtitleArtifactBackend for GatedSubtitleBackend {
+        fn status(&self) -> MediaBackendStatus {
+            RecordingSubtitleBackend::default().status()
+        }
+
+        fn extract_embedded_text_to_webvtt(
+            &self,
+            request: &SubtitleExtractionRequest,
+        ) -> Result<()> {
+            self.gate.lock().expect("mutex poisoned").recv()?;
+            self.extracted
+                .lock()
+                .expect("mutex poisoned")
+                .push(request.stream_index);
+            anyhow::ensure!(request.stream_index != 4, "unreadable track");
+            std::fs::write(request.output_path(), "WEBVTT\n")?;
+            Ok(())
+        }
+
+        fn extract_embedded_font_attachments(
+            &self,
+            _request: &SubtitleFontAttachmentExtractionRequest,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn asking_for_a_pending_subtitle_extracts_the_file_once_with_that_track_first() -> Result<()> {
+        let temp = tempdir()?;
+        let mut config = AppConfig::default();
+        config.database_path = temp.path().join("volt.sqlite3");
+        config.subtitle_artifacts_dir = temp.path().join("subtitles");
+        let (open_gate, gate) = channel();
+        let backend = Arc::new(GatedSubtitleBackend {
+            gate: Mutex::new(gate),
+            extracted: Mutex::default(),
+        });
+        let service = artifact_service_with_subtitle_backend(&config, backend.clone())?;
+
+        let source = media_source_record(temp.path().join("Movie.mkv").display().to_string());
+        std::fs::write(&source.path, b"video")?;
+        seed_corrupted_seek_artifact(
+            &service,
+            source.library_root_id,
+            source.id,
+            source.path.clone(),
+            temp.path().display().to_string(),
+        )?;
+        let mut details = technical_details_with_attachments(Vec::new());
+        details.subtitle_tracks = [2, 3, 4]
+            .map(|stream_index| MediaSubtitleTrack {
+                stream_index,
+                codec: Some("subrip".to_string()),
+                language: Some("eng".to_string()),
+                is_default: false,
+                is_forced: false,
+                is_sdh: false,
+                title: None,
+                delivery_kind: SubtitleDeliveryKind::EmbeddedText,
+            })
+            .to_vec();
+        service.subtitle_tracks_for_source(&source, &details)?;
+
+        assert!(service.subtitle_is_being_prepared(source.id, 3)?);
+        assert!(service.subtitle_is_being_prepared(source.id, 2)?);
+        assert!(!service.subtitle_is_being_prepared(source.id, 99)?);
+        for _ in 0..3 {
+            open_gate.send(())?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !service
+            .subtitles_in_progress
+            .lock()
+            .expect("mutex poisoned")
+            .is_empty()
+        {
+            assert!(Instant::now() < deadline, "extraction never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        assert_eq!(
+            *backend.extracted.lock().expect("mutex poisoned"),
+            [3, 2, 4]
+        );
+        for stream_index in [2, 3, 4] {
+            assert!(!service.subtitle_is_being_prepared(source.id, stream_index)?);
+        }
+        let status = |stream_index| -> Result<_> {
+            Ok(service
+                .load_record(source.id, stream_index)?
+                .map(|record| record.status))
+        };
+        assert_eq!(status(3)?, Some(SubtitleArtifactStatus::Ready));
+        assert_eq!(status(4)?, Some(SubtitleArtifactStatus::Failed));
         Ok(())
     }
 

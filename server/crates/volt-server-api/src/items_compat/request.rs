@@ -6,11 +6,13 @@ use tracing::warn;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_model::player::PlayerHome;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage};
+use volt_server_core::library::model::{
+    DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT,
+};
 
 use super::ItemsQuery;
 use super::lookup::item_lookup;
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 pub(super) fn include_user_data(query: &ItemsQuery) -> bool {
     query.enable_user_data.unwrap_or(true)
@@ -21,7 +23,11 @@ pub(super) fn normalized_query_value(value: Option<&str>) -> Option<&str> {
 }
 
 pub(super) fn browse_page(query: &ItemsQuery) -> std::result::Result<LibraryBrowsePage, Response> {
-    let limit = query.limit.unwrap_or(DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT);
+    // Apps ask for any page size, or none at all to learn only the total.
+    let limit = query
+        .limit
+        .unwrap_or(DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT)
+        .clamp(1, MAX_LIBRARY_BROWSE_PAGE_LIMIT);
     LibraryBrowsePage::new(limit, query.start_index.unwrap_or(0))
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())
 }
@@ -112,7 +118,7 @@ pub(super) fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());
@@ -125,7 +131,7 @@ pub(super) fn elevated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if actor.is_system || (actor.is_authenticated() && actor.is_admin()) {
         return Ok(actor);

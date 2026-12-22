@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Stand-in VOLT server for launching the native apps in CI.
+
+Serves a tiny /player/ page that remembers a persistent HttpOnly cookie, plays a
+bundled fixture and reports what the app did. Every line of the log is one fact:
+
+    page cookie=<yes|no>     the app opened the player, with or without its session
+    event <text>             the page observed something (playback, native bridge)
+    media cookie=<yes|no>    the native player fetched media, with or without the session
+    live playlist            the native player asked for the broadcast's playlist
+"""
+import argparse
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+FIXTURES = Path(__file__).resolve().parents[2] / "resources" / "media-fixtures"
+TYPES = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm"}
+# A broadcast: live.ts holds its two-second segments, which appear one after another.
+LIVE = Path(__file__).with_name("live.ts")
+LIVE_SEGMENTS = [(int(start), int(size)) for size, start in
+                 re.findall(r"BYTERANGE:(\d+)@(\d+)", LIVE.with_suffix(".m3u8").read_text())]
+LIVE_WINDOW = 6
+PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>Volt smoke</title>
+<body style="background:#123;color:#fff;font:24px sans-serif"><h1>Volt smoke page</h1><input type=file>
+<video width=320 playsinline></video><script>
+const say = m => fetch('/log?m=' + encodeURIComponent(m));
+say('agent ' + navigator.userAgent);
+const video = document.querySelector('video');
+const web = async () => {
+  await new Promise(r => setTimeout(r, 500)); // as the player does: start well after any click
+  video.addEventListener('ended', () => say('web-ended'));
+  video.src = '/media/h264_8bit.mp4';
+  try { await video.play(); say('web-playing'); } catch (e) { say('web-blocked ' + e.name); }
+};
+const native = bridge => {
+  let step = 0;
+  say('native-profile ' + (bridge.profile() ? 'ok' : 'empty'));
+  window.__voltNativeVideo = s => {
+    if (s.type !== 'timeupdate') say('native-' + s.type + (s.message ? ' ' + s.message : ''));
+    if (s.type === 'loadedmetadata' && step === 0) { step = 1; bridge.play(); }
+    if (s.type === 'ended' && step === 1) { step = 2; bridge.seek(0); bridge.play(); }
+    else if (s.type === 'seeked' && step === 2) { step = 3; bridge.pause(); bridge.seek(999999); }
+    else if (s.type === 'seeked' && step === 3) { step = 4; say('native-seek-to-end-finished'); if (BROADCAST) live(); else if (features) longPlay(); }
+    if (step === 10) return broadcast(s);
+    if (step === 5 && s.type === 'loadedmetadata') { say('native-started-at ' + Math.round(s.positionMs / 1000)); bridge.play(); }
+    if (step === 5 && s.type === 'seeked') say('native-seeked-to ' + Math.round(s.positionMs / 1000));
+    const mark = Math.floor(s.positionMs / 2000);
+    if (step === 5 && s.type === 'timeupdate' && mark !== last) {
+      last = mark;
+      say('native-position ' + mark * 2 + ' ' + document.visibilityState + (next ? ' next' : ''));
+      // Simulators have no lock-screen buttons to press, so there the page moves on by itself.
+      if (document.hidden && !next && !/Android/.test(navigator.userAgent) && ++unseen === 5) playNext();
+    }
+  };
+  // A broadcast on every app: join it, let it move on, go back, and pause until that part is gone.
+  let part = '', joined = 0, opened = 0;
+  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); };
+  const broadcast = s => {
+    const seconds = ms => (ms / 1000).toFixed(1);
+    if (s.type === 'loadedmetadata') bridge.play();
+    if (!s.live) return;
+    const where = seconds(s.positionMs) + ' of ' + seconds(s.seekStartMs) + '-' + seconds(s.seekEndMs);
+    if (part === 'join' && s.type === 'timeupdate' && !s.paused) {
+      part = 'advance'; joined = s.positionMs; opened = s.seekStartMs;
+      // Joining where the broadcast is now, not at the oldest part of it.
+      say('native-live-joined ' + (s.positionMs > s.seekStartMs + 1000 ? 'now ' : 'late ') + where);
+    } else if (part === 'advance' && s.positionMs > joined + 5000 && s.seekStartMs > opened + 3000) {
+      part = 'back'; say('native-live-advanced ' + where); joined = s.seekStartMs + 3000; bridge.seek(joined);
+    } else if (part === 'back' && s.type === 'seeked') {
+      say('native-live-went-back ' + (Math.abs(s.positionMs - joined) < 2500 ? 'ok ' : 'wrong ') + where);
+      part = 'pause'; bridge.pause(); joined = s.positionMs;
+      setTimeout(() => { part = 'resume'; bridge.play(); }, 20000);
+    } else if (part === 'resume' && s.type === 'timeupdate' && s.positionMs > joined + 4000) {
+      part = 'done'; say('native-live-resumed ' + where); bridge.stop();
+      if (features) setTimeout(longPlay, 500);
+    }
+  };
+  // Phone and Apple apps: a longer film, described for the lock screen.
+  let last = -1, unseen = 0, next = false;
+  const features = bridge.features && bridge.features();
+  window.__voltNativeHost = m => {
+    say('host-' + m.type + ' ' + (m.action || m.active));
+    if (m.action === 'nexttrack') playNext();
+  };
+  // As the player does for the next episode: close this title, then open another.
+  const playNext = () => { next = true; bridge.stop(); setTimeout(() => film(40000, 'Next film'), 500); };
+  const longPlay = () => {
+    step = 5;
+    say('native-features ' + features);
+    document.documentElement.style.background = document.body.style.background = 'transparent';
+    film(10000, 'Smoke film');
+  };
+  const film = (start, title) => {
+    bridge.load(location.origin + '/media/background.mp4', start, -1);
+    bridge.setMediaSession(JSON.stringify({ source: 'player', actions: ['nexttrack'], playbackState: 'playing',
+      metadata: { title, artist: 'Volt', album: '', artwork: null } }));
+  };
+  bridge.load(location.origin + '/media/h264_8bit.mp4', 0, -1);
+};
+window.VoltNativeVideo ? native(window.VoltNativeVideo) : web();
+</script>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    log_path = None
+    live_since = None
+
+    def log_message(self, *_):
+        pass
+
+    def note(self, text):
+        with open(self.log_path, "a", encoding="utf-8") as log:
+            log.write(text.replace("\n", " ") + "\n")
+
+    def reply(self, status, body=b"", kind="text/html; charset=utf-8", **headers):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        if url.path == "/player/":
+            known = "volt_smoke=1" in self.headers.get("Cookie", "")
+            self.note(f"page cookie={'yes' if known else 'no'}")
+            self.reply(200, PAGE.replace("BROADCAST", "false" if known else "true").encode(), Cache_Control="no-store",
+                       Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
+        elif url.path == "/log":
+            self.note("event " + parse_qs(url.query).get("m", [""])[0])
+            self.reply(204)
+        elif url.path.startswith("/media/live/"):
+            self.live(url.path.rsplit("/", 1)[1])
+        elif url.path.startswith("/media/"):
+            name = Path(unquote(url.path)).name
+            if name == "background.mp4":
+                self.note(f"media cookie={'yes' if 'volt_smoke=1' in self.headers.get('Cookie', '') else 'no'}")
+                self.media(Path(__file__).with_name(name))
+            else:
+                self.media(FIXTURES / name)
+        else:
+            self.reply(404)
+
+    def live(self, name):
+        if name == "index.m3u8":
+            Handler.live_since = self.live_since or time.monotonic()
+            self.note("live playlist")
+            first = min(int((time.monotonic() - self.live_since) / 2), len(LIVE_SEGMENTS) - LIVE_WINDOW)
+            lines = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-TARGETDURATION:2", f"#EXT-X-MEDIA-SEQUENCE:{first}",
+                     "#EXT-X-INDEPENDENT-SEGMENTS"]
+            for index in range(first, first + LIVE_WINDOW):
+                lines += ["#EXTINF:2.000000,", f"segment_{index:06d}.ts"]
+            self.reply(200, "\n".join([*lines, ""]).encode(), "application/vnd.apple.mpegurl", Cache_Control="private, no-store")
+            return
+        found = re.fullmatch(r"segment_(\d{6})\.ts", name)
+        if not found or int(found[1]) >= len(LIVE_SEGMENTS):
+            self.reply(404)
+            return
+        start, size = LIVE_SEGMENTS[int(found[1])]
+        self.reply(200, LIVE.read_bytes()[start:start + size], "video/mp2t", Cache_Control="private, no-store")
+
+    def media(self, path):
+        if not path.is_file() or path.suffix not in TYPES:
+            self.reply(404)
+            return
+        data = path.read_bytes()
+        wanted = self.headers.get("Range", "")
+        if not wanted.startswith("bytes="):
+            self.reply(200, data, TYPES[path.suffix], Accept_Ranges="bytes")
+            return
+        first, _, last = wanted[6:].partition("-")
+        start = int(first or 0)
+        end = min(int(last) if last else len(data) - 1, len(data) - 1)
+        if start > end:
+            self.reply(416, Content_Range=f"bytes */{len(data)}")
+            return
+        self.reply(206, data[start:end + 1], TYPES[path.suffix], Accept_Ranges="bytes",
+                   Content_Range=f"bytes {start}-{end}/{len(data)}")
+
+
+if __name__ == "__main__":
+    options = argparse.ArgumentParser()
+    options.add_argument("--host", default="127.0.0.1")
+    options.add_argument("--port", type=int, default=7199)
+    options.add_argument("--log", required=True)
+    chosen = options.parse_args()
+    Handler.log_path = chosen.log
+    Path(chosen.log).write_text("", encoding="utf-8")
+    ThreadingHTTPServer((chosen.host, chosen.port), Handler).serve_forever()

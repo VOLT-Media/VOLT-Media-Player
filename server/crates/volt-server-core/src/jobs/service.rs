@@ -27,7 +27,9 @@ use crate::jobs::model::{
     ensure_object, next_run_at_ms, requester_from_system,
 };
 use crate::jobs::registry::{JobRegistry, RegisteredJob};
-use crate::jobs::store::{JobsStore, map_definition_row, map_definition_state_row, map_run_row};
+use crate::jobs::store::{
+    JobLane, JobsStore, map_definition_row, map_definition_state_row, map_run_row, schedule_json,
+};
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx};
 use crate::retention::service::EventRetentionService;
@@ -417,6 +419,7 @@ impl JobsService {
                             tx,
                             &definition_state,
                             &schedule,
+                            true,
                             definition_state.definition.deferred_until_ms,
                             definition_state.definition.enabled,
                             now_ms,
@@ -629,26 +632,35 @@ impl JobsService {
     }
 
     pub fn dispatcher_tick(&self, shutdown: tokio::sync::watch::Receiver<bool>) -> Result<()> {
-        let running = self.inner.store.count_running_runs()?;
-        let available = self.inner.max_concurrent_runs.saturating_sub(running);
-        for _ in 0..available {
-            let Some(run) = self.claim_next_queued_run()? else {
-                break;
-            };
-            let service = self.clone();
-            let shutdown = shutdown.clone();
-            tokio::spawn(async move {
-                if *shutdown.borrow() {
-                    return;
-                }
-                service.execute_claimed_run(run).await;
-            });
+        for lane in JobLane::ALL {
+            let running = self.inner.store.count_running_runs(lane)?;
+            let available = self.inner.max_concurrent_runs.saturating_sub(running);
+            for _ in 0..available {
+                let Some(run) = self.claim_next_queued_run(lane)? else {
+                    break;
+                };
+                let service = self.clone();
+                let shutdown = shutdown.clone();
+                tokio::spawn(async move {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    service.execute_claimed_run(run).await;
+                });
+            }
         }
         Ok(())
     }
 
     async fn execute_claimed_run(&self, run: JobRun) {
-        if let Err(error) = self.execute_run(run.clone()) {
+        // Jobs read files, the network and other programs, so they get a thread of their own.
+        // A job that panics is recorded as failed instead of staying "running" for good.
+        let service = self.clone();
+        let claimed = run.clone();
+        let result = tokio::task::spawn_blocking(move || service.execute_run(claimed))
+            .await
+            .unwrap_or_else(|error| Err(anyhow!("the job stopped unexpectedly: {error}")));
+        if let Err(error) = result {
             warn!(
                 job_id = %run.job_id,
                 job_run_id = %run.id,
@@ -1150,14 +1162,14 @@ impl JobsService {
         Ok(run)
     }
 
-    fn claim_next_queued_run(&self) -> Result<Option<JobRun>> {
+    fn claim_next_queued_run(&self, lane: JobLane) -> Result<Option<JobRun>> {
         let (run, events) =
             self.inner
                 .store
                 .run_in_transaction("claim_next_queued_run", move |tx| {
                     Box::pin(async move {
                         let Some((definition_state, run_id)) =
-                            select_next_queued_run_tx(tx).await?
+                            select_next_queued_run_tx(tx, lane).await?
                         else {
                             return Ok((None, Vec::new()));
                         };
@@ -1387,26 +1399,26 @@ async fn load_recoverable_runs_tx(
     Ok(recovered)
 }
 
+/// The next run of a lane: what a person asked for first, then the longest waiting.
 async fn select_next_queued_run_tx(
     transaction: &mut SqlTx<'_>,
+    lane: JobLane,
 ) -> Result<Option<(StoredJobDefinition, String)>> {
     let queued = SqlRuntime::fetch_optional(
         SqlExec::Tx(transaction),
-        "SELECT job_id, job_run_id
-           FROM job_runs
-          WHERE state = 'queued'
-          ORDER BY
-            CASE trigger_kind
-                WHEN 'manual' THEN 0
-                WHEN 'domain_mutation' THEN 1
-                WHEN 'plugin' THEN 2
-                WHEN 'schedule' THEN 3
-                ELSE 4
-            END,
-            queued_at_ms ASC,
-            job_run_id ASC
-          LIMIT 1",
-        &[],
+        &format!(
+            "SELECT job_id, job_run_id
+               FROM job_runs
+              WHERE state = 'queued'
+                AND {}
+              ORDER BY
+                CASE WHEN requester_is_system = {{}} THEN 0 ELSE 1 END,
+                queued_at_ms ASC,
+                job_run_id ASC
+              LIMIT 1",
+            lane.condition()
+        ),
+        &[SqlArg::Bool(false)],
     )
     .await?
     .map(|row| Ok::<_, anyhow::Error>((row.text("job_id")?, row.text("job_run_id")?)))
@@ -1500,9 +1512,14 @@ async fn upsert_existing_registration_tx(
     existing_state: &StoredJobDefinition,
     now_ms: u64,
 ) -> Result<JobDefinition> {
-    let schedule_json = serde_json::to_string(&registration.schedule)?;
+    let schedule = if existing_state.schedule_customized {
+        &existing_state.definition.schedule
+    } else {
+        &registration.schedule
+    };
+    let schedule_json = schedule_json(schedule, existing_state.schedule_customized)?;
     let next_run_at = next_run_at_ms(
-        &registration.schedule,
+        schedule,
         existing_state.definition.enabled,
         JobRegistrationState::Registered,
         existing_state.definition.deferred_until_ms,
@@ -1512,6 +1529,20 @@ async fn upsert_existing_registration_tx(
             .is_some(),
         now_ms,
     )?;
+    // A daily or weekly run that came due while the server was off still runs once.
+    let next_run_at = match (next_run_at, existing_state.definition.next_run_at_ms) {
+        (Some(_), Some(missed))
+            if missed <= now_ms
+                && existing_state.definition.schedule == *schedule
+                && matches!(
+                    schedule,
+                    JobSchedule::Daily { .. } | JobSchedule::Weekly { .. }
+                ) =>
+        {
+            Some(missed)
+        }
+        (next, _) => next,
+    };
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "UPDATE job_definitions
@@ -1651,6 +1682,7 @@ async fn update_definition_schedule_state_tx(
         transaction,
         definition_state,
         &definition_state.definition.schedule,
+        definition_state.schedule_customized,
         deferred_until_ms,
         enabled,
         now_ms,
@@ -1662,6 +1694,7 @@ async fn update_definition_schedule_tx(
     transaction: &mut SqlTx<'_>,
     definition_state: &StoredJobDefinition,
     schedule: &JobSchedule,
+    customized: bool,
     deferred_until_ms: Option<u64>,
     enabled: bool,
     now_ms: u64,
@@ -1678,7 +1711,7 @@ async fn update_definition_schedule_tx(
         has_active_run,
         now_ms,
     )?;
-    let schedule_json = serde_json::to_string(schedule)?;
+    let schedule_json = schedule_json(schedule, customized)?;
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "UPDATE job_definitions

@@ -12,7 +12,7 @@ use volt_model::player::PlayerTitleKind;
 use volt_server_core::authz::model::ActorContext;
 use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -154,7 +154,7 @@ fn user_image_response(
     peer_addr: SocketAddr,
     raw_user_id: Option<&str>,
 ) -> Response {
-    let actor = match request_actor(&state.app, headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -225,7 +225,7 @@ pub(crate) async fn item_images_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
 ) -> Response {
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -403,7 +403,7 @@ fn item_image_response(
     if uuid::Uuid::parse_str(item_id).is_err() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let actor = match request_actor(&state.app, headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -523,7 +523,7 @@ fn save_user_image_response(
     raw_user_id: Option<&str>,
     body: &[u8],
 ) -> Response {
-    let actor = match request_actor(&state.app, headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -564,7 +564,7 @@ fn remove_user_image_response(
     peer_addr: SocketAddr,
     raw_user_id: Option<&str>,
 ) -> Response {
-    let actor = match request_actor(&state.app, headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -593,7 +593,7 @@ fn named_facet_image_response(
     image_type: &str,
     image_index: Option<u32>,
 ) -> Response {
-    match request_actor(&state.app, headers, is_remote_request(peer_addr)) {
+    match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(_) => {}
         Err(response) => return response,
     }
@@ -608,7 +608,7 @@ fn elevated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let actor = request_actor(&state.app, headers, is_remote_request(peer_addr))?;
+    let actor = request_actor(&state.app, headers, is_away_from_home(peer_addr))?;
     if actor.is_admin() {
         Ok(actor)
     } else if actor.is_authenticated() {
@@ -775,7 +775,7 @@ fn resolve_primary_image(
     Ok(PrimaryImageLookup::unknown())
 }
 
-fn image_tag(url: &str) -> String {
+pub(crate) fn image_tag(url: &str) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in url.as_bytes() {
         hash ^= u64::from(*byte);

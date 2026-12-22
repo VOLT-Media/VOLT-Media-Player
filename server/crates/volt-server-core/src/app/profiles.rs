@@ -28,6 +28,11 @@ impl App {
             .player
             .with_content_filter(self.content_filter_for_actor(actor)?))
     }
+    /// Whether `actor`'s viewing rule allows the title behind `item_ref`
+    /// (`movie:<id>`, `series:<id>` or `episode:<id>`). Unknown titles are hidden.
+    pub fn item_allowed_for_actor(&self, actor: &ActorContext, item_ref: &str) -> bool {
+        self.ensure_item_age(actor, item_ref).is_ok()
+    }
     pub(crate) fn ensure_item_age(&self, actor: &ActorContext, item_ref: &str) -> Result<()> {
         self.ensure_item_age_for_group(self.account_age_group(actor)?, item_ref)
     }
@@ -110,12 +115,28 @@ impl App {
     pub(crate) fn ensure_lease_profile(
         &self,
         lease: &volt_model::identity::ids::StreamLeaseId,
+        request_is_remote: bool,
     ) -> Result<()> {
         let session = self
             .playback
             .profile_session_for_lease(lease)?
             .ok_or_else(|| anyhow!("Playback session not found."))?;
-        self.identity.actor_for_active_session(session.auth_session_id, false)?;
+        // Re-check the account's current policy on every lease read, so turning off
+        // playback, remote access or a library grant stops streams already running.
+        let actor = self
+            .identity
+            .actor_for_active_session(session.auth_session_id, request_is_remote)?;
+        self.authz
+            .can_start_playback(&actor)
+            .map_err(|e| anyhow!(e.to_string()))?;
+        let source = self
+            .library
+            .repository()
+            .get_media_source(session.media_source_id)?
+            .ok_or_else(|| anyhow!("Media source not found."))?;
+        self.authz
+            .can_play_library(&actor, source.library_root_id)
+            .map_err(|e| anyhow!(e.to_string()))?;
         self.identity.ensure_profile_unlocked(session.user_id, session.device_id)?;
         self.ensure_item_age_for_group(
             self.identity.profile_settings(session.user_id)?.rule,
@@ -173,8 +194,28 @@ impl App {
         {
             bail!("Only the owner can change their account PIN.");
         }
+        self.save_account_profile(action, actor, user_id, age, pin, rule)
+    }
+
+    pub(super) fn save_account_profile(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+        age: AgeGroup,
+        pin: PinChange,
+        rule: Option<ViewingRule>,
+    ) -> Result<ProfileSettings> {
         let pin_changed = !matches!(pin, PinChange::Keep);
         let settings = self.identity.set_profile_settings(user_id, age, pin, rule)?;
+        // Changing a PIN locks the account everywhere. The device it was changed on just
+        // proved who is using it, so it stays unlocked instead of dropping them out.
+        if pin_changed
+            && actor.user_id() == Some(user_id)
+            && let Some(device_id) = actor.device_id()
+        {
+            self.identity.unlock_profile(user_id, device_id)?;
+        }
         let event=self.audit.record_event(action,"identity.profile_settings_updated",&serde_json::json!({"userId":user_id,"ageGroup":age,"pinEnabled":settings.pin_enabled}),AuditInsertRow {
             category:AuditCategory::Identity,action:"set_account_profile".into(),outcome:AuditOutcome::Succeeded,origin:action.origin,actor:AuditActorRef::from_actor(actor),resource:Some(AuditResourceRef{kind:"user".into(),id:user_id.to_string()}),target:None,
             summary_json:serde_json::json!({"age_group":age.as_str(),"pin_enabled":settings.pin_enabled,"pin_changed":pin_changed,"maximum_uk_age":settings.rule.maximum,"hide_unrated":settings.rule.hide_unrated}),

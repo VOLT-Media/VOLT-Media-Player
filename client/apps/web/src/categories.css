@@ -7,7 +7,7 @@
 .category-tile { position: relative; isolation: isolate; flex: 0 0 clamp(132px, 14vw, 220px); min-height: 100px; padding: 1rem; border: 1px solid #30474d; border-radius: 10px; overflow: hidden; background: #15343b; color: #fff; cursor: pointer; scroll-snap-align: start; text-align: left; font: inherit; font-size: 1.05rem; font-weight: 650; }
 .category-tile:nth-child(3n+2) { background: #38272f; }
 .category-tile:nth-child(3n) { background: #253044; }
-.category-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; opacity: .65; }
+.category-tile .browse-artwork { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; opacity: .65; }
 .category-tile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(15deg, #061318ef, #06131835); z-index: -1; }
 .category-tiles .category-tile { padding-inline: 32px; text-align: center; }
 .category-tile span { display: block; position: relative; overflow-wrap: anywhere; text-shadow: 0 1px 3px #000; }

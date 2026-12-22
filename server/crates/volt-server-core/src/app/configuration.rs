@@ -37,7 +37,9 @@ impl App {
         self.authz
             .ensure_authenticated(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
-        if section_key.starts_with(crate::live_tv::SECTION) {
+        if section_key.starts_with(crate::live_tv::SECTION)
+            || section_key == super::administration::SERVER_LINKS_SECTION
+        {
             self.authz.can_manage_configuration(actor).map_err(|e| anyhow!(e.to_string()))?;
         }
         self.configuration.override_value(section_key)
@@ -56,6 +58,7 @@ impl App {
             "save_configuration_override",
             self.authz.can_manage_configuration(actor),
         )?;
+        anyhow::ensure!(section_key != crate::backups::SETTINGS_SECTION, "Use the backup settings to change backups");
         anyhow::ensure!(section_key != "volt-live-tv-recordings", "Use the DVR recording operations to manage recordings");
         self.configuration.save_override(section_key, value)
     }
@@ -77,6 +80,9 @@ impl App {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
         else {
+            return Ok(None);
+        };
+        let Some(path) = self.managed_branding_path(&path) else {
             return Ok(None);
         };
         let Some(content_type) = splashscreen_content_type(&path) else {
@@ -114,7 +120,7 @@ impl App {
         fs::create_dir_all(&directory)?;
         let path = directory.join(format!("splashscreen-upload.{extension}"));
         let mut body = self.branding_configuration_body()?;
-        remove_previous_splashscreen(&body, &path)?;
+        remove_previous_splashscreen(&body, &path, |previous| self.managed_branding_path(previous))?;
         fs::write(&path, contents)?;
         body.insert(
             "SplashscreenLocation".to_string(),
@@ -141,6 +147,7 @@ impl App {
         if let Some(path) = body
             .remove("SplashscreenLocation")
             .and_then(|value| value.as_str().map(PathBuf::from))
+            .and_then(|path| self.managed_branding_path(&path))
             .filter(|path| path.exists())
         {
             fs::remove_file(path)?;
@@ -148,6 +155,15 @@ impl App {
         self.configuration
             .save_override("branding", Value::Object(body))?;
         Ok(())
+    }
+
+    /// `path` resolved, if it is a file directly inside the managed branding folder.
+    /// The stored location is admin-editable JSON, so never read or delete anything
+    /// else through it.
+    fn managed_branding_path(&self, path: &Path) -> Option<PathBuf> {
+        let directory = fs::canonicalize(self.branding_assets_dir()).ok()?;
+        let resolved = fs::canonicalize(path).ok()?;
+        (resolved.parent() == Some(directory.as_path())).then_some(resolved)
     }
 
     fn branding_assets_dir(&self) -> PathBuf {
@@ -182,7 +198,7 @@ fn image_extension_from_content_type(content_type: &str) -> Option<&'static str>
         "image/gif" => Some("gif"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
-        "image/svg+xml" => Some("svg"),
+        // SVG can carry script, so uploaded images must be raster formats.
         "image/webp" => Some("webp"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
@@ -200,7 +216,6 @@ fn splashscreen_content_type(path: &Path) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "png" => Some("image/png"),
-        "svg" => Some("image/svg+xml"),
         "webp" => Some("image/webp"),
         "ico" => Some("image/x-icon"),
         _ => None,
@@ -219,6 +234,7 @@ fn decode_base64_image(encoded_contents: &[u8]) -> Option<Vec<u8>> {
 fn remove_previous_splashscreen(
     body: &Map<String, Value>,
     next_path: &Path,
+    managed: impl Fn(&Path) -> Option<PathBuf>,
 ) -> std::result::Result<(), BrandingSplashscreenError> {
     let Some(previous_path) = body
         .get("SplashscreenLocation")
@@ -228,6 +244,10 @@ fn remove_previous_splashscreen(
     else {
         return Ok(());
     };
+    let Some(previous_path) = managed(&previous_path) else {
+        return Ok(());
+    };
+    let next_path = fs::canonicalize(next_path).unwrap_or_else(|_| next_path.to_path_buf());
     if previous_path != next_path && previous_path.exists() {
         fs::remove_file(previous_path)?;
     }

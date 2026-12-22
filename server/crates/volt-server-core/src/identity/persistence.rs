@@ -28,7 +28,7 @@ use crate::persistence::sql::runtime::{
 };
 
 #[derive(Clone)]
-pub(crate) struct VerifiedOwner {
+pub(crate) struct VerifiedAccount {
     pub user_id: UserId,
     pub session_id: SessionId,
     pub password_hash: String,
@@ -58,6 +58,10 @@ const JWT_ACCESS_SIGNING_SEED_NAME: &str = "jwt_access_signing_seed";
 impl IdentityStore {
     pub fn new(datastore: StoreDatastore) -> Self {
         Self { datastore }
+    }
+
+    pub(crate) fn datastore(&self) -> StoreDatastore {
+        self.datastore.clone()
     }
 
     pub(crate) fn with_transaction<T, F>(&self, f: F) -> Result<T>
@@ -100,7 +104,28 @@ impl IdentityStore {
         })
     }
 
+    /// Finds an account by username. Phone keyboards capitalise the first letter,
+    /// so when nothing matches exactly, a single account that differs only in
+    /// letter case is accepted.
     pub fn find_user_by_username(
+        &self,
+        username: &str,
+    ) -> Result<Option<(StoredUser, PasswordCredentialRecord)>> {
+        if let Some(found) = self.find_user_by_exact_username(username)? {
+            return Ok(Some(found));
+        }
+        let folded = username.to_lowercase();
+        let mut matches = self
+            .list_users()?
+            .into_iter()
+            .filter(|stored| stored.user.username.to_lowercase() == folded);
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => self.find_user_by_exact_username(&only.user.username),
+            _ => Ok(None),
+        }
+    }
+
+    fn find_user_by_exact_username(
         &self,
         username: &str,
     ) -> Result<Option<(StoredUser, PasswordCredentialRecord)>> {
@@ -233,7 +258,7 @@ impl IdentityStore {
     pub(crate) async fn verify_owner_in(
         &self,
         tx: &mut SqlTx<'_>,
-        owner: &VerifiedOwner,
+        owner: &VerifiedAccount,
     ) -> Result<()> {
         lock_ownership(tx).await?;
         let found = SqlRuntime::fetch_optional(
@@ -260,10 +285,40 @@ impl IdentityStore {
         Ok(())
     }
 
+    /// Rechecks inside the transaction that the password and session just verified are
+    /// still the account's own.
+    pub(crate) async fn verify_account_in(
+        &self,
+        tx: &mut SqlTx<'_>,
+        account: &VerifiedAccount,
+    ) -> Result<()> {
+        let found = SqlRuntime::fetch_optional(
+            SqlExec::Tx(tx),
+            "
+            SELECT u.user_id FROM users u
+            JOIN password_credentials p ON p.user_id = u.user_id
+            JOIN sessions s ON s.user_id = u.user_id
+            WHERE u.user_id = {} AND u.disabled = {}
+              AND p.password_hash = {} AND s.session_id = {} AND s.revoked_at_ms IS NULL
+        ",
+            &[
+                SqlArg::Text(account.user_id.to_string()),
+                SqlArg::Bool(false),
+                SqlArg::Text(account.password_hash.clone()),
+                SqlArg::Text(account.session_id.to_string()),
+            ],
+        )
+        .await?;
+        if found.is_none() {
+            bail!("Account or session changed. Sign in again.");
+        }
+        Ok(())
+    }
+
     pub(crate) async fn transfer_owner_in(
         &self,
         tx: &mut SqlTx<'_>,
-        owner: &VerifiedOwner,
+        owner: &VerifiedAccount,
         recipient: UserId,
     ) -> Result<()> {
         self.verify_owner_in(tx, owner).await?;
@@ -1059,6 +1114,13 @@ async fn update_password_tx(
             timestamp_arg(TimestampMs::now())?,
             SqlArg::Text(user_id.to_string()),
         ],
+    )
+    .await?;
+    // A new password, however it was set, retires every outstanding reset link.
+    SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "DELETE FROM account_links WHERE user_id = {}",
+        &[SqlArg::Text(user_id.to_string())],
     )
     .await?;
     Ok(())
@@ -1961,6 +2023,7 @@ fn parse_global_entitlement(value: String) -> Result<GlobalEntitlement> {
         "operations_manage" => Ok(GlobalEntitlement::OperationsManage),
         "backups_manage" => Ok(GlobalEntitlement::BackupsManage),
         "server_lifecycle_manage" => Ok(GlobalEntitlement::ServerLifecycleManage),
+        "library_watch_all" => Ok(GlobalEntitlement::LibraryWatchAll),
         other => bail!("unknown global entitlement {other}"),
     }
 }

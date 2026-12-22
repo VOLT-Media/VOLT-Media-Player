@@ -7,6 +7,8 @@ use volt_model::media_runtime::MediaHardwareAcceleration;
 use crate::persistence::datastore::{DatastoreConfig, resolve_datastore_config_with_default};
 use crate::persistence::migrations::MigrationMode;
 
+const DEFAULT_SMG_BASE_URL: &str = "https://smg.scryer.media";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaProbeBackendConfig {
     FfprobeProcess,
@@ -42,6 +44,12 @@ pub struct AppConfig {
     pub search_bind_addr: SocketAddr,
     pub web_asset_dir: Option<PathBuf>,
     pub web_allowed_origins: Vec<String>,
+    /// Certificate service to use instead of Let's Encrypt.
+    pub acme_directory_url: Option<String>,
+    pub acme_test_directory_url: Option<String>,
+    /// PEM roots to trust, besides the public ones, when talking to that service and
+    /// when testing this server's public address. For networks with their own authority.
+    pub remote_access_root_certificate_path: Option<PathBuf>,
     pub metrics_sampling_interval_secs: u64,
     pub metrics_flush_interval_secs: u64,
     pub metrics_export_enabled: bool,
@@ -50,6 +58,9 @@ pub struct AppConfig {
     pub smg_base_url: Option<String>,
     pub smg_timeout_secs: u64,
     pub smg_default_language: String,
+    /// Where TMDB is reached, when not directly (a mirror or a test server).
+    pub tmdb_base_url: Option<String>,
+    pub tmdb_image_base_url: Option<String>,
     pub media_tools_bundle_dir: PathBuf,
     pub media_fixture_dir: PathBuf,
     pub media_tools_path_fallback_enabled: bool,
@@ -150,16 +161,24 @@ impl Default for AppConfig {
                     "http://127.0.0.1:4173",
                 ],
             ),
+            acme_directory_url: env_optional_string("VOLT_ACME_DIRECTORY_URL"),
+            acme_test_directory_url: env_optional_string("VOLT_ACME_TEST_DIRECTORY_URL"),
+            remote_access_root_certificate_path: std::env::var_os(
+                "VOLT_REMOTE_ACCESS_ROOT_CERTIFICATE_PATH",
+            )
+            .map(PathBuf::from),
             metrics_sampling_interval_secs: env_u64("VOLT_METRICS_SAMPLING_INTERVAL_SECS", 5),
             metrics_flush_interval_secs: env_u64("VOLT_METRICS_FLUSH_INTERVAL_SECS", 10),
             metrics_export_enabled: env_bool("VOLT_METRICS_EXPORT_ENABLED", false),
             metrics_export_bearer_token: std::env::var("VOLT_METRICS_EXPORT_BEARER_TOKEN").ok(),
             jobs_max_concurrent_runs: env_u32("VOLT_JOBS_MAX_CONCURRENT_RUNS", 2),
-            smg_base_url: std::env::var("VOLT_SMG_BASE_URL")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty()),
+            smg_base_url: smg_base_url(
+                std::env::var("VOLT_SMG_BASE_URL").ok(),
+                crate::metadata::smg::can_enroll(),
+            ),
             smg_timeout_secs: env_u64("VOLT_SMG_TIMEOUT_SECS", 30),
+            tmdb_base_url: env_optional_string("VOLT_TMDB_BASE_URL"),
+            tmdb_image_base_url: env_optional_string("VOLT_TMDB_IMAGE_BASE_URL"),
             smg_default_language: std::env::var("VOLT_SMG_DEFAULT_LANGUAGE")
                 .ok()
                 .map(|value| value.trim().to_string())
@@ -234,13 +253,34 @@ impl Default for AppConfig {
                 15,
             ),
             playback_lease_grace_window_secs: env_u64("VOLT_PLAYBACK_LEASE_GRACE_WINDOW_SECS", 15),
-            playback_max_concurrent_workers: env_u32("VOLT_PLAYBACK_MAX_CONCURRENT_WORKERS", 2),
+            playback_max_concurrent_workers: env_u32(
+                "VOLT_PLAYBACK_MAX_CONCURRENT_WORKERS",
+                default_concurrent_workers(),
+            ),
             playback_hls_workspace_budget_bytes: env_u64(
                 "VOLT_PLAYBACK_HLS_WORKSPACE_BUDGET_BYTES",
                 20 * 1024 * 1024 * 1024,
             ),
         }
     }
+}
+
+/// The metadata service to use. A release build carries what it needs to enroll, so it
+/// uses the public service unless the setting names another one. An empty value or `off`
+/// turns the service off.
+fn smg_base_url(setting: Option<String>, can_enroll: bool) -> Option<String> {
+    match setting {
+        Some(value) => Some(value.trim().to_string())
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("off")),
+        None => can_enroll.then(|| DEFAULT_SMG_BASE_URL.to_string()),
+    }
+}
+
+fn env_optional_string(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
@@ -269,6 +309,13 @@ fn env_bool(name: &str, default: bool) -> bool {
         warn_invalid_env(name, &value, "a boolean (true/false, yes/no, 1/0)");
         default
     })
+}
+
+/// Most streams only repackage the video, which costs little, so a small server can still
+/// serve a household. Bigger machines can convert more at once.
+fn default_concurrent_workers() -> u32 {
+    let cores = std::thread::available_parallelism().map_or(4, |cores| cores.get());
+    u32::try_from(cores.clamp(4, 16)).unwrap_or(4)
 }
 
 fn env_u32(name: &str, default: u32) -> u32 {
@@ -438,4 +485,22 @@ fn warn_invalid_env(name: &str, value: &str, expected: &str) {
         expected,
         "ignoring invalid environment override and falling back to the default"
     );
+}
+
+#[cfg(test)]
+mod metadata_service_tests {
+    use super::*;
+
+    #[test]
+    fn release_builds_use_the_public_metadata_service_unless_told_otherwise() {
+        let public = Some(DEFAULT_SMG_BASE_URL.to_string());
+        assert_eq!(smg_base_url(None, true), public);
+        assert_eq!(smg_base_url(None, false), None);
+        assert_eq!(smg_base_url(Some(String::new()), true), None);
+        assert_eq!(smg_base_url(Some(" Off ".into()), true), None);
+        assert_eq!(
+            smg_base_url(Some("https://smg.example/".into()), false).as_deref(),
+            Some("https://smg.example/")
+        );
+    }
 }

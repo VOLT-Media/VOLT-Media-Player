@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_json::Value;
 use uuid::Uuid;
 use volt_model::identity::session::SessionAuthenticationPayload;
@@ -15,6 +15,9 @@ use crate::clients::service::{ClientCommit, ClientDecision};
 use crate::identity::model::{AccountValidationError, CreateAccountCommand, SignInCommand};
 
 use super::App;
+
+/// Pending pairing requests the server keeps before refusing new devices.
+const MAX_PENDING_CLIENTS: usize = 200;
 
 impl App {
     pub fn server_access_policy(&self) -> Result<ServerAccessPolicy> {
@@ -74,6 +77,7 @@ impl App {
                 }
             });
         self.authorize_typed(action_context, actor, "set_server_access_policy", permitted)?;
+        self.ensure_owner(actor)?;
         let trusted_before = self.clients.policy()?.trust_loopback_clients;
         let commit = self.clients.set_policy_with_action(
             action_context,
@@ -125,6 +129,23 @@ impl App {
         action_context: &ActionContext,
         command: ClientAuthorizationRequestCommand,
     ) -> Result<ClientAuthorizationOutcome> {
+        // Anyone on the network can ask to pair, so bound how many new pending
+        // clients one address, and the server as a whole, can create.
+        if !command.request_is_local
+            && self
+                .clients
+                .find_by_device_id(command.client_device_id.trim())?
+                .is_none()
+        {
+            let address = command.remote_address.as_deref().unwrap_or("unknown");
+            if !self.abuse_limits.pairing_requests.allow(address) {
+                bail!("Too many pairing requests. Try again in a minute.");
+            }
+            let pending = self.clients.list(Some(ClientAuthorizationState::Pending))?.len();
+            if pending >= MAX_PENDING_CLIENTS {
+                bail!("Too many devices are waiting for approval. Approve or deny some first.");
+            }
+        }
         let auto_approval = self.client_auto_approval(&command)?;
         let commit = self.clients.request_with_action(
             action_context,
@@ -226,6 +247,7 @@ impl App {
             &command.password,
         )?;
         self.publish_action_commit(&commit)?;
+        self.share_all_libraries_with_new_user(action_context, commit.value.id)?;
         self.sign_in_with_action(
             action_context,
             SignInCommand {
@@ -309,7 +331,7 @@ impl App {
         }
     }
 
-    fn publish_client_commit<T>(&self, commit: &ClientCommit<T>) -> Result<()> {
+    pub(super) fn publish_client_commit<T>(&self, commit: &ClientCommit<T>) -> Result<()> {
         for event in &commit.events {
             self.event_bus.publish_committed(event.clone())?;
         }

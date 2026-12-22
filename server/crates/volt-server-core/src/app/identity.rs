@@ -100,19 +100,27 @@ impl App {
     pub fn sign_in_with_pin_with_action(&self, action_context: &ActionContext, command: SignInCommand, pin: Option<&str>) -> Result<SessionAuthenticationPayload> {
         self.sign_in_with_factors(action_context,command,pin,None)
     }
-    pub fn authenticator_enabled(&self,actor:&ActorContext)->Result<bool>{self.identity.authenticator_enabled(actor)}
-    pub fn begin_authenticator(&self,actor:&ActorContext,password:&str)->Result<crate::identity::service::authenticator::Enrollment>{self.identity.begin_authenticator(actor,password)}
-    pub fn confirm_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.confirm_authenticator(actor,password,code)}
-    pub fn disable_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.disable_authenticator(actor,password,code)}
     pub fn sign_in_with_factors(&self, action_context:&ActionContext, command:SignInCommand,pin:Option<&str>,factor:Option<&str>)->Result<SessionAuthenticationPayload>{
+        // Failed sign-ins are throttled per username, and only a bounded number of
+        // failures per minute are written to the event and audit logs.
+        let limits = &self.abuse_limits;
         let attempted_username = command.username.clone();
+        let username_key = attempted_username.trim().to_lowercase();
+        if limits.sign_in_failures.is_limited(&username_key) {
+            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        }
         match self.identity.sign_in_with_factors(action_context, command, pin, factor) {
             Ok(commit) => {
                 self.publish_action_commit(&commit)?;
                 Ok(self.identity.session_authentication_payload(commit.value))
             }
             Err(error) => {
-                if let Some(reason_code) = classify_sign_in_error(&error) {
+                // PIN failures have their own lockout; this limit is for passwords.
+                let password_failure = error.downcast_ref::<IdentityAuthError>().is_some();
+                if let Some(reason_code) = classify_sign_in_error(&error)
+                    && (!password_failure || limits.sign_in_failures.allow(&username_key))
+                    && limits.recorded_sign_in_failures.allow("all")
+                {
                     let event = self.identity.record_sign_in_failed(
                         action_context,
                         &attempted_username,
@@ -123,6 +131,24 @@ impl App {
                 Err(error)
             }
         }
+    }
+
+    /// Starts a session for a device whose Quick Connect code `user_id` approved.
+    pub fn sign_in_approved_device(
+        &self,
+        action_context: &ActionContext,
+        user_id: volt_model::identity::ids::UserId,
+        device: crate::identity::model::DeviceRegistration,
+        request_is_remote: bool,
+    ) -> Result<SessionAuthenticationPayload> {
+        let commit = self.identity.sign_in_approved_device(
+            action_context,
+            user_id,
+            device,
+            request_is_remote,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(self.identity.session_authentication_payload(commit.value))
     }
 
     pub fn refresh_session(
@@ -191,6 +217,39 @@ impl App {
             action_context,
             AuditActorRef::from_actor(actor),
             target_session,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(true)
+    }
+
+    /// Whether `actor` may tell the app behind `session` what to play or show.
+    pub fn can_control_session(&self, actor: &ActorContext, session: &SessionSummary) -> bool {
+        self.authz
+            .can_control_session(actor, session.id, session.user_id)
+            .is_ok()
+    }
+
+    /// Ends the session behind a browser's saved refresh token. The token proves the
+    /// browser holds that session, so an account locked with a PIN can be signed out
+    /// here without unlocking it. Returns false when there is nothing left to end.
+    pub fn sign_out_saved_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+        refresh_token: &str,
+    ) -> Result<bool> {
+        let Some(session) = self
+            .identity
+            .session_for_refresh_token(refresh_token)?
+            .filter(|session| session.user_id == user_id)
+        else {
+            return Ok(false);
+        };
+        let commit = self.identity.sign_out_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            session,
         )?;
         self.publish_action_commit(&commit)?;
         Ok(true)
@@ -307,6 +366,18 @@ impl App {
             .join(user_id.to_string())
     }
 
+    /// People look after their own account; anyone else's needs user management.
+    fn can_manage_account(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> crate::authz::model::AuthorizationResult<()> {
+        if actor.user_id() == Some(user_id) {
+            return self.authz.ensure_authenticated(actor);
+        }
+        self.authz.can_manage_users(actor)
+    }
+
     pub fn set_user_display_name(
         &self,
         actor: &ActorContext,
@@ -328,7 +399,7 @@ impl App {
             action_context,
             actor,
             "set_user_display_name",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.set_user_display_name_with_action(
             action_context,
@@ -484,6 +555,14 @@ impl App {
             "set_user_policy",
             self.authz.can_manage_users(actor),
         )?;
+        if self.owner_user_id()? == Some(user_id) {
+            if !self.actor_is_owner(actor)? {
+                return Err(anyhow!("Only the server owner can change the owner's policy."));
+            }
+            if policy.max_active_sessions == Some(0) {
+                return Err(anyhow!("The server owner needs at least one active session."));
+            }
+        }
         let commit = self.identity.set_user_policy_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -567,6 +646,23 @@ impl App {
         self.identity.owner_user_id()
     }
 
+    /// True for the signed-in server owner and for server-internal callers.
+    /// API keys can only be issued by the owner, so they carry owner authority.
+    pub fn actor_is_owner(&self, actor: &ActorContext) -> Result<bool> {
+        if actor.is_system {
+            return Ok(true);
+        }
+        Ok(actor.user_id().is_some() && self.owner_user_id()? == actor.user_id())
+    }
+
+    pub fn ensure_owner(&self, actor: &ActorContext) -> Result<()> {
+        if self.actor_is_owner(actor)? {
+            Ok(())
+        } else {
+            Err(anyhow!("Only the server owner can perform this action."))
+        }
+    }
+
     fn role_change_guard(
         &self,
         actor: &ActorContext,
@@ -613,7 +709,7 @@ impl App {
         Ok(self.identity.count_enabled_admin_users()? <= 1)
     }
 
-    fn admin_guard_denied(
+    pub(super) fn admin_guard_denied(
         &self,
         action_context: &ActionContext,
         actor: &ActorContext,
@@ -731,7 +827,20 @@ impl App {
     }
 
     pub fn complete_required_password_change(&self, username: &str, current: &str, new: &str, factor: Option<String>, remote: bool) -> Result<bool> {
-        self.identity.complete_required_password_change(username, current, new, factor, remote)?;
+        // This checks a password without signing in, so it shares sign-in's limit on
+        // wrong guesses.
+        let limits = &self.abuse_limits;
+        let username_key = username.trim().to_lowercase();
+        if limits.sign_in_failures.is_limited(&username_key) {
+            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        }
+        self.identity
+            .complete_required_password_change(username, current, new, factor, remote)
+            .inspect_err(|error| {
+                if error.downcast_ref::<IdentityAuthError>().is_some() {
+                    limits.sign_in_failures.allow(&username_key);
+                }
+            })?;
         Ok(true)
     }
 
@@ -742,14 +851,7 @@ impl App {
             "set_user_password",
             self.authz.can_manage_users(actor),
         )?;
-        if actor
-            .user_id()
-            .is_some_and(|actor_user_id| actor_user_id == user_id)
-        {
-            return Err(anyhow!(
-                "use changeMyPassword for the current user password flow"
-            ));
-        }
+        self.ensure_password_resettable(action_context, actor, "set_user_password", user_id)?;
         let commit = self.identity.reset_password_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -812,7 +914,7 @@ impl App {
             action_context,
             actor,
             "revoke_user_sessions",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.revoke_user_sessions_with_action(
             action_context,
@@ -973,6 +1075,26 @@ impl App {
         self.authz
             .can_view_device(actor, device_id)
             .map_err(|error| anyhow!(error.to_string()))?;
+        Ok(self
+            .devices
+            .list_devices()?
+            .into_iter()
+            .find(|device| device.id == device_id))
+    }
+
+    /// The device behind a session. People can always name the devices they are
+    /// signed in on, even ones they may not control.
+    pub fn session_device(
+        &self,
+        actor: &ActorContext,
+        session_user_id: UserId,
+        device_id: DeviceId,
+    ) -> Result<Option<DeviceProfile>> {
+        if actor.user_id() != Some(session_user_id)
+            && self.authz.can_view_device(actor, device_id).is_err()
+        {
+            return Ok(None);
+        }
         Ok(self
             .devices
             .list_devices()?
@@ -1157,7 +1279,7 @@ fn image_extension_from_content_type(content_type: &str) -> Option<&'static str>
         "image/gif" => Some("gif"),
         "image/jpeg" | "image/jpg" => Some("jpg"),
         "image/png" => Some("png"),
-        "image/svg+xml" => Some("svg"),
+        // SVG can carry script, so uploaded images must be raster formats.
         "image/webp" => Some("webp"),
         "image/x-icon" | "image/vnd.microsoft.icon" => Some("ico"),
         _ => None,
@@ -1175,7 +1297,6 @@ fn image_content_type_from_path(path: &Path) -> Option<&'static str> {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "png" => Some("image/png"),
-        "svg" => Some("image/svg+xml"),
         "webp" => Some("image/webp"),
         "ico" => Some("image/x-icon"),
         _ => None,

@@ -132,6 +132,9 @@ export type VoltRuntimeLike = {
   startLiveTv?(channelId: string): Promise<{startLiveTv: {id:string;streamUrl:string;channelName:string}}>;
   stopLiveTv?(sessionId: string): Promise<unknown>;
   prepareTrailer?(itemRef: string): Promise<{ prepareTrailer: { state: string; message?: string | null; streamUrl?: string | null; provider?: string | null } }>;
+  loadTitleCredits?(itemId: string): Promise<{ titleCredits?: import("../people").TitleCredit[] | null }>;
+  searchPeople?(query: string, limit?: number): Promise<{ searchPeople?: import("../people").PersonMatch[] }>;
+  loadPerson?(id: string): Promise<{ person?: import("../people").Person | null }>;
   lockProfile?(): Promise<boolean>;
   // Client authorisation and multi-account surface. Optional so older
   // runtimes (and test doubles) that predate it keep working.
@@ -176,7 +179,10 @@ export type VoltRuntimeLike = {
   loadPlayerLibraries(): Promise<unknown>;
   loadPlayerHome(): Promise<unknown>;
   loadPlayerSearch(query: string, page?: unknown, favoritesOnly?: boolean): Promise<unknown>;
-  loadCollections(ownerUserId?: string): Promise<unknown>;
+  loadSavedLists?(): Promise<import("../saved-lists").SavedLists>;
+  loadSavedList?(kind: "collection" | "playlist", id: string): Promise<{ collection?: import("../saved-lists").SavedList | null; playlist?: import("../saved-lists").SavedList | null }>;
+  /** Runs one collection or playlist mutation, such as `addCollectionItems`, by name. */
+  changeSavedList?(operation: string, input: unknown): Promise<unknown>;
   loadDiscoveryCatalog(kind: string, offset: number): Promise<unknown>;
   loadDiscoveryHome(kind?: string): Promise<unknown>;
   loadDiscoveryCategories?(kind?: string): Promise<unknown>;
@@ -187,6 +193,7 @@ export type VoltRuntimeLike = {
   loadRecommendationInsights(): Promise<unknown>;
   loadRecommendationTarget(itemRef: string): Promise<unknown>;
   loadPlayerLibrary(librarySlug: string, page?: unknown): Promise<unknown>;
+  loadPlayerLibraryTitles(librarySlug: string, titleRefs: string[]): Promise<{ playerLibraryTitles?: PlayerTitleCard[] }>;
   loadPlayerTitle(librarySlug: string, titleSlug: string): Promise<unknown>;
   loadPlayerSeason(
     librarySlug: string,
@@ -211,6 +218,8 @@ export type VoltRuntimeLike = {
     played: boolean,
     lastPlayedAtMs?: number | null,
   ): Promise<{ setUserItemPlayed: UserItemData }>;
+  /** Marks several movies or episodes, such as a whole season, in one step. */
+  setUserItemsPlayed(itemRefs: string[], played: boolean): Promise<unknown>;
   setUserItemPlayedForPlayable(
     playableRef: string,
     played: boolean,
@@ -224,7 +233,7 @@ export type VoltRuntimeLike = {
     playableRef: string,
     personalRating?: number | null,
   ): Promise<{ setUserItemRatingForPlayable: UserItemData }>;
-  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string): Promise<unknown>;
+  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string, trackPreferences?: TrackPreferences): Promise<unknown>;
   togglePause(): void;
   beginScrub(positionMs: number): void;
   updateScrub(positionMs: number): void;
@@ -235,9 +244,13 @@ export type VoltRuntimeLike = {
   seekToChapter(chapterIndex: number): Promise<unknown>;
   setPlaybackRate(rate: number): Promise<unknown>;
   setPlaybackQuality(quality: string): Promise<unknown>;
+  recoverPlaybackLease(leaseId: string, positionMs: number): Promise<unknown>;
   setAutoplayNextEnabled(enabled: boolean): Promise<unknown>;
   dismissNextUpForCurrentPlayable(): void;
-  playNextPlayable(): Promise<unknown>;
+  /** Follow a playlist: what plays after this title, or null for nothing. */
+  setQueuedNext(playableRef: string, entry: PlayerNextUpEntry | null): void;
+  clearQueuedNext(): void;
+  playNextPlayable(trackPreferences?: TrackPreferences): Promise<unknown>;
   setAudioTrack(trackIndex?: number | null): Promise<unknown>;
   setSubtitleTrack(trackIndex?: number | null): Promise<unknown>;
   showChrome(): void;
@@ -302,6 +315,13 @@ export type VoltRuntimeLike = {
   dispose(): void;
 };
 
+/** Languages to start a title with. Codes may be two or three letters. */
+export type TrackPreferences = {
+  audioLanguage: string | null;
+  subtitleLanguage: string | null;
+  subtitleMode: "off" | "always" | "foreign";
+};
+
 export function normalizeFromWasm<T>(value: unknown): T {
   return normalizeFromUnknown<T>(value);
 }
@@ -312,6 +332,48 @@ export function invalidatesBrowse(event: RuntimeEvent): boolean {
   // Older runtimes and direct mutations have no delta; retain their refresh behavior.
   return !event.changedScopes || event.changedScopes.some(scope =>
     ["identity", "library", "library_roots", "playback", "personalization", "collections", "playlists", "artifacts", "artwork"].includes(scope));
+}
+
+/** Calls that rotate the browser refresh cookie. */
+const SESSION_REFRESH_METHODS = new Set(["refreshBrowserSession", "maybeRestoreBrowserSession"]);
+/** Calls that must not trigger a renewal first: auth itself, and synchronous player bridges. */
+const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp|setQueuedNext|clearQueuedNext)/;
+/** Renew this long before the access token expires, so a request never races the expiry. */
+export const SESSION_RENEW_MARGIN_MS = 5 * 60_000;
+
+/**
+ * Refresh tokens rotate on every use. Tabs that refresh at the same moment would
+ * each send the same cookie, and every tab but the first would be signed out, so
+ * refreshes take turns across tabs; each one then sends the latest cookie.
+ */
+export function withSessionRefreshLock<T>(run: () => T | Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+  if (!locks?.request) return Promise.resolve(run());
+  return locks.request("volt-browser-session-refresh", () => run()) as Promise<T>;
+}
+
+/**
+ * Access tokens last hours while the refresh cookie lasts months. Without this, a
+ * tab left open past the access token's lifetime was signed out on its next request.
+ */
+export function sessionNeedsRenewal(auth: AuthSnapshot | undefined, now = Date.now()): auth is AuthSnapshot {
+  const expiresAt = auth?.access_token_expires_at_ms;
+  return Boolean(auth?.is_authenticated && expiresAt && expiresAt - now <= SESSION_RENEW_MARGIN_MS);
+}
+
+export async function renewExpiringSession(runtime: VoltRuntimeLike, auth: AuthSnapshot | undefined, now = Date.now()): Promise<void> {
+  if (!sessionNeedsRenewal(auth, now)) return;
+  try {
+    await withSessionRefreshLock(() => runtime.refreshBrowserSession(auth.viewer?.profile.id ?? null));
+  } catch (error) {
+    // The call that follows reports the real failure (and signs out if it must).
+    console.warn("Volt could not renew the browser session", error);
+  }
+}
+
+function isEmptyNavigation(value: unknown): boolean {
+  const counts = (value as { discoveryNavigation?: Record<string, number> } | null)?.discoveryNavigation;
+  return !!counts && Object.values(counts).every(count => count === 0);
 }
 
 export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
@@ -331,19 +393,29 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
   const listeners = new Map<number, (event: RuntimeEvent) => void>();
   let nextListenerId = 1;
   let disposed = false;
-  const browseMethods = new Set(["loadDiscoveryCategories", "loadDiscoveryCategory", "loadDiscoveryCatalog", "loadDiscoveryHome", "loadDiscoveryNavigation", "loadPlayerLibraries", "loadPlayerSearch", "loadPlayerHome", "loadPlayerLibrary", "loadPlayerTitle", "loadPlayerSeason"]);
+  const browseMethods = new Set(["loadDiscoveryCategories", "loadDiscoveryCategory", "loadDiscoveryCatalog", "loadDiscoveryHome", "loadDiscoveryNavigation", "loadPlayerLibraries", "loadPlayerSearch", "searchPeople", "loadPlayerHome", "loadPlayerLibrary", "loadPlayerTitle", "loadPlayerSeason"]);
   const browseCache = new Map<string, { value: unknown; expires: number }>();
   let cacheEpoch = 0;
   let accessEpoch = 0;
+  let accountEpoch = 0;
   const invalidateBrowse = () => { cacheEpoch += 1; browseCache.clear(); };
+  // Someone signing in elsewhere, or a change to this viewer's permissions: reads start over.
   const accessChanged = () => { accessEpoch += 1; invalidateBrowse(); };
+  // Another viewer is using this app: reads for the last one must never finish.
+  const accountChanged = () => { accountEpoch += 1; accessChanged(); };
   runtime.subscribe?.((rawEvent) => {
     const event = normalizeFromWasm<RuntimeEvent>(rawEvent);
     const authAccessKey = (value: unknown) => {
       const auth = value as AuthSnapshot | undefined;
       return JSON.stringify([auth?.is_authenticated, auth?.viewer, auth?.access]);
     };
-    if ((event.kind === "auth_changed" && authAccessKey(event.authSnapshot) !== authAccessKey(snapshots.get("authSnapshot"))) ||
+    const viewerKey = (value: unknown) => {
+      const auth = value as AuthSnapshot | undefined;
+      return JSON.stringify([auth?.is_authenticated, auth?.viewer?.profile?.id]);
+    };
+    const previousAuth = snapshots.get("authSnapshot");
+    if (event.kind === "auth_changed" && viewerKey(event.authSnapshot) !== viewerKey(previousAuth)) accountChanged();
+    else if ((event.kind === "auth_changed" && authAccessKey(event.authSnapshot) !== authAccessKey(previousAuth)) ||
         (event.kind === "data_invalidated" && event.changedScopes?.includes("identity"))) accessChanged();
     else if (invalidatesBrowse(event)) invalidateBrowse();
     for (const name of snapshotNames) {
@@ -376,10 +448,11 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
           invalidateBrowse();
         }
         // Switching or creating accounts changes whose catalogue is cached.
-        if (/^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession)/.test(String(property))) accessChanged();
+        if (/^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession)/.test(String(property))) accountChanged();
         else if (/^(setUserItem|stopPlayback|reportPlaybackProgress)/.test(String(property))) invalidateBrowse();
         const epoch = cacheEpoch;
-        const access = accessEpoch;
+        const account = accountEpoch;
+        let access = accessEpoch;
         const cacheKey = browseMethods.has(String(property)) ? JSON.stringify([property, args]) : null;
         const cached = cacheKey ? browseCache.get(cacheKey) : undefined;
         if (cached && cached.expires > Date.now()) {
@@ -398,15 +471,28 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
           // An ingest burst schedules at most one fresh read after the current one.
           return pending.promise.then(() => invoke(...args), () => invoke(...args));
         }
-        const invocation = asyncInvocationQueue.then(() => {
+        const name = String(property);
+        const run = (): Promise<unknown> | unknown => {
           // A queued browse must not run using another account's credentials.
-          if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
+          if (cacheKey && account !== accountEpoch) throw new DOMException("Account access changed", "AbortError");
+          access = accessEpoch;
+          if (SESSION_REFRESH_METHODS.has(name)) return withSessionRefreshLock(() => value.apply(target, args));
+          const auth = snapshots.get("authSnapshot") as AuthSnapshot | undefined;
+          if (!SESSION_EXEMPT_METHOD.test(name) && sessionNeedsRenewal(auth)) {
+            return renewExpiringSession(target, auth).then(() => value.apply(target, args));
+          }
           return value.apply(target, args);
-        });
-        const normalized = invocation.then((resolved) => {
-          if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
+        };
+        const normalized = asyncInvocationQueue.then(async () => {
+          let resolved = await run();
+          // The answer may predate a permission change, so ask again. A busy server can keep
+          // announcing changes; the page reloads on each one anyway, so stop after a few.
+          for (let retry = 0; cacheKey && access !== accessEpoch && account === accountEpoch && !disposed && retry < 3; retry++) resolved = await run();
+          if (cacheKey && account !== accountEpoch) throw new DOMException("Account access changed", "AbortError");
           const value = normalizeFromWasm(resolved);
-          if (cacheKey && epoch === cacheEpoch && !disposed) {
+          // An empty menu only means a new library is still being counted, so ask again next time.
+          const uncounted = name === "loadDiscoveryNavigation" && isEmptyNavigation(value);
+          if (cacheKey && epoch === cacheEpoch && !disposed && !uncounted) {
             if (browseCache.size >= 80) browseCache.delete(browseCache.keys().next().value!);
             browseCache.set(cacheKey, { value, expires: Date.now() + 30_000 });
           }

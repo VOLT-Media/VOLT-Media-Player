@@ -1,0 +1,242 @@
+# Runs every automated test on each pull request:
+#
+#   server   the whole Rust workspace, against SQLite and PostgreSQL
+#   player   type check and unit tests for the web player
+#   admin    type check and unit tests for server administration
+#   add-ons  the Kodi add-on worker
+#   tv-apps  the Samsung, LG and VIDAA packages
+#   browser  a real server and Chromium, from first owner to a playing movie,
+#            then the LG app in the browser of a 2020 TV
+#
+# "All tests" is the one check to require in branch protection. The native apps
+# have their own workflow, and release packages come from release.yml.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Full debug info makes the test binaries too large for the runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  NODE_VERSION: "22"
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: volt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VOLT_TEST_POSTGRES_URL: postgres://postgres:volt@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-server
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Build the tests
+        run: cargo nextest run --workspace --locked --no-run
+      - name: Run the tests
+        run: cargo nextest run --workspace --locked --no-fail-fast
+
+  player:
+    name: Player
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client/apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/apps/web/package-lock.json
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-player
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: npm ci
+      - name: Build the client core
+        run: npm run build:wasm -- --no-opt
+      - name: Check types
+        run: npx tsc --noEmit -p .
+      - name: Run the tests
+        run: npm test
+
+  admin:
+    name: Admin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client/apps/server-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/apps/server-web/package-lock.json
+      - run: npm ci
+      - name: Check types
+        run: npx tsc --noEmit -p .
+      - name: Run the tests
+        run: npm test
+
+  addons:
+    name: Add-ons
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - name: Run the tests
+        working-directory: plugins/kodi
+        run: python -m unittest discover -v
+
+  tv-apps:
+    name: TV apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client/apps/tv-launcher
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/apps/tv-launcher/package-lock.json
+      - run: npm ci
+      - name: Run the tests
+        run: npm test
+      - name: Package the apps
+        run: |
+          node build.mjs webos --output "$RUNNER_TEMP/tv/lg"
+          node build.mjs tizen --output "$RUNNER_TEMP/tv/samsung"
+      # For trying on your own TV. The Samsung one still has to be signed.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tv-apps
+          path: |
+            ${{ runner.temp }}/tv/lg/*.ipk
+            ${{ runner.temp }}/tv/samsung/*.wgt
+          if-no-files-found: error
+
+  browser:
+    name: Browser
+    # Playwright has no Chromium build for the newer Ubuntu behind ubuntu-latest yet.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            client/apps/web/package-lock.json
+            client/apps/server-web/package-lock.json
+            client/apps/tv-launcher/package-lock.json
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-browser
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - name: Build the player and admin
+        run: cargo xtask web build
+      - name: Build the server
+        run: cargo build --locked --package volt
+      - name: Install Chromium
+        working-directory: client/apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Play a movie on a fresh server
+        working-directory: client/apps/web
+        env:
+          VOLT_E2E_SERVER_BINARY: ${{ github.workspace }}/target/debug/volt
+        run: npm run test:e2e
+      - name: Install the browser of a 2020 LG TV
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chromium-68.zip" "https://www.googleapis.com/download/storage/v1/b/chromium-browser-snapshots/o/Linux_x64%2F561732%2Fchrome-linux.zip?alt=media"
+          echo "6933d0afce6e17304b62029fbbd246cbe9e130eb0d90d7682d3765d3dbc8e1c8  $RUNNER_TEMP/chromium-68.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/chromium-68.zip" -d "$RUNNER_TEMP/chromium-68"
+      - name: Use the LG app with a remote
+        working-directory: client/apps/tv-launcher
+        env:
+          VOLT_E2E_SERVER_BINARY: ${{ github.workspace }}/target/debug/volt
+          VOLT_TV_BROWSER: ${{ runner.temp }}/chromium-68/chrome-linux/chrome
+        run: |
+          npm ci
+          node older-browser.check.mjs
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-test-results
+          path: |
+            client/apps/web/test-results
+            .tmp/older-tv
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  all:
+    name: All tests
+    if: always()
+    needs: [server, player, admin, addons, tv-apps, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done

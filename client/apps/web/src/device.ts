@@ -13,3 +13,11 @@ export function browserPlatform(userAgent: string): string {
 export function isTelevisionBackKey(event: { key: string; keyCode: number }): boolean {
   return ["Escape", "GoBack", "BrowserBack"].includes(event.key) || [461, 10009].includes(event.keyCode);
 }
+
+/**
+ * Tell the Android TV host that the web player consumed Back (closing a menu or
+ * moving focus), so it neither exits nor traverses history. Older hosts ignore it.
+ */
+export function markTelevisionBackHandled(): void {
+  if (typeof document !== "undefined") document.documentElement.dataset.voltBackHandled = "true";
+}

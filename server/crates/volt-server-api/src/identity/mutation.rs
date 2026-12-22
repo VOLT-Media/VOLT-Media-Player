@@ -7,9 +7,10 @@ use volt_model::identity::ids::UserId;
 use volt_model::identity::policy::UserPolicy;
 use volt_server_core::authz::model::AuthorizationError;
 use volt_server_core::clients::model::ClientAuthorizationError;
+use volt_server_core::identity::service::library_access::UserLibraryAccess;
 use volt_server_core::identity::model::{
     AccountValidationError, AdminGuardError, CreateAccountCommand, CreateUserCommand,
-    IdentityAuthError,
+    IdentityAuthError, REFRESH_TOKEN_TTL_MS,
 };
 
 use crate::context::{
@@ -44,10 +45,46 @@ impl IdentityMutation {
         Ok(async_graphql::Json(serde_json::to_value(setup).map_err(to_graphql_error)?))
     }
     async fn confirm_authenticator(&self,ctx:&Context<'_>,current_password:String,code:String)->async_graphql::Result<bool>{
-        app_context(ctx).app.confirm_authenticator(request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+        app_context(ctx).app.confirm_authenticator_with_action(request_action(ctx),request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
     }
     async fn disable_authenticator(&self,ctx:&Context<'_>,current_password:String,code:String)->async_graphql::Result<bool>{
-        app_context(ctx).app.disable_authenticator(request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+        app_context(ctx).app.disable_authenticator_with_action(request_action(ctx),request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+    }
+    /// Turns two-step verification off for someone who lost their authenticator and
+    /// recovery codes. False when it was not on.
+    async fn reset_authenticator(
+        &self,
+        ctx: &Context<'_>,
+        user_id: String,
+    ) -> async_graphql::Result<bool> {
+        app_context(ctx)
+            .app
+            .reset_authenticator_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                UserId::from_str(user_id.trim()).map_err(to_graphql_error)?,
+            )
+            .map_err(to_graphql_error)
+    }
+
+    /// Sets the signed-in account's own PIN, or removes it when `newPin` is null.
+    async fn set_my_pin(
+        &self,
+        ctx: &Context<'_>,
+        current_password: String,
+        new_pin: Option<String>,
+    ) -> async_graphql::Result<crate::identity::types::AccountProfileSettingsType> {
+        use volt_server_core::identity::profile::PinChange;
+        app_context(ctx)
+            .app
+            .set_my_pin_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                &current_password,
+                new_pin.map_or(PinChange::Remove, PinChange::Set),
+            )
+            .map(Into::into)
+            .map_err(to_graphql_error)
     }
     async fn set_account_profile(&self,ctx:&Context<'_>,input:crate::identity::types::SetAccountProfileInput)->async_graphql::Result<crate::identity::types::AccountProfileSettingsType> {
         use volt_server_core::identity::profile::PinChange;
@@ -110,6 +147,36 @@ impl IdentityMutation {
                 },
                 input.pin.as_deref(),
                 input.two_factor_code.as_deref(),
+            )
+            .map_err(to_graphql_error)?;
+        push_browser_session_cookies(ctx, &payload, None);
+        Ok(BrowserSessionPayloadType::from(payload))
+    }
+
+    /// Signs this browser in with a Quick Connect request that a signed-in user
+    /// approved (QR / code pairing on TVs) and sets the browser session cookies.
+    async fn sign_in_browser_with_quick_connect(
+        &self,
+        ctx: &Context<'_>,
+        secret: String,
+        device: crate::identity::types::DeviceRegistrationInput,
+    ) -> async_graphql::Result<BrowserSessionPayloadType> {
+        let registry = ctx.data_unchecked::<std::sync::Arc<crate::quick_connect_compat::QuickConnectRegistry>>();
+        let user_id = registry
+            .take_approved_user(secret.trim())
+            .ok_or_else(|| async_graphql::Error::new("This sign-in code is not approved yet or has expired."))?;
+        let api = app_context(ctx);
+        let payload = api
+            .app
+            .sign_in_approved_device(
+                request_action(ctx),
+                user_id,
+                DeviceRegistration {
+                    client_device_id: registered_client_device_id(ctx, device.client_device_id),
+                    name: device.name,
+                    platform: device.platform,
+                },
+                request_actor(ctx).request_is_remote,
             )
             .map_err(to_graphql_error)?;
         push_browser_session_cookies(ctx, &payload, None);
@@ -237,6 +304,36 @@ impl IdentityMutation {
         Ok(result)
     }
 
+    /// Signs a saved account out of this browser using its own HttpOnly cookie. The
+    /// account in use stays as it is, and an account locked with a PIN stays locked.
+    async fn sign_out_saved_account(
+        &self,
+        ctx: &Context<'_>,
+        user_id: String,
+    ) -> async_graphql::Result<bool> {
+        let user_id = UserId::from_str(user_id.trim()).map_err(to_graphql_error)?;
+        let cookie_name = account_refresh_cookie_name(user_id);
+        let cookies = request_cookies(ctx);
+        let Some(refresh_token) = cookies.get(&cookie_name) else {
+            return Ok(false);
+        };
+        let ended = app_context(ctx)
+            .app
+            .sign_out_saved_session_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                user_id,
+                refresh_token,
+            )
+            .map_err(to_graphql_error)?;
+        let is_https = request_metadata(ctx).is_https;
+        if cookies.get(BROWSER_REFRESH_COOKIE_NAME) == Some(refresh_token) {
+            response_cookies(ctx).push(clear_refresh_cookie(BROWSER_REFRESH_COOKIE_NAME, is_https));
+        }
+        response_cookies(ctx).push(clear_refresh_cookie(&cookie_name, is_https));
+        Ok(ended)
+    }
+
     /// Self-service account creation (only when the owner allows it). Returns a
     /// signed-in session for the new, non-admin account.
     async fn create_account(
@@ -285,7 +382,17 @@ impl IdentityMutation {
     ) -> async_graphql::Result<UserType> {
         let api = app_context(ctx);
         let actor = request_actor(ctx);
+        let is_admin = input.role == Some(AssignableRoleType::Admin);
+        let access = match input.library_access {
+            Some(access) => access.parse()?,
+            None => UserLibraryAccess::All,
+        };
+        // Checked first, so a stale choice never leaves a half-made account behind.
         api.app
+            .validate_library_selection(&access)
+            .map_err(to_graphql_error)?;
+        let user = api
+            .app
             .create_user_as_with_action(
                 request_action(ctx),
                 actor,
@@ -296,8 +403,18 @@ impl IdentityMutation {
                     role: input.role.unwrap_or(AssignableRoleType::User).into(),
                 },
             )
-            .map(UserType::from)
-            .map_err(to_graphql_error)
+            .map_err(to_graphql_error)?;
+        if !is_admin {
+            api.app
+                .set_user_library_access_with_action(
+                    request_action(ctx),
+                    actor,
+                    user.profile.id,
+                    access,
+                )
+                .map_err(to_graphql_error)?;
+        }
+        Ok(UserType::from(user))
     }
 
     async fn set_user_role(
@@ -500,6 +617,12 @@ async fn bootstrap_owner_session(
             "FORBIDDEN",
         ));
     }
+    if request_action(ctx).request_is_remote {
+        return Err(auth_graphql_error(
+            "create the server owner from the server computer itself",
+            "FORBIDDEN",
+        ));
+    }
 
     api.app
         .bootstrap_owner_with_action(
@@ -572,6 +695,10 @@ fn graphql_error_code(error: &AnyhowError) -> Option<&'static str> {
         });
     }
 
+    if let Some(error) = error.downcast_ref::<volt_server_core::identity::links::AccountLinkError>() {
+        return Some(error.code());
+    }
+
     match error.downcast_ref::<AuthorizationError>() {
         Some(AuthorizationError::Forbidden) => return Some("FORBIDDEN"),
         Some(AuthorizationError::AuthenticationRequired) => return Some("UNAUTHENTICATED"),
@@ -618,7 +745,7 @@ pub(crate) fn account_refresh_cookie_name(user_id: UserId) -> String {
 /// Writes the refresh cookies for a new or refreshed browser session: the
 /// per-account cookie always, and the legacy single cookie for sign-in or when the
 /// legacy cookie held the token that was just rotated.
-fn push_browser_session_cookies(
+pub(crate) fn push_browser_session_cookies(
     ctx: &Context<'_>,
     payload: &SessionAuthenticationPayload,
     consumed_refresh_token: Option<&str>,
@@ -644,9 +771,12 @@ fn push_browser_session_cookies(
     ));
 }
 
+/// Lives as long as the refresh token itself, so closing the browser does not
+/// sign the viewer out of a session the server still honours.
 fn refresh_cookie(name: &str, refresh_token: &str, is_https: bool) -> String {
     let secure = if is_https { "; Secure" } else { "" };
-    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/{secure}")
+    let max_age = REFRESH_TOKEN_TTL_MS / 1000;
+    format!("{name}={refresh_token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}")
 }
 
 fn clear_refresh_cookie(name: &str, is_https: bool) -> String {

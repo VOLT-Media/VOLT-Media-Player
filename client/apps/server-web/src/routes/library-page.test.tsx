@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 afterEach(cleanup);
@@ -8,6 +8,14 @@ import type { AuthSnapshot } from "@volt/web-foundation";
 
 const useQueryMock = vi.fn();
 const mutation = vi.fn();
+const updateManagedLibrary = vi.fn();
+const deleteManagedLibrary = vi.fn();
+
+vi.mock("./library-management", () => ({
+  createManagedLibrary: vi.fn(),
+  updateManagedLibrary,
+  deleteManagedLibrary,
+}));
 
 vi.mock("urql", () => ({
   useQuery: useQueryMock,
@@ -43,14 +51,17 @@ vi.mock("@volt/web-ui", () => ({
     title,
     description,
     children,
+    actions,
   }: {
     title: string;
     description: string;
     children: ReactNode;
+    actions?: ReactNode;
   }) => (
     <section>
       <h1>{title}</h1>
       <p>{description}</p>
+      {actions}
       {children}
     </section>
   ),
@@ -133,6 +144,81 @@ const operationsAuth: AuthSnapshot = {
 describe("LibraryPage", () => {
   beforeEach(() => {
     useQueryMock.mockReset();
+    updateManagedLibrary.mockReset();
+    deleteManagedLibrary.mockReset();
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  });
+
+  it("lets a library administrator edit a legacy library and confirm or cancel deletion", async () => {
+    const library = { id: "legacy", name: "Family", collectionType: "homevideos", paths: ["/family", "/more"] };
+    updateManagedLibrary.mockResolvedValue({ ...library, name: "Family videos" });
+    deleteManagedLibrary.mockRejectedValueOnce(new Error("Scan is active")).mockResolvedValueOnce(undefined);
+    setQueryMap({
+      rootSummaries: queryResult({ libraryRootPipelineSummaries: [{
+        root: { ...library, path: "/family", enabled: true },
+        ingestCounts: { total: 0, discovered: 0 },
+        metadataCounts: { failed: 0 },
+        probeCounts: { pending: 0, failed: 0 },
+        seekArtifactCounts: { pending: 0 },
+      }] }),
+      candidates: queryResult({ libraryIngestCandidates: { nodes: [], totalCount: 0 } }),
+      jobs: queryResult(undefined),
+      jobRuns: queryResult(undefined),
+    });
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={libraryAdminAuth} />);
+    const edit = await screen.findByRole("button", { name: "Edit Family" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    expect(screen.getByRole("dialog", { name: "Edit library" })).toBeVisible();
+    expect(screen.getByLabelText("Folder on the server 2")).toHaveValue("/more");
+    fireEvent.change(screen.getByLabelText("Library name"), { target: { value: "Family videos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(updateManagedLibrary).toHaveBeenCalledWith("token", "legacy", {
+      name: "Family videos", collectionType: "homevideos", paths: ["/family", "/more"],
+    });
+    const remove = screen.getByRole("button", { name: "Delete Family" });
+    fireEvent.click(remove);
+    let dialog = within(screen.getByRole("dialog", { name: "Delete library?" }));
+    expect(dialog.getByText(/media files will stay in their folders/)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(deleteManagedLibrary).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    dialog = within(screen.getByRole("dialog", { name: "Delete library?" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Delete library" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Scan is active");
+    fireEvent.click(dialog.getByRole("button", { name: "Delete library" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(deleteManagedLibrary).toHaveBeenLastCalledWith("token", "legacy");
+  });
+
+  it("invites a new server to add its first library, straight into the form when asked", async () => {
+    setQueryMap({ rootSummaries: queryResult({ libraryRootPipelineSummaries: [] }), candidates: queryResult({ libraryIngestCandidates: { nodes: [], totalCount: 0 } }), jobs: queryResult(undefined), jobRuns: queryResult(undefined) });
+    const { LibraryPage } = await import("./library-page");
+    const view = render(<LibraryPage auth={operationsAuth} />);
+    expect(screen.getByText("Add your first library")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Choose a folder" }));
+    expect(screen.getByRole("dialog", { name: "Add a library" })).toBeVisible();
+    view.unmount();
+    render(<LibraryPage auth={operationsAuth} startAdding />);
+    expect(screen.getByRole("dialog", { name: "Add a library" })).toBeVisible();
+  });
+
+  it("scans every library that is turned on from one button", async () => {
+    const summary = (id: string, enabled: boolean) => ({
+      root: { id, name: id, path: `/${id}`, enabled, scanJobId: `library.scan_root.${id}` },
+      ingestCounts: { total: 0, discovered: 0, resolved: 0, unavailable: 0 }, metadataCounts: { failed: 0 }, probeCounts: { pending: 0, failed: 0 }, seekArtifactCounts: { pending: 0 },
+    });
+    setQueryMap({ rootSummaries: queryResult({ libraryRootPipelineSummaries: [summary("films", true), summary("old", false), summary("shows", true)] }), candidates: queryResult({ libraryIngestCandidates: { nodes: [], totalCount: 0 } }), jobs: queryResult(undefined), jobRuns: queryResult(undefined) });
+    mutation.mockReset();
+    mutation.mockReturnValue({ toPromise: async () => ({ data: { runJobNow: { disposition: "QUEUED" } } }) });
+    const { LibraryPage } = await import("./library-page");
+    render(<LibraryPage auth={operationsAuth} />);
+    fireEvent.click(screen.getByRole("button", { name: "Scan all" }));
+    expect(await screen.findByText(/Scanning every library/)).toBeVisible();
+    expect(mutation.mock.calls.map(call => call[1].id)).toEqual(["library.scan_root.films", "library.scan_root.shows"]);
   });
 
   it("distinguishes a pending request and server error from an empty library", async () => {
@@ -229,15 +315,14 @@ describe("LibraryPage", () => {
     });
 
     expect(screen.getAllByText("Arrival (2016)").length).toBeGreaterThan(0);
-    expect(
-      screen.getByText("Job controls require operations visibility on this account."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("ffprobe has not completed for this source yet.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name:/^TV shows$/}));
-    expect(screen.getByText("No folder is configured for this section.")).toBeVisible();
-    expect(screen.queryByText("Arrival (2016)")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name:/^Movies$/}));
-    expect(screen.getAllByText("Arrival (2016)").length).toBeGreaterThan(0);
+    expect(screen.getByText("This file hasn’t been checked yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Scan Movies" })).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Libraries" })).toHaveTextContent("Matching titles · 0 of 1");
+    const files = screen.getByText("Files").closest("details")!;
+    expect(files.open).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Review: Waiting to be matched" }));
+    expect(files.open).toBe(true);
+    expect(screen.getByLabelText("Ingest state")).toHaveValue("DISCOVERED");
   });
 
   it.each([false, true])("shows music tracks with a pre-inventory server: %s", async (legacy) => {
@@ -265,7 +350,61 @@ describe("LibraryPage", () => {
     expect(screen.queryByLabelText("Ingest state")).not.toBeInTheDocument();
   });
 
-  it("renders pipeline jobs and technical inspector details when operations access is available", async () => {
+  it("shows how far matching has come and keeps asking until it is done", async () => {
+    vi.useFakeTimers();
+    try {
+      const summary = (
+        name: string,
+        counts: { total: number; discovered: number; unreadable?: number; unmatched?: number },
+        collectionType = "movies",
+      ) => ({
+        root: { id: name, name, path: `/srv/${name}`, enabled: true, collectionType, scanJobId: `library.scan_root.${name}` },
+        ingestCounts: { total: counts.total, discovered: counts.discovered, resolved: counts.total - counts.discovered, unavailable: 0 },
+        metadataCounts: { pending: 0, complete: 0, failed: counts.unmatched ?? 0 },
+        probeCounts: { pending: 0, ready: 0, failed: counts.unreadable ?? 0 },
+        seekArtifactCounts: { ready: 0, pending: 0, failed: 0 },
+      });
+      const show = (films: ReturnType<typeof summary>) => {
+        const rootSummaries = queryResult({
+          libraryRootPipelineSummaries: [
+            films,
+            // Nothing more happens to files that can’t be read or matched.
+            summary("Shows", { total: 9, discovered: 3, unreadable: 2, unmatched: 1 }),
+            summary("Songs", { total: 9, discovered: 9 }, "music"),
+          ],
+        });
+        setQueryMap({
+          rootSummaries,
+          candidates: queryResult({ libraryIngestCandidates: { totalCount: 0, nodes: [] } }),
+          jobs: queryResult({ jobs: { nodes: [] } }),
+          jobRuns: queryResult({ jobRuns: { nodes: [] } }),
+        });
+        return rootSummaries[1];
+      };
+      const { LibraryPage } = await import("./library-page");
+
+      const reload = show(summary("Films", { total: 3000, discovered: 1800 }));
+      const page = render(<LibraryPage auth={libraryAdminAuth} />);
+      const bars = screen.getAllByRole("progressbar");
+      expect(bars).toHaveLength(1);
+      expect(bars[0]?.getAttribute("aria-label")).toBe("Matching titles in Films");
+      expect(bars[0]?.getAttribute("value")).toBe("1200");
+      expect(bars[0]?.getAttribute("max")).toBe("3000");
+      expect(screen.getByText(/Matching titles · 1.?200 of 3.?000/)).toBeTruthy();
+      vi.advanceTimersByTime(10_000);
+      expect(reload).toHaveBeenCalledTimes(2);
+
+      const reloadDone = show(summary("Films", { total: 3000, discovered: 0 }));
+      page.rerender(<LibraryPage auth={libraryAdminAuth} />);
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      vi.advanceTimersByTime(20_000);
+      expect(reloadDone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("scans a library and shows technical details when operations access is available", async () => {
     setQueryMap({
       rootSummaries: queryResult({
         libraryRootPipelineSummaries: [
@@ -422,19 +561,14 @@ describe("LibraryPage", () => {
     const { LibraryPage } = await import("./library-page");
     render(<LibraryPage auth={operationsAuth} />);
 
-    await waitFor(() => {
-      expect(screen.getByText("Probe pending sources")).toBeInTheDocument();
-    });
-
     mutation.mockReturnValue({ toPromise: async () => ({ data: { runJobNow: { disposition: "RETURNED_ACTIVE" } } }) });
     fireEvent.click(await screen.findByRole("button", { name: "Scan Movies" }));
     expect(mutation).toHaveBeenCalledWith(expect.stringContaining("runJobNow"), { id: "library.scan_root.root-1" });
     expect(await screen.findByText("A scan is already active for Movies.")).toBeInTheDocument();
 
-    expect(screen.getByText("Run now")).toBeInTheDocument();
     expect(screen.getByText("Audio tracks")).toBeInTheDocument();
     expect(screen.getAllByText(/aac/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/external_text/i).length).toBeGreaterThan(0);
-    expect(screen.getByText("Seek artifacts are still pending for this library root.")).toBeInTheDocument();
+    expect(screen.getByText("Preview pictures for this library are still being made.")).toBeInTheDocument();
   });
 });

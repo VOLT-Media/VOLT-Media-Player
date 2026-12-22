@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import {
   LiveTvNavigation,
@@ -194,8 +194,101 @@ it("plays a Volt stream and releases the tuner on close", async () => {
     ),
   );
   expect(startLiveTv).toHaveBeenCalledWith("one");
+  expect(document.querySelector("video")).toHaveAttribute("controls");
   unmount();
   expect(stopLiveTv).toHaveBeenCalledWith("session");
+});
+it("opens current programmes fullscreen, steps channels and restores the guide cell on Back", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  play.mockRejectedValueOnce(new DOMException("Autoplay blocked", "NotAllowedError"));
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  const startLiveTv = vi.fn().mockResolvedValue({
+    startLiveTv: { id: "session", streamUrl: "/media/live-tv/session/index.m3u8" },
+  });
+  const upcoming = { ...channel.programs[0], title: "Weather", startsAt: Date.now() + 101000, endsAt: Date.now() + 601000 };
+  const secondChannel = { ...channel, id: "two", name: "Volt Sports", programs: [] };
+  render(<LiveTvPage runtime={runtime({
+    loadLiveTv: async () => ({ liveTv: { enabled: true, channels: [
+      { ...channel, programs: [...channel.programs, upcoming] }, secondChannel,
+    ] } }), startLiveTv, stopLiveTv,
+  })} />);
+  const watch = await screen.findByRole("button", { name: /^Evening News,/ });
+  fireEvent.click(watch);
+  const dialog = screen.getByRole("dialog", { name: "Volt News live playback" });
+  const transport = screen.getByRole("button", { name: "Play live channel" });
+  const video = document.querySelector("video")!;
+  expect(dialog).toHaveFocus();
+  expect(dialog).toHaveClass("live-tv-fullscreen");
+  expect(dialog).toHaveTextContent("Up next · Weather");
+  expect(video).not.toHaveAttribute("controls");
+  await waitFor(() => expect(transport).toBeEnabled());
+  expect(transport).toHaveFocus();
+  fireEvent.click(transport);
+  expect(play).toHaveBeenCalledTimes(2);
+
+  vi.spyOn(video, "paused", "get").mockReturnValue(false);
+  fireEvent.playing(video);
+  fireEvent.click(screen.getByRole("button", { name: "Pause live channel" }));
+  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  fireEvent.keyDown(transport, { key: "ChannelUp" });
+  expect(await screen.findByRole("dialog", { name: "Volt Sports live playback" })).toHaveFocus();
+  expect(startLiveTv).toHaveBeenCalledWith("two");
+  fireEvent.keyDown(document.activeElement!, { key: "ChannelDown" });
+  expect(await screen.findByRole("dialog", { name: "Volt News live playback" })).toBeVisible();
+  fireEvent.keyDown(document.activeElement!, { key: "BrowserBack" });
+  expect(watch).toHaveFocus();
+  expect(document.querySelector("video")).toBeNull();
+  expect(stopLiveTv).toHaveBeenCalledWith("session");
+});
+it("hides the TV live overlay after four seconds and focuses Play/Pause when reopened", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+  render(<LiveTvPlayer runtime={runtime({
+    startLiveTv: async () => ({ startLiveTv: { id: "overlay", streamUrl: "/media/live-tv/overlay/index.m3u8" } }),
+  })} channel={channel} onClose={() => {}} />);
+  const video = document.querySelector("video")!;
+  await waitFor(() => expect(video).toHaveAttribute("src"));
+  vi.useFakeTimers();
+  try {
+    fireEvent.playing(video);
+    expect(screen.getByRole("button", { name: "Pause live channel" })).toHaveFocus();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    const stage = screen.getByRole("dialog");
+    expect(stage).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Pause live channel" })).toBeNull();
+    fireEvent.keyDown(stage, { key: "ArrowUp" });
+    expect(screen.getByRole("button", { name: "Pause live channel" })).toHaveFocus();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+it("only exposes TV timeshift in a real live seekable window", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+  render(<LiveTvPlayer runtime={runtime({
+    startLiveTv: async () => ({ startLiveTv: { id: "timeshift", streamUrl: "/media/live-tv/timeshift/index.m3u8" } }),
+  })} channel={channel} onClose={() => {}} />);
+  const video = document.querySelector("video")!;
+  await waitFor(() => expect(video).toHaveAttribute("src"));
+  video.currentTime = 115;
+  let length = 0;
+  vi.spyOn(video, "seekable", "get").mockReturnValue({
+    get length() { return length; }, start: () => 100, end: () => 120,
+  });
+  vi.spyOn(video, "duration", "get").mockReturnValue(Infinity);
+  fireEvent.timeUpdate(video);
+  expect(screen.queryByRole("slider")).toBeNull();
+  length = 1;
+  fireEvent.timeUpdate(video);
+  expect(screen.getByRole("slider", { name: "Live timeline" })).toHaveAttribute("min", "100");
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "MediaRewind" });
+  expect(video.currentTime).toBe(105);
+  fireEvent.click(screen.getByRole("button", { name: "Return to Live" }));
+  expect(video.currentTime).toBe(118);
+  expect(screen.queryByRole("button", { name: "Return to Live" })).toBeNull();
+  length = 0;
+  fireEvent.timeUpdate(video);
+  expect(screen.queryByRole("slider")).toBeNull();
 });
 it("releases a tuner if the user leaves before its start request finishes", async () => {
   let resolve!: (v: unknown) => void;
@@ -388,4 +481,71 @@ it("refreshes the tuner guide explicitly without blanking existing channels", as
   fireEvent.click(screen.getByRole("button", { name: "Refresh guide" }));
   await waitFor(() => expect(loadLiveTv).toHaveBeenLastCalledWith(true, true));
   expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
+});
+
+describe("in the VOLT apps", () => {
+  const bridge = () => ({ profile: vi.fn(() => "{}"), load: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), setRate: vi.fn(), stop: vi.fn() });
+  const report = (state: Parameters<NonNullable<Window["__voltNativeVideo"]>>[0]) => act(async () => window.__voltNativeVideo?.(state));
+  const sessions = () => {
+    let count = 0;
+    return vi.fn(async () => ({ startLiveTv: { id: `s${++count}`, streamUrl: `/media/live-tv/s${count}/index.m3u8` } }));
+  };
+  afterEach(() => { cleanup(); delete window.VoltNativeVideo; });
+
+  async function open(props: Partial<Parameters<typeof LiveTvPlayer>[0]> = {}) {
+    const native = window.VoltNativeVideo = bridge();
+    const startLiveTv = sessions(), stopLiveTv = vi.fn().mockResolvedValue(true);
+    const view = render(<LiveTvPlayer runtime={runtime({ startLiveTv, stopLiveTv })} channel={channel} onClose={() => {}} {...props} />);
+    await waitFor(() => expect(native.load).toHaveBeenCalledOnce());
+    return { native, startLiveTv, stopLiveTv, view };
+  }
+
+  it("plays a channel in the native player, over the whole page", async () => {
+    const { native, stopLiveTv, view } = await open();
+    expect(native.load).toHaveBeenCalledWith(expect.stringContaining("/media/live-tv/s1/index.m3u8"), -1, -1);
+    expect(native.play).toHaveBeenCalled();
+    expect(managed.loadSource).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Volt News live playback" });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(document.documentElement.dataset.liveVideo).toBe("true");
+    await report({ type: "playing", positionMs: 24_000, live: true, seekStartMs: 10_000, seekEndMs: 30_000, paused: false });
+    await report({ type: "timeupdate", positionMs: 24_000, live: true, seekStartMs: 10_000, seekEndMs: 30_000, paused: false });
+    expect(screen.getByRole("slider", { name: "Live timeline" })).toHaveAttribute("min", "10");
+    fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowLeft" });
+    expect(native.seek).toHaveBeenLastCalledWith(14_000);
+    fireEvent.click(screen.getByRole("button", { name: "Pause live channel" }));
+    expect(native.pause).toHaveBeenCalled();
+    view.unmount();
+    await waitFor(() => expect(native.stop).toHaveBeenCalled());
+    expect(stopLiveTv).toHaveBeenCalledWith("s1");
+    expect(document.documentElement.dataset.liveVideo).toBeUndefined();
+  });
+
+  it("reconnects once by itself when a broadcast drops out", async () => {
+    const { native, startLiveTv, stopLiveTv } = await open();
+    await report({ type: "playing", paused: false });
+    // AVPlayer reports itself paused once it has failed.
+    await report({ type: "error", code: 2, paused: true });
+    await waitFor(() => expect(native.load).toHaveBeenLastCalledWith(expect.stringContaining("/s2/"), -1, -1));
+    expect(stopLiveTv).toHaveBeenCalledWith("s1");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await report({ type: "playing", paused: false });
+    await report({ type: "error", code: 2 });
+    expect(screen.getByRole("alert")).toHaveTextContent("No signal");
+    expect(startLiveTv).toHaveBeenCalledTimes(2);
+  });
+
+  it("tunes in again when Play follows a pause the server did not wait for", async () => {
+    const { native, startLiveTv } = await open();
+    await report({ type: "playing", paused: false });
+    await report({ type: "pause", paused: true });
+    await report({ type: "error", code: 2, paused: true });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(startLiveTv).toHaveBeenCalledOnce();
+    // Play on the lock screen reaches the page as an event of the native player.
+    await report({ type: "play", paused: false });
+    await waitFor(() => expect(native.load).toHaveBeenLastCalledWith(expect.stringContaining("/s2/"), -1, -1));
+    expect(startLiveTv).toHaveBeenCalledTimes(2);
+  });
 });

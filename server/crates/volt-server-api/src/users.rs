@@ -17,7 +17,7 @@ use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
 use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 const JELLYFIN_DEFAULT_AUTH_PROVIDER_ID: &str =
     "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider";
@@ -250,11 +250,11 @@ struct JellyfinSessionInfoResponse {
 }
 
 #[derive(Debug, Default)]
-struct JellyfinAuthorization {
-    client: Option<String>,
-    version: Option<String>,
-    device: Option<String>,
-    device_id: Option<String>,
+pub(crate) struct JellyfinAuthorization {
+    pub(crate) client: Option<String>,
+    pub(crate) version: Option<String>,
+    pub(crate) device: Option<String>,
+    pub(crate) device_id: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -331,6 +331,11 @@ fn authenticate_username_response(
     let version = non_empty_or(authorization.version, env!("CARGO_PKG_VERSION"));
     let device_name = non_empty_or(authorization.device, "Jellyfin Client");
     let device_id = non_empty_or(authorization.device_id, "jellyfin-rest");
+    if crate::schema::client_is_blocked(
+        state.app.client_for_device_id(&device_id).ok().flatten().as_ref(),
+    ) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
 
     let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
     let factor = headers.get("x-volt-two-factor").and_then(|value|value.to_str().ok());
@@ -342,7 +347,7 @@ fn authenticate_username_response(
             name: device_name.clone(),
             platform: client.clone(),
         },
-        request_is_remote: is_remote_request(peer_addr),
+        request_is_remote: is_away_from_home(peer_addr),
     }, None, factor) {
         Ok(auth) => auth,
         Err(error) => {
@@ -367,6 +372,70 @@ fn authenticate_username_response(
         version,
         device_name,
         device_id,
+    );
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+/// Device details a Jellyfin client sent in its `Authorization` header, with the
+/// same fallbacks password sign-in uses.
+#[derive(Debug, Clone)]
+pub(crate) struct CompatClientIdentity {
+    pub(crate) client: String,
+    pub(crate) version: String,
+    pub(crate) device_name: String,
+    pub(crate) device_id: String,
+}
+
+pub(crate) fn compat_client_identity(headers: &HeaderMap) -> CompatClientIdentity {
+    let authorization = jellyfin_authorization(headers);
+    CompatClientIdentity {
+        client: non_empty_or(authorization.client, "Jellyfin"),
+        version: non_empty_or(authorization.version, env!("CARGO_PKG_VERSION")),
+        device_name: non_empty_or(authorization.device, "Jellyfin Client"),
+        device_id: non_empty_or(authorization.device_id, "jellyfin-rest"),
+    }
+}
+
+/// Signs in the device a user approved through Quick Connect and answers with a
+/// Jellyfin `AuthenticationResult`.
+pub(crate) fn approved_device_authentication_response(
+    state: &ApiState,
+    peer_addr: SocketAddr,
+    user_id: UserId,
+    identity: CompatClientIdentity,
+) -> Response {
+    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
+    let auth = match state.app.sign_in_approved_device(
+        &action,
+        user_id,
+        DeviceRegistration {
+            client_device_id: identity.device_id.clone(),
+            name: identity.device_name.clone(),
+            platform: identity.client.clone(),
+        },
+        is_away_from_home(peer_addr),
+    ) {
+        Ok(auth) => auth,
+        Err(error) => {
+            warn!(%user_id, %error, "quick connect sign-in failed");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+    };
+    let server_id = match state.app.installation_id() {
+        Ok(server_id) => server_id,
+        Err(error) => {
+            warn!(%error, "failed to load server id for quick connect authentication");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let response = authentication_result(
+        auth,
+        server_id,
+        peer_addr.ip().to_string(),
+        identity.client,
+        identity.version,
+        identity.device_name,
+        identity.device_id,
     );
     (StatusCode::OK, Json(response)).into_response()
 }
@@ -564,6 +633,10 @@ pub(crate) async fn create_user_by_name_handler(
             return StatusCode::BAD_REQUEST.into_response();
         }
     };
+    if let Err(error) = state.app.share_all_libraries(&actor, user.id) {
+        warn!(%error, user_id = %user.id, "failed to share libraries with new user");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let user = match state.app.user(&actor, user.id) {
         Ok(Some(user)) => user,
         Ok(None) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -1151,7 +1224,7 @@ fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());
@@ -1164,7 +1237,7 @@ fn elevated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if actor.is_system || (actor.is_authenticated() && actor.is_admin()) {
         return Ok(actor);
@@ -1225,7 +1298,7 @@ fn jellyfin_session_info(
     }
 }
 
-fn jellyfin_authorization(headers: &HeaderMap) -> JellyfinAuthorization {
+pub(crate) fn jellyfin_authorization(headers: &HeaderMap) -> JellyfinAuthorization {
     headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -1248,7 +1321,7 @@ fn parse_jellyfin_authorization(value: &str) -> JellyfinAuthorization {
 fn media_browser_params(value: &str) -> &str {
     const SCHEME: &str = "MediaBrowser";
 
-    if value.len() >= SCHEME.len() && value[..SCHEME.len()].eq_ignore_ascii_case(SCHEME) {
+    if value.len() >= SCHEME.len() && value.get(..SCHEME.len()).is_some_and(|scheme| scheme.eq_ignore_ascii_case(SCHEME)) {
         value[SCHEME.len()..].trim()
     } else {
         value

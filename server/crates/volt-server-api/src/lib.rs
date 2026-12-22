@@ -1,10 +1,15 @@
+// The merged GraphQL roots nest one level per feature and pass the default of 128.
+#![recursion_limit = "256"]
+
 pub mod activity_log_compat;
+pub mod administration;
 pub mod artifacts;
 pub mod artwork;
 pub mod audio_compat;
 pub mod audit;
 pub mod auth_compat;
 pub mod backup_compat;
+pub mod backups;
 pub mod base_item_dto;
 pub mod branding_compat;
 pub mod channels_compat;
@@ -46,6 +51,9 @@ pub mod playlists_compat;
 pub mod playstate;
 pub mod plugins_compat;
 pub mod quick_connect_compat;
+mod https;
+mod remote_access;
+mod remote;
 pub mod remote_images_compat;
 pub mod scheduled_tasks_compat;
 pub mod schema;
@@ -67,9 +75,14 @@ pub mod video_attachments_compat;
 pub mod videos_compat;
 pub mod years_compat;
 
-pub use schema::{VoltSchema, build_router, build_schema, serve};
+pub use schema::{
+    RouterOptions, ServeOutcome, VoltSchema, build_router, build_router_with, build_schema, serve,
+};
 
+mod titles;
 pub mod trailers;
 mod music;
 
 pub mod live_tv;
+
+mod updates;

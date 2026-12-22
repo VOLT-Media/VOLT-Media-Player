@@ -28,6 +28,16 @@ function authFor(userId: string, username: string, displayName: string): AuthSna
   } as AuthSnapshot;
 }
 
+/** Answers account calls made outside the runtime and records what they asked for. */
+function stubAccountRequests(succeed: boolean): unknown[] {
+  const requests: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)).variables);
+    return new Response(JSON.stringify(succeed ? { data: { signOutSavedAccount: true } } : { errors: [{ message: "unavailable" }] }));
+  }));
+  return requests;
+}
+
 /** Just the auth surface the flow touches. */
 class FakeAuthRuntime {
   auth: AuthSnapshot = DEFAULT_AUTH;
@@ -53,7 +63,10 @@ class FakeAuthRuntime {
       accountCreationAllowed: this.accountCreationAllowed,
     },
   }));
-  loadOwnerBootstrapStatus = vi.fn(async () => ({ ownerBootstrapStatus: { allowed: false } }));
+  onServerComputer = true;
+  loadOwnerBootstrapStatus = vi.fn(async () => ({
+    ownerBootstrapStatus: { allowed: this.onServerComputer && this.handshakeValue.ownerSetupRequired === true },
+  }));
   requestClientAuthorization = vi.fn(async () => ({
     state: "PENDING",
     pairingCode: "K7P-4QX",
@@ -151,7 +164,41 @@ describe("browser auth flow", () => {
     window.localStorage.clear();
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("finishes signing in when the active account hint cannot be saved", async () => {
+    const runtime = new FakeAuthRuntime();
+    const store = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (key === "volt.browser.active_account") throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+      store.call(this, key, value);
+    });
+    const user = userEvent.setup();
+    renderFlow(runtime);
+    await user.type(await screen.findByLabelText("Username"), "alex");
+    await user.type(screen.getByLabelText("Password"), "fixture-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("heading", { name: "Home for alex" })).toBeInTheDocument();
+    expect(setItem).toHaveBeenCalledWith("volt.browser.active_account", expect.any(String));
+  });
+
+  it("finishes signing out when the active account hint cannot be removed", async () => {
+    window.localStorage.setItem("volt.browser.active_account", JSON.stringify({ serverId: "srv_1", userId: "u1" }));
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("Storage denied", "SecurityError");
+    });
+    stubAccountRequests(true);
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("u1", "Alex")];
+    const user = userEvent.setup();
+    renderFlow(runtime);
+    await user.click(await screen.findByRole("button", { name: "Options for Alex" }));
+    await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    expect(removeItem).toHaveBeenCalledWith("volt.browser.active_account");
   });
 
   it("accepts a recovery code separately from the account PIN", async () => {
@@ -243,6 +290,87 @@ describe("browser auth flow", () => {
     expect(runtime.requestClientAuthorization).toHaveBeenCalledTimes(1);
   });
 
+  it("sends other devices to the server computer for first-time setup", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.handshakeValue = { ...runtime.handshakeValue, ownerSetupRequired: true };
+    runtime.onServerComputer = false;
+    const user = userEvent.setup();
+
+    renderFlow(runtime);
+    expect(await screen.findByRole("heading", { name: "Finish setup on the server" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    runtime.handshakeValue = { ...runtime.handshakeValue, ownerSetupRequired: false };
+    await user.click(screen.getByRole("button", { name: "I've done that" }));
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("does not wait for approval on a server that has nobody to approve it", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.handshakeValue = { ...runtime.handshakeValue, clientAuthorization: "required", ownerSetupRequired: true };
+    renderFlow(runtime);
+    expect(await screen.findByRole("heading", { name: "Finish setup on the server" })).toBeInTheDocument();
+  });
+
+  it("stays signed in after switching when the page is rebuilt for the new account", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("a", "Sam"), account("b", "Lee")];
+    runtime.auth = authFor("a", "sam", "Sam");
+    // The app remounts everything under the signed-in account's id.
+    function Keyed() {
+      const [auth, setAuth] = useState(runtime.auth);
+      useEffect(() => { runtime.listeners.add(setAuth); return () => { runtime.listeners.delete(setAuth); }; }, []);
+      return <Routes key={auth.is_authenticated ? auth.viewer?.profile.id : "signed-out"}>
+        <Route path="/player/sign-in" element={<AuthFlow runtime={runtime as unknown as VoltRuntimeLike} auth={auth} />} />
+        <Route path="/player" element={<h1>Home for {auth.viewer?.profile.display_name}</h1>} />
+      </Routes>;
+    }
+    runtime.lockProfile.mockImplementation(async () => { await Promise.resolve(); runtime.setAuth(DEFAULT_AUTH); return true; });
+    // Saving the account to this browser takes longer than the rebuild.
+    runtime.rememberAccount.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(true), 30)));
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={[{ pathname: "/player/sign-in", state: { switchAccount: true } }]}><Keyed /></MemoryRouter>);
+    await user.click(await screen.findByRole("button", { name: "Continue as Lee" }));
+    expect(await screen.findByRole("heading", { name: "Home for Lee" })).toBeInTheDocument();
+    await act(() => new Promise(resolve => setTimeout(resolve, 60)));
+    expect(screen.getByRole("heading", { name: "Home for Lee" })).toBeInTheDocument();
+    expect(runtime.lockProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains how to recover a forgotten password", async () => {
+    const user = userEvent.setup();
+    renderFlow(new FakeAuthRuntime());
+    const help = await screen.findByRole("button", { name: "Forgot your password?" });
+    expect(screen.queryByText(/password reset link/)).not.toBeVisible();
+    await user.click(help);
+    expect(screen.getByText(/password reset link/)).toBeVisible();
+  });
+
+  it("shows and hides the password being typed", async () => {
+    const user = userEvent.setup();
+    renderFlow(new FakeAuthRuntime());
+    const field = await screen.findByLabelText("Password");
+    expect(field).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Show what you typed" }));
+    expect(field).toHaveAttribute("type", "text");
+    await user.click(screen.getByRole("button", { name: "Hide what you typed" }));
+    expect(field).toHaveAttribute("type", "password");
+  });
+
+  it("opens an account's menu for the keyboard and closes it with Escape", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("a", "Sam")];
+    const user = userEvent.setup();
+    renderFlow(runtime);
+    const button = await screen.findByRole("button", { name: "Options for Sam" });
+    await user.click(button);
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Remove from this device" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it("creates the owner with validation and remembers the account", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.handshakeValue = { ...runtime.handshakeValue, ownerSetupRequired: true };
@@ -265,6 +393,9 @@ describe("browser auth flow", () => {
     await user.type(screen.getByLabelText("Confirm password"), "correct-Horse-9");
     await user.click(screen.getByRole("button", { name: "Create owner" }));
 
+    expect(await screen.findByRole("heading", { name: "Welcome, Alex Owner" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add your first library" })).toHaveAttribute("href", "/admin/library");
+    await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { name: "Home for Alex Owner" })).toBeInTheDocument();
     expect(runtime.bootstrapOwnerBrowser).toHaveBeenCalledWith(
       "alex",
@@ -331,8 +462,32 @@ describe("browser auth flow", () => {
     expect(runtime.signInBrowser).toHaveBeenCalledWith("alex", "secret-password", expect.anything(), undefined);
   });
 
+  it("signs out an account locked with a PIN without switching to it", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("u1", "Alex"), account("u2", "Blair")];
+    runtime.refreshBrowserSession = vi.fn(async () => { throw new Error("Enter your account PIN to continue."); });
+    const requests = stubAccountRequests(false);
+    const user = userEvent.setup();
+
+    renderFlow(runtime);
+    const signOut = async () => {
+      await user.click(await screen.findByRole("button", { name: "Options for Alex" }));
+      await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
+    };
+    await signOut();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't sign Alex out on the server.");
+    expect(runtime.signOutSavedAccount).not.toHaveBeenCalled();
+
+    stubAccountRequests(true);
+    await signOut();
+    await waitFor(() => expect(runtime.signOutSavedAccount).toHaveBeenCalledWith("srv_1", "u1"));
+    expect(requests).toEqual([{ userId: "u1" }]);
+    expect(runtime.refreshBrowserSession).not.toHaveBeenCalled();
+  });
+
   it("signs out or removes a tile from its menu", async () => {
     const runtime = new FakeAuthRuntime();
+    const requests = stubAccountRequests(true);
     runtime.accounts = [account("u1", "Alex"), account("u2", "Blair", false)];
     const user = userEvent.setup();
 
@@ -341,8 +496,7 @@ describe("browser auth flow", () => {
     await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => expect(runtime.signOutSavedAccount).toHaveBeenCalledWith("srv_1", "u1"));
     // The server session is ended too, not just the local tile.
-    expect(runtime.refreshBrowserSession).toHaveBeenCalledWith("u1");
-    expect(runtime.signOutBrowser).toHaveBeenCalledWith("session-u1");
+    expect(requests).toEqual([{ userId: "u1" }]);
     expect(await screen.findAllByText("Signed out")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Options for Blair" }));

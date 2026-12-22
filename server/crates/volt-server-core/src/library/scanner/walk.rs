@@ -135,6 +135,7 @@ impl FilesystemWalker {
         let mut subdirs = Vec::new();
         let mut files = Vec::new();
         let mut symlinked_subdirs = HashSet::new();
+        let mut incomplete = false;
 
         for entry in entries {
             let entry = match entry {
@@ -145,6 +146,7 @@ impl FilesystemWalker {
                         error = %error,
                         "skipping unreadable library directory entry"
                     );
+                    incomplete = true;
                     summary.items_ignored += 1;
                     continue;
                 }
@@ -162,6 +164,7 @@ impl FilesystemWalker {
                         error = %error,
                         "skipping filesystem entry that could not be inspected"
                     );
+                    incomplete = true;
                     summary.items_ignored += 1;
                     continue;
                 }
@@ -192,6 +195,7 @@ impl FilesystemWalker {
             }
         }
 
+        summary.unreadable_directories += u64::from(incomplete);
         subdirs.sort();
         files.sort();
 

@@ -14,17 +14,22 @@ use volt_model::library::MetadataEnrichmentState;
 
 use crate::config::AppConfig;
 use crate::metadata::model::{
-    EnrichmentOutcome, EpisodeSeed, ResolvedEpisodeMetadata, ResolvedMovieMetadata,
-    ResolvedSeriesMetadata,
+    EnrichmentOutcome, EpisodeSeed, MovieSeed, ResolvedEpisodeMetadata, ResolvedMovieMetadata,
+    ResolvedSeriesMetadata, TitleKind, TitleMatch, TitleRef,
 };
-use crate::metadata::service::{
-    MetadataEnrichmentProvider, clean_title, smg_ref, split_movie_title_and_year,
-};
+use crate::metadata::filename::split_movie_title_and_year;
+use crate::metadata::matching::{MatchCandidate, MatchSelection, pick_match, same_title};
+use crate::metadata::service::{MetadataEnrichmentProvider, smg_ref};
+use crate::parallel::map_concurrently;
 use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, StoreDatastore};
 
-const SMG_PROVIDER_KEY: &str = "smg";
+pub(crate) const SMG_PROVIDER_KEY: &str = "smg";
 const SMG_BATCH_LIMIT: usize = 25;
+/// SMG publishes no request limit, so VOLT asks it for one batch at a time. Only the
+/// pictures of a batch are fetched and encoded side by side.
+const TITLES_AT_ONCE: usize = 8;
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 const REENROLLMENT_COOLDOWN: Duration = Duration::from_secs(60);
 const GRAPHQL_PATH: &str = "/graphql";
 const REGISTRATION_PATH: &str = "/api/register-key";
@@ -43,7 +48,7 @@ const REGISTRATION_SECRET_MISSING_SUMMARY: &str =
 /// Operator-facing state of the SMG metadata provider. Never carries key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataProviderState {
-    /// `VOLT_SMG_BASE_URL` is unset: titles use filename-derived metadata only.
+    /// Local libraries use file metadata and thumbnails when `VOLT_SMG_BASE_URL` is unset.
     Unconfigured,
     /// Not enrolled and this build cannot enroll (no compiled-in registration secret).
     RegistrationSecretMissing,
@@ -123,7 +128,7 @@ fn provider_status_with(
     };
     let message = match state {
         MetadataProviderState::Unconfigured => {
-            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Titles use filename-derived metadata without artwork.".to_string()
+            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Volt uses local titles and video thumbnails. Downloaded YouTube videos can also supply titles and channel names through tags or sidecar files.".to_string()
         }
         MetadataProviderState::RegistrationSecretMissing => {
             "SMG is configured but this database is not enrolled and this Volt build has no embedded registration secret. Rebuild with VOLT_SMG_REGISTRATION_SECRET set.".to_string()
@@ -565,6 +570,14 @@ impl SmgMetadataProvider {
                 .build()?;
             let response = client.execute(sign_request(request, &key)?)?;
             let status = response.status();
+            if attempt == 0 && status == StatusCode::TOO_MANY_REQUESTS {
+                let wait = parse_retry_after(response.headers().get(RETRY_AFTER))
+                    .unwrap_or(Duration::from_secs(1));
+                if wait <= MAX_RETRY_WAIT {
+                    std::thread::sleep(wait);
+                    continue;
+                }
+            }
             let text = response.text()?;
             let reason = text.to_ascii_lowercase();
             if attempt == 0
@@ -592,7 +605,7 @@ impl SmgMetadataProvider {
 
     fn search_batch_movies(
         &self,
-        seeds: &[crate::metadata::model::MovieSeed],
+        seeds: &[MovieSeed],
     ) -> Result<(Vec<SearchBatchItem>, u32)> {
         let mut results = Vec::new();
         let mut request_count = 0;
@@ -652,12 +665,12 @@ impl SmgMetadataProvider {
             query.push_str(" }");
             let payload = json!({ "query": query });
             let data = self.post_graphql_value(&payload)?;
-            for (index, id) in chunk.iter().enumerate() {
-                if let Some(movie) = data
-                    .get("m".to_string() + &index.to_string())
-                    .and_then(|value| value.get("movie"))
-                    .cloned()
-                {
+            let found = chunk.iter().enumerate().filter_map(|(index, id)| {
+                let movie = data.get(format!("m{index}"))?.get("movie")?;
+                Some((*id, movie))
+            }).collect::<Vec<_>>();
+            let movies = map_concurrently(&found, TITLES_AT_ONCE, |(id, movie)| -> Result<(i32, SmgMovie)> {
+                    let movie = (*movie).clone();
                     let mut recommendation_metadata = movie.clone();
                     if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
                     let mut movie: SmgMovie = serde_json::from_value(movie)?;
@@ -678,8 +691,11 @@ impl SmgMetadataProvider {
                     presentation["logoSelection"] = logo["logoSelection"].clone();
                     if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(movie.year); }
                     self.artwork_cache.save_presentation(&movie.poster_url, presentation)?;
-                    results.insert(*id, movie);
-                }
+                    Ok((*id, movie))
+            });
+            for movie in movies {
+                let (id, movie) = movie?;
+                results.insert(id, movie);
             }
         }
         Ok((results, request_count))
@@ -700,12 +716,12 @@ impl SmgMetadataProvider {
             query.push_str(" }");
             let payload = json!({ "query": query });
             let data = self.post_graphql_value(&payload)?;
-            for (index, id) in chunk.iter().enumerate() {
-                if let Some(series) = data
-                    .get("s".to_string() + &index.to_string())
-                    .and_then(|value| value.get("series"))
-                    .cloned()
-                {
+            let found = chunk.iter().enumerate().filter_map(|(index, id)| {
+                let series = data.get(format!("s{index}"))?.get("series")?;
+                Some((*id, series))
+            }).collect::<Vec<_>>();
+            let shows = map_concurrently(&found, TITLES_AT_ONCE, |(id, series)| -> Result<(i32, SmgSeries)> {
+                    let series = (*series).clone();
                     let mut recommendation_metadata = series.clone();
                     if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
                     let mut series: SmgSeries = serde_json::from_value(series)?;
@@ -726,8 +742,11 @@ impl SmgMetadataProvider {
                     presentation["logoSelection"] = logo["logoSelection"].clone();
                     if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(series.year); }
                     self.artwork_cache.save_presentation(&series.poster_url, presentation)?;
-                    results.insert(*id, series);
-                }
+                    Ok((*id, series))
+            });
+            for series in shows {
+                let (id, series) = series?;
+                results.insert(id, series);
             }
         }
         Ok((results, request_count))
@@ -737,7 +756,7 @@ impl SmgMetadataProvider {
 impl MetadataEnrichmentProvider for SmgMetadataProvider {
     fn enrich_movies(
         &self,
-        seeds: &[crate::metadata::model::MovieSeed],
+        seeds: &[MovieSeed],
     ) -> Result<(Vec<EnrichmentOutcome<ResolvedMovieMetadata>>, u32, u32)> {
         if seeds.is_empty() {
             return Ok((Vec::new(), 0, 0));
@@ -745,14 +764,9 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
 
         let (batch_results, search_requests) = self.search_batch_movies(seeds)?;
         let mut accepted_ids = Vec::new();
-        let mut accepted_by_index = Vec::with_capacity(batch_results.len());
-        for (index, (seed, batch_item)) in seeds.iter().zip(batch_results.iter()).enumerate() {
-            match pick_movie_candidate(seed, batch_item) {
-                SearchSelection::Selected(id) => {
-                    accepted_ids.push(id);
-                    accepted_by_index.push((index, id));
-                }
-                _ => {}
+        for (seed, batch_item) in seeds.iter().zip(batch_results.iter()) {
+            if let MatchSelection::Selected(id) = pick_movie_candidate(seed, batch_item) {
+                accepted_ids.push(tvdb_id(id));
             }
         }
         accepted_ids.sort_unstable();
@@ -763,13 +777,13 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
         let mut outcomes = Vec::with_capacity(seeds.len());
         for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
             let outcome = match pick_movie_candidate(seed, &batch_item) {
-                SearchSelection::Selected(id) => details
-                    .get(&id)
+                MatchSelection::Selected(id) => details
+                    .get(&tvdb_id(id))
                     .map(map_movie_detail)
                     .map(EnrichmentOutcome::Enriched)
                     .unwrap_or(EnrichmentOutcome::NoMatch),
-                SearchSelection::NoMatch => EnrichmentOutcome::NoMatch,
-                SearchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
+                MatchSelection::NoMatch => EnrichmentOutcome::NoMatch,
+                MatchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
             };
             outcomes.push(outcome);
         }
@@ -788,8 +802,8 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
         let (batch_results, search_requests) = self.search_batch_series(seeds)?;
         let mut accepted_ids = Vec::new();
         for (seed, batch_item) in seeds.iter().zip(batch_results.iter()) {
-            if let SearchSelection::Selected(id) = pick_series_candidate(seed, batch_item) {
-                accepted_ids.push(id);
+            if let MatchSelection::Selected(id) = pick_series_candidate(seed, batch_item) {
+                accepted_ids.push(tvdb_id(id));
             }
         }
         accepted_ids.sort_unstable();
@@ -797,44 +811,178 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
 
         let (details, detail_requests) = self.fetch_series_details(&accepted_ids)?;
         let mut outcomes = Vec::with_capacity(seeds.len());
-        let mut stills = Vec::new();
+        let mut matched = Vec::new();
         for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
             let outcome = match pick_series_candidate(seed, &batch_item) {
-                SearchSelection::Selected(id) => match details.get(&id) {
+                MatchSelection::Selected(id) => match details.get(&tvdb_id(id)) {
                     Some(series) => {
                         let outcome = map_series_episode_detail(seed, series);
                         if matches!(&outcome, EnrichmentOutcome::Enriched(_)) {
-                            if let Some(episode) = series.episodes.iter().find(|episode| episode.season_number == seed.season_number && episode.episode_number == seed.episode_number) {
-                                stills.push((series.poster_url.clone(), episode.image_url.clone(),
-                                    format!("{}:{}", seed.season_number, seed.episode_number), episode.tvdb_id));
-                            }
+                            matched.push((seed, series));
                         }
                         outcome
                     },
                     None => EnrichmentOutcome::NoMatch,
                 },
-                SearchSelection::NoMatch => EnrichmentOutcome::NoMatch,
-                SearchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
+                MatchSelection::NoMatch => EnrichmentOutcome::NoMatch,
+                MatchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
             };
             outcomes.push(outcome);
         }
-        // Keep refresh responsive for large libraries without unbounded downloads/encoders.
-        for chunk in stills.chunks(4) {
-            std::thread::scope(|scope| {
-                for (poster, image, number, episode_id) in chunk {
-                    scope.spawn(move || {
-                        let result = self.artwork_cache.hydrate_image(image, 960).and_then(|url| {
-                            if let Some(url) = url {
-                                self.artwork_cache.save_presentation(poster, json!({"episodes": {number: url}}))?;
-                            }
-                            Ok(())
-                        });
-                        if let Err(error) = result { tracing::warn!(episode_id, %error, "episode still hydration deferred"); }
-                    });
-                }
-            });
-        }
+        self.hydrate_stills(matched);
         Ok((outcomes, search_requests, detail_requests))
+    }
+
+    fn movie_by_ref(&self, reference: &TitleRef) -> Result<Option<ResolvedMovieMetadata>> {
+        let Some(id) = tvdb_reference(reference) else {
+            return Ok(None);
+        };
+        let (details, _) = self.fetch_movie_details(&[id])?;
+        Ok(details.get(&id).map(map_movie_detail))
+    }
+
+    fn episodes_by_ref(
+        &self,
+        reference: &TitleRef,
+        seeds: &[EpisodeSeed],
+    ) -> Result<Option<Vec<ResolvedEpisodeMetadata>>> {
+        let Some(id) = tvdb_reference(reference) else {
+            return Ok(None);
+        };
+        let (details, _) = self.fetch_series_details(&[id])?;
+        let Some(series) = details.get(&id) else {
+            return Ok(None);
+        };
+        self.hydrate_stills(seeds.iter().map(|seed| (seed, series)));
+        Ok(Some(
+            seeds.iter().map(|seed| map_episode(seed, series)).collect(),
+        ))
+    }
+
+    fn search_titles(
+        &self,
+        kind: TitleKind,
+        query: &str,
+        year: Option<u16>,
+    ) -> Result<Vec<TitleMatch>> {
+        let payload = json!({
+            "query": SEARCH_BATCH_QUERY,
+            "variables": {
+                "requests": [{
+                    "query": query, "type": search_type(kind), "limit": 10, "year": year,
+                }],
+                "language": self.config.language,
+            }
+        });
+        let response: SearchBatchEnvelope = self.post_graphql(&payload)?;
+        let ids = response
+            .search_tvdb_batch
+            .iter()
+            .flat_map(|item| item.results.iter().map(|result| result.tvdb_id))
+            .collect::<Vec<_>>();
+        self.fetch_summaries(kind, &ids)
+    }
+
+    fn title_by_ref(&self, kind: TitleKind, reference: &TitleRef) -> Result<Option<TitleMatch>> {
+        let Some(id) = tvdb_reference(reference) else {
+            return Ok(None);
+        };
+        Ok(self.fetch_summaries(kind, &[id])?.pop())
+    }
+
+    fn artwork_options(
+        &self,
+        kind: TitleKind,
+        references: &[TitleRef],
+    ) -> Result<Vec<super::artwork_cache::ProviderArtwork>> {
+        let Some(id) = references.iter().find_map(tvdb_reference) else {
+            return Ok(Vec::new());
+        };
+        let data = self.fetch_title_fields(kind, &[id], "artworks { kind url language width height }")?;
+        let artworks = data.into_iter().next().map(|mut title| title["artworks"].take());
+        Ok(artworks
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default())
+    }
+}
+
+fn tvdb_reference(reference: &TitleRef) -> Option<i32> {
+    (reference.namespace == "tvdb")
+        .then(|| reference.value.parse().ok())
+        .flatten()
+        .filter(|id| *id > 0)
+}
+
+fn search_type(kind: TitleKind) -> &'static str {
+    match kind {
+        TitleKind::Movie => "movie",
+        TitleKind::Series => "series",
+    }
+}
+
+impl SmgMetadataProvider {
+    /// Reads a few fields of several titles without saving artwork.
+    fn fetch_title_fields(&self, kind: TitleKind, ids: &[i32], fields: &str) -> Result<Vec<Value>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let language = serde_json::to_string(&self.config.language)?;
+        let titles = ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| match kind {
+                TitleKind::Movie => format!(
+                    "t{index}: movie(tvdbId: {id}, language: {language}) {{ movie {{ {fields} }} }}"
+                ),
+                TitleKind::Series => format!(
+                    "t{index}: series(id: \"{id}\", includeEpisodes: false, language: {language}) {{ series {{ {fields} }} }}"
+                ),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut data = self.post_graphql_value(&json!({ "query": format!("query {{ {titles} }}") }))?;
+        Ok((0..ids.len())
+            .map(|index| data[format!("t{index}")][search_type(kind)].take())
+            .filter(Value::is_object)
+            .collect())
+    }
+
+    fn fetch_summaries(&self, kind: TitleKind, ids: &[i32]) -> Result<Vec<TitleMatch>> {
+        let text = |value: &Value| value.as_str().and_then(non_empty);
+        Ok(self
+            .fetch_title_fields(kind, ids, "tvdb_id name year overview poster_url")?
+            .iter()
+            .filter_map(|title| {
+                Some(TitleMatch {
+                    reference: TitleRef::new("tvdb", title["tvdb_id"].as_i64()?.to_string()),
+                    title: text(&title["name"])?,
+                    original_title: None,
+                    year: title["year"].as_u64().and_then(|year| u16::try_from(year).ok()),
+                    overview: text(&title["overview"]),
+                    poster_url: text(&title["poster_url"]),
+                })
+            })
+            .collect())
+    }
+
+    fn hydrate_stills<'a>(
+        &self,
+        episodes: impl IntoIterator<Item = (&'a EpisodeSeed, &'a SmgSeries)>,
+    ) {
+        let mut stills = BTreeMap::<&str, BTreeMap<String, String>>::new();
+        for (seed, series) in episodes {
+            let episode = find_episode(seed, series).filter(|episode| !episode.image_url.is_empty());
+            if let Some(episode) = episode {
+                stills.entry(&series.poster_url).or_default().insert(
+                    format!("{}:{}", episode.season_number, episode.episode_number),
+                    episode.image_url.clone(),
+                );
+            }
+        }
+        for (poster, stills) in stills {
+            self.artwork_cache.hydrate_stills(poster, &stills);
+        }
     }
 }
 
@@ -1163,88 +1311,55 @@ fn parse_retry_after(header: Option<&reqwest::header::HeaderValue>) -> Option<Du
     (retry_at - now).to_std().ok()
 }
 
+/// Whether this build can enroll a new server.
+pub(crate) fn can_enroll() -> bool {
+    embedded_registration_secret().is_some()
+}
+
 fn embedded_registration_secret() -> Option<String> {
-    EMBEDDED_SMG_REGISTRATION_SECRET
-        .map(|bytes| {
-            bytes
-                .iter()
-                .enumerate()
-                .map(|(index, byte)| {
-                    byte ^ b"volt-smg-obfuscation-v1"[index % b"volt-smg-obfuscation-v1".len()]
-                        ^ (index as u8).wrapping_mul(31)
-                })
-                .collect::<Vec<_>>()
-        })
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+    reveal_embedded(EMBEDDED_SMG_REGISTRATION_SECRET?)
+}
+
+/// Reads a value that `build.rs` hid from a plain search of the program file.
+pub(super) fn reveal_embedded(bytes: &[u8]) -> Option<String> {
+    const KEY: &[u8] = b"volt-smg-obfuscation-v1";
+    let bytes = bytes
+        .iter()
+        .enumerate()
+        .map(|(index, byte)| byte ^ KEY[index % KEY.len()] ^ (index as u8).wrapping_mul(31))
+        .collect();
+    String::from_utf8(bytes)
+        .ok()
         .filter(|value| !value.is_empty())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SearchSelection {
-    Selected(i32),
-    NoMatch,
-    Ambiguous,
-}
-
-fn pick_movie_candidate(
-    seed: &crate::metadata::model::MovieSeed,
-    item: &SearchBatchItem,
-) -> SearchSelection {
+fn pick_movie_candidate(seed: &MovieSeed, item: &SearchBatchItem) -> MatchSelection {
     pick_search_candidate(&seed.title, seed.release_year, item)
 }
 
-fn pick_series_candidate(seed: &EpisodeSeed, item: &SearchBatchItem) -> SearchSelection {
+fn pick_series_candidate(seed: &EpisodeSeed, item: &SearchBatchItem) -> MatchSelection {
     let (title, year) = split_movie_title_and_year(&seed.series_title);
     pick_search_candidate(&title, year, item)
 }
 
-fn pick_search_candidate(
-    title: &str,
-    year: Option<u16>,
-    item: &SearchBatchItem,
-) -> SearchSelection {
-    let normalized_title = normalize_match_key(title);
-    let exact_title_matches = item
+fn pick_search_candidate(title: &str, year: Option<u16>, item: &SearchBatchItem) -> MatchSelection {
+    let candidates = item
         .results
         .iter()
-        .filter(|result| normalize_match_key(&result.name) == normalized_title)
-        .cloned()
+        .map(|result| MatchCandidate {
+            id: i64::from(result.tvdb_id),
+            names: vec![result.name.clone()],
+            year: result.year,
+            votes: None,
+        })
         .collect::<Vec<_>>();
+    let total = usize::try_from(item.total_results).unwrap_or(candidates.len());
+    pick_match(title, year, &candidates, total)
+}
 
-    if let Some(year) = year {
-        let exact_year = exact_title_matches
-            .iter()
-            .filter(|result| result.year == Some(year))
-            .collect::<Vec<_>>();
-        if exact_year.len() == 1 {
-            return SearchSelection::Selected(exact_year[0].tvdb_id);
-        }
-        let near_year = exact_title_matches
-            .iter()
-            .filter(|result| {
-                result
-                    .year
-                    .is_some_and(|candidate_year| candidate_year.abs_diff(year) <= 1)
-            })
-            .collect::<Vec<_>>();
-        if near_year.len() == 1 {
-            return SearchSelection::Selected(near_year[0].tvdb_id);
-        }
-        if near_year.len() > 1 || exact_year.len() > 1 {
-            return SearchSelection::Ambiguous;
-        }
-    }
-
-    if exact_title_matches.len() == 1 {
-        return SearchSelection::Selected(exact_title_matches[0].tvdb_id);
-    }
-    if exact_title_matches.len() > 1 {
-        return SearchSelection::Ambiguous;
-    }
-    if item.total_results == 1 && item.results.len() == 1 {
-        return SearchSelection::Selected(item.results[0].tvdb_id);
-    }
-    SearchSelection::NoMatch
+fn tvdb_id(id: i64) -> i32 {
+    // Candidates are built from i32 ids above.
+    i32::try_from(id).unwrap_or_default()
 }
 
 fn map_movie_detail(movie: &SmgMovie) -> ResolvedMovieMetadata {
@@ -1280,35 +1395,63 @@ fn map_series_episode_detail(
     if !series_name_matches(seed, series) {
         return EnrichmentOutcome::NoMatch;
     }
+    EnrichmentOutcome::Enriched(map_episode(seed, series))
+}
 
-    let Some(episode) = series.episodes.iter().find(|episode| {
-        episode.season_number == seed.season_number && episode.episode_number == seed.episode_number
-    }) else {
-        return EnrichmentOutcome::NoMatch;
+fn find_episode<'a>(seed: &EpisodeSeed, series: &'a SmgSeries) -> Option<&'a SmgEpisode> {
+    series.episodes.iter().find(|episode| match &seed.aired_on {
+        Some(date) => episode.aired == *date,
+        None => {
+            episode.season_number == seed.season_number
+                && episode.episode_number == seed.episode_number
+        }
+    })
+}
+
+/// An episode SMG does not list yet keeps its file name, but still belongs to the series.
+fn map_episode(seed: &EpisodeSeed, series: &SmgSeries) -> ResolvedEpisodeMetadata {
+    let now = TimestampMs::now().0;
+    let resolved_series = ResolvedSeriesMetadata {
+        title: series.name.clone(),
+        sort_title: non_empty(&series.sort_name),
+        summary: non_empty(&series.overview),
+        year: series.year,
+        first_aired_on: non_empty(&series.first_aired),
+        poster_url: non_empty(&series.poster_url),
+        runtime_ms: runtime_minutes_to_ms(series.runtime_minutes),
+        status: non_empty(&series.status),
+        network: non_empty(&series.network),
+        country: non_empty(&series.country),
+        language: None,
+        external_refs: vec![smg_ref("tvdb", series.tvdb_id.to_string())],
+        enrichment_state: MetadataEnrichmentState::SmgEnriched,
+        provider: Some(SMG_PROVIDER_KEY.to_string()),
+        enriched_at_ms: now,
     };
-
-    EnrichmentOutcome::Enriched(ResolvedEpisodeMetadata {
-        series: ResolvedSeriesMetadata {
-            title: series.name.clone(),
-            sort_title: non_empty(&series.sort_name),
-            summary: non_empty(&series.overview),
-            year: series.year,
-            first_aired_on: non_empty(&series.first_aired),
-            poster_url: non_empty(&series.poster_url),
-            runtime_ms: runtime_minutes_to_ms(series.runtime_minutes),
-            status: non_empty(&series.status),
-            network: non_empty(&series.network),
-            country: non_empty(&series.country),
-            language: None,
-            external_refs: vec![smg_ref("tvdb", series.tvdb_id.to_string())],
-            enrichment_state: MetadataEnrichmentState::SmgEnriched,
-            provider: Some(SMG_PROVIDER_KEY.to_string()),
-            enriched_at_ms: TimestampMs::now().0,
-        },
-        season_number: seed.season_number,
-        episode_number: seed.episode_number,
+    let Some(episode) = find_episode(seed, series) else {
+        return ResolvedEpisodeMetadata {
+            series: resolved_series,
+            season_number: seed.season_number,
+            episode_number: seed.episode_number,
+            absolute_number: None,
+            title: seed.episode_title.clone(),
+            summary: None,
+            runtime_ms: None,
+            aired_on: seed.aired_on.clone(),
+            is_filler: false,
+            is_recap: false,
+            external_refs: Vec::new(),
+            enrichment_state: MetadataEnrichmentState::LocalFallback,
+            provider: None,
+            enriched_at_ms: now,
+        };
+    };
+    ResolvedEpisodeMetadata {
+        series: resolved_series,
+        season_number: episode.season_number,
+        episode_number: episode.episode_number,
         absolute_number: parse_optional_number(&episode.absolute_number),
-        title: episode.name.clone(),
+        title: non_empty(&episode.name).unwrap_or_else(|| seed.episode_title.clone()),
         summary: non_empty(&episode.overview),
         runtime_ms: runtime_minutes_to_ms(episode.runtime_minutes),
         aired_on: non_empty(&episode.aired),
@@ -1317,17 +1460,17 @@ fn map_series_episode_detail(
         external_refs: vec![smg_ref("tvdb", episode.tvdb_id.to_string())],
         enrichment_state: MetadataEnrichmentState::SmgEnriched,
         provider: Some(SMG_PROVIDER_KEY.to_string()),
-        enriched_at_ms: TimestampMs::now().0,
-    })
+        enriched_at_ms: now,
+    }
 }
 
 fn series_name_matches(seed: &EpisodeSeed, series: &SmgSeries) -> bool {
-    let normalized_seed = normalize_match_key(&split_movie_title_and_year(&seed.series_title).0);
-    normalize_match_key(&series.name) == normalized_seed
+    let title = split_movie_title_and_year(&seed.series_title).0;
+    same_title(&series.name, &title)
         || series
             .tagged_aliases
             .iter()
-            .any(|alias| normalize_match_key(&alias.name) == normalized_seed)
+            .any(|alias| same_title(&alias.name, &title))
 }
 
 fn parse_optional_number(value: &str) -> Option<u32> {
@@ -1347,17 +1490,6 @@ fn runtime_minutes_to_ms(value: i32) -> Option<u64> {
     (value > 0).then_some(value as u64 * 60_000)
 }
 
-fn normalize_match_key(value: &str) -> String {
-    clean_title(value)
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric() || character.is_ascii_whitespace())
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[derive(Debug, Deserialize)]
 struct GraphqlError {
     message: String,
@@ -1371,13 +1503,8 @@ struct GraphqlResponse<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_match_key, parse_retry_after};
+    use super::parse_retry_after;
     use std::time::Duration;
-
-    #[test]
-    fn normalize_match_key_collapses_case_and_separators() {
-        assert_eq!(normalize_match_key("The.Show_Name"), "the show name");
-    }
 
     #[test]
     fn series_folder_year_matches_and_disambiguates_provider_titles() {
@@ -1386,6 +1513,7 @@ mod tests {
             season_number: 1,
             episode_number: 1,
             episode_title: "Pilot".into(),
+            aired_on: None,
         };
         let results: super::SearchBatchItem = serde_json::from_value(serde_json::json!({
             "total_results": 2, "results": [
@@ -1396,7 +1524,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             super::pick_series_candidate(&seed, &results),
-            super::SearchSelection::Selected(1)
+            super::MatchSelection::Selected(1)
         ));
     }
 

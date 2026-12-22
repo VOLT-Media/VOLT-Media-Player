@@ -63,6 +63,7 @@ export type UserItemData = {
   itemKind: "MOVIE" | "SERIES" | "EPISODE";
   itemId: string;
   isFavorite: boolean;
+  personalRating?: number | null;
   played: boolean;
   playCount: number;
   lastPlayedAtMs: number | null;
@@ -72,6 +73,7 @@ export type UserItemData = {
 export type PlayerUserItemData = {
   itemRef: string;
   isFavorite: boolean;
+  personalRating?: number | null;
   played: boolean;
   playCount: number;
   lastPlayedAtMs: number | null;
@@ -474,7 +476,15 @@ export type PlayerLibrary = {
   name: string;
   slug: string;
   kind: PlayerLibraryKind;
+  /** Music libraries open in the music player, not a title grid. */
+  isMusic?: boolean;
+  collectionType?: string | null;
 };
+
+/** True for a library that holds music. */
+export function isMusicLibrary(library: { kind?: string | null; isMusic?: boolean }): boolean {
+  return Boolean(library.isMusic) || library.kind?.toLowerCase() === "music";
+}
 
 export type PlayerTitleCard = {
   titleRef: string;
@@ -491,6 +501,8 @@ export type PlayerTitleCard = {
   subtitle: string | null;
   posterUrl: string | null;
   backdropUrl?: string | null;
+  /** Upload date (YYYY-MM-DD) of a downloaded video. */
+  releaseDate?: string | null;
   userData: PlayerUserItemData | null;
 };
 
@@ -543,8 +555,16 @@ export type PlayerHome = {
   recentRails: PlayerRecentRail[];
 };
 
+export type LibraryExternalVideo = {
+  id: string;
+  title: string;
+  url: string;
+  channel?: string | null;
+  thumbnailUrl?: string | null;
+};
+
 export type PlayerLibraryPage = {
-  externalVideos?: { id: string; title: string; url: string }[];
+  externalVideos?: LibraryExternalVideo[];
   library: PlayerLibrary;
   items: PlayerTitleCard[];
   totalCount: number;
@@ -558,6 +578,17 @@ export type PlayerSeasonSummary = {
   episodeCount: number;
 };
 
+export type PlayerMediaInfo = {
+  width?: number | null;
+  height?: number | null;
+  videoCodec?: string | null;
+  videoBitDepth?: number | null;
+  frameRate?: number | null;
+  bitrateBps?: number | null;
+  audio: { language?: string | null; codec?: string | null; profile?: string | null; channels?: number | null; title?: string | null }[];
+  subtitles: { language?: string | null; title?: string | null; isForced: boolean; isSdh: boolean }[];
+};
+
 export type PlayerTitleDetail = {
   runtimeMs?: number | null;
   mediaFeatures?: string[];
@@ -568,6 +599,7 @@ export type PlayerTitleDetail = {
     officialRating?: string | null;
     combinedRating?: number | null;
     ratings?: { source: string; normalized: number }[];
+    mediaInfo?: PlayerMediaInfo | null;
   };
   library: PlayerLibrary;
   titleRef: string;

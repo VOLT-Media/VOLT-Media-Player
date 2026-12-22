@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 use volt_model::identity::ids::{
     EpisodeId, IngestCandidateId, LibraryId, MediaSourceId, MovieId, SeasonId, SeriesId,
@@ -18,12 +20,26 @@ use crate::library::record::{
     EpisodeRecord, IngestCandidateWithSourceRecord, LibraryRootRecord, MediaSourceRecord,
     MetadataExternalRefRecord, MovieRecord, SeasonRecord, SeriesRecord,
 };
-use crate::metadata::model::{ResolvedEpisodeMetadata, ResolvedMovieMetadata};
+use crate::metadata::model::{
+    CandidateContext, ResolvedEpisodeMetadata, ResolvedMovieMetadata, TitleOverride, TitlePin,
+};
 
 pub trait LibraryRepository: Send + Sync {
     fn list_roots(&self) -> Result<Vec<LibraryRootRecord>>;
     fn get_root(&self, root_id: LibraryId) -> Result<Option<LibraryRootRecord>>;
     fn list_root_paths(&self, root_id: LibraryId) -> Result<Vec<String>>;
+    fn configure_root(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        command: crate::library::commands::ConfigureLibraryRoot,
+    ) -> Result<ActionCommit<LibraryRootSummary>>;
+    fn remove_root_by_id(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        id: LibraryId,
+    ) -> Result<Option<ActionCommit<LibraryRootSummary>>>;
     fn add_root(
         &self,
         action_context: &ActionContext,
@@ -98,7 +114,62 @@ pub trait LibraryRepository: Send + Sync {
         root_id: Option<LibraryId>,
         filter: &IngestCandidateFilter,
     ) -> Result<u64>;
-    fn queue_metadata_hydration(&self) -> Result<u64> { Ok(0) }
+    /// Queues every title for a refresh, except those `skip_provider` supplied after
+    /// `fresh_since_ms`.
+    fn queue_metadata_hydration(&self, _skip_provider: &str, _fresh_since_ms: u64) -> Result<u64> {
+        Ok(0)
+    }
+    /// What is already known about each file's title, in the same order.
+    fn candidate_contexts(
+        &self,
+        candidates: &[IngestCandidateWithSourceRecord],
+    ) -> Result<Vec<CandidateContext>> {
+        Ok(vec![CandidateContext::default(); candidates.len()])
+    }
+    /// The files that belong to a movie or series.
+    fn list_title_candidates(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+    ) -> Result<Vec<IngestCandidateWithSourceRecord>> {
+        Ok(Vec::new())
+    }
+    /// The match and edits an admin made to a title.
+    fn title_override(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+    ) -> Result<TitleOverride> {
+        Ok(TitleOverride::default())
+    }
+    /// Drops a title's current match and edits, optionally pins a new match, and queues
+    /// its files.
+    fn reset_title(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+        _pin: Option<TitlePin>,
+    ) -> Result<()> {
+        anyhow::bail!("this library does not support changing a match")
+    }
+    /// Resolves a file into a known movie when it does not belong to one yet.
+    fn resolve_movie_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedMovieMetadata,
+        _title: Option<MovieId>,
+    ) -> Result<MovieRecord> {
+        self.resolve_movie_candidate(candidate_id, metadata)
+    }
+    /// Resolves a file into a known series when it does not belong to one yet.
+    fn resolve_episode_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedEpisodeMetadata,
+        _series: Option<SeriesId>,
+    ) -> Result<EpisodeRecord> {
+        self.resolve_episode_candidate(candidate_id, metadata)
+    }
     fn list_pending_metadata_candidates(
         &self,
         limit: u32,
@@ -114,6 +185,10 @@ pub trait LibraryRepository: Send + Sync {
         metadata: &ResolvedEpisodeMetadata,
     ) -> Result<EpisodeRecord>;
     fn mark_metadata_failed(&self, candidate_id: IngestCandidateId) -> Result<()>;
+    /// The exact upload date (YYYY-MM-DD) of a downloaded video.
+    fn set_movie_release_date(&self, _movie_id: MovieId, _date: Option<String>) -> Result<()> {
+        Ok(())
+    }
     fn list_movies_page(
         &self,
         root_ids: &[LibraryId],
@@ -123,6 +198,7 @@ pub trait LibraryRepository: Send + Sync {
     fn list_recent_movies(&self, root_ids: &[LibraryId], limit: u32) -> Result<Vec<MovieRecord>>;
     fn list_movies(&self, root_ids: &[LibraryId]) -> Result<Vec<MovieRecord>>;
     fn list_movie_genres(&self, root_ids: &[LibraryId]) -> Result<Vec<String>>;
+    fn list_genres_for_movie(&self, movie_id: MovieId) -> Result<Vec<String>>;
     fn count_movies(&self, root_ids: &[LibraryId]) -> Result<u64>;
     fn get_movie(&self, movie_id: MovieId) -> Result<Option<MovieRecord>>;
     fn update_movie_metadata(
@@ -154,6 +230,8 @@ pub trait LibraryRepository: Send + Sync {
     fn list_media_sources_for_movie(&self, movie_id: MovieId) -> Result<Vec<MediaSourceRecord>>;
     fn merge_movie_versions(&self, primary_id: MovieId, secondary_ids: &[MovieId]) -> Result<u64>;
     fn delete_alternate_movie_sources(&self, movie_id: MovieId) -> Result<u64>;
+    /// The width in pixels of the best version of each film and show, by its id.
+    fn best_video_widths(&self, root_id: LibraryId) -> Result<HashMap<String, u32>>;
     fn list_series_page(
         &self,
         root_ids: &[LibraryId],
@@ -250,6 +328,7 @@ pub trait LibraryRepository: Send + Sync {
         &self,
         root: &LibraryRootRecord,
         scanned_files: &[ScannedMediaFile],
+        scan_complete: bool,
     ) -> Result<LibraryScanReport>;
     fn list_pending_probe_sources(&self, limit: u32) -> Result<Vec<MediaSourceRecord>>;
     fn apply_probe_success(

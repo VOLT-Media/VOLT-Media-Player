@@ -1,4 +1,4 @@
-pub mod assets;
+﻿pub mod assets;
 pub mod hook_ids;
 pub mod sqlite;
 
@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use self::assets::{CompiledMigrationBundle, CompiledMigrationCatalog};
 
-const CURRENT_MIGRATION_VERSION: u32 = 41;
+const CURRENT_MIGRATION_VERSION: u32 = 48;
 const EMBEDDED_MIGRATION_CATALOG: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/migration_catalog.json.zst"));
 const EMBEDDED_MIGRATION_PAYLOAD: &[u8] =
@@ -95,7 +95,7 @@ mod catalog_tests {
     fn source_catalog_registers_sqlite_and_postgres_baselines() -> Result<()> {
         let bundle = load_source_migration_catalog()?;
 
-        assert_eq!(bundle.catalog.max_version(), 41);
+        assert_eq!(bundle.catalog.max_version(), i64::from(CURRENT_MIGRATION_VERSION));
         assert!(
             bundle
                 .catalog
@@ -109,6 +109,45 @@ mod catalog_tests {
                 .is_some_and(|baseline| baseline.file == "baselines/0010_postgres_baseline.sql")
         );
 
+        Ok(())
+    }
+
+    /// Branches number their migrations independently, so two can pick the same number or
+    /// leave a file out of the manifest while merging. Either one must fail here.
+    #[test]
+    fn every_migration_file_has_one_manifest_entry_with_its_number() -> Result<()> {
+        use std::collections::BTreeMap;
+
+        let root = source_db_root();
+        let manifest = assets::load_source_manifest(&root).map_err(anyhow::Error::msg)?;
+        let mut listed = BTreeMap::new();
+        for migration in &manifest.migrations {
+            for step in &migration.steps {
+                let assets::SourceMigrationStep::Sql { file, .. } = step else {
+                    continue;
+                };
+                let name = file.trim_start_matches("migrations/").to_string();
+                assert!(
+                    name.starts_with(&format!("{:04}_", migration.version)),
+                    "{name} is listed under migration {:04}",
+                    migration.version
+                );
+                assert!(
+                    listed.insert(name.clone(), migration.version).is_none(),
+                    "{name} is listed twice in migration_manifest.toml"
+                );
+            }
+        }
+        for entry in std::fs::read_dir(root.join("migrations"))? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            let Some(version) = name.get(..4).and_then(|prefix| prefix.parse::<i64>().ok()) else {
+                continue;
+            };
+            assert!(
+                version <= manifest.legacy_sql.through_version || listed.contains_key(&name),
+                "{name} is missing from migration_manifest.toml; use the next free number"
+            );
+        }
         Ok(())
     }
 
@@ -148,5 +187,12 @@ mod catalog_tests {
         assert_eq!(keys[38], "0039_server_ownership");
         assert_eq!(keys[39], "0040_owner_authenticator");
         assert_eq!(keys[40], "0041_account_viewing_policy");
+        assert_eq!(keys[41], "0042_youtube_link_metadata");
+        assert_eq!(keys[42], "0043_local_video_artwork");
+        assert_eq!(keys[43], "0044_media_segments");
+        assert_eq!(keys[44], "0045_movie_release_date");
+        assert_eq!(keys[45], "0046_account_links");
+        assert_eq!(keys[46], "0047_title_matching");
+        assert_eq!(keys[47], "0048_library_integrity");
     }
 }

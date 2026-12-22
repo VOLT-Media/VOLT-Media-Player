@@ -32,7 +32,32 @@ pub fn endpoint(raw: &str) -> Result<(Url, Vec<SocketAddr>)> {
     if addresses.is_empty() || addresses.iter().any(|a| forbidden_ip(a.ip())) {
         bail!("That address is not a supported tuner or guide address");
     }
+    // An internet hostname must stay on the internet: if its DNS answer later
+    // points at this server or the home network, refuse rather than connect.
+    if internet_hostname(&url) && addresses.iter().any(|a| local(a.ip())) {
+        bail!("That internet address now points to a private device");
+    }
     Ok((url, addresses))
+}
+/// A DNS name that is not a home-network name: tuners on the LAN are reached by IP
+/// address, a single-label name, or a local suffix such as `.local` or `.lan`.
+fn internet_hostname(url: &Url) -> bool {
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    const LOCAL_SUFFIXES: [&str; 7] = [
+        ".local",
+        ".lan",
+        ".home",
+        ".home.arpa",
+        ".internal",
+        ".localdomain",
+        ".localhost",
+    ];
+    host.contains('.')
+        && host != "localhost"
+        && !LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
 }
 fn forbidden_ip(ip: IpAddr) -> bool {
     match ip {
@@ -312,7 +337,18 @@ pub fn kodi_item_id(value: &str) -> bool {
 pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> {
     if !matches!(
         action,
-        "state" | "add" | "remove" | "enable" | "disable" | "refresh" | "install" | "show" | "hide"
+        "state"
+            | "add"
+            | "remove"
+            | "enable"
+            | "disable"
+            | "refresh"
+            | "install"
+            | "update"
+            | "show"
+            | "hide"
+            | "home-on"
+            | "home-off"
     ) || value.len() > if action == "add" { 1_400_000 } else { 120 }
     {
         bail!("Invalid Kodi repository request");
@@ -350,15 +386,21 @@ pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> 
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KodiEntry {
     pub id: String,
     pub name: String,
     pub folder: bool,
+    /// Home rows name the add-on each entry came from and its top menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
 }
 
 pub fn kodi_menu(source: &Source, folder: &str) -> Result<Vec<KodiEntry>> {
     let id = folder.strip_prefix("cached-").unwrap_or(folder);
-    if folder != "live" && id != "root" && !kodi_item_id(id) {
+    if folder != "live" && folder != "home" && id != "root" && !kodi_item_id(id) {
         bail!("Invalid Kodi folder");
     }
     let url = Url::parse(&source.url)?.join(&format!("menu/{folder}"))?;
@@ -368,9 +410,12 @@ pub fn kodi_menu(source: &Source, folder: &str) -> Result<Vec<KodiEntry>> {
         Duration::from_secs(45),
     )?)?;
     if entries.len() > 2000
-        || entries
-            .iter()
-            .any(|e| !kodi_item_id(&e.id) || e.name.len() > 960)
+        || entries.iter().any(|e| {
+            !kodi_item_id(&e.id)
+                || e.name.len() > 960
+                || e.group.as_ref().is_some_and(|g| g.len() > 960)
+                || e.group_id.as_ref().is_some_and(|g| !kodi_item_id(g))
+        })
     {
         bail!("Invalid Kodi menu response");
     }
