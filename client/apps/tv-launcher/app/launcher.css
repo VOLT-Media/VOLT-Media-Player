@@ -11,17 +11,17 @@ section { max-width: 40rem; }
 h1, h2 { margin: 0 0 1rem; font-family: Unbounded, sans-serif; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
 h1 { font-size: 1.8rem; }
 h2 { font-size: 1.3rem; }
-p { margin: 0 0 1rem; color: #B0C1CA; }
+p { margin: 0 0 1rem; color: #A6AAB8; }
 .hint { margin-top: 1.6rem; font-size: .85rem; }
-.problem { padding: .7rem 1rem; border-radius: .6rem; background: #2B2213; color: #FFCB7D; }
+.problem { padding: .7rem 1rem; border-radius: .4rem; border: 1px solid #77603C; background: #16181F; color: #FFB547; }
 
-button, input { box-sizing: border-box; border: 0; border-radius: .7rem; font: inherit; outline: none; }
-button { padding: .75rem 1.3rem; background: #1F222C; color: inherit; font-weight: 600; cursor: pointer; }
-input { width: 100%; margin: .4rem 0 1.2rem; padding: .8rem 1.1rem; background: #1F222C; color: #fff; -webkit-user-select: text; user-select: text; }
-input::placeholder { color: #7D8B93; }
+button, input { box-sizing: border-box; border: 0; border-radius: 99rem; font: inherit; outline: none; }
+button { padding: .75rem 1.3rem; background: #16181F; border: 1px solid #2A2D38; color: inherit; font-weight: 600; cursor: pointer; }
+input { width: 100%; margin: .4rem 0 1.2rem; padding: .8rem 1.1rem; border: 1px solid #2A2D38; border-radius: .34rem; background: #0B0C12; color: #F4F5F0; -webkit-user-select: text; user-select: text; }
+input::placeholder { color: #A6AAB8; }
 button:focus { background: #F4F5F0; color: #0B0C12; box-shadow: 0 0 0 .13rem #0B0C12, 0 0 0 .27rem #5FD3D0; }
 input:focus { box-shadow: 0 0 0 .13rem #0B0C12, 0 0 0 .27rem #5FD3D0; }
-label { font-weight: 600; }
+label { color: #A6AAB8; font-weight: 600; font-size: .85rem; }
 
 .actions { display: flex; }
 .actions button { margin-right: .8rem; }
@@ -35,4 +35,4 @@ label { font-weight: 600; }
 @keyframes progress { to { transform: translateX(150%); } }
 
 .veil { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(5, 6, 10, .82); }
-.dialog { padding: 2rem 2.4rem; border-radius: 1.2rem; background: #16181F; }
+.dialog { padding: 2rem 2.4rem; border: 1px solid #2A2D38; border-radius: .6rem; background: #16181F; }

@@ -889,7 +889,7 @@ async fn delete_subtitle_artifact_graphql_case(
             }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
+    let library_next_response = listen(async move { library_stream.next().await }).await;
     let mut artifact_stream = Box::pin(
         schema.clone().execute_stream(
             GraphqlRequest::new(ARTIFACT_EVENTS_SUBSCRIPTION)
