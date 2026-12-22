@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use anyhow::{Context, Result};
 use tempfile::tempdir;
 use volt_model::common::time::TimestampMs;
@@ -122,30 +126,6 @@ fn set_session_created_at(app: &App, session_id: impl ToString, created_at_ms: u
         });
     }
     anyhow::bail!("no active datastore service");
-}
-
-fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-datastore-update".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("datastore update thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
 }
 
 fn sign_in_command(username: &str, password: &str, request_is_remote: bool) -> SignInCommand {

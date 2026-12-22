@@ -112,6 +112,45 @@ mod catalog_tests {
         Ok(())
     }
 
+    /// Branches number their migrations independently, so two can pick the same number or
+    /// leave a file out of the manifest while merging. Either one must fail here.
+    #[test]
+    fn every_migration_file_has_one_manifest_entry_with_its_number() -> Result<()> {
+        use std::collections::BTreeMap;
+
+        let root = source_db_root();
+        let manifest = assets::load_source_manifest(&root).map_err(anyhow::Error::msg)?;
+        let mut listed = BTreeMap::new();
+        for migration in &manifest.migrations {
+            for step in &migration.steps {
+                let assets::SourceMigrationStep::Sql { file, .. } = step else {
+                    continue;
+                };
+                let name = file.trim_start_matches("migrations/").to_string();
+                assert!(
+                    name.starts_with(&format!("{:04}_", migration.version)),
+                    "{name} is listed under migration {:04}",
+                    migration.version
+                );
+                assert!(
+                    listed.insert(name.clone(), migration.version).is_none(),
+                    "{name} is listed twice in migration_manifest.toml"
+                );
+            }
+        }
+        for entry in std::fs::read_dir(root.join("migrations"))? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            let Some(version) = name.get(..4).and_then(|prefix| prefix.parse::<i64>().ok()) else {
+                continue;
+            };
+            assert!(
+                version <= manifest.legacy_sql.through_version || listed.contains_key(&name),
+                "{name} is missing from migration_manifest.toml; use the next free number"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn embedded_catalog_exposes_current_migration_keys() {
         let keys = list_embedded_migration_keys();

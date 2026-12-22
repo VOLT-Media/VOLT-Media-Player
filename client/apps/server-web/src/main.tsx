@@ -10,6 +10,7 @@ import "../../../packages/web-ui/src/typography.css";
 import "../../../packages/web-ui/src/product.css";
 
 import "./admin-workspace.css";
+import "./server-pages.css";
 
 initializeAppearance();
 

@@ -20,6 +20,8 @@ enum Command {
     Serve(commands::serve::ServeArgs),
     Db(commands::db::DbArgs),
     Audit(commands::audit::AuditArgs),
+    /// Make, list and restore server backups.
+    Backup(commands::backup::BackupArgs),
     Clients(commands::clients::ClientsArgs),
     Events(commands::events::EventsArgs),
     Library(commands::library::LibraryArgs),
@@ -40,13 +42,16 @@ async fn main() -> Result<()> {
         .unwrap_or(Command::Serve(commands::serve::ServeArgs::default()));
 
     let config = AppConfig::default();
+    let command = match command {
+        // Serving opens the data itself, because a restore must be put in place first.
+        Command::Serve(args) => return commands::serve::run(config, args).await,
+        command => command,
+    };
     let app = Arc::new(App::connect(config).await?);
 
     match command {
-        Command::Serve(args) => {
-            let listen = args.listen.unwrap_or(app.config().listen_addr);
-            commands::serve::run(app, listen).await
-        }
+        Command::Serve(_) => unreachable!("handled above"),
+        Command::Backup(args) => commands::backup::run(app.as_ref(), args),
         Command::Db(args) => commands::db::run(app.as_ref(), args),
         Command::Audit(args) => commands::audit::run(app.as_ref(), args),
         Command::Clients(args) => commands::clients::run(app.as_ref(), args),

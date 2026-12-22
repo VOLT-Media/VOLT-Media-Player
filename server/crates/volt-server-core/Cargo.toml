@@ -13,7 +13,13 @@ base64.workspace = true
 data-encoding = "2.10"
 blake3.workspace = true
 cedar-policy.workspace = true
+bytes.workspace = true
 chrono.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+igd-next.workspace = true
+instant-acme.workspace = true
+rustls.workspace = true
 chrono-tz.workspace = true
 jsonwebtoken.workspace = true
 libc.workspace = true
@@ -28,12 +34,13 @@ sha2.workspace = true
 sqlx.workspace = true
 subtle.workspace = true
 sysinfo.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 toml.workspace = true
 url.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 volt-model = { path = "../../../shared/crates/volt-model" }
 volt-plugin-api = { path = "../volt-plugin-api" }
 volt-plugin-host = { path = "../volt-plugin-host" }

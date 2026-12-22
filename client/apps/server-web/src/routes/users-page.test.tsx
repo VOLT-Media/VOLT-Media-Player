@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthSnapshot } from "@volt/web-foundation";
 
@@ -9,6 +9,10 @@ afterEach(cleanup);
 
 const useQueryMock = vi.fn();
 const mutationMock = vi.fn();
+const invalidate = vi.fn();
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
+});
 
 vi.mock("urql", async (importOriginal) => ({
   ...(await importOriginal<typeof import("urql")>()),
@@ -26,7 +30,7 @@ vi.mock("../session", () => ({
 }));
 
 vi.mock("../invalidation", () => ({
-  useInvalidation: () => ({ invalidate: vi.fn() }),
+  useInvalidation: () => ({ invalidate }),
   useReexecuteOnInvalidation: () => {},
 }));
 
@@ -65,8 +69,13 @@ const POLICY = {
 
 const USERS = [
   { id: "u-owner", username: "owner", displayName: "Owner", disabled: false, role: "ADMIN", isOwner: true, policy: POLICY },
-  { id: "u-kid", username: "kid", displayName: "Kid", disabled: false, role: "USER", isOwner: false, policy: POLICY },
+  { id: "u-kid", username: "kid", displayName: "Kid", disabled: false, role: "USER", isOwner: false, policy: POLICY, libraryAccess: { allLibraries: true, libraryIds: [] } },
   { id: "u-ops", username: "ops", displayName: "Ops", disabled: false, role: "OPERATOR", isOwner: false, policy: POLICY },
+];
+
+const LIBRARIES = [
+  { id: "lib-films", name: "Films", collectionType: "movies" },
+  { id: "lib-kids", name: "Cartoons", collectionType: "tvshows" },
 ];
 
 const AUTH = {
@@ -102,7 +111,7 @@ beforeEach(() => {
     if (options.query.includes("LoadUsers")) {
       return queryResult({ users: USERS });
     }
-    return queryResult({ user: USERS[0] });
+    return queryResult({ libraryRoots: LIBRARIES });
   });
 });
 
@@ -111,15 +120,70 @@ describe("UsersPage roles", () => {
     const user = userEvent.setup();
     mutationMock.mockResolvedValue({ data: { createUser: { id: "u-sam" } } });
     render(<UsersPage auth={AUTH} />);
-    await user.click(screen.getByRole("button", { name: "Add person" }));
+    await user.click(screen.getByRole("button", { name: "+ Add person" }));
     const form = within(screen.getByRole("form", { name: "Add person" }));
     await user.type(form.getByLabelText("Username"), "sam");
     await user.type(form.getByLabelText("Password"), "example-password");
     await user.click(form.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/sam can now sign in as sam/)).toBeInTheDocument();
     expect(mutationMock.mock.calls[0][1]).toEqual({
-      input: { username: "sam", displayName: "sam", password: "example-password" },
+      input: { username: "sam", displayName: "sam", password: "example-password", role: "USER", libraryAccess: { allLibraries: true, libraryIds: [] } },
     });
+  });
+
+  it("creates an account that only sees the ticked libraries", async () => {
+    const user = userEvent.setup();
+    mutationMock.mockResolvedValue({ data: { createUser: { id: "u-sam" } } });
+    render(<UsersPage auth={AUTH} />);
+    await user.click(screen.getByRole("button", { name: "+ Add person" }));
+    const form = within(screen.getByRole("form", { name: "Add person" }));
+    await user.type(form.getByLabelText("Username"), "sam");
+    await user.type(form.getByLabelText("Password"), "example-password");
+    await user.click(form.getByRole("radio", { name: /Only the ones I pick/ }));
+    await user.click(form.getByRole("checkbox", { name: /Films/ }));
+    await user.click(form.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(mutationMock).toHaveBeenCalledTimes(1));
+    expect(mutationMock.mock.calls[0][1].input.libraryAccess).toEqual({ allLibraries: false, libraryIds: ["lib-kids"] });
+  });
+
+  it("changes which libraries someone sees, and only when saved", async () => {
+    const user = userEvent.setup();
+    mutationMock.mockResolvedValue({ data: { setUserLibraryAccess: { userId: "u-kid" } } });
+    render(<UsersPage auth={AUTH} />);
+    await user.click(screen.getByRole("button", { name: "Kid" }));
+    const panel = within(screen.getByRole("region", { name: "Libraries" }));
+    expect(panel.getByRole("button", { name: "Save libraries" })).toBeDisabled();
+    await user.click(panel.getByRole("radio", { name: /Only the ones I pick/ }));
+    await user.click(panel.getByRole("checkbox", { name: /Films/ }));
+    expect(mutationMock).not.toHaveBeenCalled();
+    await user.click(panel.getByRole("button", { name: "Save libraries" }));
+    expect(mutationMock).toHaveBeenCalledWith(expect.stringContaining("setUserLibraryAccess"),
+      { userId: "u-kid", access: { allLibraries: false, libraryIds: ["lib-kids"] } });
+  });
+
+  it("points out people who can’t see anything and shares everything in one click", async () => {
+    const user = userEvent.setup();
+    const users = USERS.map(account => account.id === "u-kid" ? { ...account, libraryAccess: { allLibraries: false, libraryIds: [] } } : account);
+    useQueryMock.mockImplementation(({ query }: { query: string }) => queryResult(
+      query.includes("LoadSessions") ? { sessions: [] } : query.includes("LoadUsers") ? { users } : { libraryRoots: LIBRARIES }));
+    render(<UsersPage auth={AUTH} />);
+    expect(screen.getByRole("button", { name: "Kid" })).toHaveTextContent("No libraries");
+    await user.click(screen.getByRole("button", { name: "Kid" }));
+    await user.click(screen.getByRole("button", { name: "Share all libraries" }));
+    expect(mutationMock.mock.calls[0][1]).toEqual({ userId: "u-kid", access: { allLibraries: true, libraryIds: [] } });
+  });
+
+  it("deletes someone only after confirming, and never offers it for the owner", async () => {
+    const user = userEvent.setup();
+    mutationMock.mockResolvedValue({ data: { deleteUser: true } });
+    render(<UsersPage auth={AUTH} />);
+    expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Kid" }));
+    await user.click(screen.getByRole("button", { name: "Delete Kid" }));
+    expect(mutationMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete account" }));
+    expect(mutationMock).toHaveBeenCalledWith(expect.stringContaining("deleteUser"), { userId: "u-kid" });
+    expect(await screen.findByText("Kid’s account was deleted.")).toBeInTheDocument();
   });
 
   it("clears an existing session limit when Unlimited is selected", async () => {
@@ -169,8 +233,7 @@ describe("UsersPage roles", () => {
     const user=userEvent.setup();
     render(<UsersPage auth={AUTH} />);
 
-    const ownerRow = screen.getByRole("button", { name: "Owner" });
-    expect(within(ownerRow).getAllByText("Owner").length).toBeGreaterThan(1);
+    expect(within(screen.getByRole("button", { name: "Owner" })).getAllByText(/Owner/).length).toBeGreaterThan(1);
     expect(screen.queryByRole("combobox", { name: "Role for owner" })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Disable owner" })).toBeDisabled();
     await user.click(screen.getByRole("button",{name:"Kid"}));

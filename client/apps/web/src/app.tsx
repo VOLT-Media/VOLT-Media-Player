@@ -7,7 +7,6 @@ import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
-import { GamesPage } from "./games-page";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
@@ -425,7 +424,6 @@ function ProtectedBrowseShell({
             <Route path={PLAYLIST_ROUTE} element={<SavedListPage runtime={runtime} kind="playlist" revision={catalogueRevision} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
-            <Route path="/player/games" element={<GamesPage auth={auth} />} />
             <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
@@ -539,18 +537,17 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, games: false, youtube: null as string | null, kinds: {} as Record<string, string> });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, youtube: null as string | null, kinds: {} as Record<string, string> });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
         const libraries = (data as { playerLibraries?: { slug?: string; kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
-        const games = (library: { collectionType?: string | null }) => library.collectionType?.toLowerCase() === "games";
-        const other = libraries.some(library => !isMusicLibrary(library) && !games(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), games: libraries.some(games),
+        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary),
           youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null,
           kinds: Object.fromEntries(libraries.map(library => [library.slug ?? "", library.kind?.toUpperCase() ?? ""])) }));
-      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true, games: true })); });
+      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true })); });
       void (runtime.loadSavedLists?.() ?? Promise.resolve(null)).then(lists => {
         if (active) setExtras(current => ({ ...current, collections: !!lists && lists.collections.length + lists.playlists.length > 0 }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, collections: true })); });
@@ -560,9 +557,8 @@ function Sidebar({
   const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
   const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
   const showCollectionsLink = extras.collections || location.pathname.startsWith(COLLECTIONS_ROUTE);
-  // Music and Games appear once a library of that type exists (or while you're on the page).
+  // Music appears once a library of that type exists (or while you're on the page).
   const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
-  const showGamesLink = extras.games || location.pathname.startsWith("/player/games");
 
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   const path = location.pathname.replace(/\/+$/, "");
@@ -582,7 +578,6 @@ function Sidebar({
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
-    ...(showGamesLink ? [{ key: "games", to: "/player/games", label: "Games", icon: "games", current: section("/player/games") } as const] : []),
     ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
     { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
     { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
@@ -620,7 +615,6 @@ function Sidebar({
           {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
           {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
           <Link to="/player/music">Music</Link>
-          <Link to="/player/games">Games</Link>
           {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}

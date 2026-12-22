@@ -128,8 +128,11 @@ use crate::search::runtime::SearchRuntime;
 use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
+mod administration;
+pub use administration::ServerLink;
 mod api_keys;
 mod artifacts;
+mod backups;
 mod clients;
 mod collections;
 mod configuration;
@@ -140,9 +143,9 @@ pub use external_videos::ExternalVideo;
 mod library;
 mod playback;
 mod playlists;
-pub mod games;
 pub mod music;
 mod recommendations;
+mod remote_access;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -222,10 +225,13 @@ pub struct App {
     search: SearchService,
     plugins: PluginService,
     configuration: ConfigurationService,
+    remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
     collections: CollectionService,
     playlists: PlaylistService,
     metadata_status_store: crate::metadata::smg::SmgEnrollmentStore,
+    backups: crate::backups::BackupService,
+    restart: watch::Sender<bool>,
 }
 
 fn log_metadata_provider_status(
@@ -387,6 +393,22 @@ impl App {
         let player = PlayerService::new(library.clone(), playback.clone(), personalization.clone());
         let plugin_datastore = datastore.datastore();
         let configuration = ConfigurationService::new(datastore.datastore());
+        let backups = crate::backups::BackupService::new(
+            crate::backups::sqlite_database_path(&config)?,
+            configuration.clone(),
+        );
+        if backups.unsupported_reason().is_none() {
+            // A damaged setting must not keep the server from starting.
+            let schedule = backups
+                .settings()
+                .inspect_err(|error| tracing::warn!(%error, "using the default backup schedule"))
+                .unwrap_or_default()
+                .schedule();
+            jobs.register_job(
+                crate::backups::jobs::register_backup_job(backups.clone(), schedule),
+                None,
+            )?;
+        }
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -417,10 +439,13 @@ impl App {
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
             configuration,
+            remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
             collections,
             playlists,
             metadata_status_store,
+            backups,
+            restart: watch::Sender::new(false),
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -463,6 +488,26 @@ impl App {
         Arc::clone(&self.event_bus)
     }
 
+    /// Asks the running server to stop and start again in the same process.
+    pub fn request_restart(&self) {
+        self.restart.send_replace(true);
+    }
+
+    pub async fn restart_requested(&self) {
+        let _ = self
+            .restart
+            .subscribe()
+            .wait_for(|requested| *requested)
+            .await;
+    }
+
+    /// Closes every database connection, so that the file can be replaced.
+    pub async fn close_datastore(&self) {
+        if let Some(services) = self.datastore.sqlite_services() {
+            services.pool().close().await;
+        }
+    }
+
     pub fn start_server_background_tasks(&self) {
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
         let _ = self.spawn_server_background_tasks(shutdown_rx);
@@ -476,6 +521,7 @@ impl App {
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
+        handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
@@ -2738,6 +2784,9 @@ impl App {
         self.authz
             .can_manage_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        if job_id == crate::backups::jobs::SERVER_BACKUP_JOB_ID {
+            self.sync_backup_schedule(&schedule)?;
+        }
         self.jobs
             .set_job_schedule(action_context, actor, job_id, schedule)
     }

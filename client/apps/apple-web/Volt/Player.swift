@@ -105,6 +105,24 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         return nil
     }
 
+    #if os(macOS)
+    /// macOS web views ignore file inputs unless the app shows the panel itself.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard server?.contains(frame.request.url ?? URL(fileURLWithPath: "/")) == true else {
+            completionHandler(nil)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        panel.begin { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
+    }
+    #endif
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         self.navigation = navigation
         error = nil
@@ -137,6 +155,9 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private func showFailure(_ error: Error, for navigation: WKNavigation?) {
         guard self.navigation === navigation else { return }
         isLoading = false
+        // A load the app replaced or refused itself is not a failure to show.
+        let code = (error as NSError).code
+        if code == NSURLErrorCancelled || (error as NSError).domain == "WebKitErrorDomain" && code == 102 { return }
         self.error = error.localizedDescription
     }
 }

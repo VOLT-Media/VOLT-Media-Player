@@ -633,6 +633,10 @@ pub(crate) async fn create_user_by_name_handler(
             return StatusCode::BAD_REQUEST.into_response();
         }
     };
+    if let Err(error) = state.app.share_all_libraries(&actor, user.id) {
+        warn!(%error, user_id = %user.id, "failed to share libraries with new user");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let user = match state.app.user(&actor, user.id) {
         Ok(Some(user)) => user,
         Ok(None) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
