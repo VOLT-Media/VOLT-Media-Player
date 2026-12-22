@@ -8,13 +8,15 @@ use volt_model::library::{
 };
 use volt_server_core::authz::model::ActorContext;
 
+use crate::long::Long;
+
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct EventEnvelopeType {
     pub id: String,
     pub topic: String,
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub correlation_id: Option<String>,
     pub payload_json: String,
 }
@@ -24,8 +26,8 @@ impl From<volt_model::events::envelope::EventEnvelope> for EventEnvelopeType {
         Self {
             id: value.id.to_string(),
             topic: value.topic.0,
-            sequence: value.sequence,
-            occurred_at_ms: value.occurred_at.0,
+            sequence: Long(value.sequence),
+            occurred_at_ms: Long(value.occurred_at.0),
             correlation_id: value.correlation_id.map(|id| id.to_string()),
             payload_json: value.payload.to_string(),
         }
@@ -54,8 +56,8 @@ pub enum ClientInvalidationScopeType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct ClientInvalidationType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub scopes: Vec<ClientInvalidationScopeType>,
 }
 
@@ -76,8 +78,8 @@ impl ClientInvalidationType {
         }
 
         Some(Self {
-            sequence: event.sequence,
-            occurred_at_ms: event.occurred_at.0,
+            sequence: Long(event.sequence),
+            occurred_at_ms: Long(event.occurred_at.0),
             scopes,
         })
     }

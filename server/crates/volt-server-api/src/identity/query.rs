@@ -12,6 +12,7 @@ use crate::identity::types::{
     AuthProviderType, OwnerBootstrapStatusType, SessionEventHistoryInputType, SessionEventType,
     SessionType, UserType, ViewerType,
 };
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct IdentityQuery;
@@ -56,7 +57,7 @@ impl IdentityQuery {
             .map_err(to_graphql_error)?
             .map(|(fingerprint, updated_at_ms)| SigningKeyStatus {
                 fingerprint,
-                updated_at_ms,
+                updated_at_ms: Long(updated_at_ms),
             }))
     }
 
@@ -150,12 +151,12 @@ fn session_history_parts(
         )));
     }
     let filter = SessionEventFilter::from_input(input.filter)?;
-    Ok((input.after_sequence.unwrap_or_default(), limit, filter))
+    Ok((input.after_sequence.unwrap_or_default().0, limit, filter))
 }
 
 
 #[derive(async_graphql::SimpleObject)]
 struct SigningKeyStatus {
     fingerprint: String,
-    updated_at_ms: i64,
+    updated_at_ms: Long<i64>,
 }

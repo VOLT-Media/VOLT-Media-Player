@@ -17,6 +17,7 @@ use crate::collections::types::{
     CollectionEventFilterInput, CollectionEventKindType, CollectionEventType,
 };
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct CollectionsSubscription;
@@ -169,8 +170,8 @@ pub(crate) fn collection_event_from_envelope(
 
     let collection = app.collection(actor, collection_id).ok().flatten()?;
     Some(CollectionEventType {
-        sequence: event.sequence,
-        occurred_at_ms: event.occurred_at.0,
+        sequence: Long(event.sequence),
+        occurred_at_ms: Long(event.occurred_at.0),
         event_kind,
         collection: collection.into(),
     })

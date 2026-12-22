@@ -12,22 +12,25 @@ use volt_model::media_runtime::{
 use volt_server_core::operations::model::{
     HistoryResolution, OperationsDashboard, OperationsHealthSnapshot, OperationsHistoryInput,
     RequestHistory, RequestHistoryPoint, RequestSnapshot, ResourceHistory, ResourceHistoryPoint,
-    ResourceSnapshot, StreamingSnapshot,
+    PlayStatistics, PlayStatisticsDay, PlayStatisticsEntry, ResourceSnapshot, StreamingSnapshot,
+    UploadHistoryPoint, ViewerHistoryPage, ViewerOverview, ViewingSession,
 };
 use volt_server_core::retention::model::EventLogStats;
+
+use crate::long::Long;
 
 #[derive(Debug, Clone, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct OperationsHistoryInputType {
-    pub start_ms: Option<u64>,
-    pub end_ms: Option<u64>,
+    pub start_ms: Option<Long>,
+    pub end_ms: Option<Long>,
 }
 
 impl From<OperationsHistoryInputType> for OperationsHistoryInput {
     fn from(value: OperationsHistoryInputType) -> Self {
         Self {
-            start_ms: value.start_ms,
-            end_ms: value.end_ms,
+            start_ms: value.start_ms.map(|value| value.0),
+            end_ms: value.end_ms.map(|value| value.0),
         }
     }
 }
@@ -53,11 +56,11 @@ impl From<HistoryResolution> for HistoryResolutionType {
 pub struct ResourceSnapshotType {
     pub cpu_percent: f64,
     pub volt_cpu_percent: Option<f64>,
-    pub volt_memory_used_bytes: Option<u64>,
-    pub memory_used_bytes: u64,
-    pub memory_total_bytes: u64,
-    pub disk_used_bytes: u64,
-    pub disk_total_bytes: u64,
+    pub volt_memory_used_bytes: Option<Long>,
+    pub memory_used_bytes: Long,
+    pub memory_total_bytes: Long,
+    pub disk_used_bytes: Long,
+    pub disk_total_bytes: Long,
     pub rx_bytes_per_sec: f64,
     pub tx_bytes_per_sec: f64,
 }
@@ -67,11 +70,11 @@ impl From<ResourceSnapshot> for ResourceSnapshotType {
         Self {
             cpu_percent: value.cpu_percent,
             volt_cpu_percent: value.volt_cpu_percent,
-            volt_memory_used_bytes: value.volt_memory_used_bytes,
-            memory_used_bytes: value.memory_used_bytes,
-            memory_total_bytes: value.memory_total_bytes,
-            disk_used_bytes: value.disk_used_bytes,
-            disk_total_bytes: value.disk_total_bytes,
+            volt_memory_used_bytes: value.volt_memory_used_bytes.map(Long),
+            memory_used_bytes: Long(value.memory_used_bytes),
+            memory_total_bytes: Long(value.memory_total_bytes),
+            disk_used_bytes: Long(value.disk_used_bytes),
+            disk_total_bytes: Long(value.disk_total_bytes),
             rx_bytes_per_sec: value.rx_bytes_per_sec,
             tx_bytes_per_sec: value.tx_bytes_per_sec,
         }
@@ -104,8 +107,8 @@ pub struct OperationsHealthSnapshotType {
     pub database_ok: bool,
     pub sampler_healthy: bool,
     pub exporter_enabled: bool,
-    pub last_sampler_error_at_ms: Option<u64>,
-    pub last_successful_flush_at_ms: Option<u64>,
+    pub last_sampler_error_at_ms: Option<Long>,
+    pub last_successful_flush_at_ms: Option<Long>,
 }
 
 impl From<OperationsHealthSnapshot> for OperationsHealthSnapshotType {
@@ -114,8 +117,8 @@ impl From<OperationsHealthSnapshot> for OperationsHealthSnapshotType {
             database_ok: value.database_ok,
             sampler_healthy: value.sampler_healthy,
             exporter_enabled: value.exporter_enabled,
-            last_sampler_error_at_ms: value.last_sampler_error_at_ms,
-            last_successful_flush_at_ms: value.last_successful_flush_at_ms,
+            last_sampler_error_at_ms: value.last_sampler_error_at_ms.map(Long),
+            last_successful_flush_at_ms: value.last_successful_flush_at_ms.map(Long),
         }
     }
 }
@@ -128,8 +131,8 @@ pub struct StreamingSnapshotType {
     pub active_hls_transcode_sessions: u64,
     pub active_hls_workers: u64,
     pub worker_limit: u64,
-    pub workspace_usage_bytes: u64,
-    pub workspace_budget_bytes: u64,
+    pub workspace_usage_bytes: Long,
+    pub workspace_budget_bytes: Long,
     pub hls_worker_ready_latency_ms: f64,
     pub transcode_starts_total: u64,
     pub transcode_failures_total: u64,
@@ -151,8 +154,8 @@ impl From<StreamingSnapshot> for StreamingSnapshotType {
             active_hls_transcode_sessions: value.active_hls_transcode_sessions,
             active_hls_workers: value.active_hls_workers,
             worker_limit: value.worker_limit,
-            workspace_usage_bytes: value.workspace_usage_bytes,
-            workspace_budget_bytes: value.workspace_budget_bytes,
+            workspace_usage_bytes: Long(value.workspace_usage_bytes),
+            workspace_budget_bytes: Long(value.workspace_budget_bytes),
             hls_worker_ready_latency_ms: value.hls_worker_ready_latency_ms,
             transcode_starts_total: value.transcode_starts_total,
             transcode_failures_total: value.transcode_failures_total,
@@ -171,7 +174,7 @@ impl From<StreamingSnapshot> for StreamingSnapshotType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct OperationsDashboardType {
-    pub generated_at_ms: u64,
+    pub generated_at_ms: Long,
     pub resources: ResourceSnapshotType,
     pub requests: RequestSnapshotType,
     pub health: OperationsHealthSnapshotType,
@@ -181,7 +184,7 @@ pub struct OperationsDashboardType {
 impl From<OperationsDashboard> for OperationsDashboardType {
     fn from(value: OperationsDashboard) -> Self {
         Self {
-            generated_at_ms: value.generated_at_ms,
+            generated_at_ms: Long(value.generated_at_ms),
             resources: value.resources.into(),
             requests: value.requests.into(),
             health: value.health.into(),
@@ -202,7 +205,7 @@ pub struct MetadataProviderStatusType {
     pub base_url_configured: bool,
     pub registration_secret_embedded: bool,
     pub enrolled: bool,
-    pub last_registration_attempt_at_ms: Option<u64>,
+    pub last_registration_attempt_at_ms: Option<Long>,
     pub last_registration_error_code: Option<String>,
     pub last_registration_error_summary: Option<String>,
     pub message: String,
@@ -217,7 +220,7 @@ impl From<volt_server_core::metadata::smg::MetadataProviderStatus> for MetadataP
             base_url_configured: value.base_url_configured,
             registration_secret_embedded: value.registration_secret_embedded,
             enrolled: value.enrolled,
-            last_registration_attempt_at_ms: value.last_registration_attempt_at_ms,
+            last_registration_attempt_at_ms: value.last_registration_attempt_at_ms.map(Long),
             last_registration_error_code: value.last_registration_error_code,
             last_registration_error_summary: value.last_registration_error_summary,
             message: value.message,
@@ -229,24 +232,24 @@ impl From<volt_server_core::metadata::smg::MetadataProviderStatus> for MetadataP
 #[graphql(rename_fields = "camelCase")]
 pub struct EventLogStatsType {
     pub retained_event_count: u64,
-    pub oldest_retained_sequence: Option<u64>,
-    pub oldest_retained_occurred_at_ms: Option<u64>,
-    pub newest_retained_sequence: Option<u64>,
-    pub newest_retained_occurred_at_ms: Option<u64>,
-    pub next_live_sequence: u64,
-    pub database_file_size_bytes: u64,
+    pub oldest_retained_sequence: Option<Long>,
+    pub oldest_retained_occurred_at_ms: Option<Long>,
+    pub newest_retained_sequence: Option<Long>,
+    pub newest_retained_occurred_at_ms: Option<Long>,
+    pub next_live_sequence: Long,
+    pub database_file_size_bytes: Long,
 }
 
 impl From<EventLogStats> for EventLogStatsType {
     fn from(value: EventLogStats) -> Self {
         Self {
             retained_event_count: value.retained_event_count,
-            oldest_retained_sequence: value.oldest_retained_sequence,
-            oldest_retained_occurred_at_ms: value.oldest_retained_occurred_at_ms,
-            newest_retained_sequence: value.newest_retained_sequence,
-            newest_retained_occurred_at_ms: value.newest_retained_occurred_at_ms,
-            next_live_sequence: value.next_live_sequence,
-            database_file_size_bytes: value.database_file_size_bytes,
+            oldest_retained_sequence: value.oldest_retained_sequence.map(Long),
+            oldest_retained_occurred_at_ms: value.oldest_retained_occurred_at_ms.map(Long),
+            newest_retained_sequence: value.newest_retained_sequence.map(Long),
+            newest_retained_occurred_at_ms: value.newest_retained_occurred_at_ms.map(Long),
+            next_live_sequence: Long(value.next_live_sequence),
+            database_file_size_bytes: Long(value.database_file_size_bytes),
         }
     }
 }
@@ -254,14 +257,14 @@ impl From<EventLogStats> for EventLogStatsType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct ResourceHistoryPointType {
-    pub occurred_at_ms: u64,
+    pub occurred_at_ms: Long,
     pub cpu_percent: f64,
     pub volt_cpu_percent: Option<f64>,
-    pub volt_memory_used_bytes: Option<u64>,
-    pub memory_used_bytes: u64,
-    pub memory_total_bytes: u64,
-    pub disk_used_bytes: u64,
-    pub disk_total_bytes: u64,
+    pub volt_memory_used_bytes: Option<Long>,
+    pub memory_used_bytes: Long,
+    pub memory_total_bytes: Long,
+    pub disk_used_bytes: Long,
+    pub disk_total_bytes: Long,
     pub rx_bytes_per_sec: f64,
     pub tx_bytes_per_sec: f64,
 }
@@ -269,14 +272,14 @@ pub struct ResourceHistoryPointType {
 impl From<ResourceHistoryPoint> for ResourceHistoryPointType {
     fn from(value: ResourceHistoryPoint) -> Self {
         Self {
-            occurred_at_ms: value.occurred_at_ms,
+            occurred_at_ms: Long(value.occurred_at_ms),
             cpu_percent: value.cpu_percent,
             volt_cpu_percent: value.volt_cpu_percent,
-            volt_memory_used_bytes: value.volt_memory_used_bytes,
-            memory_used_bytes: value.memory_used_bytes,
-            memory_total_bytes: value.memory_total_bytes,
-            disk_used_bytes: value.disk_used_bytes,
-            disk_total_bytes: value.disk_total_bytes,
+            volt_memory_used_bytes: value.volt_memory_used_bytes.map(Long),
+            memory_used_bytes: Long(value.memory_used_bytes),
+            memory_total_bytes: Long(value.memory_total_bytes),
+            disk_used_bytes: Long(value.disk_used_bytes),
+            disk_total_bytes: Long(value.disk_total_bytes),
             rx_bytes_per_sec: value.rx_bytes_per_sec,
             tx_bytes_per_sec: value.tx_bytes_per_sec,
         }
@@ -302,7 +305,7 @@ impl From<ResourceHistory> for ResourceHistoryType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct RequestHistoryPointType {
-    pub occurred_at_ms: u64,
+    pub occurred_at_ms: Long,
     pub request_count: u64,
     pub error_count: u64,
     pub average_duration_ms: f64,
@@ -313,7 +316,7 @@ pub struct RequestHistoryPointType {
 impl From<RequestHistoryPoint> for RequestHistoryPointType {
     fn from(value: RequestHistoryPoint) -> Self {
         Self {
-            occurred_at_ms: value.occurred_at_ms,
+            occurred_at_ms: Long(value.occurred_at_ms),
             request_count: value.request_count,
             error_count: value.error_count,
             average_duration_ms: value.average_duration_ms,
@@ -463,7 +466,7 @@ impl From<MediaBackendStatus> for MediaBackendStatusType {
 #[graphql(rename_fields = "camelCase")]
 pub struct MediaRuntimeStatusType {
     pub state: MediaRuntimeStateType,
-    pub last_validated_at_ms: u64,
+    pub last_validated_at_ms: Long,
     pub probe: MediaBackendStatusType,
     pub subtitle_artifacts: MediaBackendStatusType,
     pub stream_worker: MediaBackendStatusType,
@@ -473,7 +476,7 @@ impl From<MediaRuntimeStatus> for MediaRuntimeStatusType {
     fn from(value: MediaRuntimeStatus) -> Self {
         Self {
             state: value.state.into(),
-            last_validated_at_ms: value.last_validated_at_ms,
+            last_validated_at_ms: Long(value.last_validated_at_ms),
             probe: value.probe.into(),
             subtitle_artifacts: value.subtitle_artifacts.into(),
             stream_worker: value.stream_worker.into(),
@@ -714,7 +717,7 @@ pub struct HardwareDecodeProfileStatusType {
     pub profile_key: HardwareDecodeProfileKeyType,
     pub validation_state: HardwareAccelerationValidationStateType,
     pub full_hardware_supported: bool,
-    pub last_validated_at_ms: Option<u64>,
+    pub last_validated_at_ms: Option<Long>,
     pub last_error_summary: Option<String>,
 }
 
@@ -724,7 +727,7 @@ impl From<HardwareDecodeProfileStatus> for HardwareDecodeProfileStatusType {
             profile_key: value.profile_key.into(),
             validation_state: value.validation_state.into(),
             full_hardware_supported: value.full_hardware_supported,
-            last_validated_at_ms: value.last_validated_at_ms,
+            last_validated_at_ms: value.last_validated_at_ms.map(Long),
             last_error_summary: value.last_error_summary,
         }
     }
@@ -749,8 +752,8 @@ pub struct HardwareAccelerationStackStatusType {
     pub active_workers: u32,
     pub soft_limit: Option<u32>,
     pub at_capacity: bool,
-    pub quarantine_until_ms: Option<u64>,
-    pub last_validated_at_ms: Option<u64>,
+    pub quarantine_until_ms: Option<Long>,
+    pub last_validated_at_ms: Option<Long>,
     pub recent_startup_failures: u32,
     pub last_error_summary: Option<String>,
     pub decode_profiles: Vec<HardwareDecodeProfileStatusType>,
@@ -775,8 +778,8 @@ impl From<HardwareAccelerationStackStatus> for HardwareAccelerationStackStatusTy
             active_workers: value.active_workers,
             soft_limit: value.soft_limit,
             at_capacity: value.at_capacity,
-            quarantine_until_ms: value.quarantine_until_ms,
-            last_validated_at_ms: value.last_validated_at_ms,
+            quarantine_until_ms: value.quarantine_until_ms.map(Long),
+            last_validated_at_ms: value.last_validated_at_ms.map(Long),
             recent_startup_failures: value.recent_startup_failures,
             last_error_summary: value.last_error_summary,
             decode_profiles: value.decode_profiles.into_iter().map(Into::into).collect(),
@@ -815,7 +818,7 @@ pub struct HardwareAccelerationStatusType {
     pub ffmpeg_version: Option<String>,
     pub fixture_bundle_version: Option<String>,
     pub fixture_bundle_digest: Option<String>,
-    pub last_completed_validation_at_ms: Option<u64>,
+    pub last_completed_validation_at_ms: Option<Long>,
     pub validation_in_progress: bool,
     pub host_devices: Vec<HardwareAccelerationHostDeviceType>,
     pub stacks: Vec<HardwareAccelerationStackStatusType>,
@@ -835,7 +838,7 @@ impl From<HardwareAccelerationStatus> for HardwareAccelerationStatusType {
             ffmpeg_version: value.ffmpeg_version,
             fixture_bundle_version: value.fixture_bundle_version,
             fixture_bundle_digest: value.fixture_bundle_digest,
-            last_completed_validation_at_ms: value.last_completed_validation_at_ms,
+            last_completed_validation_at_ms: value.last_completed_validation_at_ms.map(Long),
             validation_in_progress: value.validation_in_progress,
             host_devices: value.host_devices.into_iter().map(Into::into).collect(),
             stacks: value.stacks.into_iter().map(Into::into).collect(),
@@ -933,7 +936,7 @@ pub struct OperationsEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct OperationsEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<OperationsEventFilterInput>,
 }
@@ -941,8 +944,253 @@ pub struct OperationsEventHistoryInputType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct OperationsEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: OperationsEventKindType,
     pub hardware_acceleration_status: HardwareAccelerationStatusType,
+}
+
+// The types below replace answers that used to be plain JSON. Each conversion names every
+// field of the core's type, so a field added there does not compile until it is added here.
+
+/// One playback, running or finished.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "ViewingSession")]
+pub struct ViewingSessionType {
+    pub id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub device_name: String,
+    pub platform: String,
+    pub title: String,
+    /// `direct_file`, `hls_remux` or `hls_transcode`.
+    pub mode: String,
+    pub state: String,
+    pub position_ms: u64,
+    pub runtime_ms: Option<u64>,
+    pub started_at_ms: Long,
+    pub updated_at_ms: Long,
+    pub active: bool,
+}
+
+impl From<ViewingSession> for ViewingSessionType {
+    fn from(value: ViewingSession) -> Self {
+        let ViewingSession {
+            id,
+            user_id,
+            user_name,
+            device_name,
+            platform,
+            title,
+            mode,
+            state,
+            position_ms,
+            runtime_ms,
+            started_at_ms,
+            updated_at_ms,
+            active,
+        } = value;
+        Self {
+            id,
+            user_id,
+            user_name,
+            device_name,
+            platform,
+            title,
+            mode,
+            state,
+            position_ms,
+            runtime_ms,
+            started_at_ms: Long(started_at_ms),
+            updated_at_ms: Long(updated_at_ms),
+            active,
+        }
+    }
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "ViewingSessionPage")]
+pub struct ViewingSessionPageType {
+    pub sessions: Vec<ViewingSessionType>,
+    /// Pass it as `cursor` for older sessions. Left out on the last page.
+    pub next_cursor: Option<String>,
+}
+
+impl From<ViewerHistoryPage> for ViewingSessionPageType {
+    fn from(value: ViewerHistoryPage) -> Self {
+        let ViewerHistoryPage {
+            sessions,
+            next_cursor,
+        } = value;
+        Self {
+            sessions: sessions.into_iter().map(Into::into).collect(),
+            next_cursor,
+        }
+    }
+}
+
+/// What one account has played.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "ViewerSummary")]
+pub struct ViewerSummaryType {
+    pub user_id: String,
+    pub username: String,
+    pub display_name: String,
+    pub last_seen_at_ms: Option<Long>,
+    pub movies: u64,
+    pub tv: u64,
+    pub anime: u64,
+    pub plays: u64,
+    pub plays_last_30_days: u64,
+    /// Added up over every playback, so it is not limited to the length of a title.
+    pub measured_watch_ms: Option<Long>,
+    pub active_streams: u64,
+}
+
+impl From<ViewerOverview> for ViewerSummaryType {
+    fn from(value: ViewerOverview) -> Self {
+        let ViewerOverview {
+            user_id,
+            username,
+            display_name,
+            last_seen_at_ms,
+            movies,
+            tv,
+            anime,
+            plays,
+            plays_last_30_days,
+            measured_watch_ms,
+            active_streams,
+        } = value;
+        Self {
+            user_id,
+            username,
+            display_name,
+            last_seen_at_ms: last_seen_at_ms.map(Long),
+            movies,
+            tv,
+            anime,
+            plays,
+            plays_last_30_days,
+            measured_watch_ms: measured_watch_ms.map(Long),
+            active_streams,
+        }
+    }
+}
+
+/// How fast Volt was sending video at one moment.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "UploadSample")]
+pub struct UploadSampleType {
+    pub occurred_at_ms: Long,
+    pub local_bytes_per_sec: f64,
+    pub remote_bytes_per_sec: f64,
+}
+
+impl From<UploadHistoryPoint> for UploadSampleType {
+    fn from(value: UploadHistoryPoint) -> Self {
+        let UploadHistoryPoint {
+            occurred_at_ms,
+            local_bytes_per_sec,
+            remote_bytes_per_sec,
+        } = value;
+        Self {
+            occurred_at_ms: Long(occurred_at_ms),
+            local_bytes_per_sec,
+            remote_bytes_per_sec,
+        }
+    }
+}
+
+/// What was played over a number of days.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "PlayReport")]
+pub struct PlayReportType {
+    pub total_plays: u64,
+    pub total_watched_ms: Long,
+    pub days: Vec<PlayReportDayType>,
+    pub titles: Vec<PlayReportEntryType>,
+    pub users: Vec<PlayReportEntryType>,
+    pub platforms: Vec<PlayReportEntryType>,
+    pub methods: Vec<PlayReportEntryType>,
+}
+
+impl From<PlayStatistics> for PlayReportType {
+    fn from(value: PlayStatistics) -> Self {
+        let PlayStatistics {
+            total_plays,
+            total_watched_ms,
+            days,
+            titles,
+            users,
+            platforms,
+            methods,
+        } = value;
+        let entries = |entries: Vec<PlayStatisticsEntry>| {
+            entries.into_iter().map(PlayReportEntryType::from).collect()
+        };
+        Self {
+            total_plays,
+            total_watched_ms: Long(total_watched_ms),
+            days: days.into_iter().map(Into::into).collect(),
+            titles: entries(titles),
+            users: entries(users),
+            platforms: entries(platforms),
+            methods: entries(methods),
+        }
+    }
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "PlayReportDay")]
+pub struct PlayReportDayType {
+    /// Midnight at the requested offset from UTC, in milliseconds since 1970-01-01 UTC.
+    pub start_ms: Long<i64>,
+    pub plays: u64,
+    pub watched_ms: Long,
+}
+
+impl From<PlayStatisticsDay> for PlayReportDayType {
+    fn from(value: PlayStatisticsDay) -> Self {
+        let PlayStatisticsDay {
+            start_ms,
+            plays,
+            watched_ms,
+        } = value;
+        Self {
+            start_ms: Long(start_ms),
+            plays,
+            watched_ms: Long(watched_ms),
+        }
+    }
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "PlayReportEntry")]
+pub struct PlayReportEntryType {
+    pub key: String,
+    pub label: String,
+    pub plays: u64,
+    pub watched_ms: Long,
+    /// Different accounts that played this.
+    pub viewers: u64,
+}
+
+impl From<PlayStatisticsEntry> for PlayReportEntryType {
+    fn from(value: PlayStatisticsEntry) -> Self {
+        let PlayStatisticsEntry {
+            key,
+            label,
+            plays,
+            watched_ms,
+            viewers,
+        } = value;
+        Self {
+            key,
+            label,
+            plays,
+            watched_ms: Long(watched_ms),
+            viewers,
+        }
+    }
 }

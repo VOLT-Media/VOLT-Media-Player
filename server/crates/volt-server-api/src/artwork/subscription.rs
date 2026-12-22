@@ -11,6 +11,7 @@ use volt_server_core::event_bus::EventBus;
 
 use crate::artwork::types::PrimaryArtworkEventType;
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct ArtworkSubscription;
@@ -87,8 +88,8 @@ pub(super) fn primary_artwork_event_from_envelope(
         .ok()
         .flatten()?;
     Some(PrimaryArtworkEventType {
-        sequence: event.sequence,
-        occurred_at_ms: event.occurred_at.0,
+        sequence: Long(event.sequence),
+        occurred_at_ms: Long(event.occurred_at.0),
         artwork: artwork.into(),
     })
 }

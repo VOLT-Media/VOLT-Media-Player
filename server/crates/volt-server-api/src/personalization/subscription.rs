@@ -11,6 +11,7 @@ use volt_model::personalization::{
 use volt_server_core::event_bus::EventBus;
 
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::personalization::types::{
     DisplayPreferencesEventFilterInput, DisplayPreferencesEventType, UserItemDataEventFilterInput,
     UserItemDataEventType, UserItemDataType,
@@ -255,8 +256,8 @@ pub(super) fn display_preferences_event_from_envelope(
         return None;
     }
     Some(DisplayPreferencesEventType {
-        sequence,
-        occurred_at_ms,
+        sequence: Long(sequence),
+        occurred_at_ms: Long(occurred_at_ms),
         preferences: payload.into(),
     })
 }
@@ -286,8 +287,8 @@ pub(super) fn user_item_data_event_from_envelope(
         return None;
     }
     Some(UserItemDataEventType {
-        sequence,
-        occurred_at_ms,
+        sequence: Long(sequence),
+        occurred_at_ms: Long(occurred_at_ms),
         item_data: UserItemDataType::try_from(payload).ok()?,
     })
 }

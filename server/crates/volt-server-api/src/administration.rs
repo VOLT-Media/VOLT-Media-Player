@@ -16,6 +16,7 @@ use volt_server_core::operations::model::PlayStatistics;
 use crate::context::{app_context, request_action, request_actor};
 use crate::identity::links::home_network_host;
 use crate::identity::mutation::to_graphql_error;
+use crate::operations::types::PlayReportType;
 use crate::sync_play_compat::SyncPlayHub;
 
 /// Which libraries an account can watch. `libraryIds` is empty when
@@ -202,6 +203,7 @@ impl AdministrationQuery {
     }
 
     /// Plays per day and the most played titles, people, devices and stream types.
+    #[graphql(deprecation = "Use `playReport`, which has a typed answer.")]
     async fn play_statistics(
         &self,
         ctx: &Context<'_>,
@@ -213,6 +215,20 @@ impl AdministrationQuery {
             .play_statistics(request_actor(ctx), days, utc_offset_minutes)
             .map(Json)
             .map_err(to_graphql_error)
+    }
+
+    /// Plays per day and the most played titles, people, devices and stream types.
+    async fn play_report(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default = 30)] days: u32,
+        #[graphql(default = 0)] utc_offset_minutes: i32,
+    ) -> async_graphql::Result<PlayReportType> {
+        Ok(self
+            .play_statistics(ctx, days, utc_offset_minutes)
+            .await?
+            .0
+            .into())
     }
 }
 

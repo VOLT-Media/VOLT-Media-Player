@@ -6,6 +6,7 @@ use volt_server_core::personalization::model::{
 
 use crate::artwork::types::PrimaryArtworkType;
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 pub enum PersonalizedItemKindType {
@@ -34,15 +35,15 @@ pub struct UserItemDataType {
     pub personal_rating: Option<f64>,
     pub played: bool,
     pub play_count: u32,
-    pub last_played_at_ms: Option<u64>,
-    pub updated_at_ms: u64,
+    pub last_played_at_ms: Option<Long>,
+    pub updated_at_ms: Long,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct UserItemDataEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub item_data: UserItemDataType,
 }
 
@@ -69,8 +70,8 @@ impl From<UserItemData> for UserItemDataType {
             personal_rating: value.personal_rating,
             played: value.played,
             play_count: value.play_count,
-            last_played_at_ms: value.last_played_at_ms,
-            updated_at_ms: value.updated_at_ms,
+            last_played_at_ms: value.last_played_at_ms.map(Long),
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }
@@ -88,8 +89,8 @@ impl TryFrom<UserItemDataUpdated> for UserItemDataType {
             personal_rating: value.personal_rating,
             played: value.played,
             play_count: value.play_count,
-            last_played_at_ms: value.last_played_at_ms,
-            updated_at_ms: value.updated_at_ms,
+            last_played_at_ms: value.last_played_at_ms.map(Long),
+            updated_at_ms: Long(value.updated_at_ms),
         })
     }
 }
@@ -122,14 +123,14 @@ pub struct DisplayPreferencesType {
     pub remember_sorting: bool,
     pub sort_order: String,
     pub show_sidebar: bool,
-    pub updated_at_ms: u64,
+    pub updated_at_ms: Long,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct DisplayPreferencesEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub preferences: DisplayPreferencesType,
 }
 
@@ -154,7 +155,7 @@ impl From<DisplayPreferences> for DisplayPreferencesType {
             remember_sorting: value.remember_sorting,
             sort_order: value.sort_order,
             show_sidebar: value.show_sidebar,
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }
@@ -180,7 +181,7 @@ impl From<DisplayPreferencesUpdated> for DisplayPreferencesType {
             remember_sorting: value.remember_sorting,
             sort_order: value.sort_order,
             show_sidebar: value.show_sidebar,
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }
@@ -194,7 +195,7 @@ pub struct DisplayPreferencesEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct DisplayPreferencesEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<DisplayPreferencesEventFilterInput>,
 }
@@ -208,7 +209,7 @@ pub struct UserItemDataEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct UserItemDataEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<UserItemDataEventFilterInput>,
 }
@@ -235,14 +236,14 @@ pub struct SetUserItemsPlayedInputType {
 pub struct SetUserItemPlayedInputType {
     pub item_ref: String,
     pub played: bool,
-    pub last_played_at_ms: Option<u64>,
+    pub last_played_at_ms: Option<Long>,
 }
 
 #[derive(Debug, Clone, InputObject)]
 pub struct SetUserItemPlayedForPlayableInputType {
     pub playable_ref: String,
     pub played: bool,
-    pub last_played_at_ms: Option<u64>,
+    pub last_played_at_ms: Option<Long>,
 }
 
 #[derive(Debug, Clone, InputObject)]

@@ -1,4 +1,5 @@
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use async_graphql::{Context, InputObject, Json, Object};
 use serde_json::Value;
 use volt_server_core::recommendations::model::{
@@ -120,12 +121,12 @@ impl RecommendationQuery {
     async fn evaluate_recommendations(
         &self,
         ctx: &Context<'_>,
-        cutoff_at_ms: u64,
+        cutoff_at_ms: Long,
         versions: Vec<String>,
     ) -> async_graphql::Result<Json<Value>> {
         app_context(ctx)
             .app
-            .evaluate_recommendations(request_actor(ctx), cutoff_at_ms, versions)
+            .evaluate_recommendations(request_actor(ctx), cutoff_at_ms.0, versions)
             .map(Json)
             .map_err(error)
     }

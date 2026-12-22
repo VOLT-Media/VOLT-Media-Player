@@ -24,6 +24,7 @@ use crate::artifacts::types::{
     ArtifactSubtitleDeriveEventType,
 };
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct ArtifactsSubscription;
@@ -134,8 +135,8 @@ pub(crate) fn artifact_event_from_envelope(
     }
 
     Some(ArtifactEventType {
-        sequence: parsed.sequence,
-        occurred_at_ms: parsed.occurred_at_ms,
+        sequence: Long(parsed.sequence),
+        occurred_at_ms: Long(parsed.occurred_at_ms),
         event_kind: parsed.event_kind,
         root_id: parsed.root_id.map(|id| id.to_string()),
         item_id: parsed.item_id,

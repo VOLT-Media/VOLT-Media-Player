@@ -18,6 +18,7 @@ use volt_server_core::App;
 use volt_server_core::authz::model::ActorContext;
 
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::playback::types::{
     PlaybackBookmarkEventFilterInput, PlaybackBookmarkEventKindType, PlaybackBookmarkEventType,
     PlaybackEventFilterInput, PlaybackSessionEventKindType, PlaybackSessionEventType,
@@ -321,8 +322,8 @@ fn playback_bookmark_event(
     let playable_ref = playback_item_playable_ref(payload.item_kind, &payload.item_id);
 
     PlaybackBookmarkEventType {
-        sequence,
-        occurred_at_ms,
+        sequence: Long(sequence),
+        occurred_at_ms: Long(occurred_at_ms),
         event_kind: PlaybackBookmarkEventKindType::Updated,
         item_kind: payload.item_kind.into(),
         item_id: payload.item_id,
@@ -340,8 +341,8 @@ fn playback_event_from_envelope(event: EventEnvelope) -> Option<PlaybackSessionE
             let playable_ref = playback_item_playable_ref(payload.item_kind, &payload.item_id);
 
             Some(PlaybackSessionEventType {
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
                 event_kind: PlaybackSessionEventKindType::Started,
                 playback_session_id: payload.playback_session_id.to_string(),
                 item_kind: Some(payload.item_kind.into()),
@@ -439,8 +440,8 @@ fn playback_position_event(
     volume_level: Option<u32>,
 ) -> Option<PlaybackSessionEventType> {
     Some(PlaybackSessionEventType {
-        sequence,
-        occurred_at_ms,
+        sequence: Long(sequence),
+        occurred_at_ms: Long(occurred_at_ms),
         event_kind,
         playback_session_id: payload_session_id.to_string(),
         item_kind: None,

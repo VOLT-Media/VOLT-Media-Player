@@ -4,6 +4,7 @@ use volt_server_core::library::model::{
 };
 
 use crate::library::types::LibraryItemKindType;
+use crate::long::Long;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 pub enum PrimaryArtworkStatusType {
@@ -46,14 +47,14 @@ pub struct PrimaryArtworkType {
     pub source: Option<PrimaryArtworkSourceType>,
     pub url: Option<String>,
     pub content_type: Option<String>,
-    pub content_length_bytes: Option<u64>,
+    pub content_length_bytes: Option<Long>,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct PrimaryArtworkEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub artwork: PrimaryArtworkType,
 }
 
@@ -61,7 +62,7 @@ pub struct PrimaryArtworkEventType {
 #[graphql(rename_fields = "camelCase")]
 pub struct PrimaryArtworkEventHistoryInputType {
     pub item_id: String,
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
 }
 
@@ -76,7 +77,7 @@ impl From<LibraryItemPrimaryArtwork> for PrimaryArtworkType {
             source: value.source.map(Into::into),
             url: value.url,
             content_type: value.content_type,
-            content_length_bytes: value.content_length_bytes,
+            content_length_bytes: value.content_length_bytes.map(Long),
         }
     }
 }

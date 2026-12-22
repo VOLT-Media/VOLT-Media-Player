@@ -40,6 +40,7 @@ pub mod jobs;
 pub mod library;
 pub mod library_compat;
 pub mod live_tv_compat;
+pub mod long;
 pub mod localization_compat;
 pub mod lyrics_compat;
 pub mod media_info;
