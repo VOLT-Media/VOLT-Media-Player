@@ -14,7 +14,7 @@ export function FullPageMessage({ title, body }: { title: string; body: string }
 
 export function EmptyCatalogState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="empty-state">
+    <div className="empty-note">
       <h3>{title}</h3>
       <p>{body}</p>
     </div>

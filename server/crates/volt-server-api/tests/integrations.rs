@@ -438,8 +438,12 @@ async fn webhooks_tell_a_receiver_what_happens() -> Result<()> {
             (all.len() == 2).then(|| all.pop()).flatten()
         });
         assert_eq!(gone.json()["data"]["position_ms"], 30_000);
-        server.report(&session, 31_000, false).await?;
-        eventually!("the play carrying on", Some(()).filter(|()| receiver.of_type("playback.started").len() == 3));
+        // Players keep reporting, and a report that changes only the position is not logged
+        // within ten seconds of the last one.
+        eventually!("the play carrying on", {
+            server.report(&session, 31_000, false).await?;
+            Some(()).filter(|()| receiver.of_type("playback.started").len() == 3)
+        });
         server.stop_playing(&session, 32_000).await?;
         eventually!("the real end", Some(()).filter(|()| receiver.of_type("playback.stopped").len() == 3));
 

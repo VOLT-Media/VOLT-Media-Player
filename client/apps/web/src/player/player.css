@@ -180,9 +180,14 @@
 
 /* The same choices on the settings page. */
 .mobile-settings .player-settings { margin-top: 14px; }
-.mobile-settings .player-settings select { max-width: min(60%, 320px); min-height: 40px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--panel, #11161d); font: inherit; }
-.mobile-settings .player-settings-look { --u: 1px; --player-muted: #a9b6bd; border: 0; margin: 0; padding: 16px; min-width: 0; }
+.mobile-settings .player-settings select { max-width: min(60%, 320px); min-height: 40px; padding: 6px 10px;  }
+.mobile-settings .player-settings-look { --u: 1px; --player-muted: var(--fog); border: 0; margin: 0; padding: 16px; min-width: 0; }
 .mobile-settings .player-settings-look legend { padding: 0; font-size: .85rem; float: left; margin-bottom: 12px; }
 .mobile-settings .player-settings-look .subtitle-style { clear: both; max-width: 520px; }
+.mobile-settings .player-settings-look .player-choice button { flex: 0 1 auto; width: auto; min-height: 40px; padding: 7px 16px; border: 1px solid var(--steel); border-radius: var(--radius-pill); background: transparent; color: var(--paper); font-size: 13px; }
+.mobile-settings .player-settings-look .player-choice button[aria-checked="true"] { border-color: transparent; background: var(--primary); color: var(--ink); }
+.mobile-settings .player-settings-look .player-choice > div { flex-wrap: wrap; }
+[data-device="television"] .mobile-settings .player-settings-look .player-choice button { min-height: calc(60 * var(--tv-px)); padding-inline: calc(26 * var(--tv-px)); font-size: var(--control-text); }
+[data-device="television"] .mobile-settings .player-settings-look .player-choice button:is(:focus, :focus-visible) { background: var(--paper); color: var(--ink); }
 [data-device="television"] .mobile-settings .player-settings-look { --u: calc(100vw / 1920 * 1.35); }
 [data-device="television"] .mobile-settings .player-settings-look legend { font-size: 24px; }
