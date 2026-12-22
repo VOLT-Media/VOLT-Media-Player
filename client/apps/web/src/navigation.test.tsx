@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { BrowseNavigationSupport, directionalTarget } from "./navigation";
+import { BrowseContentFocus, BrowseNavigationSupport, directionalTarget, revealFocused } from "./navigation";
 function place(element: HTMLElement, left: number, top: number, width = 100, height = 60) {
   vi.spyOn(element, "getBoundingClientRect").mockReturnValue({left,top,width,height,right:left+width,bottom:top+height,x:left,y:top,toJSON:()=>({})});
 }
@@ -205,5 +205,64 @@ describe("browse navigation", () => {
     await userEvent.tab({shift: true});
     expect(skip).toHaveFocus();
     expect(skip).toHaveAttribute("href", "#browse-content");
+  });
+});
+
+describe("remote on whole pages", () => {
+  const tv = () => vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+
+  it("scrolls TV Home's own column right back to the top", () => {
+    const main = document.createElement("main"), play = document.createElement("button");
+    main.id = "browse-content"; main.style.overflowY = "auto"; main.append(play); document.body.append(main);
+    place(main, 0, 0, 960, 500); place(play, 100, 120);
+    main.scrollTop = 80;
+    revealFocused(play);
+    expect(main.scrollTop).toBe(0);
+    main.remove();
+  });
+
+  it("puts focus on Play once a page has loaded, without the system keyboard covering it", async () => {
+    tv();
+    const page = (ready: boolean) => <MemoryRouter><main id="browse-content" tabIndex={-1}>
+      <input type="search" aria-label="Search" />{ready && <button className="primary-button">Play</button>}</main><BrowseContentFocus /></MemoryRouter>;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 50, height: 20, right: 50, bottom: 20, x: 0, y: 0, toJSON: () => ({}) });
+    const view = render(<><button autoFocus>Before</button></>);
+    view.rerender(page(false));
+    document.getElementById("browse-content")!.focus();
+    view.rerender(page(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toHaveFocus());
+  });
+
+  it("crosses between settings sections and their panel, whose rows don't line up", () => {
+    tv();
+    render(<MemoryRouter><BrowseNavigationSupport /><div className="mobile-settings">
+      <nav className="settings-sections"><button aria-pressed>Playback</button><button>Server</button></nav>
+      <div className="settings-content"><button>Autoplay</button><button>Quality</button></div></div></MemoryRouter>);
+    const [playback, server, autoplay, quality] = screen.getAllByRole("button");
+    place(playback, 0, 0); place(server, 0, 70); place(autoplay, 600, 100); place(quality, 300, 260);
+    playback.focus();
+    for (const [key, expected] of [["ArrowRight", autoplay], ["ArrowDown", quality], ["ArrowDown", quality], ["ArrowLeft", playback], ["ArrowDown", server]] as const) {
+      fireEvent.keyDown(document.activeElement!, { key }); expect(expected).toHaveFocus();
+    }
+  });
+
+  it("goes from an episode to its own tick, not to a shorter neighbour's", () => {
+    tv();
+    render(<MemoryRouter><BrowseNavigationSupport />{[1, 2].map(n => <article className="episode-card" key={n}><button>Play {n}</button><button>Tick {n}</button></article>)}</MemoryRouter>);
+    const [play, tick, nextPlay, nextTick] = screen.getAllByRole("button");
+    place(play, 0, 0, 400, 200); place(tick, 0, 280, 40, 40); place(nextPlay, 420, 0, 400, 200); place(nextTick, 420, 240, 40, 40);
+    play.focus();
+    fireEvent.keyDown(play, { key: "ArrowDown" });
+    expect(tick).toHaveFocus();
+  });
+
+  it("moves between cards with the arrow keys on a desktop, and leaves other controls alone", () => {
+    render(<MemoryRouter><BrowseNavigationSupport /><main id="browse-content"><div data-browse-rail="Movies"><a className="browse-title" href="#a">A</a><a className="browse-title" href="#b">B</a></div><button>Filter</button></main></MemoryRouter>);
+    const [a, b] = screen.getAllByRole("link"), filter = screen.getByRole("button");
+    place(a, 0, 0); place(b, 120, 0); place(filter, 240, 0);
+    a.focus(); fireEvent.keyDown(a, { key: "ArrowRight" });
+    expect(b).toHaveFocus();
+    filter.focus(); fireEvent.keyDown(filter, { key: "ArrowLeft" });
+    expect(filter).toHaveFocus();
   });
 });

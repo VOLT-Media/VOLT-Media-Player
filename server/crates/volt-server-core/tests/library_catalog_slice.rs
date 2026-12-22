@@ -1476,6 +1476,97 @@ fn resolve_pending_metadata_should_promote_episodes_into_series_detail_surface_c
 }
 
 #[test]
+fn watched_state_should_agree_between_a_show_and_its_episodes() -> Result<()> {
+    run_datastore_case(watched_state_should_agree_between_a_show_and_its_episodes_case)
+}
+
+fn watched_state_should_agree_between_a_show_and_its_episodes_case(
+    config: AppConfig,
+    base: &Path,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = app_for_config(config, expected_engine)?;
+    let system = app.system_actor();
+    let root_path = create_library_root_path(base, "tv")?;
+    for name in ["S01E01 - One", "S01E02 - Two"] {
+        create_media_file(
+            Path::new(&root_path),
+            &format!("Station Eleven/Season 01/{name}.mkv"),
+            name.as_bytes(),
+        )?;
+    }
+    let root = app.add_library_root(
+        &system,
+        AddLibraryRoot {
+            name: "TV".to_string(),
+            path: root_path,
+            collection_type: None,
+        },
+    )?;
+    app.scan_library_root(&system, root.id)?;
+    let repository = store_library_repository(&app)?;
+    for candidate in app.library_ingest_candidates(&system, Some(root.id))? {
+        repository.apply_probe_success(candidate.media_source.id, &stub_technical_details())?;
+    }
+    app.resolve_pending_library_metadata(&system, 10)?;
+
+    let owner = app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    let mut actor = system.clone();
+    actor.user = Some(owner);
+    let library = app.player_libraries(&actor)?.remove(0);
+    let title = app
+        .player_library(&actor, &library.slug, Default::default())?
+        .expect("library")
+        .items
+        .remove(0);
+    let action = app.system_action_context();
+    let state = || -> Result<(bool, Vec<String>, Vec<bool>)> {
+        let detail = app
+            .player_title(&actor, &library.slug, &title.title_slug)?
+            .expect("title");
+        let season = app
+            .player_season(&actor, &library.slug, &title.title_slug, &detail.seasons[0].season_slug)?
+            .expect("season");
+        Ok((
+            detail.user_data.is_some_and(|data| data.played),
+            season.episodes.iter().map(|episode| format!("episode:{}", episode.episode_id)).collect(),
+            season
+                .episodes
+                .iter()
+                .map(|episode| episode.user_data.as_ref().is_some_and(|data| data.played))
+                .collect(),
+        ))
+    };
+    let (played, episodes, watched) = state()?;
+    assert_eq!((played, watched), (false, vec![false, false]));
+
+    // A show passes its state on to every episode, both ways.
+    app.set_user_item_played(&actor, &title.title_ref, true, None)?;
+    assert_eq!(state()?.2, vec![true, true]);
+    app.set_user_item_played(&actor, &title.title_ref, false, None)?;
+    assert_eq!(state()?.2, vec![false, false]);
+
+    // A show counts as watched only once all of its episodes are.
+    app.set_user_item_played(&actor, &episodes[0], true, None)?;
+    assert!(!state()?.0);
+    app.set_user_items_played_with_action(&action, &actor, &episodes, true)?;
+    assert!(state()?.0);
+
+    // A group is all or nothing, and never holds a whole show.
+    let mixed = [episodes[0].clone(), title.title_ref.clone()];
+    assert!(app.set_user_items_played_with_action(&action, &actor, &mixed, false).is_err());
+    assert!(app.set_user_items_played_with_action(&action, &actor, &[], false).is_err());
+    assert_eq!(state()?.2, vec![true, true]);
+
+    for rating in [-1.0, 10.5, f64::NAN] {
+        assert!(app.set_user_item_rating(&actor, &title.title_ref, Some(rating)).is_err());
+    }
+    app.set_user_item_rating(&actor, &title.title_ref, Some(8.0))?;
+    assert_eq!(app.user_item_data(&actor, &title.title_ref)?.personal_rating, Some(8.0));
+    Ok(())
+}
+
+#[test]
 fn incomplete_movie_and_series_are_hidden_from_detail_surfaces() -> Result<()> {
     run_datastore_case(incomplete_movie_and_series_are_hidden_from_detail_surfaces_case)
 }

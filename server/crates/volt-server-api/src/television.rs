@@ -87,6 +87,10 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "authProviders"
                 | "ownerBootstrapStatus"
                 | "playerLibraries"
+                | "musicAlbums"
+                | "liveTvRecordings"
+                | "titleCredits"
+                | "person"
                 | "playerHome"
                 | "playerLibrary"
                 | "playerSearch"
@@ -148,6 +152,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "prepareTrailer"
                 | "startLiveTv"
                 | "stopLiveTv"
+                | "scheduleLiveTvRecording"
+                | "cancelLiveTvRecording"
                 | "startPlayback"
                 | "startPlaybackForPlayable"
                 | "setPlaybackBookmarkPosition"
@@ -160,6 +166,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "setUserItemFavorite"
                 | "setUserItemFavoriteForPlayable"
                 | "setUserItemPlayed"
+                | "setUserItemsPlayed"
                 | "setUserItemPlayedForPlayable"
                 | "setUserItemRating"
                 | "setUserItemRatingForPlayable"
@@ -285,6 +292,16 @@ mod tests {
             personal::LOAD_DISPLAY_PREFERENCES_QUERY,
             personal::SAVE_DISPLAY_PREFERENCES_MUTATION,
             personal::SET_USER_ITEM_FAVORITE_FOR_PLAYABLE_MUTATION,
+            personal::SET_USER_ITEM_PLAYED_MUTATION,
+            personal::SET_USER_ITEMS_PLAYED_MUTATION,
+            personal::SET_USER_ITEM_RATING_MUTATION,
+            // Sent by the web player itself rather than the shared client.
+            "query { musicAlbums { id } }",
+            "query { liveTvRecordings }",
+            "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
+            "mutation { cancelLiveTvRecording(id: \"1\") }",
+            "query { titleCredits(itemId: \"1\") { position } }",
+            "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,
             playback::PLAYBACK_DECISION_FOR_PLAYABLE_QUERY,
             playback::ACTIVE_PLAYBACK_SESSIONS_FOR_PLAYABLE_QUERY,

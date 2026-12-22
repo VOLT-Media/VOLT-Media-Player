@@ -179,6 +179,13 @@ fn display_preferences_event_belongs_to_user(event: &EventEnvelope, user_id: Use
     }
 }
 
+fn ensure_personal_rating(rating: Option<f64>) -> Result<()> {
+    if rating.is_some_and(|value| !(0.0..=10.0).contains(&value)) {
+        bail!("a personal rating must be between 0 and 10");
+    }
+    Ok(())
+}
+
 fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) -> bool {
     match serde_json::from_value::<UserItemDataUpdated>(event.payload.clone()) {
         Ok(payload) => payload.user_id == user_id,
@@ -916,6 +923,29 @@ impl App {
             bail!("authenticated user required for user item data");
         };
         let item = self.authorized_personalized_item(actor, item_ref)?;
+        if item.kind == PersonalizedItemKind::Series {
+            // Watching a show means watching its episodes: next up, resume and the
+            // unwatched filter all read them, not the show's own record.
+            let episodes = self
+                .library
+                .repository()
+                .list_episodes_for_series(item.item_id.parse::<SeriesId>()?)?;
+            let mut items = vec![item];
+            items.extend(episodes.into_iter().map(|episode| PersonalizedItemRef {
+                kind: PersonalizedItemKind::Episode,
+                item_id: episode.id.to_string(),
+            }));
+            let mut commit = self.personalization.set_played_many_with_action(
+                action_context,
+                AuditActorRef::from_actor(actor),
+                user_id,
+                items,
+                played,
+                last_played_at_ms,
+            )?;
+            self.publish_action_commit(&commit)?;
+            return Ok(commit.value.swap_remove(0));
+        }
         let commit = self.personalization.set_played_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -923,6 +953,40 @@ impl App {
             &item,
             played,
             last_played_at_ms,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(commit.value)
+    }
+
+    /// Marks a group of items, such as every episode of a season, all or nothing.
+    pub fn set_user_items_played_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_refs: &[String],
+        played: bool,
+    ) -> Result<Vec<UserItemData>> {
+        const MAX_ITEMS: usize = 1_000;
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for user item data");
+        };
+        if item_refs.is_empty() || item_refs.len() > MAX_ITEMS {
+            bail!("between 1 and {MAX_ITEMS} items can be marked at once");
+        }
+        let items = item_refs
+            .iter()
+            .map(|item_ref| self.authorized_personalized_item(actor, item_ref.trim()))
+            .collect::<Result<Vec<_>>>()?;
+        if items.iter().any(|item| item.kind == PersonalizedItemKind::Series) {
+            bail!("mark a series on its own");
+        }
+        let commit = self.personalization.set_played_many_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            user_id,
+            items,
+            played,
+            None,
         )?;
         self.publish_action_commit(&commit)?;
         Ok(commit.value)
@@ -971,6 +1035,7 @@ impl App {
         item_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<UserItemData> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };
@@ -993,6 +1058,7 @@ impl App {
         playable_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<Option<UserItemData>> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };

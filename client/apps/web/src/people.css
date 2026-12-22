@@ -1,0 +1,42 @@
+/* Cast on a title's page, and each person's own page. */
+.cast-shelf { margin-top: 28px; }
+.cast-shelf .person-card { flex: 0 0 clamp(104px, 9vw, 150px); min-width: 0; display: block; color: var(--text); text-align: center; text-decoration: none; }
+#root .person-card .browse-artwork { width: 100%; aspect-ratio: 1; height: auto; border-radius: 50%; overflow: hidden; }
+.person-card .browse-artwork img, .person-photo .browse-artwork img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.person-card:hover .browse-artwork { box-shadow: 0 0 0 2px var(--primary-darker); }
+.person-card strong { display: block; margin-top: 10px; font-size: .84rem; font-weight: 500; line-height: 1.3; }
+.person-card small { display: -webkit-box; margin-top: 3px; overflow: hidden; color: var(--muted); font-size: .76rem; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.crew-fact { display: contents; }
+.crew-fact dd { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.crew-fact a { color: var(--primary); }
+
+.person-page { display: grid; gap: 32px; padding: 24px clamp(20px, 2.8vw, 56px) 64px; }
+.person-page > .back-link { justify-self: start; }
+.person-header { display: grid; grid-template-columns: clamp(150px, 15vw, 230px) minmax(0, 1fr); gap: clamp(20px, 3vw, 44px); align-items: start; }
+.person-photo .browse-artwork { width: 100%; aspect-ratio: 2 / 3; height: auto; border-radius: 12px; overflow: hidden; }
+.person-header h1 { margin: 0 0 10px; font-size: clamp(1.7rem, 3.4vw, 3rem); line-height: 1.1; }
+.person-facts { margin: 0 0 16px; color: var(--muted); }
+.person-biography { max-width: 78ch; margin: 0 0 8px; line-height: 1.65; white-space: pre-line; }
+.person-biography.is-short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.person-page .text-button { padding: 6px 0; border: 0; color: var(--primary); background: transparent; font: inherit; cursor: pointer; }
+.person-page h2 { margin: 0 0 16px; font-size: 1.25rem; }
+.person-titles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; }
+.person-titles .browse-title { width: auto; min-width: 0; }
+.person-titles .browse-artwork { aspect-ratio: 2 / 3; height: auto; width: 100%; }
+
+@media (max-width: 700px) {
+  .person-page { gap: 24px; padding: 16px 16px 96px; }
+  .person-header { grid-template-columns: 110px minmax(0, 1fr); gap: 16px; }
+  .person-titles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+}
+
+[data-device="television"] .person-page { padding: calc(40 * var(--tv-px)) calc(40 * var(--tv-px)) calc(80 * var(--tv-px)); gap: calc(36 * var(--tv-px)); }
+[data-device="television"] .person-header { grid-template-columns: calc(240 * var(--tv-px)) minmax(0, 1fr); }
+[data-device="television"] .person-biography.is-short { -webkit-line-clamp: 3; }
+[data-device="television"] .person-titles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+[data-device="television"] .person-card strong, [data-device="television"] .person-card small { font-size: max(12px, 20 * var(--tv-px)); }
+#root [data-device="television"] .person-card:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+#root [data-device="television"] .person-card:is(:focus, :focus-visible) .browse-artwork { outline: 3px solid #5fd3d0; outline-offset: 4px; }
+#root [data-device="television"] .person-titles .browse-title:is(:focus, :focus-visible) { outline: 3px solid #5fd3d0; outline-offset: 3px; }
+#root [data-device="television"] .browse-shell .person-titles .browse-title .browse-caption > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-device="television"] .cast-shelf [data-browse-rail] { padding-block: 8px; }

@@ -216,6 +216,70 @@ impl PersonalizationService {
             .set_played(user_id, item, played, last_played_at_ms)
     }
 
+    /// Marks several items in one transaction, so a season or series is never left
+    /// half watched. The audit entry and returned data describe the first item; every
+    /// item gets its own update event.
+    pub fn set_played_many_with_action(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        user_id: UserId,
+        items: Vec<PersonalizedItemRef>,
+        played: bool,
+        last_played_at_ms: Option<u64>,
+    ) -> Result<ActionCommit<Vec<UserItemData>>> {
+        if items.is_empty() {
+            anyhow::bail!("at least one item is required");
+        }
+        let action_context = action_context.clone();
+        let store = self.store.clone();
+        let updated_at_ms = TimestampMs::now().0;
+        let last_played_at_ms = played.then_some(last_played_at_ms.unwrap_or(updated_at_ms));
+        self.store
+            .run_in_transaction("set_user_items_played_with_action", move |tx| {
+                let action_context = action_context.clone();
+                let audit_actor = audit_actor.clone();
+                let items = items.clone();
+                let store = store.clone();
+                Box::pin(async move {
+                    let mut saved = Vec::with_capacity(items.len());
+                    let mut events = Vec::with_capacity(items.len());
+                    for item in &items {
+                        store
+                            .set_played_in(
+                                tx,
+                                user_id,
+                                item,
+                                played,
+                                last_played_at_ms,
+                                updated_at_ms,
+                            )
+                            .await?;
+                        let data = store.fetch_user_item_data_in(tx, user_id, item).await?;
+                        events.push(
+                            insert_user_item_data_event_tx(tx, &action_context, user_id, &data)
+                                .await?,
+                        );
+                        saved.push(data);
+                    }
+                    let primary_event = events.remove(0);
+                    insert_user_item_data_audit_tx(
+                        tx,
+                        &primary_event,
+                        action_context.origin,
+                        audit_actor,
+                        user_id,
+                        "set_user_item_played",
+                        &saved[0],
+                    )
+                    .await?;
+                    let mut commit = ActionCommit::new(saved, primary_event);
+                    commit.secondary_events = events;
+                    Ok(commit)
+                })
+            })
+    }
+
     pub fn set_played_with_action(
         &self,
         action_context: &ActionContext,

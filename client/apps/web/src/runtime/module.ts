@@ -132,6 +132,8 @@ export type VoltRuntimeLike = {
   startLiveTv?(channelId: string): Promise<{startLiveTv: {id:string;streamUrl:string;channelName:string}}>;
   stopLiveTv?(sessionId: string): Promise<unknown>;
   prepareTrailer?(itemRef: string): Promise<{ prepareTrailer: { state: string; message?: string | null; streamUrl?: string | null; provider?: string | null } }>;
+  loadTitleCredits?(itemId: string): Promise<{ titleCredits?: import("../people").TitleCredit[] | null }>;
+  loadPerson?(id: string): Promise<{ person?: import("../people").Person | null }>;
   lockProfile?(): Promise<boolean>;
   // Client authorisation and multi-account surface. Optional so older
   // runtimes (and test doubles) that predate it keep working.
@@ -211,6 +213,8 @@ export type VoltRuntimeLike = {
     played: boolean,
     lastPlayedAtMs?: number | null,
   ): Promise<{ setUserItemPlayed: UserItemData }>;
+  /** Marks several movies or episodes, such as a whole season, in one step. */
+  setUserItemsPlayed(itemRefs: string[], played: boolean): Promise<unknown>;
   setUserItemPlayedForPlayable(
     playableRef: string,
     played: boolean,

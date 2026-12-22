@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { browserUuid, isMusicLibrary, playerLibraryRoute, playerTitleRoute, playerWatchRoute, type PlayerLibrary, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseArtwork, BrowseIcon, BrowseTitle } from "./browse";
@@ -33,6 +33,8 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const navigate = useNavigate();
   const location = useLocation();
   const urlQuery = params.get("q") ?? "";
+  const navigationType = useNavigationType();
+  const [phone,setPhone] = useState(() => window.matchMedia?.("(max-width: 700px)").matches ?? false);
   const [query, setQuery] = useState(urlQuery);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const ownWrite = useRef<string | undefined>(undefined);
@@ -44,6 +46,14 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     ownWrite.current = undefined;
   }, [location.key, urlQuery]);
   useEffect(() => () => clearTimeout(pending.current), []);
+  const field = useRef<HTMLInputElement>(null);
+  // Opening Search on a computer is a request to type. Phones wait for a tap, so the
+  // keyboard doesn't cover the page, and Back returns to the results instead.
+  useEffect(() => {
+    if (television || favoritesOnly || phone || urlQuery || navigationType === "POP") return;
+    if (window.matchMedia?.("(pointer: coarse)").matches) return;
+    field.current?.focus({ preventScroll: true });
+  }, []);
   function editQuery(value: string) {
     setQuery(value);
     clearTimeout(pending.current);
@@ -62,7 +72,6 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     setParams(next, {replace: true});
   }
   const libraryView = !favoritesOnly && params.get("view") === "libraries";
-  const [phone,setPhone] = useState(() => window.matchMedia?.("(max-width: 700px)").matches ?? false);
   const [selectedLibrary,setSelectedLibrary] = useState("");
   const [phonePage, setPhonePage] = useState<PlayerLibraryPage | null>(null);
   const [libraries, setLibraries] = useState<PlayerLibrary[]>([]);
@@ -142,11 +151,13 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const top = topGroup?.items[0];
   // On TV the remote types on an on-screen keyboard; the field only shows what was typed.
   const keyboard = television && !libraryView && !favoritesOnly;
+  // There is nothing to search in a list that is still empty.
+  const emptyList = favoritesOnly && !query.trim() && result?.totalCount === 0;
   return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}${keyboard ? " tv-search" : ""}`}>
     <h1>{favoritesOnly ? "My List" : libraryView ? "Library" : "Search"}</h1>
     {keyboard && <TelevisionKeyboard value={query} onChange={editQuery} />}
-    {!libraryView && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
-      <input type="search" value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
+    {!libraryView && !emptyList && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
+      <input ref={field} type="search" readOnly={keyboard} tabIndex={keyboard ? -1 : undefined} value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
         onChange={event => editQuery(event.currentTarget.value)} />
     </label>}
     {libraryView && phone && activeLibrary && <><div role="group" aria-label="Choose library" className="spec-filters">

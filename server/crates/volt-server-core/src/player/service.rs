@@ -1621,9 +1621,32 @@ where
             return Ok(None);
         };
         let item = series_item_ref(series_id);
-        Ok(Some(player_user_item_data(
-            self.stored_user_data(user_id, &item)?,
-        )))
+        let mut data = player_user_item_data(self.stored_user_data(user_id, &item)?);
+        // A show is watched once every regular episode is, and a new episode makes it
+        // unwatched again. Specials only decide when there is nothing else.
+        if let Some(detail) = self.series_detail_cached(series_id)? {
+            let has_regular = detail
+                .seasons
+                .iter()
+                .any(|season| season.season_number > 0 && !season.episodes.is_empty());
+            let mut any = false;
+            let mut all = true;
+            for season in &detail.seasons {
+                if has_regular && season.season_number == 0 {
+                    continue;
+                }
+                for episode in &season.episodes {
+                    any = true;
+                    all &= self
+                        .stored_user_data(user_id, &episode_item_ref(episode.id))?
+                        .played;
+                }
+            }
+            if any {
+                data.played = all;
+            }
+        }
+        Ok(Some(data))
     }
 
     fn episode_user_data(
