@@ -111,9 +111,18 @@ if [[ $flavor == mobile ]]; then
   expect 5 "alerts-now on"; expect 5 "alerts-before on"
   adb shell input keyevent KEYCODE_HOME; sleep 2
   adb shell cmd jobscheduler run -f "$package" 1
-  expect 30 "feed smoke-key shown=$"; sleep 2
-  adb shell dumpsys notification --noredact | tr -d '\r' > "$out/$flavor-alert.txt"
-  grep -q "New episode of Smoke" "$out/$flavor-alert.txt" || { echo "::error::the alert was not shown"; exit 1; }
+  expect 30 "feed smoke-key shown=$"
+  for ((i = 0; i < 20; i++)); do
+    adb shell dumpsys notification --noredact | tr -d '\r' > "$out/$flavor-alert.txt"
+    grep -q "New episode of Smoke" "$out/$flavor-alert.txt" && break
+    sleep 1
+  done
+  grep -q "New episode of Smoke" "$out/$flavor-alert.txt" || {
+    echo "::error::the alert was not shown"
+    grep -A12 "pkg=$package" "$out/$flavor-alert.txt" | head -60 || true
+    adb logcat -d | grep -E "VoltAlerts|NotificationService|System.err|JobServiceContext" | tail -30 || true
+    exit 1
+  }
   adb shell cmd statusbar expand-notifications; sleep 3
   adb exec-out screencap -p > "$out/$flavor-alert.png"
   # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
