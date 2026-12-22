@@ -399,12 +399,12 @@ async fn harden_response_headers(request: axum::extract::Request, next: Next) ->
     response
 }
 
-/// A loopback peer that forwards a request for someone else is a reverse proxy, not
-/// a local user. Every handler classifies requests by the socket peer, so replace a
-/// proxied loopback peer before any handler sees it: the proxy's own appended
-/// `X-Forwarded-For`/`X-Real-IP` address when it is not loopback, otherwise an
-/// unspecified address. Either way the request counts as remote for remote-access
-/// policy, first-run setup, metrics and client approval.
+/// A peer on this computer or the home network that forwards a request for someone
+/// else is a reverse proxy, not that person. Every handler classifies requests by the
+/// socket peer, so replace a proxied peer before any handler sees it: the proxy's own
+/// appended `X-Forwarded-For`/`X-Real-IP` address when it is not loopback, otherwise
+/// an unspecified address. Either way the request never counts as coming from the server
+/// computer, and counts as away from home unless the reported address is private.
 async fn classify_proxied_peer(mut request: axum::extract::Request, next: Next) -> Response {
     // Tests supply the peer through `MockConnectInfo`, which the extractor
     // falls back to when no real connection info is present.
@@ -444,6 +444,8 @@ pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAdd
         .and_then(|value| value.rsplit(',').next())
         .or_else(|| headers.get("x-real-ip").and_then(|value| value.to_str().ok()))
         .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+        // `::ffff:127.0.0.1` is loopback too, and must not pass as this computer.
+        .map(|ip| ip.to_canonical())
         .filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
     Some(reported.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)))
 }
@@ -2629,6 +2631,28 @@ fn insert_header(
 #[cfg(test)]
 mod tests {
     use super::rewrite_hls_variant_manifest;
+
+    #[test]
+    fn a_forwarded_visitor_never_passes_as_the_server_computer() {
+        use super::{HeaderMap, forwarded_client_ip};
+        assert_eq!(forwarded_client_ip(&HeaderMap::new()), None);
+        for (reported, expected) in [
+            ("203.0.113.9", "203.0.113.9"),
+            ("127.0.0.1, 192.168.1.50", "192.168.1.50"),
+            ("127.0.0.1", "0.0.0.0"),
+            ("::1", "0.0.0.0"),
+            ("::ffff:127.0.0.1", "0.0.0.0"),
+            ("nonsense", "0.0.0.0"),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-for", reported.parse().unwrap());
+            assert_eq!(
+                forwarded_client_ip(&headers),
+                Some(expected.parse().unwrap()),
+                "{reported}"
+            );
+        }
+    }
 
     #[test]
     fn blocking_event_reload_uses_complete_segment_sequence_numbers() {
