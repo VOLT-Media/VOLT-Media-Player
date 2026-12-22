@@ -37,7 +37,12 @@ for round in setup restart upgrade; do
     rm -rf "$out/installed"; mkdir "$out/installed"
     tar -C "$out/installed" -xzf "$packages"/Volt-Server-*.tar.gz
   fi
-  # Finder starts it without the caller's PATH, so it has to find Homebrew's FFmpeg itself.
+  tools="$out/installed/Volt-Server/resources/media-tools"
+  for file in ffmpeg ffprobe licenses/ffmpeg/LICENSE.txt licenses/ffmpeg/SOURCE.txt; do
+    [[ -s "$tools/$file" ]] || { echo "::error::The server package has no $file"; exit 1; }
+  done
+  [[ "$(lipo -archs "$tools/ffmpeg")" == *x86_64*arm64* || "$(lipo -archs "$tools/ffmpeg")" == *arm64*x86_64* ]] || { echo "::error::FFmpeg is not for both kinds of Mac"; exit 1; }
+  # Finder starts it without the caller's PATH, so it can only use the FFmpeg that comes with it.
   env PATH=/usr/bin:/bin:/usr/sbin:/sbin "$out/installed/Volt-Server/start-volt-server.command" >> "$out/server.log" 2>&1 & server=$!; running+=("$server")
   if [[ $round == setup ]]; then check setup http://127.0.0.1:7075 "$state" "$out/films"
   else check verify http://127.0.0.1:7075 "$state"; fi

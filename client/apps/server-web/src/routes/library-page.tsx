@@ -1,5 +1,8 @@
+import { rich } from "@volt/web-ui";
+import { locale, plural, t } from "@volt/web-foundation";
 import { AdminSkeleton } from "../ui";
 import { AddLibraryDialog, DeleteLibraryDialog, libraryKinds } from "./add-library-dialog";
+import { libraryKindLabel } from "./library-access-fields";
 import {
   createManagedLibrary,
   deleteManagedLibrary,
@@ -196,23 +199,23 @@ function blockedReasonsForCandidate(
   }
   const reasons: string[] = [];
   if (candidate.mediaSource.availability === "UNAVAILABLE") {
-    reasons.push("The file is missing from the disk.");
+    reasons.push(t("The file is missing from the disk."));
   }
   if (candidate.mediaSource.probeStatus === "PENDING") {
-    reasons.push("This file hasn’t been checked yet.");
+    reasons.push(t("This file hasn’t been checked yet."));
   }
   if (candidate.mediaSource.probeStatus === "FAILED") {
-    reasons.push("VOLT couldn’t read this file, so it isn’t shown in the player. It may be damaged or incomplete.");
+    reasons.push(t("VOLT couldn’t read this file, so it isn’t shown in the player. It may be damaged or incomplete."));
   }
   if (candidate.metadataStatus === "FAILED") {
-    reasons.push("No matching title was found. Check the file name.");
+    reasons.push(t("No matching title was found. Check the file name."));
   }
   if (
     candidate.mediaSource.probeStatus === "READY" &&
     rootSummary &&
     rootSummary.seekArtifactCounts.pending > 0
   ) {
-    reasons.push("Preview pictures for this library are still being made.");
+    reasons.push(t("Preview pictures for this library are still being made."));
   }
   return reasons;
 }
@@ -247,8 +250,8 @@ function ScanLibraryButton({ name, request }: {
     try {
       const { runJobNow } = await request();
       setMessage(runJobNow.disposition === "RETURNED_ACTIVE"
-        ? `A scan is already active for ${name}.`
-        : `Scan requested for ${name}.`);
+        ? t("A scan is already active for {name}.", { name })
+        : t("Scan requested for {name}.", { name }));
     } catch {
       // The library page displays the mutation error.
     } finally {
@@ -256,8 +259,8 @@ function ScanLibraryButton({ name, request }: {
     }
   }
   return <>
-    <button className="secondary-button" type="button" disabled={pending} aria-label={`Scan ${name}`} onClick={startScan}>
-      {pending ? "Starting…" : "Scan"}
+    <button className="secondary-button" type="button" disabled={pending} aria-label={t("Scan {name}", { name })} onClick={startScan}>
+      {pending ? t("Starting…") : t("Scan")}
     </button>
     <span className="library-card__message" role="status">{message}</span>
   </>;
@@ -290,15 +293,15 @@ function matchProgress({ root, ingestCounts, metadataCounts, probeCounts }: Libr
 
 function librarySummary(summary: LibraryRootPipelineSummary): string {
   const { total } = summary.ingestCounts;
-  if (summary.root.collectionType === "music") return "Music library";
-  if (!total) return "Nothing found yet";
-  return `${total.toLocaleString()} ${total === 1 ? "file" : "files"}`;
+  if (summary.root.collectionType === "music") return t("Music library");
+  if (!total) return t("Nothing found yet");
+  return plural(total, "{count} file", "{count} files");
 }
 
 function MatchProgress({ name, done, total }: { name: string; done: number; total: number }) {
   return <div className="library-card__progress">
-    <span>Matching titles · {done.toLocaleString()} of {total.toLocaleString()}</span>
-    <progress max={total} value={done} aria-label={`Matching titles in ${name}`} />
+    <span>{t("Matching titles · {done} of {total}", { done: done.toLocaleString(locale()), total: total.toLocaleString(locale()) })}</span>
+    <progress max={total} value={done} aria-label={t("Matching titles in {name}", { name })} />
   </div>;
 }
 
@@ -493,7 +496,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
     setScanAll({ busy: true, message: "" });
     try {
       for (const { root } of summaries) if (root.enabled) await scan(root);
-      setScanAll({ busy: false, message: "Scanning every library. New files appear as they’re found." });
+      setScanAll({ busy: false, message: t("Scanning every library. New files appear as they’re found.") });
     } catch {
       setScanAll({ busy: false, message: "" });
     }
@@ -501,11 +504,11 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
 
   return (
     <PageSection
-      title="Libraries"
-      description="The folders VOLT looks in for films, shows, music and videos."
+      title={t("Libraries")}
+      description={t("The folders VOLT looks in for films, shows, music and videos.")}
       actions={libraryManage && <div className="row-actions">
-        {operationsManage && summaries.length > 1 && <button className="secondary-button" type="button" disabled={scanAll.busy} onClick={() => void scanEverything()}>{scanAll.busy ? "Starting…" : "Scan all"}</button>}
-        <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>
+        {operationsManage && summaries.length > 1 && <button className="secondary-button" type="button" disabled={scanAll.busy} onClick={() => void scanEverything()}>{scanAll.busy ? t("Starting…") : t("Scan all")}</button>}
+        <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>{t("+ Add library")}</button>
       </div>}
     >
       {canReadOperations(auth) && <MediaToolsNotice />}
@@ -513,7 +516,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
       {scanAll.message && <div className="notice-card" role="status">{scanAll.message}</div>}
       {rootSummariesResult.error && <div className="error-card">
         <p role="alert">{rootSummariesResult.error.message}</p>
-        <button className="secondary-button" type="button" onClick={() => reexecuteRootSummaries({ requestPolicy: "network-only" })}>Retry loading libraries</button>
+        <button className="secondary-button" type="button" onClick={() => reexecuteRootSummaries({ requestPolicy: "network-only" })}>{t("Retry loading libraries")}</button>
       </div>}
       {[candidatesResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
 
@@ -543,38 +546,38 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
           requestAnimationFrame(() => document.getElementById("add-library-button")?.focus());
         }} />}
 
-      {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label="Loading library status…" />
+      {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label={t("Loading library status…")} />
         : rootSummariesResult.data && summaries.length === 0 ? <div className="empty-note">
-          <EmptyCatalogState title="Add your first library" body="Pick a folder on this server and say what’s in it. VOLT finds the files and adds titles and artwork for you." />
-          {libraryManage && <button className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>Choose a folder</button>}
+          <EmptyCatalogState title={t("Add your first library")} body={t("Pick a folder on this server and say what’s in it. VOLT finds the files and adds titles and artwork for you.")} />
+          {libraryManage && <button className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>{t("Choose a folder")}</button>}
         </div>
-        : <ul className="library-cards" aria-label="Libraries">{summaries.map(summary => {
+        : <ul className="library-cards" aria-label={t("Libraries")}>{summaries.map(summary => {
           const { id, name, path, collectionType } = summary.root;
           const paths = summary.root.paths?.length ? summary.root.paths : [path];
           const problems = problemCount(summary);
           const progress = matchProgress(summary);
-          const kindName = libraryKinds.find(([type]) => type === libraryTab(collectionType))?.[1] ?? "Other";
+          const kindName = libraryKindLabel(libraryTab(collectionType));
           return <li key={id} className="library-card" data-selected={selectedRootId === id}>
-            <button type="button" className="library-card__open" aria-pressed={selectedRootId === id} aria-label={`Show ${name}`} onClick={() => {
+            <button type="button" className="library-card__open" aria-pressed={selectedRootId === id} aria-label={t("Show {name}", { name })} onClick={() => {
               setKind(libraryTab(collectionType));
               setPendingSelectedRootId(null);
               setSelectedRootId(id);
               setSelectedCandidateId(null);
             }}>
-              <span className="library-card__kind">{kindName}{summary.root.enabled ? "" : " · Turned off"}</span>
+              <span className="library-card__kind">{summary.root.enabled ? kindName : `${kindName} · ${t("Turned off")}`}</span>
               <strong>{name}</strong>
               <span>{librarySummary(summary)}</span>
               {paths.map(folder => <code key={folder}>{folder}</code>)}
-              {problems > 0 && <StatusChip tone="warn">{problems} need{problems === 1 ? "s" : ""} attention</StatusChip>}
+              {problems > 0 && <StatusChip tone="warn">{plural(problems, "{count} needs attention", "{count} need attention")}</StatusChip>}
             </button>
             {progress && <MatchProgress name={name} {...progress} />}
             <div className="library-card__actions">
               {operationsManage && summary.root.enabled && <ScanLibraryButton name={name} request={() => scan(summary.root)} />}
               {libraryManage && <>
-                <button type="button" className="text-button" aria-label={`Edit ${name}`}
-                  onClick={() => setEditingLibrary({ id, name, collectionType: collectionType ?? null, paths })}>Edit</button>
-                <button type="button" className="text-button library-card__delete" aria-label={`Delete ${name}`}
-                  onClick={() => setDeletingLibrary(summary.root)}>Delete</button>
+                <button type="button" className="text-button" aria-label={t("Edit {name}", { name })}
+                  onClick={() => setEditingLibrary({ id, name, collectionType: collectionType ?? null, paths })}>{t("Edit")}</button>
+                <button type="button" className="text-button library-card__delete" aria-label={t("Delete {name}", { name })}
+                  onClick={() => setDeletingLibrary(summary.root)}>{t("Delete")}</button>
               </>}
             </div>
           </li>;
@@ -582,99 +585,98 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
 
       {(selectedRootSummary || !rootSummariesResult.data) && <div className="library-studio">
         {selectedRootSummary && <h2 className="library-detail-title">{selectedRootSummary.root.name}</h2>}
-        {selectedRootSummary && !musicRoot && <aside className="library-attention"><Panel title="Needs attention">
+        {selectedRootSummary && !musicRoot && <aside className="library-attention"><Panel title={t("Needs attention")}>
           {([
-            ["Waiting to be matched", selectedRootSummary.ingestCounts.discovered, "ingestStatus", "DISCOVERED"],
-            ["Couldn’t find details", selectedRootSummary.metadataCounts.failed, "metadataStatus", "FAILED"],
-            ["Couldn’t read the file", selectedRootSummary.probeCounts.failed, "probeStatus", "FAILED"],
-            ["File is missing", selectedRootSummary.ingestCounts.unavailable ?? 0, "availability", "UNAVAILABLE"],
-          ] as const).map(([label,count,key,value])=><div key={key}><span>{label}</span><strong>{count}</strong>{count>0 && <button type="button" className="text-button" aria-label={`Review: ${label}`} onClick={()=>{
+            [t("Waiting to be matched"), selectedRootSummary.ingestCounts.discovered, "ingestStatus", "DISCOVERED"],
+            [t("Couldn’t find details"), selectedRootSummary.metadataCounts.failed, "metadataStatus", "FAILED"],
+            [t("Couldn’t read the file"), selectedRootSummary.probeCounts.failed, "probeStatus", "FAILED"],
+            [t("File is missing"), selectedRootSummary.ingestCounts.unavailable ?? 0, "availability", "UNAVAILABLE"],
+          ] as const).map(([label,count,key,value])=><div key={key}><span>{label}</span><strong>{count}</strong>{count>0 && <button type="button" className="text-button" aria-label={t("Review: {label}", { label })} onClick={()=>{
             setFilterState({ingestStatus:"",metadataStatus:"",probeStatus:"",availability:"",search:"",[key]:value});
             setFilesOpen(true);
             document.getElementById("library-media-files")?.focus();
-          }}>Review</button>}</div>)}
+          }}>{t("Review")}</button>}</div>)}
         </Panel>
         <div className="expected-naming">
-          <span>Files are matched best when they’re named like this</span><code>{LIBRARY_NAMING[currentKind] ?? "Title.ext"}</code>
+          <span>{t("Files are matched best when they’re named like this")}</span><code>{LIBRARY_NAMING[currentKind] ?? "Title.ext"}</code>
         </div></aside>}
         <section className="library-studio__queue" id="library-media-files" tabIndex={-1}>
           {selectedRootSummary && (selectedRootSummary.root.collectionType === "youtube" || selectedRootSummary.root.collectionType === "other") && <OtherLibraryVideos key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} />}
-          {musicRoot ? <Panel title={useAlbumCatalog ? "Player music catalog" : "Music tracks"}>
-            {useAlbumCatalog && !folderCountKnown && <p>Showing tracks from all music libraries available to this account.</p>}
+          {musicRoot ? <Panel title={useAlbumCatalog ? t("Player music catalog") : t("Music tracks")}>
+            {useAlbumCatalog && !folderCountKnown && <p>{t("Showing tracks from all music libraries available to this account.")}</p>}
             {trackError ? <p role="alert">{trackError.message}</p>
-              : !tracks ? <AdminSkeleton label="Loading tracks…" />
-              : tracks.length === 0 ? <p>{useAlbumCatalog ? "No tracks are available to this account." : "No audio files found in this folder."}</p>
+              : !tracks ? <AdminSkeleton label={t("Loading tracks…")} />
+              : tracks.length === 0 ? <p>{useAlbumCatalog ? t("No tracks are available to this account.") : t("No audio files found in this folder.")}</p>
               : <ul className="detail-list">{tracks.map(track => <li key={track.id}><strong>{track.title}</strong> · {track.artist} · {track.album} · {track.format}</li>)}</ul>}
           </Panel> : <details className="library-files" open={filesOpen} onToggle={event => setFilesOpen(event.currentTarget.open)}>
-          <summary>Files <span>Every file found here, with technical details</span></summary>
+          <summary>{rich("Files <span>Every file found here, with technical details</span>", { span: text => <span>{text}</span> })}</summary>
           <div className="library-files__layout">
-          <Panel title="Media files">
+          <Panel title={t("Media files")}>
             <div className="filter-row filter-row--library">
               <input
-                aria-label="Search ingest queue"
-                placeholder="Search file name or relative path"
+                aria-label={t("Search ingest queue")}
+                placeholder={t("Search file name or relative path")}
                 value={filterState.search}
                 onChange={(event) =>
                   setFilterState((current) => ({ ...current, search: event.target.value }))
                 }
               />
               <select
-                aria-label="Ingest state"
+                aria-label={t("Ingest state")}
                 value={filterState.ingestStatus}
                 onChange={(event) =>
                   setFilterState((current) => ({ ...current, ingestStatus: event.target.value }))
                 }
               >
-                <option value="">All scan results</option>
-                <option value="DISCOVERED">Found</option>
-                <option value="RESOLVED">Matched</option>
-                <option value="UNAVAILABLE">Unavailable</option>
+                <option value="">{t("All scan results")}</option>
+                <option value="DISCOVERED">{t("Found")}</option>
+                <option value="RESOLVED">{t("Matched")}</option>
+                <option value="UNAVAILABLE">{t("Unavailable")}</option>
               </select>
               <select
-                aria-label="Metadata state"
+                aria-label={t("Metadata state")}
                 value={filterState.metadataStatus}
                 onChange={(event) =>
                   setFilterState((current) => ({ ...current, metadataStatus: event.target.value }))
                 }
               >
-                <option value="">All metadata results</option>
-                <option value="PENDING">Pending</option>
-                <option value="COMPLETE">Complete</option>
-                <option value="FAILED">Failed</option>
+                <option value="">{t("All metadata results")}</option>
+                <option value="PENDING">{t("Pending")}</option>
+                <option value="COMPLETE">{t("Complete")}</option>
+                <option value="FAILED">{t("Failed")}</option>
               </select>
               <select
-                aria-label="Probe state"
+                aria-label={t("Probe state")}
                 value={filterState.probeStatus}
                 onChange={(event) =>
                   setFilterState((current) => ({ ...current, probeStatus: event.target.value }))
                 }
               >
-                <option value="">All file checks</option>
-                <option value="PENDING">Pending</option>
-                <option value="READY">Ready</option>
-                <option value="FAILED">Failed</option>
+                <option value="">{t("All file checks")}</option>
+                <option value="PENDING">{t("Pending")}</option>
+                <option value="READY">{t("Ready")}</option>
+                <option value="FAILED">{t("Failed")}</option>
               </select>
               <select
-                aria-label="Source availability"
+                aria-label={t("Source availability")}
                 value={filterState.availability}
                 onChange={(event) =>
                   setFilterState((current) => ({ ...current, availability: event.target.value }))
                 }
               >
-                <option value="">All availability</option>
-                <option value="AVAILABLE">Available</option>
-                <option value="UNAVAILABLE">Unavailable</option>
+                <option value="">{t("All availability")}</option>
+                <option value="AVAILABLE">{t("Available")}</option>
+                <option value="UNAVAILABLE">{t("Unavailable")}</option>
               </select>
               <StatusChip tone="neutral">
-                {candidates.length ? pageOffset + 1 : 0}-{Math.min(pageOffset + candidates.length, totalCandidates)} of{" "}
-                {totalCandidates}
+                {t("{first}-{last} of {total}", { first: candidates.length ? pageOffset + 1 : 0, last: Math.min(pageOffset + candidates.length, totalCandidates), total: totalCandidates })}
               </StatusChip>
             </div>
 
-            {candidatesResult.fetching && !candidatesResult.data ? <AdminSkeleton label="Loading media sources…" /> : candidatesResult.error && !candidatesResult.data ? null : candidates.length === 0 ? (
+            {candidatesResult.fetching && !candidatesResult.data ? <AdminSkeleton label={t("Loading media sources…")} /> : candidatesResult.error && !candidatesResult.data ? null : candidates.length === 0 ? (
               <EmptyCatalogState
-                title="No matching files"
-                body="Try another filter or select a different library."
+                title={t("No matching files")}
+                body={t("Try another filter or select a different library.")}
               />
             ) : (
               <>
@@ -682,14 +684,14 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                   <table className="responsive-table" role="table">
                     <thead role="rowgroup">
                       <tr role="row">
-                        <th role="columnheader" scope="col">File</th>
-                        <th role="columnheader" scope="col">Library</th>
-                        <th role="columnheader" scope="col">Availability</th>
-                        <th role="columnheader" scope="col">Scan</th>
-                        <th role="columnheader" scope="col">Metadata</th>
-                        <th role="columnheader" scope="col">File check</th>
-                        <th role="columnheader" scope="col">Owner</th>
-                        <th role="columnheader" scope="col">Updated</th>
+                        <th role="columnheader" scope="col">{t("File")}</th>
+                        <th role="columnheader" scope="col">{t("Library")}</th>
+                        <th role="columnheader" scope="col">{t("Availability")}</th>
+                        <th role="columnheader" scope="col">{t("Scan")}</th>
+                        <th role="columnheader" scope="col">{t("Metadata")}</th>
+                        <th role="columnheader" scope="col">{t("File check")}</th>
+                        <th role="columnheader" scope="col">{t("Owner")}</th>
+                        <th role="columnheader" scope="col">{t("Updated")}</th>
                       </tr>
                     </thead>
                     <tbody role="rowgroup">
@@ -699,42 +701,42 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                           className={selectedCandidateId === candidate.id ? "selected-row" : undefined}
                           onClick={() => setSelectedCandidateId(candidate.id)}
                         >
-                          <td role="cell" data-label="File">
+                          <td role="cell" data-label={t("File")}>
                             <div className="table-stack">
                               <button className="table-select-button" type="button" aria-pressed={selectedCandidateId === candidate.id} onClick={() => setSelectedCandidateId(candidate.id)}>{candidate.mediaSource.displayName}</button>
                               <span>{candidate.mediaSource.relativePath}</span>
                             </div>
                           </td>
-                          <td role="cell" data-label="Library">
+                          <td role="cell" data-label={t("Library")}>
                             {summaries.find((summary) => summary.root.id === candidate.libraryRootId)?.root
                               .name ?? candidate.libraryRootId}
                           </td>
-                          <td role="cell" data-label="Availability">
+                          <td role="cell" data-label={t("Availability")}>
                             <StatusChip tone={candidateStatusTone(candidate.mediaSource.availability)}>
                               {candidate.mediaSource.availability.toLowerCase()}
                             </StatusChip>
                           </td>
-                          <td role="cell" data-label="Scan">
+                          <td role="cell" data-label={t("Scan")}>
                             <StatusChip tone={candidateStatusTone(candidate.ingestStatus)}>
                               {candidate.ingestStatus.toLowerCase()}
                             </StatusChip>
                           </td>
-                          <td role="cell" data-label="Metadata">
+                          <td role="cell" data-label={t("Metadata")}>
                             <StatusChip tone={candidateStatusTone(candidate.metadataStatus)}>
                               {candidate.metadataStatus.toLowerCase()}
                             </StatusChip>
                           </td>
-                          <td role="cell" data-label="File check">
+                          <td role="cell" data-label={t("File check")}>
                             <StatusChip tone={candidateStatusTone(candidate.mediaSource.probeStatus)}>
                               {candidate.mediaSource.probeStatus.toLowerCase()}
                             </StatusChip>
                           </td>
-                          <td role="cell" data-label="Owner">
+                          <td role="cell" data-label={t("Owner")}>
                             {candidate.mediaSource.ownerKind && candidate.mediaSource.ownerId
                               ? `${candidate.mediaSource.ownerKind.toLowerCase()} · ${candidate.mediaSource.ownerId}`
-                              : "Unresolved"}
+                              : t("Unresolved")}
                           </td>
-                          <td role="cell" data-label="Updated">{formatTimestamp(candidate.updatedAtMs)}</td>
+                          <td role="cell" data-label={t("Updated")}>{formatTimestamp(candidate.updatedAtMs)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -748,7 +750,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                     onClick={() => setPageOffset((current) => Math.max(0, current - 50))}
                     type="button"
                   >
-                    Previous
+                    {t("Previous")}
                   </button>
                   <button
                     className="secondary-button"
@@ -756,18 +758,18 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                     onClick={() => setPageOffset((current) => current + 50)}
                     type="button"
                   >
-                    Next
+                    {t("Next")}
                   </button>
                 </div>
               </>
             )}
           </Panel>
           <div className="library-studio__inspector">
-          <Panel title="File details">
+          <Panel title={t("File details")}>
             {!selectedCandidate ? (
               <EmptyCatalogState
-                title="Choose a file"
-                body="Select a file above to see its technical details and anything holding it up."
+                title={t("Choose a file")}
+                body={t("Select a file above to see its technical details and anything holding it up.")}
               />
             ) : (
               <div className="stack">
@@ -783,35 +785,35 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
 
                 <KeyValueList
                   items={[
-                    { label: "Full path", value: selectedCandidate.mediaSource.path },
-                    { label: "Relative path", value: selectedCandidate.mediaSource.relativePath },
+                    { label: t("Full path"), value: selectedCandidate.mediaSource.path },
+                    { label: t("Relative path"), value: selectedCandidate.mediaSource.relativePath },
                     {
-                      label: "File size",
+                      label: t("File size"),
                       value: formatBytes(selectedCandidate.mediaSource.fileSizeBytes),
                     },
                     {
-                      label: "Modified",
+                      label: t("Modified"),
                       value: formatTimestamp(selectedCandidate.mediaSource.modifiedAtMs),
                     },
                     {
-                      label: "Source signature",
+                      label: t("Source signature"),
                       value: `${selectedCandidate.mediaSource.sourceSignatureScheme}:${selectedCandidate.mediaSource.sourceSignatureValue}`,
                     },
                     {
-                      label: "Availability",
+                      label: t("Availability"),
                       value: selectedCandidate.mediaSource.availability.toLowerCase(),
                     },
                     {
-                      label: "Probe error",
-                      value: selectedCandidate.mediaSource.probeError ?? "No probe error",
+                      label: t("Probe error"),
+                      value: selectedCandidate.mediaSource.probeError ?? t("No probe error"),
                     },
                   ]}
                 />
 
-                <Panel title="What’s holding it up">
+                <Panel title={t("What’s holding it up")}>
                   {blockedReasonsForCandidate(selectedCandidate, selectedRootSummary).length === 0 ? (
                     <p className="muted-copy">
-                      Nothing. This file is ready.
+                      {t("Nothing. This file is ready.")}
                     </p>
                   ) : (
                     <ul className="detail-list">
@@ -824,34 +826,34 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                   )}
                 </Panel>
 
-                <Panel title="Technical details">
+                <Panel title={t("Technical details")}>
                   {selectedCandidate.mediaSource.technicalDetails ? (
                     <div className="stack technical-metadata">
                       <KeyValueList
                         items={[
                           {
-                            label: "Duration",
+                            label: t("Duration"),
                             value: formatDurationMs(
                               selectedCandidate.mediaSource.technicalDetails.durationMs,
                             ),
                           },
                           {
-                            label: "Container",
+                            label: t("Container"),
                             value:
-                              selectedCandidate.mediaSource.technicalDetails.container ?? "Unknown",
+                              selectedCandidate.mediaSource.technicalDetails.container ?? t("Unknown"),
                           },
                           {
-                            label: "Video",
+                            label: t("Video"),
                             value: [
                               selectedCandidate.mediaSource.technicalDetails.videoCodec,
                               selectedCandidate.mediaSource.technicalDetails.videoProfile,
                               selectedCandidate.mediaSource.technicalDetails.videoLevel,
                             ]
                               .filter(Boolean)
-                              .join(" · ") || "No video track",
+                              .join(" · ") || t("No video track"),
                           },
                           {
-                            label: "Bit depth / chroma",
+                            label: t("Bit depth / chroma"),
                             value: [
                               selectedCandidate.mediaSource.technicalDetails.videoBitDepth != null
                                 ? `${selectedCandidate.mediaSource.technicalDetails.videoBitDepth}-bit`
@@ -859,43 +861,43 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                               selectedCandidate.mediaSource.technicalDetails.videoChromaSubsampling,
                             ]
                               .filter(Boolean)
-                              .join(" · ") || "Unknown",
+                              .join(" · ") || t("Unknown"),
                           },
                           {
-                            label: "Raster",
+                            label: t("Raster"),
                             value:
                               selectedCandidate.mediaSource.technicalDetails.width &&
                               selectedCandidate.mediaSource.technicalDetails.height
                                 ? `${selectedCandidate.mediaSource.technicalDetails.width}×${selectedCandidate.mediaSource.technicalDetails.height}`
-                                : "Unknown",
+                                : t("Unknown"),
                           },
                           {
-                            label: "Frame rate / bitrate",
+                            label: t("Frame rate / bitrate"),
                             value: [
                               selectedCandidate.mediaSource.technicalDetails.frameRate != null
-                                ? `${selectedCandidate.mediaSource.technicalDetails.frameRate.toFixed(3)} fps`
+                                ? t("{frameRate} fps", { frameRate: selectedCandidate.mediaSource.technicalDetails.frameRate.toFixed(3) })
                                 : null,
                               selectedCandidate.mediaSource.technicalDetails.bitrateBps != null
                                 ? `${(selectedCandidate.mediaSource.technicalDetails.bitrateBps / 1_000_000).toFixed(2)} Mbps`
                                 : null,
                             ]
                               .filter(Boolean)
-                              .join(" · ") || "Unknown",
+                              .join(" · ") || t("Unknown"),
                           },
                         ]}
                       />
 
                       <div>
-                        <h4>Audio tracks</h4>
+                        <h4>{t("Audio tracks")}</h4>
                         {selectedCandidate.mediaSource.technicalDetails.audioTracks.length === 0 ? (
-                          <p className="muted-copy">No audio track metadata available.</p>
+                          <p className="muted-copy">{t("No audio track metadata available.")}</p>
                         ) : (
                           <ul className="detail-list">
                             {selectedCandidate.mediaSource.technicalDetails.audioTracks.map((track) => (
                               <li key={`audio-${track.streamIndex}`}>
-                                #{track.streamIndex} · {track.codec ?? "unknown codec"} ·{" "}
+                                #{track.streamIndex} · {track.codec ?? t("unknown codec")} ·{" "}
                                 {track.language ?? "und"} ·{" "}
-                                {track.channels != null ? `${track.channels} ch` : "channel count unknown"}
+                                {track.channels != null ? t("{channels} ch", { channels: track.channels }) : t("channel count unknown")}
                                 {track.title ? ` · ${track.title}` : ""}
                               </li>
                             ))}
@@ -904,17 +906,17 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                       </div>
 
                       <div>
-                        <h4>Subtitle tracks</h4>
+                        <h4>{t("Subtitle tracks")}</h4>
                         {selectedCandidate.mediaSource.technicalDetails.subtitleTracks.length === 0 ? (
-                          <p className="muted-copy">No subtitle track metadata available.</p>
+                          <p className="muted-copy">{t("No subtitle track metadata available.")}</p>
                         ) : (
                           <ul className="detail-list">
                             {selectedCandidate.mediaSource.technicalDetails.subtitleTracks.map(
                               (track) => (
                                 <li key={`subtitle-${track.streamIndex}`}>
-                                  #{track.streamIndex} · {track.codec ?? "unknown codec"} ·{" "}
+                                  #{track.streamIndex} · {track.codec ?? t("unknown codec")} ·{" "}
                                   {track.language ?? "und"} · {track.deliveryKind.toLowerCase()}
-                                  {track.isForced ? " · forced" : ""}
+                                  {track.isForced ? ` · ${t("forced")}` : ""}
                                   {track.isSdh ? " · SDH" : ""}
                                   {track.title ? ` · ${track.title}` : ""}
                                 </li>
@@ -926,13 +928,13 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
                     </div>
                   ) : (
                     <p className="muted-copy">
-                      No technical details yet.
+                      {t("No technical details yet.")}
                     </p>
                   )}
                 </Panel>
 
                 <details className="raw-disclosure">
-                  <summary>Raw source payload</summary>
+                  <summary>{t("Raw source payload")}</summary>
                   <pre>{formatJsonSummary(selectedCandidate)}</pre>
                 </details>
               </div>

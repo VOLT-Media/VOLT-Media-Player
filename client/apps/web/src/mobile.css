@@ -18,8 +18,8 @@
 .mobile-pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 28px; }
 .mobile-load-status { padding-block: 24px; color: var(--muted); }
 .mobile-settings { max-width: 720px; }
-.settings-profile { display: flex; gap: 14px; align-items: center; margin-bottom: 28px; padding: 20px; border-radius: var(--radius-lg); }
-.settings-profile > div { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 5px; }
+.settings-profile { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 28px; padding: 20px; border-radius: var(--radius-lg); }
+.settings-profile > div { flex: 1 1 0; min-width: min-content; max-width: 100%; overflow-wrap: break-word; display: grid; gap: 5px; }
 .settings-profile strong { font-size: 1.2rem; }
 .settings-profile small { color: var(--muted); }
 .settings-profile > a { margin-left: auto; padding: 12px 0 12px 12px; color: var(--primary); font-size: .85rem; }

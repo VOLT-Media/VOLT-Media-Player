@@ -1,3 +1,5 @@
+import { rich } from "@volt/web-ui";
+import { t } from "@volt/web-foundation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
 import type { DeviceRegistration } from "@volt/web-foundation";
@@ -31,7 +33,7 @@ export async function initiateQuickConnect(device: DeviceRegistration): Promise<
     credentials: "same-origin",
     headers: { authorization: mediaBrowserHeader(device) },
   });
-  if (!response.ok) throw new Error("This server could not create a sign-in code.");
+  if (!response.ok) throw new Error(t("This server could not create a sign-in code."));
   return response.json() as Promise<QuickConnectRequest>;
 }
 
@@ -41,7 +43,7 @@ export async function quickConnectStatus(secret: string): Promise<QuickConnectRe
     cache: "no-store",
   });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error("Could not check the sign-in code.");
+  if (!response.ok) throw new Error(t("Could not check the sign-in code."));
   return response.json() as Promise<QuickConnectRequest>;
 }
 
@@ -54,7 +56,7 @@ export async function signInWithQuickConnect(secret: string, device: DeviceRegis
     variables: { secret, device },
   })) as { data?: { signInBrowserWithQuickConnect?: unknown }; errors?: Array<{ message?: string }> };
   if (!result.data?.signInBrowserWithQuickConnect) {
-    throw new Error(result.errors?.[0]?.message || "Sign-in with the code failed.");
+    throw new Error(result.errors?.[0]?.message || t("Sign-in with the code failed."));
   }
   // The runtime restores a browser session from its cookies only when this
   // hint says one exists.
@@ -68,8 +70,8 @@ export async function approveQuickConnect(code: string, accessToken: string): Pr
     credentials: "same-origin",
     headers: { authorization: `Bearer ${accessToken}` },
   });
-  if (response.status === 404) throw new Error("That code is not valid or has expired. Check the code on your TV.");
-  if (!response.ok) throw new Error("The device could not be approved. Try again.");
+  if (response.status === 404) throw new Error(t("That code is not valid or has expired. Check the code on your TV."));
+  if (!response.ok) throw new Error(t("The device could not be approved. Try again."));
 }
 
 export function quickConnectLink(code: string): string {
@@ -142,24 +144,24 @@ export function QuickConnectCard({
   return (
     <section className="auth-card auth-split" aria-labelledby="auth-flow-title">
       <div className="auth-split-intro">
-        <h1 id="auth-flow-title">Sign in with your phone</h1>
-        <p>Scan the QR code with a phone or computer that is already signed in.</p>
-        <p>No camera? Open <strong>Settings → Sign in a device</strong> there and enter this code:</p>
-        <div className="pairing-code" aria-label={`Sign-in code ${spaced}`}>
+        <h1 id="auth-flow-title">{t("Sign in with your phone")}</h1>
+        <p>{t("Scan the QR code with a phone or computer that is already signed in.")}</p>
+        <p>{rich("No camera? Open <b>Settings → Sign in a device</b> there and enter this code:", { b: text => <strong>{text}</strong> })}</p>
+        <div className="pairing-code" aria-label={t("Sign-in code {code}", { code: spaced })}>
           {spaced.split("").map((character, index) => (
             <span key={index} className={character === " " ? "pairing-code-gap" : undefined}>{character}</span>
           ))}
         </div>
         {error
           ? <div className="error-card" role="alert">{error}</div>
-          : <p className="approval-status" role="status">{request ? "Waiting for approval…" : "Getting a code…"}</p>}
+          : <p className="approval-status" role="status">{request ? t("Waiting for approval…") : t("Getting a code…")}</p>}
       </div>
       <div className="auth-split-main">
-        {request ? <QrCode value={quickConnectLink(request.Code)} label={`QR code to approve sign-in code ${spaced}`} /> : <div className="quick-connect-qr quick-connect-qr-loading" aria-hidden="true" />}
+        {request ? <QrCode value={quickConnectLink(request.Code)} label={t("QR code to approve sign-in code {code}", { code: spaced })} /> : <div className="quick-connect-qr quick-connect-qr-loading" aria-hidden="true" />}
       </div>
       <div className="auth-links">
-        {error ? <OtherWayButton onClick={() => setAttempt(value => value + 1)}>Get a new code</OtherWayButton> : null}
-        <OtherWayButton autoFocus onClick={onUsePassword}>Use username and password</OtherWayButton>
+        {error ? <OtherWayButton onClick={() => setAttempt(value => value + 1)}>{t("Get a new code")}</OtherWayButton> : null}
+        <OtherWayButton autoFocus onClick={onUsePassword}>{t("Use username and password")}</OtherWayButton>
       </div>
     </section>
   );
@@ -173,8 +175,8 @@ export function ApproveDeviceForm({ accessToken, initialCode = "" }: { accessTok
   const [approved, setApproved] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (code.length !== 6) return setError("Enter the six-digit code shown on the other device.");
-    if (!accessToken) return setError("Sign in on this device first.");
+    if (code.length !== 6) return setError(t("Enter the six-digit code shown on the other device."));
+    if (!accessToken) return setError(t("Sign in on this device first."));
     setBusy(true);
     setError(null);
     try {
@@ -187,12 +189,12 @@ export function ApproveDeviceForm({ accessToken, initialCode = "" }: { accessTok
     }
   };
   if (approved) {
-    return <p role="status" className="quick-connect-approved">Approved. The other device is signing in to your account now.</p>;
+    return <p role="status" className="quick-connect-approved">{t("Approved. The other device is signing in to your account now.")}</p>;
   }
   return (
     <form className="settings-form quick-connect-approve" onSubmit={event => void submit(event)}>
       <label>
-        Code shown on the other device
+        {t("Code shown on the other device")}
         <input
           inputMode="numeric"
           autoComplete="one-time-code"
@@ -203,9 +205,9 @@ export function ApproveDeviceForm({ accessToken, initialCode = "" }: { accessTok
           onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
         />
       </label>
-      <p>Only approve a code from a device you are using right now. It signs in to your account.</p>
+      <p>{t("Only approve a code from a device you are using right now. It signs in to your account.")}</p>
       {error ? <div className="error-card" role="alert">{error}</div> : null}
-      <button className="primary-button" type="submit" disabled={busy}>{busy ? "Approving…" : "Sign in this device"}</button>
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? t("Approving…") : t("Sign in this device")}</button>
     </form>
   );
 }
@@ -215,8 +217,8 @@ export function LinkDevicePage({ accessToken }: { accessToken: string | null }) 
   const code = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("code") ?? "";
   return (
     <section className="quick-connect-page" aria-labelledby="link-device-title">
-      <h1 id="link-device-title">Sign in a device</h1>
-      <p>Approve the code shown on your TV or other device to sign it in to your account.</p>
+      <h1 id="link-device-title">{t("Sign in a device")}</h1>
+      <p>{t("Approve the code shown on your TV or other device to sign it in to your account.")}</p>
       <ApproveDeviceForm accessToken={accessToken} initialCode={code} />
     </section>
   );

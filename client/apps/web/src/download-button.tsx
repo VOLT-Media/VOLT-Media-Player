@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useEffect, useId, useState } from "react";
 import { isTelevision } from "./device";
 import {
@@ -9,10 +10,10 @@ import { SavedDialog } from "./saved-lists";
 import "./downloads.css";
 
 const QUALITIES: Record<DownloadQuality, [name: string, detail: string]> = {
-  ORIGINAL: ["Original", "The best this device can play"],
-  HIGH: ["High", "Up to 1080p"],
-  MEDIUM: ["Medium", "Up to 720p"],
-  LOW: ["Low", "Up to 480p"],
+  ORIGINAL: [msg("Original##quality"), msg("The best this device can play")],
+  HIGH: [msg("High##quality"), msg("Up to 1080p")],
+  MEDIUM: [msg("Medium##quality"), msg("Up to 720p")],
+  LOW: [msg("Low##quality"), msg("Up to 480p")],
 };
 
 export function formatBytes(bytes: number): string {
@@ -35,8 +36,8 @@ export function DownloadButton({ runtime, itemRefs, subject, whole, posterUrl, c
   itemRefs: string[];
   /** What is downloaded, such as "Season 2" or an episode's name. */
   subject: string;
-  /** Named on the button when it downloads a group, such as "season". */
-  whole?: string;
+  /** Named on the button when it downloads a group. */
+  whole?: "season";
   posterUrl?: string | null;
   compact?: boolean;
 }) {
@@ -46,9 +47,9 @@ export function DownloadButton({ runtime, itemRefs, subject, whole, posterUrl, c
     !runtime.authSnapshot().viewer?.policy.download_allowed) return null;
   const summary = summarize(items, itemRefs);
   const active = summary.state === "active";
-  const label = summary.state === "done" ? "Downloaded" : summary.state === "failed" ? "Download failed"
-    : active ? summary.percent === null ? "Waiting to download" : `Downloading ${summary.percent}%`
-    : `Download${whole ? ` ${whole}` : ""}`;
+  const label = summary.state === "done" ? t("Downloaded") : summary.state === "failed" ? t("Download failed")
+    : active ? summary.percent === null ? t("Waiting to download") : t("Downloading {percent}%", { percent: summary.percent })
+    : whole ? t("Download season") : t("Download");
   return <>
     <button type="button" className={compact ? "watched-toggle download-toggle" : "secondary-button download-button"} data-state={summary.state}
       aria-haspopup="dialog" aria-label={compact ? `${label}: ${subject}` : undefined} title={compact ? label : undefined} onClick={() => setOpen(true)}>
@@ -75,7 +76,7 @@ function QualityDialog({ runtime, itemRefs, subject, posterUrl, freeBytes, onClo
     let current = true;
     setProblem(null);
     loadDownloadOptions(runtime, refs).then(found => { if (current) setOptions(found); })
-      .catch(() => { if (current) setProblem("The server couldn’t be asked about this download."); });
+      .catch(() => { if (current) setProblem(t("The server couldn’t be asked about this download.")); });
     return () => { current = false; };
   }, [runtime, refs, attempt]);
   const chosen = options?.options.find(option => option.quality === quality) ?? options?.options[0];
@@ -89,30 +90,30 @@ function QualityDialog({ runtime, itemRefs, subject, posterUrl, freeBytes, onClo
       const left = await startDownloads(runtime, refs, chosen.quality, posterUrl);
       if (left) { setProblem(left); setOptions({ options: [], available: 0, message: null }); }
       else onClose();
-    } catch (reason) { setProblem(reason instanceof Error ? reason.message : "The download couldn’t start."); }
+    } catch (reason) { setProblem(reason instanceof Error ? reason.message : t("The download couldn’t start.")); }
     finally { setStarting(false); }
   }
 
-  return <SavedDialog label={`Download ${subject}`} onClose={onClose}>
-    <h2>Download</h2><p className="saved-dialog-title">{subject}</p>
+  return <SavedDialog label={t("Download {subject}", { subject })} onClose={onClose}>
+    <h2>{t("Download")}</h2><p className="saved-dialog-title">{subject}</p>
     {options?.options.length ? <>
-      <div className="saved-choices" role="radiogroup" aria-label="Quality">
+      <div className="saved-choices" role="radiogroup" aria-label={t("Quality")}>
         {options.options.map(option => <label className="saved-choice download-choice" key={option.quality}>
           <input type="radio" name={group} checked={option === chosen} onChange={() => setQuality(option.quality)} />
-          <span><strong>{QUALITIES[option.quality][0]}</strong><small>{QUALITIES[option.quality][1]}</small></span>
-          <small>{option.needsPreparing ? "about " : ""}{formatBytes(option.estimatedBytes)}</small>
+          <span><strong>{t(QUALITIES[option.quality][0])}</strong><small>{t(QUALITIES[option.quality][1])}</small></span>
+          <small>{option.needsPreparing ? t("about {size}", { size: formatBytes(option.estimatedBytes) }) : formatBytes(option.estimatedBytes)}</small>
         </label>)}
       </div>
-      {options.message ? <p>{options.available} of {refs.length} can be downloaded. {options.message}</p> : null}
-      {chosen?.needsPreparing ? <p className="download-note">The server prepares this first, which can take a while. You can close the app while it does.</p> : null}
-      {tooLarge ? <p role="alert" className="saved-error">This device only has {formatBytes(freeBytes)} free.</p> : null}
-    </> : options && !problem ? <p role="alert">{options.message ?? "This can’t be downloaded right now."}</p>
-      : !options && !problem ? <p role="status">Checking sizes…</p> : null}
+      {options.message ? <p>{t("{available} of {total} can be downloaded.", { available: options.available, total: refs.length })} {options.message}</p> : null}
+      {chosen?.needsPreparing ? <p className="download-note">{t("The server prepares this first, which can take a while. You can close the app while it does.")}</p> : null}
+      {tooLarge ? <p role="alert" className="saved-error">{t("This device only has {size} free.", { size: formatBytes(freeBytes) })}</p> : null}
+    </> : options && !problem ? <p role="alert">{options.message ?? t("This can’t be downloaded right now.")}</p>
+      : !options && !problem ? <p role="status">{t("Checking sizes…")}</p> : null}
     {problem ? <p role="alert" className="saved-error">{problem}</p> : null}
     <div className="saved-dialog-actions">
-      {options?.options.length ? <button type="button" className="primary-button" data-autofocus aria-busy={starting} disabled={!!tooLarge} onClick={() => void start()}>Download</button>
-        : problem && !options ? <button type="button" className="primary-button" onClick={() => setAttempt(value => value + 1)}>Try again</button> : null}
-      <button type="button" className="secondary-button" onClick={onClose}>{options?.options.length ? "Cancel" : "Close"}</button>
+      {options?.options.length ? <button type="button" className="primary-button" data-autofocus aria-busy={starting} disabled={!!tooLarge} onClick={() => void start()}>{t("Download")}</button>
+        : problem && !options ? <button type="button" className="primary-button" onClick={() => setAttempt(value => value + 1)}>{t("Try again")}</button> : null}
+      <button type="button" className="secondary-button" onClick={onClose}>{options?.options.length ? t("Cancel") : t("Close")}</button>
     </div>
   </SavedDialog>;
 }
@@ -130,20 +131,20 @@ function ManageDialog({ runtime, itemRefs, subject, posterUrl, onClose }: {
     try {
       for (const quality of new Set(failed.map(item => item.quality)))
         await startDownloads(runtime, failed.filter(item => item.quality === quality).map(item => item.itemRef), quality, posterUrl);
-    } catch (reason) { setProblem(reason instanceof Error ? reason.message : "The download couldn’t start."); }
+    } catch (reason) { setProblem(reason instanceof Error ? reason.message : t("The download couldn’t start.")); }
   }
-  return <SavedDialog label={`Download of ${subject}`} onClose={onClose}>
-    <h2>{summary.state === "done" ? "Downloaded" : summary.state === "failed" ? "Download failed" : summary.state === "none" ? "Not downloaded" : "Downloading"}</h2>
+  return <SavedDialog label={t("Download of {subject}", { subject })} onClose={onClose}>
+    <h2>{summary.state === "done" ? t("Downloaded") : summary.state === "failed" ? t("Download failed") : summary.state === "none" ? t("Not downloaded") : t("Downloading")}</h2>
     <p className="saved-dialog-title">{subject}</p>
-    {summary.state === "done" ? <p>{several ? "These are" : "This is"} on your device. Open Downloads to watch without the server.</p>
-      : summary.state === "active" ? <p role="status">{summary.percent === null ? "It starts as soon as the server is ready." : `${summary.percent}% done.`} You can leave this page.</p>
-      : summary.state === "failed" ? <p role="alert">{summary.message ?? "Something went wrong."}</p> : null}
+    {summary.state === "done" ? <p>{several ? t("These are on your device. Open Downloads to watch without the server.") : t("This is on your device. Open Downloads to watch without the server.")}</p>
+      : summary.state === "active" ? <p role="status">{summary.percent === null ? t("It starts as soon as the server is ready. You can leave this page.") : t("{percent}% done. You can leave this page.", { percent: summary.percent })}</p>
+      : summary.state === "failed" ? <p role="alert">{summary.message ?? t("Something went wrong.")}</p> : null}
     {problem ? <p role="alert" className="saved-error">{problem}</p> : null}
     <div className="saved-dialog-actions">
-      {summary.state === "failed" ? <button type="button" className="primary-button" data-autofocus onClick={() => void retry()}>Try again</button>
-        : <button type="button" className="primary-button" data-autofocus onClick={() => { onClose(); downloadsBridge()?.open(); }}>Open Downloads</button>}
-      <button type="button" className="secondary-button saved-danger" onClick={() => { removeDownloads(itemRefs); onClose(); }}>{summary.state === "active" ? "Cancel download" : several ? "Delete downloads" : "Delete download"}</button>
-      <button type="button" className="secondary-button" onClick={onClose}>Close</button>
+      {summary.state === "failed" ? <button type="button" className="primary-button" data-autofocus onClick={() => void retry()}>{t("Try again")}</button>
+        : <button type="button" className="primary-button" data-autofocus onClick={() => { onClose(); downloadsBridge()?.open(); }}>{t("Open Downloads")}</button>}
+      <button type="button" className="secondary-button saved-danger" onClick={() => { removeDownloads(itemRefs); onClose(); }}>{summary.state === "active" ? t("Cancel download") : several ? t("Delete downloads") : t("Delete download")}</button>
+      <button type="button" className="secondary-button" onClick={onClose}>{t("Close")}</button>
     </div>
   </SavedDialog>;
 }
