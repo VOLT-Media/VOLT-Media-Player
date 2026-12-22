@@ -226,7 +226,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
         })}
       </div></div>
       {visible.length>limit && <button className="secondary-button" onClick={()=>setLimit(n=>n+80)}>Show more channels ({limit} of {visible.length})</button>}
-    </> : <div className="epg-empty">{channels.length ? favoritesOnly?"No matching favourites. Choose a channel and use the star to save it.":"No matching channels." :
+    </> : <div className="empty-note">{channels.length ? favoritesOnly?"No matching favourites. Choose a channel and use the star to save it.":"No matching channels." :
       sources.length ? sources.some(s=>!snapshots[s.id])?"Loading live channels…":"No live channels available yet. This list updates automatically." :
       "Add your first tuner or publish live channels in server settings."}</div>}
     </div>

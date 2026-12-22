@@ -8,3 +8,10 @@
   .full-title-page .episode-preview > .browse-artwork { flex: 0 0 7.7vw; width: 7.7vw; }
   .full-title-page .episode-preview > span { flex: 1 1 0; min-width: 0; margin: 0 0 0 15px; }
 }
+
+/* Before Chromium 94 an outline ignores rounded corners, so the ring is drawn as a shadow. */
+[data-device="television"] :is(.primary-button, .secondary-button, .password-field__control button, .stream-quality button, .settings-sections button, .spec-filters button, .library-filters > button, .nav-link):focus,
+[data-device="television"] :is(.auth-card, .settings-form, .saved-dialog, .tv-keyboard) :is(input, button):focus {
+  outline-color: transparent;
+  box-shadow: 0 0 0 calc(4 * var(--tv-px)) var(--ink), 0 0 0 calc(8 * var(--tv-px)) var(--primary);
+}

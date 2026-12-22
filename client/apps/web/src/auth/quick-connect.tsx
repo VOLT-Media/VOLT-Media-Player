@@ -190,7 +190,7 @@ export function ApproveDeviceForm({ accessToken, initialCode = "" }: { accessTok
     return <p role="status" className="quick-connect-approved">Approved. The other device is signing in to your account now.</p>;
   }
   return (
-    <form className="stack quick-connect-approve" onSubmit={event => void submit(event)}>
+    <form className="settings-form quick-connect-approve" onSubmit={event => void submit(event)}>
       <label>
         Code shown on the other device
         <input
@@ -214,7 +214,7 @@ export function ApproveDeviceForm({ accessToken, initialCode = "" }: { accessTok
 export function LinkDevicePage({ accessToken }: { accessToken: string | null }) {
   const code = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("code") ?? "";
   return (
-    <section className="mobile-settings quick-connect-page" aria-labelledby="link-device-title">
+    <section className="quick-connect-page" aria-labelledby="link-device-title">
       <h1 id="link-device-title">Sign in a device</h1>
       <p>Approve the code shown on your TV or other device to sign it in to your account.</p>
       <ApproveDeviceForm accessToken={accessToken} initialCode={code} />

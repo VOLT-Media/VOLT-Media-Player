@@ -72,7 +72,7 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
   background: var(--volt-glass-fill);
   border: 1px solid var(--volt-glass-edge);
   box-shadow: var(--glass-rim);
-  border-radius: 18px;
+  border-radius: var(--radius-lg);
 }
 :root .browse-shell .sidebar .nav-link[aria-current="page"],
 :root .volt-cinema .watch-center-button-primary,
@@ -80,14 +80,14 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
 :root .volt-cinema .watch-rail-progress, :root .volt-cinema .watch-rail-thumb {
   background: var(--primary); color: #11181b;
 }
-:root .browse-shell .sidebar .nav-link[aria-current="page"] { border-radius: 14px; }
+:root .browse-shell .sidebar .nav-link[aria-current="page"] { border-radius: var(--radius-md); }
 .appearance-controls { padding: 16px; display: grid; gap: 14px; }
 .appearance-controls fieldset { min-width: 0; padding: 0; border: 0; margin: 0; }
 .appearance-controls legend { margin-bottom: 10px; font-size: .9rem; font-weight: 600; }
 .appearance-tints { display: flex; flex-wrap: wrap; gap: 8px; }
 .appearance-tint {
   display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; min-height: 44px;
-  border-radius: 999px; border: 1px solid rgba(255,255,255,.19); background: rgba(0,0,0,.14); color: var(--text);
+  border-radius: var(--radius-pill); border: 1px solid rgba(255,255,255,.19); background: rgba(0,0,0,.14); color: var(--text);
 }
 .appearance-tint[aria-pressed="true"] { border-color: var(--primary); background: rgba(var(--tint-rgb),.12); }
 .appearance-tint span {
@@ -111,7 +111,7 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
   background: var(--volt-glass-fill);
   border-color: var(--volt-glass-edge);
 }
-:root .live-tv-provider, :root .live-tv-channel, :root .live-tv-program { border-radius: 14px; }
+:root .live-tv-provider, :root .live-tv-channel, :root .live-tv-program { border-radius: var(--radius-md); }
 :root .category-action { color: var(--primary); }
 :root .trailer-overlay { -webkit-backdrop-filter: var(--volt-glass-filter); backdrop-filter: var(--volt-glass-filter); }
 /* Each miniature previews the tint through two overlapping panes. */
@@ -126,7 +126,7 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
   gap: 8px;
   min-width: 0;
   padding: 5px 5px 10px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   font-size: clamp(.75rem, 2vw, .92rem);
 }
 .mobile-settings .appearance-tint span {
@@ -135,7 +135,7 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
   height: clamp(38px, 7vw, 64px);
   overflow: hidden;
   isolation: isolate;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: radial-gradient(ellipse at 78% 0%, var(--swatch), transparent 85%), #17232c;
 }
 .mobile-settings .appearance-tint span::before,
@@ -145,7 +145,7 @@ body, .browse-shell, .auth-flow, .sign-in-page { background: var(--bg); }
   inset: 30% -15% -60% 20%;
   transform: rotate(-17deg);
   border: 1px solid rgba(255,255,255,.55);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(150deg, rgba(255,255,255,.36), rgba(255,255,255,.03) 56%);
   box-shadow: 0 -2px 12px rgba(0,0,0,.12);
 }

@@ -96,6 +96,7 @@ export function AddonRoute({ runtime, onPlaying }: { runtime: VoltRuntimeLike; o
 function AddonFolder({ runtime, source, folder, name }: { runtime: VoltRuntimeLike; source: string; folder: string; name: string }) {
   const [entries, setEntries] = useState<KodiEntry[] | null>(null);
   const [error, setError] = useState("");
+  const [noAddons, setNoAddons] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -106,7 +107,7 @@ function AddonFolder({ runtime, source, folder, name }: { runtime: VoltRuntimeLi
         let id = source;
         if (!id) {
           const sources = (await runtime.loadLiveTv?.(false))?.liveTv.kodiSources ?? [];
-          if (!sources.length) throw Error("Your server has no add-ons yet. An administrator can add them in Server settings.");
+          if (!sources.length) { if (active) setNoAddons(true); return; }
           id = sources[0].id;
         }
         const { kodiMenu } = await runtime.kodiMenu(id, folder);
@@ -120,12 +121,15 @@ function AddonFolder({ runtime, source, folder, name }: { runtime: VoltRuntimeLi
       }
     }
     setEntries(null);
+    setNoAddons(false);
     void load(0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [runtime, source, folder, retry]);
   return <section className="addon-page" aria-labelledby="addon-heading">
     <h1 id="addon-heading">{name}</h1>
-    {error ? <div className="error-card" role="alert">{error}
+    {noAddons ? <div className="empty-note"><h2>No add-ons yet</h2>
+      <p>An administrator can add them in Server settings.</p></div>
+      : error ? <div className="error-card" role="alert">{error}
       <button className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
       : !entries ? <BrowseSkeleton label={`Opening ${name}`} />
       : entries.length === 0 ? <p>This page is empty.</p>

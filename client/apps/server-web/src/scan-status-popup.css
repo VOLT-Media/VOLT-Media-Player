@@ -9,7 +9,7 @@
   box-sizing: border-box;
   padding: .9rem 1rem;
   border: 1px solid var(--admin-border);
-  border-radius: .8rem;
+  border-radius: var(--radius-md);
   background: var(--admin-surface);
   color: var(--admin-text);
   box-shadow: var(--admin-shadow);
