@@ -29,6 +29,7 @@ pub(crate) fn television_platform(platform: &str) -> bool {
             | "appletv"
             | "tvos"
             | "vidaa"
+            | "roku"
             | "tizen_tv"
             | "webos"
             | "webos_tv"
@@ -51,6 +52,7 @@ pub(crate) fn television_user_agent(user_agent: &str) -> bool {
         "bravia",
         "vidaa",
         "hisense tv",
+        "roku/",
     ]
     .iter()
     .any(|marker| ua.contains(marker))
@@ -360,8 +362,29 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn apple_tv_requests_are_valid() {
         let source = include_str!("../../../../client/apps/tv/appletv/VoltTV/Core/Queries.swift");
-        let queries = source.split("\"\"\"").skip(1).step_by(2).collect::<Vec<_>>();
+        let queries = source.split("\"\"\"").skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
         assert!(queries.len() > 20, "the app's requests were not found");
+        check_app_requests("Apple TV", &queries).await;
+    }
+    /// The Roku app keeps each request in a file named after its operation.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn roku_requests_are_valid() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../client/apps/tv/roku/app/graphql");
+        let mut queries = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let query = std::fs::read_to_string(&path).unwrap();
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            assert!(
+                query.starts_with(&format!("query {name}")) || query.starts_with(&format!("mutation {name}")),
+                "{name} holds another operation"
+            );
+            queries.push(query);
+        }
+        assert!(queries.len() > 15, "the app's requests were not found");
+        check_app_requests("Roku", &queries).await;
+    }
+    async fn check_app_requests(app_name: &str, queries: &[String]) {
         let directory = tempfile::tempdir().unwrap();
         let config = volt_server_core::config::AppConfig {
             database_path: directory.path().join("volt.sqlite3"),
@@ -379,7 +402,7 @@ mod tests {
                     operation.node.ty,
                     &mut HashSet::new(),
                 )),
-                "Apple TV request blocked: {query}"
+                "{app_name} request blocked: {query}"
             );
             // An operation nobody asked for is checked against the schema but never run.
             let probe = format!("{query}\nquery Probe {{ __typename }}");
@@ -395,6 +418,7 @@ mod tests {
         for ua in [
             "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5)",
             "Mozilla/5.0 VIDAA/7.0",
+            "Roku/DVP-15.1 (15.1.4.3321-91)",
             "Mozilla/5.0 (Linux; Android 9; AFTMM)",
         ] {
             assert!(television_user_agent(ua), "{ua}");

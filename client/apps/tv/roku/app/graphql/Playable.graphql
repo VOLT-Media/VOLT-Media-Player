@@ -1,0 +1,11 @@
+query Playable($playableRef: String!) {
+  playableForWatch(playableRef: $playableRef) {
+    playableRef itemKind itemId displayTitle title subtitle summary posterUrl backdropUrl runtimeMs
+    chapters { title startPositionMs endPositionMs }
+    bookmark { positionMs runtimeMs resumable }
+    nextUpEntry {
+      playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl runtimeMs
+    }
+    nextPlayableRef
+  }
+}

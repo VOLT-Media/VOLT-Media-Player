@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What one card in a list shows. See shared/catalog.brs. -->
+<component name="CardContent" extends="ContentNode">
+  <interface>
+    <!-- "poster" (tall) or "wide" -->
+    <field id="shape" type="string" />
+    <field id="item" type="assocarray" />
+    <field id="name" type="string" />
+    <field id="detail" type="string" />
+    <field id="picture" type="string" />
+    <field id="watched" type="boolean" value="false" />
+    <field id="progress" type="float" value="0" />
+  </interface>
+</component>

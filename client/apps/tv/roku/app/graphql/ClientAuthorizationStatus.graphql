@@ -1,0 +1,3 @@
+query ClientAuthorizationStatus($clientDeviceId: String!) {
+  clientAuthorizationStatus(clientDeviceId: $clientDeviceId) { state pairingCode clientToken pollAfterSeconds }
+}

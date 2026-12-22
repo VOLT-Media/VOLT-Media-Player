@@ -1,0 +1,10 @@
+query Season($librarySlug: String!, $titleSlug: String!, $seasonSlug: String!) {
+  playerSeason(librarySlug: $librarySlug, titleSlug: $titleSlug, seasonSlug: $seasonSlug) {
+    seasonSlug seasonNumber seasonTitle
+    episodes {
+      episodeId playableRef title episodeNumber summary runtimeMs imageUrl
+      bookmark { positionMs runtimeMs resumable }
+      userData { itemRef isFavorite played }
+    }
+  }
+}

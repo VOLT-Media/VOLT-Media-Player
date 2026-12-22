@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Who is watching. -->
+<component name="AccountsScreen" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/ui/typing.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/AccountsScreen.brs" />
+</component>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picture’s quality, and who and where this Roku is signed in. -->
+<component name="SettingsSection" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/shared/profile.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/SettingsSection.brs" />
+</component>

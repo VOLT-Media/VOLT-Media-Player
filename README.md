@@ -80,6 +80,7 @@ Select the cast icon in the player or at the top of any page, then choose a scre
 | VOLT on a TV or another device | Open VOLT there and sign in to the same account. On a TV, the remote also has arrows and a keyboard. |
 | Chromecast, or a TV with Google Cast | The device is on the same home network as the VOLT server. The server finds it and sends the video itself, so this works in any browser, also on an iPhone. |
 | Apple TV, or a TV with AirPlay | On an Apple TV, you can use the [VOLT app](client/apps/tv/appletv/README.md), which you build yourself for now. To send from another device, play the title in Safari on an iPhone, iPad or Mac, then select the cast icon and **AirPlay**. |
+| Roku | Use the [VOLT app](client/apps/tv/roku/README.md), which you put on the Roku yourself for now. |
 
 A Chromecast fetches the video from the server, so the server must accept connections from your home network (it does by default in the Windows server and in Docker). Extra settings, as environment variables of the server:
 
