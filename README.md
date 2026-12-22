@@ -24,17 +24,6 @@ VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publish
 
 If the server package lacks FFmpeg and FFprobe, configure their locations in server settings before scanning your library or playing files that need transcoding.
 
-## Play your games
-
-VOLT can play your own retro game files in the player, with no extra software. It supports NES, Super Nintendo, Game Boy, Game Boy Color and Game Boy Advance, Nintendo 64, Nintendo DS, Virtual Boy, Master System, Mega Drive/Genesis, Game Gear, PlayStation, PC Engine, Atari 2600, 7800 and Lynx, Neo Geo Pocket and WonderSwan.
-
-1. In server settings, open **Libraries**, select **+ Add library** and choose **Games** as the content type.
-2. Sort your games into folders named after each console, such as `NES`, `SNES` or `PlayStation`. Games with a console-specific file type, such as `.nes` or `.gba`, are found anywhere in the library. ZIP files and disc images need to be in a console folder. For PlayStation, use `.chd` or `.pbp` files, or a ZIP of the `.cue` and `.bin` files.
-3. Put any BIOS files your games need, such as `scph5501.bin` for PlayStation or `gba_bios.bin`, in a folder named `BIOS`.
-4. In the player, open **Games** and choose a game. Keyboards and game controllers both work. Saves stay in the browser you play on.
-
-VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) with libretro cores, licensed under the GPL-3.0. Its licence ships with the server, in the player's `emulatorjs` folder.
-
 ## Connect to a server
 
 Keep the server PC running while you watch. On another device, join the same home network and use the server PC’s local address. The examples below use `192.168.1.50`. Replace it with your server PC’s address.
@@ -44,6 +33,25 @@ Keep the server PC running while you watch. On another device, join the same hom
 | Browser on the server PC | Open [the local VOLT player](http://127.0.0.1:7070/player/). |
 | Browser on another device | Open `http://192.168.1.50:7070/player/`. |
 | Windows desktop app | Extract the client ZIP and open `Volt.exe`. Enter `http://127.0.0.1:7070` for a server on this PC or the server PC’s address (for example, `http://192.168.1.50:7070`). Select **Connect** and sign in. |
+
+## Watch away from home
+
+VOLT only answers on your home network until you choose otherwise. To change that, sign in as the server’s owner, open **Server admin**, then **Remote access**, and pick one of these:
+
+| Choice | Good for | What it needs |
+| --- | --- | --- |
+| **Only at home** | Everyone who doesn’t watch elsewhere. This is the default. | Nothing. |
+| **Tailscale or another private network** | You and people in your household. Nothing is opened to the internet. | The network’s app on the server and on every device that connects. |
+| **A secure web address** | Sharing with people who shouldn’t have to install anything. | One open port on your router: outside port 443 to port 7443 on the server. VOLT asks the router to open it when it can. A domain is optional. |
+| **I use a reverse proxy** | A server that already has Caddy, nginx, Traefik or Cloudflare Tunnel. | The proxy must send `X-Forwarded-For` and `X-Forwarded-Proto`, and allow WebSocket connections. |
+| **I have my own certificate** | Certificates you already manage. | The certificate and key as PEM files on the server. VOLT picks up new files when you replace them. |
+
+Select **Test now** on the same page to check the address, the router, the certificate and the connection. Anything that doesn’t work comes with a step to fix it.
+
+- **Never forward port 7070.** It isn’t encrypted. Forward only the port that the page shows.
+- Certificates are free, come from [Let’s Encrypt](https://letsencrypt.org/), and renew by themselves while the port stays open. The address appears in public certificate records.
+- Some internet providers share one address between many homes, and then nobody can reach your router from outside. The page tells you when that’s the case. Use Tailscale instead.
+- Certificates and settings are stored in the `remote-access` folder next to VOLT’s database. Don’t share that folder, because it holds the private key.
 
 ## Keep VOLT up to date
 

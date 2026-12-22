@@ -25,6 +25,29 @@ fn test_config(root: &std::path::Path) -> AppConfig {
     config
 }
 
+/// An FFmpeg that never produces a segment, so the session stays in its starting state.
+#[cfg(unix)]
+fn stalled_ffmpeg(root: &std::path::Path) -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = root.join("stalled-ffmpeg.sh");
+    std::fs::write(
+        &path,
+        concat!(
+            "#!/bin/sh\n",
+            "case \"$1\" in\n",
+            "  -version) echo 'ffmpeg version test-build' ;;\n",
+            "  -encoders) echo ' V..... libx264'; echo ' A..... aac ' ;;\n",
+            "  -muxers) echo ' E hls' ;;\n",
+            "  -h) echo 'hls muxer supports fmp4' ;;\n",
+            "  *) case \"$*\" in *.m3u8*) exec sleep 60 ;; esac ;;\n",
+            "esac\n",
+        ),
+    )?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    Ok(path)
+}
+
 fn router(app: Arc<App>) -> axum::Router {
     build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
         [127, 0, 0, 1],
@@ -128,7 +151,12 @@ fn seed_movie(app: &Arc<App>, token: &str, root: &std::path::Path) -> Result<Str
 
 #[tokio::test]
 async fn playstate_routes_should_start_update_ping_and_stop_playback() -> Result<()> {
-    run_datastore_case(|config, root, expected_engine| async move {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    run_datastore_case(|mut config, root, expected_engine| async move {
+        #[cfg(unix)]
+        {
+            config.media_ffmpeg_path = Some(stalled_ffmpeg(&root)?);
+        }
         playstate_routes_case(config, &root, expected_engine).await
     })
     .await
@@ -249,7 +277,8 @@ async fn playstate_routes_case(
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].session.id, session_id);
     assert_eq!(active[0].session.position_ms, 42_000);
-    assert_eq!(active[0].session.state, PlaybackState::Idle);
+    // Progress must not mark a stream ready before its worker is; the pause is kept separately.
+    assert_eq!(active[0].session.state, PlaybackState::Starting);
     assert!(active[0].session.is_paused);
     assert!(active[0].session.is_muted);
     assert_eq!(active[0].session.volume_level, Some(44));
@@ -321,7 +350,7 @@ async fn playstate_routes_case(
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].session.id, legacy_session_id);
     assert_eq!(active[0].session.position_ms, 33_000);
-    assert_eq!(active[0].session.state, PlaybackState::Active);
+    assert_eq!(active[0].session.state, PlaybackState::Starting);
     assert!(!active[0].session.is_paused);
     assert_eq!(active[0].session.volume_level, Some(33));
 

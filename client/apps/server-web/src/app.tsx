@@ -1,6 +1,7 @@
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "urql";
 import {TvGuidePage} from "./routes/tv-guide-page";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 
 import {
   firstAllowedAdminRoute,
@@ -16,25 +17,42 @@ import {
 
 import { ClientAuthorizationProvider } from "./client-authorization";
 import { AdminNavigation } from "./navigation";
-import { InvalidationProvider } from "./invalidation";
+import { InvalidationProvider, useReexecuteOnInvalidation } from "./invalidation";
 import {
+  canManageBackups,
   canManageLibrary,
   isAdmin,
   canManageUsers,
+  canManageOperations,
   canReadOperations,
 } from "./permissions";
 import { AuditPage } from "./routes/audit-page";
+import { ADMIN_BACKUPS_ROUTE, BackupsPage } from "./routes/backups";
 import { ADMIN_CLIENTS_ROUTE, ClientsPage } from "./routes/clients-page";
 import { HardwareAccelerationPage } from "./routes/hardware-acceleration-page";
 import { LibraryPage } from "./routes/library-page";
+import { ADMIN_REMOTE_ACCESS_ROUTE, RemoteAccessPage } from "./routes/remote-access-page";
 import { StreamingAnalytics } from "./routes/streaming-analytics";
 import { OperationsPage } from "./routes/operations-page";
 import { SignInPage } from "./routes/sign-in-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
+import { SettingsPage } from "./routes/settings-page";
+import { StatisticsPage } from "./routes/statistics-page";
+import { TasksPage } from "./routes/tasks-page";
 import { ScanStatusPopup } from "./scan-status-popup";
 import { SessionProvider, useSession } from "./session";
 import { ADMIN_ABOUT_ROUTE, AboutPage, useUpdateStatus } from "./updates";
 import { AdminSkeleton, FullPageMessage, PageSection } from "./ui";
+
+/** Links ending in ?add=1 open a page with its "add" window showing, once. */
+function AddFromLink({ children }: { children: (startAdding: boolean) => ReactNode }) {
+  const [params, setParams] = useSearchParams();
+  const [startAdding] = useState(params.get("add") === "1");
+  useEffect(() => {
+    if (startAdding) setParams({}, { replace: true });
+  }, []);
+  return children(startAdding);
+}
 
 export function App() {
   return (
@@ -97,7 +115,12 @@ function ProtectedShell({
             <Route path="*" element={<Navigate to={defaultRoute} replace />} />
             <Route path="/admin/tv-guide" element={<TvGuidePage auth={auth} />} />
             <Route path="/admin/kodi" element={isAdmin(auth) ? <TvGuidePage auth={auth} addonsOnly /> : <Navigate to={defaultRoute} replace />} />
-            <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Active viewers and playback sessions on this server."><StreamingAnalytics watchingOnly /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/statistics" element={canReadOperations(auth) ? <StatisticsPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/tasks" element={canReadOperations(auth) ? <TasksPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/settings" element={isAdmin(auth) ? <SettingsPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Everything playing on this server right now."><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_ABOUT_ROUTE} element={canReadOperations(auth) ? <AboutPage canManage={isAdmin(auth)} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
@@ -105,7 +128,7 @@ function ProtectedShell({
               path={ADMIN_OPERATIONS_ROUTE}
               element={
                 canReadOperations(auth) ? (
-                  <OperationsPage />
+                  <OperationsPage auth={auth} />
                 ) : (
                   <Navigate to={defaultRoute} replace />
                 )
@@ -131,7 +154,7 @@ function ProtectedShell({
               path={ADMIN_LIBRARY_ROUTE}
               element={
                 canManageLibrary(auth) ? (
-                  <LibraryPage auth={auth} />
+                  <AddFromLink>{startAdding => <LibraryPage auth={auth} startAdding={startAdding} />}</AddFromLink>
                 ) : (
                   <Navigate to={defaultRoute} replace />
                 )
@@ -141,7 +164,7 @@ function ProtectedShell({
               path={ADMIN_USERS_ROUTE}
               element={
                 canManageUsers(auth) ? (
-                  <UsersPage auth={auth} />
+                  <AddFromLink>{startAdding => <UsersPage auth={auth} startAdding={startAdding} />}</AddFromLink>
                 ) : (
                   <Navigate to={defaultRoute} replace />
                 )
@@ -166,7 +189,8 @@ function ProtectedShell({
 
 function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: ConnectionSnapshot }) {
   const { signOutBrowser } = useSession();
-  const [identity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
+  const [identity, refreshIdentity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
+  useReexecuteOnInvalidation(["operations"], refreshIdentity);
   const [updates] = useUpdateStatus(!canReadOperations(auth));
   return <AdminNavigation auth={auth} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection}
     onSignOut={() => void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {

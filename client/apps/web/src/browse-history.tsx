@@ -1,5 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { useLocation, useNavigationType } from "react-router-dom";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Link, useLocation, useNavigate, useNavigationType, type LinkProps } from "react-router-dom";
 import { isTelevision } from "./device";
 
 type Bookmark = {
@@ -11,8 +11,41 @@ type Bookmark = {
   windowY: number;
   scroll: { left: number; top: number }[];
 };
-type Entry = { values: Map<string, unknown>; bookmark?: Bookmark };
+type Entry = {
+  values: Map<string, unknown>;
+  /** The focused control and every scroll offset around it (remote navigation). */
+  bookmark?: Bookmark;
+  /** Page and shelf offsets, kept up to date as a pointer or keyboard scrolls. */
+  page?: { x: number; y: number };
+  rails?: Map<string, number>;
+};
 const EntryContext = createContext<Entry | undefined>(undefined);
+
+type Trail = {
+  /** The newest entry Forward can still reach. */
+  furthest: number;
+  /** The address one step back, or null when this is the first page. */
+  previous: string | null;
+};
+const TrailContext = createContext<Trail>({ furthest: 0, previous: null });
+export const useHistoryTrail = () => useContext(TrailContext);
+
+const TRAIL_KEY = "volt.player.history";
+/** How long Back keeps trying to reach the old position while the page loads. */
+const RESTORE_LIMIT_MS = 4_000;
+
+function historyIndex() {
+  const index = window.history.state?.idx;
+  return typeof index === "number" ? index : 0;
+}
+
+/** Browser history outlives a reload, so the trail beside it has to as well. */
+function readTrail(): (string | null)[] {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(TRAIL_KEY) ?? "[]");
+    return Array.isArray(value) ? value.map(item => typeof item === "string" ? item : null) : [];
+  } catch { return []; }
+}
 const controls = "a[href],button,input,select,[tabindex]";
 const regionSelector = "[data-browse-rail],[data-browse-region],section[aria-label],[role=group][aria-label]";
 
@@ -63,15 +96,100 @@ export function BrowseHistory({children}: { children: ReactNode }) {
   const navigation = useNavigationType();
   const entries = useRef(new Map<string, Entry>());
   const tv = isTelevision(navigator.userAgent);
+  const trail = useRef<{ key: string | null; paths: (string | null)[] }>({ key: null, paths: [] });
+  const index = historyIndex();
+  if (trail.current.key !== location.key) {
+    const paths = trail.current.key === null ? readTrail() : trail.current.paths.slice();
+    // A new page drops everything Forward could reach; Back and Forward keep it.
+    if (navigation === "PUSH") paths.length = Math.min(paths.length, index);
+    while (paths.length < index) paths.push(null);
+    paths[index] = location.pathname + location.search;
+    trail.current = { key: location.key, paths };
+  }
+  const furthest = trail.current.paths.length - 1;
+  const previous = index > 0 ? trail.current.paths[index - 1] ?? null : null;
+  const trailValue = useMemo(() => ({ furthest, previous }), [furthest, previous]);
+  useEffect(() => {
+    try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(trail.current.paths)); } catch { /* Private browsing. */ }
+  }, [location.key]);
+  useEffect(() => {
+    if (!("scrollRestoration" in window.history)) return;
+    const before = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    return () => { window.history.scrollRestoration = before; };
+  }, []);
   let entry = entries.current.get(location.key);
-  if (tv && !entry) {
+  if (!entry) {
     entry = { values: new Map() };
     entries.current.set(location.key, entry);
     if (entries.current.size > 100) entries.current.delete(entries.current.keys().next().value!);
   }
+  const shownPath = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const path = location.pathname + (new URLSearchParams(location.search).get("channel") ?? "") +
+      JSON.stringify((location.state as { music?: unknown } | null)?.music ?? "");
+    const first = shownPath.current === null;
+    const changed = !first && shownPath.current !== path;
+    shownPath.current = path;
+    // The app can also start on a page other than Home, where nothing else takes focus.
+    if (first && tv && document.activeElement === document.body) document.getElementById("browse-content")?.focus({ preventScroll: true });
+    if (!changed || location.hash) return;
+    if (navigation === "POP" && (entry?.bookmark || entry?.page?.y)) return;
+    // A page that was just opened starts at its top, not at the last page's offset.
+    window.scrollTo(0, 0);
+    const root = document.getElementById("browse-content");
+    if (!root) return;
+    root.scrollTop = 0;
+    // The card that opened this page is gone. Hold focus in the content so the
+    // remote starts on the new page's first control instead of on nothing.
+    if (tv && (document.activeElement === document.body || !document.activeElement)) root.focus({ preventScroll: true });
+  }, [location.key]);
   useLayoutEffect(() => {
     const root = document.getElementById("browse-content");
-    if (!entry || !root) return;
+    if (tv || !entry || !root) return;
+    const saved = navigation === "POP" ? { page: entry.page, rails: new Map(entry.rails) } : null;
+    let restoring = !!saved && (!!saved.page?.y || saved.rails.size > 0);
+    let frame = 0;
+    const deadline = performance.now() + RESTORE_LIMIT_MS;
+    const stop = () => { restoring = false; cancelAnimationFrame(frame); };
+    function restore() {
+      if (!restoring || !saved) return;
+      let done = true;
+      for (const rail of root!.querySelectorAll<HTMLElement>("[data-browse-rail]")) {
+        const left = saved.rails.get(rail.dataset.browseRail ?? "");
+        if (left === undefined) continue;
+        rail.scrollLeft = left;
+        if (Math.abs(rail.scrollLeft - left) <= 1) saved.rails.delete(rail.dataset.browseRail ?? "");
+      }
+      if (saved.page && Math.abs(window.scrollY - saved.page.y) > 1) {
+        window.scrollTo(saved.page.x, saved.page.y);
+        done = Math.abs(window.scrollY - saved.page.y) <= 1;
+      }
+      // Shelves above can still load and push the page down, so one quiet
+      // match is not the end: hold the position until the limit or any input.
+      if (done && !saved.rails.size && performance.now() > deadline - RESTORE_LIMIT_MS + 600) { stop(); return; }
+      if (performance.now() > deadline) { stop(); return; }
+      frame = requestAnimationFrame(restore);
+    }
+    function remember(event: Event) {
+      if (restoring || !entry) return;
+      if (event.target instanceof HTMLElement && event.target.dataset.browseRail !== undefined) {
+        (entry.rails ??= new Map()).set(event.target.dataset.browseRail, event.target.scrollLeft);
+      } else if (event.target === document) entry.page = { x: window.scrollX, y: window.scrollY };
+    }
+    if (restoring) restore();
+    document.addEventListener("scroll", remember, { capture: true, passive: true });
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const name of inputs) window.addEventListener(name, stop, { capture: true, passive: true });
+    return () => {
+      stop();
+      document.removeEventListener("scroll", remember, true);
+      for (const name of inputs) window.removeEventListener(name, stop, true);
+    };
+  }, [entry, navigation, tv]);
+  useLayoutEffect(() => {
+    const root = document.getElementById("browse-content");
+    if (!tv || !entry || !root) return;
     const saved = entry.bookmark;
     let observer: MutationObserver | undefined;
     let resize: ResizeObserver | undefined;
@@ -173,6 +291,22 @@ export function BrowseHistory({children}: { children: ReactNode }) {
       document.removeEventListener("keydown", stop, true);
       document.removeEventListener("pointerdown", stop, true);
     };
-  }, [entry, navigation]);
-  return <EntryContext.Provider value={entry}>{children}</EntryContext.Provider>;
+  }, [entry, navigation, tv]);
+  return <TrailContext.Provider value={trailValue}><EntryContext.Provider value={entry}>{children}</EntryContext.Provider></TrailContext.Provider>;
+}
+
+/**
+ * A link up to a parent page. When that page is the one just left, it goes back
+ * to it instead of opening a second copy, so its scroll, filters and focus return.
+ */
+export function BackLink({ to, onClick, ...props }: Omit<LinkProps, "to"> & { to: string }) {
+  const { previous } = useHistoryTrail();
+  const navigate = useNavigate();
+  const parent = previous?.split("?")[0].replace(/\/$/, "") === to.split("?")[0].replace(/\/$/, "");
+  return <Link {...props} to={to} onClick={event => {
+    onClick?.(event);
+    if (event.defaultPrevented || !parent || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(-1);
+  }} />;
 }

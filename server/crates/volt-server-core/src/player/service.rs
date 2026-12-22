@@ -63,7 +63,7 @@ fn player_library_kind_from_collection_type(value: &str) -> Option<PlayerLibrary
     match value {
         "movies" => Some(PlayerLibraryKind::Movies),
         "tvshows" => Some(PlayerLibraryKind::Series),
-        "youtube" | "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => {
+        "youtube" | "other" | "mixed" | "homevideos" | "music" | "boxsets" | "books" => {
             Some(PlayerLibraryKind::Mixed)
         }
         _ => None,
@@ -199,6 +199,11 @@ where
         );
 
         for root in visible_roots.as_slice() {
+            if root.collection_type.as_deref()
+                == Some(crate::library::service::RETIRED_GAMES_COLLECTION_TYPE)
+            {
+                continue;
+            }
             let movie_count = self.library.repository().count_movies(&[root.id])?;
             let series_count = self.library.repository().count_series(&[root.id])?;
             let kind = if let Some(kind) = root
@@ -1616,9 +1621,32 @@ where
             return Ok(None);
         };
         let item = series_item_ref(series_id);
-        Ok(Some(player_user_item_data(
-            self.stored_user_data(user_id, &item)?,
-        )))
+        let mut data = player_user_item_data(self.stored_user_data(user_id, &item)?);
+        // A show is watched once every regular episode is, and a new episode makes it
+        // unwatched again. Specials only decide when there is nothing else.
+        if let Some(detail) = self.series_detail_cached(series_id)? {
+            let has_regular = detail
+                .seasons
+                .iter()
+                .any(|season| season.season_number > 0 && !season.episodes.is_empty());
+            let mut any = false;
+            let mut all = true;
+            for season in &detail.seasons {
+                if has_regular && season.season_number == 0 {
+                    continue;
+                }
+                for episode in &season.episodes {
+                    any = true;
+                    all &= self
+                        .stored_user_data(user_id, &episode_item_ref(episode.id))?
+                        .played;
+                }
+            }
+            if any {
+                data.played = all;
+            }
+        }
+        Ok(Some(data))
     }
 
     fn episode_user_data(

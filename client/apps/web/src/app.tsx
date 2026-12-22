@@ -1,12 +1,12 @@
 import { CARD_DETAILS_HINT } from "./card-remote";
-import { BrowseHistory, useBrowseState } from "./browse-history";
+import { BackLink, BrowseHistory, useBrowseState } from "./browse-history";
+import { usePageTitle } from "./page-title";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 import { SyncPlayNavigator, useSyncPlayFollower, WatchTogetherPanel } from "./sync-play";
 import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
-import { GamesPage } from "./games-page";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
@@ -20,7 +20,7 @@ import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-brows
 import { useGamepadNavigation } from "./remote-input";
 import { useTvSeek } from "./tv-seek";
 import { SeekThumbnail, chapterSkipAction } from "./seek-preview";
-import { BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
+import { BrowseContentFocus, BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
 import {
   CSSProperties,
   FormEvent,
@@ -94,6 +94,8 @@ import {
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
 import { BrowseSkeleton } from "./loading";
+import { PERSON_ROUTE, PersonPage } from "./people";
+import { episodeItemRef, RatingButton, WatchedButton } from "./title-actions";
 import { ExpandableTitles, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection, type RichTitle } from "./title-preview";
 import { DiscoveryShelves, DiscoveryTypePage, CollectionsPage, reportInteraction } from "./recommendations";
 import voltMark from "../../../packages/web-ui/assets/volt-transparent.png";
@@ -350,8 +352,22 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
         }
       />
     </Routes>
+      <BrowseContentFocus />
     </BrowseHistory>
   );
+}
+
+/** Pages with a fixed name. Libraries, titles and seasons name themselves once they load. */
+function sectionTitle(pathname: string, search: string): string | null {
+  const path = pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams(search);
+  if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? "Library" : "Search");
+  const names: Record<string, string> = {
+    [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: "Home", "/player/browse/movies": "Movies", "/player/browse/shows": "Shows",
+    "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music",
+    "/player/live-tv": "Live TV", "/player/settings": "Settings",
+  };
+  return names[path] ?? null;
 }
 
 function ProtectedBrowseShell({
@@ -371,6 +387,7 @@ function ProtectedBrowseShell({
   const musicAudio = useRef<HTMLAudioElement>(null);
   const homeRoute = location.pathname.replace(/\/$/, "") === PLAYER_ROOT_ROUTE;
   const scrolled = useScrolled();
+  usePageTitle(sectionTitle(location.pathname, location.search));
 
   if (!auth.is_authenticated) {
     return (
@@ -383,7 +400,7 @@ function ProtectedBrowseShell({
   }
 
   return (
-    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
@@ -404,7 +421,7 @@ function ProtectedBrowseShell({
             <Route path="/player/collections" element={<CollectionsPage runtime={runtime} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
-            <Route path="/player/games" element={<GamesPage auth={auth} />} />
+            <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
@@ -517,17 +534,17 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, games: false, youtube: null as string | null });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, youtube: null as string | null, kinds: {} as Record<string, string> });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
         const libraries = (data as { playerLibraries?: { slug?: string; kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
-        const games = (library: { collectionType?: string | null }) => library.collectionType?.toLowerCase() === "games";
-        const other = libraries.some(library => !isMusicLibrary(library) && !games(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), games: libraries.some(games),
-          youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null }));
-      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true, games: true })); });
+        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary),
+          youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null,
+          kinds: Object.fromEntries(libraries.map(library => [library.slug ?? "", library.kind?.toUpperCase() ?? ""])) }));
+      }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true })); });
       void runtime.loadCollections().then(data => {
         const count = (data as { collections?: unknown[] }).collections?.length ?? 0;
         if (active) setExtras(current => ({ ...current, collections: count > 0 }));
@@ -538,25 +555,27 @@ function Sidebar({
   const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
   const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
   const showCollectionsLink = extras.collections || location.pathname === "/player/collections";
-  // Music and Games appear once a library of that type exists (or while you're on the page).
+  // Music appears once a library of that type exists (or while you're on the page).
   const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
-  const showGamesLink = extras.games || location.pathname.startsWith("/player/games");
 
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   const path = location.pathname.replace(/\/+$/, "");
   const onDiscover = location.pathname === "/player/discover";
   const section = (to: string) => path === to || path.startsWith(`${to}/`);
+  // A library, or a title inside one, belongs to the menu entry that leads to it.
+  const librarySlug = path.split("/")[2] ?? "";
+  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
+  const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
     { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !onLibraries },
     { key: "home", to: PLAYER_HOME_ROUTE, label: "Home", icon: "home", current: path === PLAYER_HOME_ROUTE },
-    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") } as const] : []),
-    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") } as const] : []),
+    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") || inMovies } as const] : []),
+    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
     ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
     ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
-    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries } as const] : []),
-    ...(showGamesLink ? [{ key: "games", to: "/player/games", label: "Games", icon: "games", current: section("/player/games") } as const] : []),
+    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
     ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
     { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
     { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
@@ -581,7 +600,7 @@ function Sidebar({
       <HistoryButtons />
       <MainNavigation items={navItems} />
       {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : null}
-      <QuickSearch />
+      <QuickSearch runtime={runtime} />
       <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
       {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
@@ -594,7 +613,6 @@ function Sidebar({
           {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
           {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
           <Link to="/player/music">Music</Link>
-          <Link to="/player/games">Games</Link>
           {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
@@ -911,6 +929,8 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   const [error, setError] = useState<string | null>(null);
   const scope = useRef<HTMLElement>(null);
   const loaded = useRef(0);
+  // Back needs every title that was scrolled into, or the old position no longer exists.
+  const [restoreCount, setRestoreCount] = useBrowseState(`library:loaded:${librarySlug}`, 0);
   const generation = useRef(0);
   loaded.current = page?.library.slug === librarySlug ? page.items.length : 0;
 
@@ -926,7 +946,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
     setLoadingMore(false);
     setMoreFailed(false);
     // A catalogue refresh reloads everything already scrolled into, so the grid keeps its place.
-    const limit = Math.max(LIBRARY_BATCH, loaded.current);
+    const limit = Math.max(LIBRARY_BATCH, loaded.current, restoreCount);
     void (async () => {
       try {
         const data = (await runtime.loadPlayerLibrary(librarySlug, {
@@ -944,6 +964,10 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
     })();
     return () => { active = false; };
   }, [librarySlug, runtime, catalogueRevision]);
+
+  useEffect(() => {
+    if (loaded.current > LIBRARY_BATCH) setRestoreCount(loaded.current);
+  }, [page, librarySlug]);
 
   const hasMore = !!page && page.library.slug === librarySlug && page.items.length < page.totalCount;
   const loadMore = useCallback(() => {
@@ -975,6 +999,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
     })();
   }, [page, loadingMore, runtime]);
 
+  usePageTitle(page?.library.slug === librarySlug ? page.library.name : null);
   const externalVideos = page?.externalVideos ?? [];
   const titleCount = (page?.totalCount ?? 0) + externalVideos.length;
   return (
@@ -1047,11 +1072,12 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
     }).catch(() => { /* Title details remain usable if suggestions cannot load. */ });
     return () => { active = false; };
   }, [librarySlug, runtime, titleSlug, catalogueRevision]);
+  usePageTitle(title?.title);
   return <div className="full-title-page">
-    <Link className="back-link" aria-label={television ? "Back" : "Back to library"} to={playerLibraryRoute(librarySlug)}
+    <BackLink className="back-link" aria-label={television ? "Back" : "Back to library"} to={playerLibraryRoute(librarySlug)}
       onClick={event => {
         if (television && (window.history.state?.idx ?? 0) > 0) { event.preventDefault(); navigate(-1); }
-      }}><span aria-hidden="true">←</span><span className="back-link-label">{television ? "Back" : "Back to library"}</span></Link>
+      }}><span aria-hidden="true">←</span><span className="back-link-label">{television ? "Back" : "Back to library"}</span></BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
     {loading ? <BrowseSkeleton label="Loading title" hero rows={1} /> : title ?
       <TitlePreview key={title.titleRef} initialDetail={title} fullPage
@@ -1076,6 +1102,7 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
   const television = isTelevision(navigator.userAgent);
   const request = useRef(false);
   const seasonHero = useRef<HTMLDivElement>(null);
+  const loadedRoute = useRef<string | null>(null);
   useEffect(() => () => { request.current = false; }, []);
   const [season, setSeason] = useState<PlayerSeasonDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1100,7 +1127,10 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
   useEffect(() => {
     let active = true;
     runtime.setPlayerShellIdle();
-    setSeason(null); setLoading(true); setError(null);
+    // Returning to the window refreshes the season in place; only another season starts over.
+    const route = `${librarySlug}/${titleSlug}/${seasonSlug}`;
+    if (loadedRoute.current !== route) { loadedRoute.current = route; setSeason(null); setLoading(true); }
+    setError(null);
     void runtime.loadPlayerSeason(librarySlug, titleSlug, seasonSlug).then((data) => {
       if (active) setSeason((data as { playerSeason?: PlayerSeasonDetail }).playerSeason ?? null);
     }).catch((reason) => { if (active) setError(String(reason)); })
@@ -1108,8 +1138,9 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
     return () => { active = false; };
   }, [librarySlug, runtime, seasonSlug, titleSlug, catalogueRevision]);
 
+  usePageTitle(season ? `${season.title} – ${season.seasonTitle}` : null);
   return <PageSection title={season?.seasonTitle ?? "Season"} description={season?.title ?? "Choose your next episode."}>
-    <Link className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>← Back to title</Link>
+    <BackLink className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>← Back to title</BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
     {!season ? loading ? <BrowseSkeleton label="Loading episodes" rows={1} /> : !error ? <p>This season is no longer available.</p> : null : <div className="detail-stack season-page">
       <section className="season-hero">
@@ -1120,6 +1151,8 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
             {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">Resume {season.resumeEntry.playableTitle}</WatchLaunchLink> : null}
             {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: "Play next"})}</WatchLaunchLink> :
               !season.resumeEntry && season.episodes[0] ? <WatchLaunchLink className="primary-button" playableRef={season.episodes[0].playableRef} startMode="beginning">{numberedPlayLabel(season.seasonNumber, season.episodes[0].episodeNumber)}</WatchLaunchLink> : null}
+            {season.episodes.length ? <WatchedButton key={season.seasonSlug} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
+              played={season.episodes.every(episode => episode.userData?.played)} subject={season.seasonTitle} /> : null}
           </div>
         </div>
       </section>
@@ -1141,6 +1174,10 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
                 {episode.bookmark?.resumable ? <WatchLaunchLink className="primary-button" playableRef={episode.playableRef} startMode="resume">Resume</WatchLaunchLink> : null}
                 <WatchLaunchLink className="secondary-button" playableRef={episode.playableRef} startMode="beginning">{episode.bookmark?.resumable ? `${numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} from beginning` : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)}</WatchLaunchLink>
               </div>}
+              <div className="episode-marks">
+                <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
+                <RatingButton runtime={runtime} itemRef={episodeItemRef(episode)} rating={episode.userData?.personalRating} title={episode.title} />
+              </div>
             </div>
           </article>)}</div> : <EmptyCatalogState title="No episodes available" body="Episodes will appear after this season has been added to your library." />}
       </Panel>

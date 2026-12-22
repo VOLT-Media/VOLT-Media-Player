@@ -226,6 +226,12 @@ pub struct SetUserItemFavoriteForPlayableInputType {
 }
 
 #[derive(Debug, Clone, InputObject)]
+pub struct SetUserItemsPlayedInputType {
+    pub item_refs: Vec<String>,
+    pub played: bool,
+}
+
+#[derive(Debug, Clone, InputObject)]
 pub struct SetUserItemPlayedInputType {
     pub item_ref: String,
     pub played: bool,

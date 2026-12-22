@@ -1,0 +1,12 @@
+.backup-schedule { display: grid; gap: 16px; max-width: 720px; }
+.backup-schedule p { margin: 0; }
+.backup-schedule label:not(.toggle-row) { display: grid; gap: 8px; }
+.backup-schedule__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+.backup-schedule :is(input:not([type="checkbox"]), select) { width: 100%; box-sizing: border-box; }
+.backups-table .row-actions { flex-wrap: wrap; }
+.backups-table + .permission-note { margin-top: 16px; }
+.panel-card .field-help code { overflow-wrap: anywhere; }
+.backup-schedule .text-button { padding: 0; border: 0; background: none; color: var(--admin-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.backup-schedule label .muted-copy { font-family: var(--font-body, inherit); }
+.backup-dialog { display: grid; gap: 16px; }
+.backup-dialog > :is(h2, p) { margin: 0; }
