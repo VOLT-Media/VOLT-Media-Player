@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_AUTH } from "@volt/web-foundation";
 import { MusicPage } from "./music-page";
@@ -111,4 +111,16 @@ it("loads albums on demand, keeps playback across browsing, and saves only track
   expect(screen.getByRole("link",{name:"Open music"})).toHaveAttribute("href","/player/music");
   view.rerender(page(true));
   expect(screen.getByRole("button",{name:"Play Drive"})).toBeVisible();
+});
+
+it("returns from an album to the list it was opened from", async () => {
+  const albums = ["North", "South"].map(title => ({ id: title, title, artist: "Artist", artworkUrl: null, tracks: [] }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { musicAlbums: albums } })));
+  function Back() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>Back</button>; }
+  render(<MemoryRouter initialEntries={["/player/music"]}><MusicPage auth={DEFAULT_AUTH} /><Back /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole("button", { name: "Albums" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "Music collection" })).getByRole("button", { name: /South/ }));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("South");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Albums");
 });
