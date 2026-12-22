@@ -10,6 +10,7 @@ use volt_server_core::{App, AppConfig};
 
 #[derive(Debug, Clone, Default, Args)]
 pub struct ServeArgs {
+    /// The address and port to accept connections on [default: 127.0.0.1:7070]. Use 0.0.0.0:7070 to let other devices connect.
     #[arg(long)]
     pub listen: Option<SocketAddr>,
 }

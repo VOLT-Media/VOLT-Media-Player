@@ -24,87 +24,119 @@ pub struct UsersArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum UsersCommand {
+    /// Create the first account, which owns the server.
     BootstrapOwner(BootstrapOwnerArgs),
+    /// List every account with its id, names, role and whether it is turned off.
     List,
+    /// Show one account and its limits.
     Show(ShowUserArgs),
+    /// Create an account with the user role.
     Create(CreateUserArgs),
+    /// Change the name shown for an account. The sign-in name stays the same.
     SetDisplayName(SetDisplayNameArgs),
+    /// Change what kind of account it is: user, operator or admin.
     SetRole(SetRoleArgs),
+    /// Turn an account off or back on. Turning it off signs it out everywhere.
     SetDisabled(SetDisabledArgs),
+    /// Set all of an account's limits at once.
     SetPolicy(SetPolicyArgs),
+    /// Set a new password for an account and sign it out everywhere.
     SetPassword(SetPasswordArgs),
     /// Recover a forgotten profile PIN locally, without changing its viewing limits.
     ClearPin(FindUserArgs),
     /// Turn off two-step verification for someone who lost their authenticator and recovery codes.
     ClearTwoStep(FindUserArgs),
+    /// Give an account an extra permission across the whole server.
     GrantGlobal(GrantGlobalArgs),
+    /// Give an account a permission for one library, device or session.
     GrantScoped(GrantScopedArgs),
+    /// End one sign-in, by its session id.
     RevokeSession(RevokeSessionArgs),
+    /// Sign an account out everywhere.
     RevokeUserSessions(RevokeUserSessionsArgs),
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct BootstrapOwnerArgs {
+    /// The name used to sign in.
     #[arg(long)]
     pub username: String,
+    /// The name shown in the apps.
     #[arg(long)]
     pub display_name: String,
+    /// Required. Read the password from what you type or pipe in, so it stays out of your command history.
     #[arg(long, default_value_t = false)]
     pub password_stdin: bool,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ShowUserArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct CreateUserArgs {
+    /// The name used to sign in.
     #[arg(long)]
     pub username: String,
+    /// The name shown in the apps.
     #[arg(long)]
     pub display_name: String,
+    /// Required. Read the password from what you type or pipe in, so it stays out of your command history.
     #[arg(long, default_value_t = false)]
     pub password_stdin: bool,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct SetDisplayNameArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// The name shown in the apps.
     #[arg(long)]
     pub display_name: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct SetRoleArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// The new role: user, operator or admin.
     #[arg(long)]
     pub role: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct SetDisabledArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// true turns the account off, false turns it back on.
     #[arg(long, action = clap::ArgAction::Set)]
     pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct SetPolicyArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// Whether the account may connect from outside your home network.
     #[arg(long, action = clap::ArgAction::Set)]
     pub remote_access_allowed: bool,
+    /// Whether the account may play media.
     #[arg(long, action = clap::ArgAction::Set)]
     pub playback_allowed: bool,
+    /// Whether the account may download media.
     #[arg(long, action = clap::ArgAction::Set)]
     pub download_allowed: bool,
+    /// Whether the server may convert media for the account when a device needs it.
     #[arg(long, action = clap::ArgAction::Set)]
     pub transcoding_allowed: bool,
+    /// How many sign-ins the account may have at once: a number, or unlimited.
     #[arg(long)]
     pub max_active_sessions: String,
 }
@@ -112,13 +144,14 @@ pub struct SetPolicyArgs {
 /// Names one account, by id or by username.
 #[derive(Debug, Clone, Args)]
 pub struct FindUserArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(
         long,
         required_unless_present = "username",
         conflicts_with = "username"
     )]
     pub user_id: Option<String>,
-    /// Finds the account by username instead of its id.
+    /// The sign-in name of the account, instead of its id.
     #[arg(long)]
     pub username: Option<String>,
 }
@@ -149,38 +182,47 @@ impl FindUserArgs {
 pub struct SetPasswordArgs {
     #[command(flatten)]
     pub user: FindUserArgs,
+    /// Required. Read the password from what you type or pipe in, so it stays out of your command history.
     #[arg(long, default_value_t = false)]
     pub password_stdin: bool,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct GrantGlobalArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// The permission to give, such as library_admin, users_manage or backups_manage.
     #[arg(long)]
     pub entitlement: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct GrantScopedArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
+    /// What the permission is for: library, device or session.
     #[arg(long)]
     pub resource_kind: String,
+    /// The id of that library, device or session.
     #[arg(long)]
     pub resource_id: String,
+    /// Library: browse, play, download, metadata_manage, delete_content or manage. Device: use or manage. Session: view or control.
     #[arg(long)]
     pub entitlement: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct RevokeSessionArgs {
+    /// The id of the session to end.
     #[arg(long)]
     pub session_id: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct RevokeUserSessionsArgs {
+    /// The id of the account. `volt users list` shows the ids.
     #[arg(long)]
     pub user_id: String,
 }

@@ -12,43 +12,54 @@ pub struct LibraryArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum LibraryCommand {
+    /// List your libraries with their ids and folders.
     List,
+    /// Add a folder as a new library.
     Add(AddLibraryArgs),
+    /// List the files found in your libraries and how far each has got.
     Ingest(ListIngestArgs),
+    /// Look through one library for new, changed, moved and missing files.
     Scan(ScanLibraryArgs),
+    /// Read the length, video and audio details of files that are still waiting.
     Probe(ProbeLibraryArgs),
-    /// Resolve queued metadata using the configured provider.
+    /// Look up titles, descriptions and other details for files that are still waiting.
     ResolveMetadata(ResolveMetadataArgs),
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct AddLibraryArgs {
+    /// The name to show for the library.
     #[arg(long)]
     pub name: String,
+    /// The folder that holds the media files.
     #[arg(long)]
     pub path: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ListIngestArgs {
+    /// Only list files in this library, by id. `volt library list` shows the ids.
     #[arg(long)]
     pub root_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ScanLibraryArgs {
+    /// The id of the library to scan. `volt library list` shows the ids.
     #[arg(long)]
     pub root_id: String,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ProbeLibraryArgs {
+    /// The most files to read in this run.
     #[arg(long, default_value_t = 32)]
     pub limit: u32,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ResolveMetadataArgs {
+    /// The most files to look up in this run.
     #[arg(long, default_value_t = 64)]
     pub limit: u32,
 }

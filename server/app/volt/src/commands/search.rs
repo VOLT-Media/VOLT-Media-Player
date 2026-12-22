@@ -10,6 +10,7 @@ pub struct SearchArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum SearchCommand {
+    /// Empty the search index. Stop the server first; once it is back, run its "Rebuild search" task.
     ResetStore,
 }
 
