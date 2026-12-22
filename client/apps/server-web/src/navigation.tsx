@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AppearanceControls } from "@volt/web-ui";
 import { Link, useLocation } from "react-router-dom";
 import type { AuthSnapshot, ConnectionSnapshot } from "@volt/web-foundation";
-import { isAdmin, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
+import { isAdmin, canManageBackups, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
 import { ServerSwitcher } from "./server-switcher";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 
@@ -43,6 +43,7 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
     { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: canReadOperations },
     { to: "/admin/remote-access", label: "Remote access", allowed: isAdmin },
     { to: "/admin/tasks", label: "Tasks", allowed: canReadOperations },
+    { to: "/admin/backups", label: "Backups", allowed: canManageBackups },
   ] },
 ];
 

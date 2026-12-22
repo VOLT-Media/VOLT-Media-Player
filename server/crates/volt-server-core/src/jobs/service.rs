@@ -1512,6 +1512,20 @@ async fn upsert_existing_registration_tx(
             .is_some(),
         now_ms,
     )?;
+    // A daily or weekly run that came due while the server was off still runs once.
+    let next_run_at = match (next_run_at, existing_state.definition.next_run_at_ms) {
+        (Some(_), Some(missed))
+            if missed <= now_ms
+                && existing_state.definition.schedule == registration.schedule
+                && matches!(
+                    registration.schedule,
+                    JobSchedule::Daily { .. } | JobSchedule::Weekly { .. }
+                ) =>
+        {
+            Some(missed)
+        }
+        (next, _) => next,
+    };
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "UPDATE job_definitions

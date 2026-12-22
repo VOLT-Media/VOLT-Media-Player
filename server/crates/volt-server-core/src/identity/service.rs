@@ -421,6 +421,11 @@ impl IdentityService {
         self.store.signing_key_status().map(Some)
     }
 
+    /// Checks that the signed-in owner is really present before a sensitive step.
+    pub fn confirm_owner_password(&self, actor: &ActorContext, password: &str) -> Result<()> {
+        self.verify_owner_password(actor, password).map(|_| ())
+    }
+
     fn verify_owner_password(
         &self,
         actor: &ActorContext,

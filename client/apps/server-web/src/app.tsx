@@ -19,6 +19,7 @@ import { ClientAuthorizationProvider } from "./client-authorization";
 import { AdminNavigation } from "./navigation";
 import { InvalidationProvider, useReexecuteOnInvalidation } from "./invalidation";
 import {
+  canManageBackups,
   canManageLibrary,
   isAdmin,
   canManageUsers,
@@ -26,6 +27,7 @@ import {
   canReadOperations,
 } from "./permissions";
 import { AuditPage } from "./routes/audit-page";
+import { ADMIN_BACKUPS_ROUTE, BackupsPage } from "./routes/backups";
 import { ADMIN_CLIENTS_ROUTE, ClientsPage } from "./routes/clients-page";
 import { HardwareAccelerationPage } from "./routes/hardware-acceleration-page";
 import { LibraryPage } from "./routes/library-page";
@@ -117,6 +119,7 @@ function ProtectedShell({
             <Route path="/admin/settings" element={isAdmin(auth) ? <SettingsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Everything playing on this server right now."><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
             <Route
