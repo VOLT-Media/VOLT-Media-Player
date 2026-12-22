@@ -10,6 +10,7 @@ import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot } from "@volt/web-
 import { canManageOperations } from "../permissions";
 import { DashboardSummary } from "./dashboard-summary";
 import { useDomainVersion, useReexecuteOnInvalidation } from "../invalidation";
+import { problemAttention, useServerProblems } from "../server-problems";
 import { useHandleGraphqlError } from "../session";
 import { UpdateNotice } from "../updates";
 import {
@@ -238,6 +239,7 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   const [hours, setHours] = useState(1);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(timer); }, []);
+  const serverProblems = useServerProblems(auth);
   const operationsRevision = useDomainVersion("operations");
   const searchRevision = useDomainVersion("search");
   const input = useMemo(
@@ -303,9 +305,11 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   const memoryPercent = dashboard.resources.memoryTotalBytes > 0 ? dashboard.resources.memoryUsedBytes / dashboard.resources.memoryTotalBytes * 100 : null;
   const { diskTotalBytes, diskUsedBytes } = dashboard.resources;
   const problems = [
-    ...(dashboard.health.databaseOk ? [] : ["The database isn’t responding."]),
-    ...(dashboard.health.samplerHealthy ? [] : ["Performance monitoring has stopped working."]),
-    ...(diskTotalBytes > 0 && diskUsedBytes / diskTotalBytes > .95 ? [`Storage is almost full: ${formatBytes(diskTotalBytes - diskUsedBytes)} left.`] : []),
+    ...(dashboard.health.databaseOk ? [] : [{ text: "The database isn’t responding." }]),
+    ...(dashboard.health.samplerHealthy ? [] : [{ text: "Performance monitoring has stopped working." }]),
+    ...serverProblems.map(problem => problemAttention(problem, auth)),
+    ...(diskTotalBytes > 0 && diskUsedBytes / diskTotalBytes > .95 && !serverProblems.some(problem => problem.code === "low_disk")
+      ? [{ text: `Storage is almost full: ${formatBytes(diskTotalBytes - diskUsedBytes)} left.` }] : []),
   ];
   return (
     <PageSection title="Dashboard" description="What’s happening on your server right now." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>

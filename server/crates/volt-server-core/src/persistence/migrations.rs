@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use self::assets::{CompiledMigrationBundle, CompiledMigrationCatalog};
 
-const CURRENT_MIGRATION_VERSION: u32 = 48;
+const CURRENT_MIGRATION_VERSION: u32 = 50;
 const EMBEDDED_MIGRATION_CATALOG: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/migration_catalog.json.zst"));
 const EMBEDDED_MIGRATION_PAYLOAD: &[u8] =
@@ -194,5 +194,7 @@ mod catalog_tests {
         assert_eq!(keys[45], "0046_account_links");
         assert_eq!(keys[46], "0047_title_matching");
         assert_eq!(keys[47], "0048_library_integrity");
+        assert_eq!(keys[48], "0049_notifications");
+        assert_eq!(keys[49], "0050_integrations");
     }
 }

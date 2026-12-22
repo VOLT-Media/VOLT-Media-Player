@@ -16,6 +16,7 @@ vi.mock("../session", () => ({ useHandleGraphqlError: () => {} }));
 vi.mock("../invalidation", () => ({ useReexecuteOnInvalidation: () => {}, useJobEvents: () => {} }));
 vi.mock("../admin-mutation", () => ({ useAdminMutation: () => ({ run: mocks.run, busy: false, error: null, setError: () => {} }) }));
 
+import { problemAttention, useServerProblems } from "../server-problems";
 import { DashboardSummary } from "./dashboard-summary";
 import { SettingsPage } from "./settings-page";
 import { StatisticsPage, axisMaximum, groupDays, watchTimeLabel } from "./statistics-page";
@@ -126,6 +127,21 @@ describe("dashboard summary", () => {
       [owner, { ...owner, id: "2", displayName: "Jo", role: "USER", libraryAccess: { allLibraries: false, libraryIds: [] } }], [{ id: "c", state: "PENDING" }]);
     const items = within(screen.getByRole("region", { name: "Needs a look" })).getAllByRole("listitem").map(item => item.firstChild!.textContent);
     expect(items).toEqual(["1 device is waiting to be let in.", "Jo can’t see any libraries.", "2 titles couldn’t be matched."]);
+  });
+
+  it("shows open server problems with the page that fixes them", async () => {
+    const problems = [{ code: "job_failed", key: "job:scan", title: "Scan failed", message: "The disk is gone." },
+      { code: "library_unavailable", key: "library:1", title: "Films can't be reached", message: "Check the drive." }];
+    const fetching = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ problems }) });
+    vi.stubGlobal("fetch", fetching);
+    const Dashboard = ({ auth }: { auth: AuthSnapshot }) =>
+      <DashboardSummary auth={auth} problems={useServerProblems(auth).map(problem => problemAttention(problem, auth))} />;
+    render(<MemoryRouter><Dashboard auth={{ ...reader, access_token: "token" }} /></MemoryRouter>);
+    expect(await screen.findByText("Scan failed. The disk is gone.")).toBeInTheDocument();
+    expect(fetching).toHaveBeenCalledWith("/api/volt/server-problems", expect.objectContaining({ headers: { Authorization: "Bearer token" } }));
+    expect(screen.getByRole("link", { name: "Open tasks" })).toHaveAttribute("href", "/admin/tasks");
+    // Someone who may only look gets no link to a page they can't open.
+    expect(screen.queryByRole("link", { name: "Open library" })).not.toBeInTheDocument();
   });
 });
 
