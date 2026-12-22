@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep};
 use volt_model::identity::ids::{PlaybackSessionId, StreamLeaseId};
 use volt_model::media_runtime::TranscodeExecutionPath;
+use volt_model::common::time::TimestampMs;
 use volt_model::playback::model::PlaybackMethod;
 
 use crate::library::repository::LibraryRepository;
@@ -20,6 +21,14 @@ use crate::playback::store::{PlaybackStore, StreamLeaseRow, WorkerStopReason};
 use crate::runtime::process::ManagedProcess;
 
 use super::{INIT_SEGMENT_NAME, PlaybackRuntimeState, PlaybackService, VARIANT_PLAYLIST_NAME};
+
+/// Players report in every few seconds, so one that has been silent this long has most
+/// likely gone. Only applied when another viewer needs the slot.
+const RECLAIM_WORKER_AFTER: Duration = Duration::from_secs(30);
+
+/// Shown to the viewer as it is.
+const SERVER_BUSY: &str =
+    "The server is already streaming as many videos as it can. Try again in a minute.";
 
 #[derive(Debug, Clone)]
 pub(super) struct ActiveWorkerHandle {
@@ -61,7 +70,57 @@ impl<R> PlaybackService<R>
 where
     R: LibraryRepository + Clone + 'static,
 {
+    /// Stops the workers of players that have not reported in for `idle_for`. A player that
+    /// comes back gets a new worker.
+    pub(super) fn stop_idle_workers(&self, idle_for: Duration) -> Result<Vec<PlaybackSessionId>> {
+        let now_ms = TimestampMs::now().0;
+        let idle_before_ms = now_ms.saturating_sub(idle_for.as_millis() as u64);
+        let mut stopped = Vec::new();
+        for (session_id, lease_id) in self.store.idle_worker_leases(idle_before_ms)? {
+            if !self
+                .store
+                .release_idle_worker(session_id, &lease_id, idle_before_ms, now_ms)?
+            {
+                continue;
+            }
+            stopped.push(session_id);
+            let workers = self.state.workers.lock();
+            if let Some(worker) = workers
+                .get(&session_id)
+                .filter(|worker| worker.lease_id == lease_id)
+            {
+                let _ = worker
+                    .command_tx
+                    .send(WorkerCommand::Stop(WorkerStopReason::Idle));
+            }
+        }
+        Ok(stopped)
+    }
+
+    /// Frees the slots of players that went away without saying so, such as a closed tab,
+    /// so that they do not keep the next viewer out.
+    fn reclaim_worker_slots(&self) -> Result<()> {
+        let stopped = self.stop_idle_workers(RECLAIM_WORKER_AFTER)?;
+        if stopped.is_empty() {
+            return Ok(());
+        }
+        self.prune_stale_worker_handles()?;
+        let mut slots = self.state.worker_slots.lock();
+        for session_id in stopped {
+            slots.remove(&session_id);
+        }
+        Ok(())
+    }
+
     pub(super) fn reserve_worker_slot(&self, session: PlaybackSessionId) -> Result<Arc<()>> {
+        let full = {
+            let mut slots = self.state.worker_slots.lock();
+            slots.retain(|_, slot| slot.strong_count() > 0);
+            slots.len() >= self.max_concurrent_workers && !slots.contains_key(&session)
+        };
+        if full {
+            self.reclaim_worker_slots()?;
+        }
         let mut slots = self.state.worker_slots.lock();
         slots.retain(|_, slot| slot.strong_count() > 0);
         if let Some(slot) = slots.get(&session).and_then(std::sync::Weak::upgrade) {
@@ -69,7 +128,7 @@ where
         }
         if slots.len() >= self.max_concurrent_workers {
             self.record_worker_capacity_rejection();
-            bail!("stream worker capacity exhausted");
+            bail!(SERVER_BUSY);
         }
         let slot = Arc::new(());
         slots.insert(session, Arc::downgrade(&slot));
@@ -105,7 +164,7 @@ where
             && !workers.contains_key(&playback_session_id)
         {
             self.record_worker_capacity_rejection();
-            bail!("stream worker capacity exhausted");
+            bail!(SERVER_BUSY);
         }
         drop(workers);
 
