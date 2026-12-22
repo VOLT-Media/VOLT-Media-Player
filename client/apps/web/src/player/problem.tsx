@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { plainPlaybackError } from "./labels";
 import "./player.css";
 
@@ -8,7 +8,8 @@ export function PlaybackProblem({ message, savedAt, onRetry, onLowerQuality, onB
 }) {
   const retry = useRef<HTMLButtonElement>(null);
   const [details, setDetails] = useState(false);
-  useEffect(() => { retry.current?.focus({ preventScroll: true }); }, []);
+  // In the same step as the button appears, so an early press on a remote is not lost.
+  useLayoutEffect(() => { retry.current?.focus({ preventScroll: true }); }, []);
   return <div className="playback-problem watch-center-error" role="alert" aria-labelledby="playback-problem-title">
     <h2 id="playback-problem-title">This won't play right now</h2>
     <p>{plainPlaybackError(message)}{savedAt ? ` Your place is saved at ${savedAt}.` : ""}</p>
