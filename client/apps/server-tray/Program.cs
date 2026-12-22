@@ -94,6 +94,9 @@ internal sealed class ServerProcess : IDisposable
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = false,
+            // Stopping the server must not reach anything else in this console. An installer
+            // that is closing VOLT joins it, and would be stopped halfway through the update.
+            CreateNewProcessGroup = true,
             WorkingDirectory = directory,
             RedirectStandardOutput = true, RedirectStandardError = true,
             WindowStyle = ProcessWindowStyle.Hidden
@@ -112,7 +115,7 @@ internal sealed class ServerProcess : IDisposable
     {
         var owned = child;
         if (owned == null || owned.HasExited) return true;
-        if (!NativeConsole.SignalBreak()) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
+        if (!NativeConsole.SignalBreak(owned.Id)) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
         try { await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; } // Never force-kill database work or unrelated processes.
     }
@@ -313,7 +316,7 @@ internal static class NativeConsole
         ShowWindow(GetConsoleWindow(), 0);
         SetConsoleCtrlHandler(IgnoreOwnSignal, true);
     }
-    internal static bool SignalBreak() => GenerateConsoleCtrlEvent(1, 0);
+    internal static bool SignalBreak(int processGroup) => GenerateConsoleCtrlEvent(1, (uint)processGroup);
 }
 
 internal static class SelfTest

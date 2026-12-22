@@ -47,3 +47,46 @@ Name: "{autodesktop}\{#ProductName}"; Filename: "{app}\{#ExeName}"; Tasks: deskt
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#ProductName}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Inno Setup closes a running app before an update, but not before removing it, and Windows
+// keeps the files of a running app. Found by its path: the player and the server's own
+// program have the same file name.
+function RunningApp: Integer;
+var
+  Locator, Service, Found: Variant;
+  Path: String;
+begin
+  Result := 0;
+  Path := ExpandConstant('{app}\{#ExeName}');
+  StringChangeEx(Path, '\', '\\', True);
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Found := Service.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE ExecutablePath = "' + Path + '"');
+    if Found.Count > 0 then
+      Result := Found.ItemIndex(0).ProcessId;
+  except
+    Log('Could not look for a running app: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Process, Seconds, Code: Integer;
+begin
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  Process := RunningApp;
+  for Seconds := 1 to 40 do
+  begin
+    if Process = 0 then
+      Exit;
+    // Asks it to close, which lets the server finish and close its database.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/PID ' + IntToStr(Process), '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(1000);
+    Process := RunningApp;
+  end;
+  if Process <> 0 then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /PID ' + IntToStr(Process), '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

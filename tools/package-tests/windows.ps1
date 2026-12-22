@@ -65,7 +65,7 @@ function Remove([string]$Product, [string]$Folder, [string]$Kind) {
     Remove-Item $Folder -Recurse -Force -ErrorAction SilentlyContinue
 }
 function Server([string]$Command) {
-    $extra = if ($Command -eq 'setup') { @((Join-Path $out 'films')) } else { @() }
+    [string[]]$extra = if ($Command -eq 'setup') { Join-Path $out 'films' } else { @() }
     python -I "$repo/tools/package-tests/check_server.py" $Command $url $state @extra | Out-Host
     $passed = $LASTEXITCODE -eq 0
     Check $passed "the installed server passes '$Command'"
