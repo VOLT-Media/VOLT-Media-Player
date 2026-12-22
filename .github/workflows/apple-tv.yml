@@ -46,13 +46,6 @@ jobs:
         run: cargo build -p volt --locked
       - name: Test
         run: client/apps/tv/appletv/tools/test.sh target/debug/volt "$RUNNER_TEMP/apple-tv"
-      - name: Print pictures (temporary)
-        if: always()
-        shell: bash
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pil" || python -m venv "$RUNNER_TEMP/pil"
-          py="$RUNNER_TEMP/pil/bin/python"; [ -x "$py" ] || py="$RUNNER_TEMP/pil/Scripts/python.exe"
-          "$py" -m pip install -q pillow && "$py" tools/native-smoke/print_pictures.py "$RUNNER_TEMP/apple-tv/screenshots"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

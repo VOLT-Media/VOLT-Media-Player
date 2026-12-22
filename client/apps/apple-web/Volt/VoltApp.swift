@@ -272,7 +272,7 @@ private struct ServerForm: View {
     }
 
     private var addressField: some View {
-        let field = TextField("Server address", text: $address, prompt: Text("https://volt.example.com").foregroundColor(Theme.muted))
+        let field = TextField("Server address", text: $address, prompt: Text(verbatim: "https://volt.example.com").foregroundColor(Theme.muted))
             .autocorrectionDisabled()
         #if os(iOS)
         return field.keyboardType(.URL).textInputAutocapitalization(.never)
