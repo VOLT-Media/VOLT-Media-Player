@@ -50,12 +50,19 @@ public final class PlayerActivity extends Activity {
     private Bitmap televisionPoster;
     private ValueCallback<Uri[]> fileCallback;
     private boolean phoneFullscreen;
+    private DownloadsBridge downloadsBridge;
+    private Button downloadsButton;
+    private final Runnable offerDownloads = this::offerDownloads;
     private URI server;
 
     private static final int CHOOSE_FILE = 1;
+    /** Away from home an address can take minutes to fail, so don't wait for that. */
+    private static final long SLOW_SERVER_MS = 4_000;
+    private static PlayerActivity open;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        open = this;
         root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
         root.setBackgroundColor(Color.BLACK);
@@ -171,6 +178,8 @@ public final class PlayerActivity extends Activity {
                 address.setError("Enter the server address, including its port if needed. Servers outside your home network need https://.");
             }
         });
+        Button watch = isTelevision() ? null : DownloadsActivity.button(this);
+        if (watch != null) form.addView(watch);
         address.setOnEditorActionListener((v, action, event) -> { connect.performClick(); return true; });
         if (saved.isEmpty()) address.requestFocus(); else connect.requestFocus();
     }
@@ -234,6 +243,7 @@ public final class PlayerActivity extends Activity {
             }
             // Android can end the app at any moment, not only after onPause.
             @Override public void onPageFinished(WebView view, String url) { saveSignIn(); }
+            @Override public void onPageCommitVisible(WebView view, String url) { if (player == view) withdrawDownloads(); }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) { saveSignIn(); }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
@@ -256,6 +266,11 @@ public final class PlayerActivity extends Activity {
             @Override public void setFullscreen(boolean active) { setPhoneFullscreen(active); }
         }, isTelevision());
         player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
+        if (!isTelevision()) {
+            downloadsBridge = new DownloadsBridge(this, player, server.getScheme() + "://" + server.getRawAuthority());
+            player.addJavascriptInterface(downloadsBridge, DownloadsBridge.JS_NAME);
+            root.postDelayed(offerDownloads, SLOW_SERVER_MS);
+        }
         player.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d("VoltWeb", message.messageLevel() + " " + message.message());
@@ -301,6 +316,28 @@ public final class PlayerActivity extends Activity {
         updateTelevisionWindow();
         player.requestFocus();
         player.loadUrl(server.toString());
+    }
+
+    private void offerDownloads() {
+        if (player == null || downloadsButton != null) return;
+        downloadsButton = DownloadsActivity.button(this);
+        if (downloadsButton == null) return;
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        place.bottomMargin = (int) (48 * getResources().getDisplayMetrics().density);
+        root.addView(downloadsButton, place);
+    }
+
+    private void withdrawDownloads() {
+        root.removeCallbacks(offerDownloads);
+        if (downloadsButton != null) root.removeView(downloadsButton);
+        downloadsButton = null;
+    }
+
+    /** A downloaded title is about to play, and the page would not notice that its video ended. */
+    static void stopVideo() {
+        if (open == null || open.nativeVideo == null || !open.nativeVideo.playsInBackground()) return;
+        open.nativeVideo.pageStarted();
+        open.player.reload();
     }
 
     /** WebView opens no further file pickers until the last one has an answer. */
@@ -369,6 +406,8 @@ public final class PlayerActivity extends Activity {
         finishFileChoice(null);
         hideVideo();
         setPhoneFullscreen(false);
+        withdrawDownloads();
+        if (downloadsBridge != null) { downloadsBridge.close(); downloadsBridge = null; }
         if (nativeVideo != null) { nativeVideo.close(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
@@ -582,11 +621,14 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        // Android may have ended downloads while the app was away.
+        if (!isTelevision()) DownloadHost.run(this);
         if (player != null) player.onResume();
     }
 
     @Override protected void onDestroy() {
         closePlayer();
+        if (open == this) open = null;
         super.onDestroy();
     }
 }

@@ -97,4 +97,56 @@ if [[ -n "$renderer" ]] && adb shell kill -9 $renderer; then
   adb shell input keyevent KEYCODE_ENTER
   expect 60 "page cookie=yes" 2
 else echo "::warning::$flavor: could not kill the page's process on this image"; fi
+
+if [[ $flavor == mobile ]]; then
+  echo "== Downloads: fetch two episodes, one of them in two goes"
+  restart_server() { kill $server; wait $server 2> /dev/null || true; python3 "$here/smoke_server.py" --port 7199 --log "$log" "$@" & server=$!; }
+  tap() { # tap <text>: press the first thing on the screen with this text
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
+      bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+      read -r x1 y1 x2 y2 <<< "$bounds" || true
+      [[ -n "${y2:-}" ]] && { adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); return; }
+      sleep 1
+    done
+    echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
+  }
+  shot() { adb exec-out screencap -p > "$out/$flavor-$1.png"; }
+  playing() { # playing <title> <seconds>: the system reports it as playing
+    for ((i = 0; i < $2; i++)); do
+      state > "$out/$flavor-media-session.txt"
+      grep -q "$1" "$out/$flavor-media-session.txt" && grep -qE "state=(PLAYING|3)|state=PlaybackState \{state=(PLAYING|3)" "$out/$flavor-media-session.txt" && return
+      sleep 1
+    done
+    echo "::error::'$1' is not playing"; cat "$out/$flavor-media-session.txt"; exit 1
+  }
+  adb shell am force-stop "$package"
+  adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+  restart_server --downloads
+  adb shell am start -W -n "$activity"
+  expect 60 "download episode:1 done"; expect 60 "download episode:2 done"
+  expect 1 "file a preparing"; expect 1 "file b from the start, breaking off"; expect 1 "file b from the middle"
+  expect 10 "file a released"; expect 10 "file b released"
+
+  echo "== Without the server: the library opens and both episodes play"
+  adb shell am force-stop "$package"
+  kill $server; wait $server 2> /dev/null || true
+  adb reverse --remove tcp:7199; adb shell svc wifi disable; adb shell svc data disable
+  adb shell am start -W -n "$activity"
+  tap "WATCH DOWNLOADS|Watch downloads"; sleep 2; shot downloads
+  tap "Short episode"
+  # The short one ends by itself and the next one follows in the same player.
+  playing "Long episode" 30; sleep 2; adb shell input tap 400 400; sleep 1; shot offline-player; sleep 6
+  adb shell input keyevent KEYCODE_BACK; sleep 2; shot downloads-after
+
+  echo "== The server is back: it hears what was watched, once"
+  adb shell svc wifi enable; adb shell svc data enable; adb reverse tcp:7199 tcp:7199
+  python3 "$here/smoke_server.py" --port 7199 --log "$log" --downloads --append & server=$!
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$activity"
+  expect 60 "offline-watched episode:1 1 of 1"; expect 10 "offline-watched episode:2 [1-9][0-9]* of 90"
+  adb shell am force-stop "$package"; reports=$(grep -c "offline-watched" "$log"); pages=$(grep -c "^page" "$log")
+  adb shell am start -W -n "$activity"; expect 60 "^page" $((pages + 1)); expect 30 "download episode:2 done" 3; sleep 3
+  [[ $(grep -c "offline-watched" "$log") == "$reports" ]] || { echo "::error::progress was reported again"; cat "$log"; exit 1; }
+fi
 ! adb logcat -d | grep -A12 "FATAL EXCEPTION" || { echo "::error::$flavor crashed"; exit 1; }

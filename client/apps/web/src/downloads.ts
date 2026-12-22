@@ -24,7 +24,9 @@ type DownloadsBridge = {
 
 export type DownloadState = "queued" | "preparing" | "downloading" | "paused" | "done" | "failed"
   /** The server no longer knows the link. A new one continues the download. */
-  | "expired";
+  | "expired"
+  /** Deleted from the device, but the server hasn't heard yet how far it was watched. */
+  | "removed";
 export type DownloadQuality = "ORIGINAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export type DownloadedItem = {
@@ -60,6 +62,8 @@ const POSTER_WIDTH = 300;
 const QUALITY_KEY = "volt.downloadQuality";
 
 let state: DownloadsState = { items: [] };
+/** What people see: everything that wasn't deleted. */
+let shown: DownloadsState = state;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -68,11 +72,12 @@ const subscribe = (listener: () => void) => {
 
 function receive(next: DownloadsState) {
   state = { ...next, items: next.items ?? [] };
+  shown = { ...state, items: state.items.filter(item => item.state !== "removed") };
   listeners.forEach(listener => listener());
 }
 
 export function useDownloads(): DownloadsState {
-  return useSyncExternalStore(subscribe, () => state);
+  return useSyncExternalStore(subscribe, () => shown);
 }
 
 async function graphql<T>(token: string, query: string, variables: unknown): Promise<T> {
@@ -207,7 +212,7 @@ type SyncedProgress = { itemRef: string; positionMs: number; played: boolean; up
 
 async function syncProgress(runtime: VoltRuntimeLike) {
   const bridge = downloadsBridge();
-  const items = state.items.filter(item => item.state === "done");
+  const items = state.items.filter(item => item.state === "done" || item.state === "removed");
   if (!bridge || !items.length) return;
   for (const group of groups(items)) {
     const { syncDownloads } = await graphql<{ syncDownloads: SyncedProgress[] }>(session(runtime), SYNC_MUTATION, {
@@ -288,4 +293,4 @@ export function useDownloadsSync(runtime: VoltRuntimeLike | null, account: { id:
 }
 
 /** For tests. */
-export function resetDownloads() { state = { items: [] }; }
+export function resetDownloads() { receive({ items: [] }); }

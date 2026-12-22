@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DownloadButton, formatBytes } from "./download-button";
-import { resetDownloads, summarize, useDownloadsSync, type DownloadedItem } from "./downloads";
+import { resetDownloads, summarize, useDownloads, useDownloadsSync, type DownloadedItem } from "./downloads";
 import type { VoltRuntimeLike } from "./runtime/module";
 
 const item = (itemRef: string, change: Partial<DownloadedItem> = {}): DownloadedItem => ({
@@ -90,6 +90,15 @@ it("sends what was watched offline and passes on the server's answer", async () 
     { itemRef: "movie:1", positionMs: 59_000, durationMs: 60_000, watchedAtMs: 1234 }, { itemRef: "movie:2" },
   ]);
   expect(JSON.parse(bridge.synced.mock.calls[0][0])[0]).toMatchObject({ itemRef: "movie:1", played: true, sentWatchedAtMs: 1234 });
+});
+
+it("still reports a title that was watched and then deleted, without showing it", async () => {
+  answers.syncDownloads = [{ itemRef: "movie:1", positionMs: 0, played: true, updatedAtMs: 9, allowed: true }];
+  const view = renderHook(() => { useSync(); return useDownloads(); });
+  push([item("movie:1", { state: "removed", positionMs: 59_000, watchedAtMs: 1234 })]);
+  expect(view.result.current.items).toEqual([]);
+  await waitFor(() => expect(bridge.synced).toHaveBeenCalled(), { timeout: 3000 });
+  expect(requests[0].variables.entries).toEqual([{ itemRef: "movie:1", positionMs: 59_000, durationMs: 60_000, watchedAtMs: 1234 }]);
 });
 
 it("gets a new link for a download the server has forgotten, once", async () => {
