@@ -11,6 +11,7 @@ export const ADMIN_HARDWARE_ACCELERATION_ROUTE = "/admin/hardware-acceleration";
 export const ADMIN_AUDIT_ROUTE = "/admin/audit";
 export const ADMIN_LIBRARY_ROUTE = "/admin/library";
 export const ADMIN_USERS_ROUTE = "/admin/users";
+export const ADMIN_SETUP_ROUTE = "/admin/setup";
 
 export function firstAllowedAdminRoute(auth: AuthSnapshot): string | null {
   const grants = auth.access.global;

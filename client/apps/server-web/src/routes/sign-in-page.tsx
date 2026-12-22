@@ -1,9 +1,8 @@
-import { t } from "@volt/web-foundation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "urql";
 
-import type { OwnerBootstrapStatus } from "@volt/web-foundation";
+import { ADMIN_SETUP_ROUTE, t, type OwnerBootstrapStatus } from "@volt/web-foundation";
 import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField, SingleSignOnButton, TwoStepHelp } from "@volt/web-ui";
 
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
@@ -50,6 +49,8 @@ export function SignInPage() {
   const [changed,setChanged] = useState(false);
   const [factor,setFactor] = useState("");
   const [busy, setBusy] = useState(false);
+  // Signing in renders this page once more before the navigation lands.
+  const createdOwner = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const [{ data: bootstrapData, error: bootstrapError }] = useQuery<{
@@ -70,8 +71,8 @@ export function SignInPage() {
   });
 
   if (auth.is_authenticated) {
-    const destination =
-      (location.state as { from?: string } | null)?.from ?? "/admin/operations";
+    const destination = createdOwner.current ? ADMIN_SETUP_ROUTE
+      : (location.state as { from?: string } | null)?.from ?? "/admin/operations";
     return <Navigate to={destination} replace />;
   }
 
@@ -129,8 +130,9 @@ export function SignInPage() {
             pin: pin || undefined,
             twoFactorCode:factor || undefined,
           });
+      createdOwner.current = bootstrapAllowed;
       applyBrowserSession(payload);
-      navigate(destination, { replace: true });
+      navigate(bootstrapAllowed ? ADMIN_SETUP_ROUTE : destination, { replace: true });
     } catch (caught) {
       const message = graphqlErrorMessage(caught as Error);
       if (/password.change.required|change your (?:temporary )?password|password (?:must|needs to) be changed/i.test(message) || (caught as {graphQLErrors?:Array<{extensions?:{code?:string}}>})?.graphQLErrors?.some(e=>e.extensions?.code==="PASSWORD_CHANGE_REQUIRED")) {setChangeRequired(true);setChanged(false);}

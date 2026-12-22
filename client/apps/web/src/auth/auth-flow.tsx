@@ -9,7 +9,7 @@ import { singleSignOnAppHelp } from "./single-sign-on";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
-  ADMIN_LIBRARY_ROUTE,
+  ADMIN_SETUP_ROUTE,
   PLAYER_ROOT_ROUTE,
   PLAYER_SIGN_IN_ROUTE,
   browserDeviceId,
@@ -466,12 +466,12 @@ export function AuthFlow({
           eyebrow={t("All set")}
           title={t("Welcome, {name}", { name: auth.viewer?.profile.display_name ?? t("owner") })}
           body={television
-            ? t("Your server is ready. Add your first library from a phone or computer, and it will show up here.")
-            : t("Your server is ready. Next, tell Volt where your films, shows and music are kept.")}
+            ? t("Your account is ready. Finish setting up from a phone or computer, and your films and shows will appear here.")
+            : t("Your account is ready. Next, add your films, shows and music, and connect your TV or phone. Setup takes you through it one step at a time.")}
         >
           {television
             ? <ServerFact label={t("Server settings")} value={`${window.location.host}/admin`} />
-            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>{t("Add your first library")}</a>}
+            : <a className="primary-button" href={ADMIN_SETUP_ROUTE}>{t("Set up your server")}</a>}
           <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
             {television ? t("Start using Volt") : t("I'll do this later")}
           </button>

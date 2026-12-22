@@ -394,7 +394,7 @@ describe("browser auth flow", () => {
     await user.click(screen.getByRole("button", { name: "Create owner" }));
 
     expect(await screen.findByRole("heading", { name: "Welcome, Alex Owner" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add your first library" })).toHaveAttribute("href", "/admin/library");
+    expect(screen.getByRole("link", { name: "Set up your server" })).toHaveAttribute("href", "/admin/setup");
     await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { name: "Home for Alex Owner" })).toBeInTheDocument();
     expect(runtime.bootstrapOwnerBrowser).toHaveBeenCalledWith(
