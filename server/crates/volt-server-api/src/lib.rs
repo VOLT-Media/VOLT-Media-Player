@@ -69,6 +69,7 @@ pub mod years_compat;
 
 pub use schema::{VoltSchema, build_router, build_schema, serve};
 
+mod titles;
 pub mod trailers;
 mod games;
 mod music;

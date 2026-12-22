@@ -13,6 +13,7 @@ use volt_model::player::{
     PlayerUserItemKind,
 };
 
+use crate::metadata::model::TitleKind;
 use crate::library::model::LibraryBrowsePage;
 use crate::library::record::{MovieRecord, SeriesRecord};
 use crate::library::repository::LibraryRepository;
@@ -183,6 +184,42 @@ where
             context.slugs.lock().unwrap().insert(key, slugs.clone());
         }
         Ok(slugs)
+    }
+
+    /// Looks up the two names that make a link to a title: its library's and its own.
+    pub(crate) fn title_links(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+    ) -> Result<impl Fn(TitleKind, &str) -> Result<Option<(String, String)>>> {
+        let reader = self.for_read(None)?;
+        let libraries = reader.libraries(visible_roots)?;
+        Ok(move |kind: TitleKind, id: &str| {
+            let (player_kind, library_id) = match kind {
+                TitleKind::Movie => (
+                    PlayerTitleKind::Movie,
+                    reader
+                        .library
+                        .repository()
+                        .get_movie(id.parse()?)?
+                        .map(|movie| movie.library_root_id),
+                ),
+                TitleKind::Series => (
+                    PlayerTitleKind::Series,
+                    reader
+                        .library
+                        .repository()
+                        .get_series(id.parse()?)?
+                        .map(|series| series.library_root_id),
+                ),
+            };
+            let Some(library) = libraries.iter().find(|item| Some(item.id) == library_id) else {
+                return Ok(None);
+            };
+            Ok(reader
+                .slugs_for_library(library)?
+                .get(&route_key(player_kind, id))
+                .map(|slug| (library.slug.clone(), slug.clone())))
+        })
     }
 
     pub(crate) fn libraries(

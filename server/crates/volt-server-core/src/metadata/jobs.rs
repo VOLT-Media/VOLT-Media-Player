@@ -32,7 +32,7 @@ where
         JobSchedule::Manual,
     );
     registration.description = Some(
-        "Promotes probed ingest candidates into movies and episodes using batched SMG enrichment with local fallback."
+        "Promotes probed ingest candidates into movies and episodes using the configured metadata sources, with local details as the fallback."
             .to_string(),
     );
     registration.timeout_secs = Some(3600);
@@ -71,6 +71,15 @@ where
             )?;
         }
         if report.attempted_candidates > 0 {
+            // New matches have a cast to fetch. That job also runs daily, so missing it
+            // here only delays the cast.
+            if let Err(error) = self.jobs.run_job_now(
+                &crate::audit::model::ActionContext::system(),
+                &crate::authz::model::ActorContext::system(),
+                crate::metadata::people::REFRESH_CREDITS_JOB_ID,
+            ) {
+                tracing::debug!(%error, "cast refresh was not started");
+            }
             self.event_bus.publish(
                 volt_model::events::topic::EventTopic::new(
                     crate::metadata::events::LIBRARY_METADATA_RESOLVED_TOPIC,
