@@ -1420,7 +1420,9 @@ fn format_webvtt_timestamp(value_ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, channel};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use anyhow::Result;
     use tempfile::tempdir;
@@ -1435,8 +1437,8 @@ mod tests {
     };
 
     use super::{
-        ArtifactService, add_webvtt_time_map, ass_to_webvtt, filter_webvtt_range,
-        parse_sidecar_suffix, shift_webvtt, subtitle_candidates_for_source,
+        ArtifactService, SubtitleArtifactStatus, add_webvtt_time_map, ass_to_webvtt,
+        filter_webvtt_range, parse_sidecar_suffix, shift_webvtt, subtitle_candidates_for_source,
         subtitle_font_attachment_requests,
     };
     use crate::config::AppConfig;
@@ -1815,6 +1817,111 @@ mod tests {
         service.cleanup_orphaned_source_directories()?;
 
         assert!(!orphan_dir.exists());
+        Ok(())
+    }
+
+    /// Extracts only once the test lets it, and refuses stream 4.
+    #[derive(Debug)]
+    struct GatedSubtitleBackend {
+        gate: Mutex<Receiver<()>>,
+        extracted: Mutex<Vec<u32>>,
+    }
+
+    impl SubtitleArtifactBackend for GatedSubtitleBackend {
+        fn status(&self) -> MediaBackendStatus {
+            RecordingSubtitleBackend::default().status()
+        }
+
+        fn extract_embedded_text_to_webvtt(
+            &self,
+            request: &SubtitleExtractionRequest,
+        ) -> Result<()> {
+            self.gate.lock().expect("mutex poisoned").recv()?;
+            self.extracted
+                .lock()
+                .expect("mutex poisoned")
+                .push(request.stream_index);
+            anyhow::ensure!(request.stream_index != 4, "unreadable track");
+            std::fs::write(request.output_path(), "WEBVTT\n")?;
+            Ok(())
+        }
+
+        fn extract_embedded_font_attachments(
+            &self,
+            _request: &SubtitleFontAttachmentExtractionRequest,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn asking_for_a_pending_subtitle_extracts_the_file_once_with_that_track_first() -> Result<()> {
+        let temp = tempdir()?;
+        let mut config = AppConfig::default();
+        config.database_path = temp.path().join("volt.sqlite3");
+        config.subtitle_artifacts_dir = temp.path().join("subtitles");
+        let (open_gate, gate) = channel();
+        let backend = Arc::new(GatedSubtitleBackend {
+            gate: Mutex::new(gate),
+            extracted: Mutex::default(),
+        });
+        let service = artifact_service_with_subtitle_backend(&config, backend.clone())?;
+
+        let source = media_source_record(temp.path().join("Movie.mkv").display().to_string());
+        std::fs::write(&source.path, b"video")?;
+        seed_corrupted_seek_artifact(
+            &service,
+            source.library_root_id,
+            source.id,
+            source.path.clone(),
+            temp.path().display().to_string(),
+        )?;
+        let mut details = technical_details_with_attachments(Vec::new());
+        details.subtitle_tracks = [2, 3, 4]
+            .map(|stream_index| MediaSubtitleTrack {
+                stream_index,
+                codec: Some("subrip".to_string()),
+                language: Some("eng".to_string()),
+                is_default: false,
+                is_forced: false,
+                is_sdh: false,
+                title: None,
+                delivery_kind: SubtitleDeliveryKind::EmbeddedText,
+            })
+            .to_vec();
+        service.subtitle_tracks_for_source(&source, &details)?;
+
+        assert!(service.subtitle_is_being_prepared(source.id, 3)?);
+        assert!(service.subtitle_is_being_prepared(source.id, 2)?);
+        assert!(!service.subtitle_is_being_prepared(source.id, 99)?);
+        for _ in 0..3 {
+            open_gate.send(())?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !service
+            .subtitles_in_progress
+            .lock()
+            .expect("mutex poisoned")
+            .is_empty()
+        {
+            assert!(Instant::now() < deadline, "extraction never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        assert_eq!(
+            *backend.extracted.lock().expect("mutex poisoned"),
+            [3, 2, 4]
+        );
+        for stream_index in [2, 3, 4] {
+            assert!(!service.subtitle_is_being_prepared(source.id, stream_index)?);
+        }
+        let status = |stream_index| -> Result<_> {
+            Ok(service
+                .load_record(source.id, stream_index)?
+                .map(|record| record.status))
+        };
+        assert_eq!(status(3)?, Some(SubtitleArtifactStatus::Ready));
+        assert_eq!(status(4)?, Some(SubtitleArtifactStatus::Failed));
         Ok(())
     }
 

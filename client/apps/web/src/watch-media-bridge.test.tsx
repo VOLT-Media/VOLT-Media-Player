@@ -215,6 +215,36 @@ describe("native media bridge", () => {
     expect(video.currentTime).toBe(5);
   });
 
+  it("converts a file the device cannot play, once, before giving up", async () => {
+    const runtime = mockRuntime();
+    runtime.setPlaybackQuality = vi.fn().mockResolvedValue(undefined);
+    const direct = controller({ attachStrategy: "direct_file", qualityPreference: "auto" });
+    direct.playback!.delivery = { fileUrl: "/media/file.mp4", masterManifestUrl: null, variantManifestUrl: null };
+    const { container, rerender } = render(<Surface state={direct} runtime={runtime} />);
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "error", { value: { code: 4 }, configurable: true });
+    fireEvent.error(video);
+    expect(runtime.setPlaybackQuality).toHaveBeenCalledExactlyOnceWith("convert");
+    expect(runtime.bridgePlaybackFatalError).not.toHaveBeenCalled();
+    rerender(<Surface state={{ ...direct, qualityPreference: "convert" }} runtime={runtime} />);
+    fireEvent.error(video);
+    expect(runtime.setPlaybackQuality).toHaveBeenCalledOnce();
+    expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledOnce();
+  });
+
+  it("does not convert when the viewer insisted on the original file", () => {
+    const runtime = mockRuntime();
+    runtime.setPlaybackQuality = vi.fn();
+    const direct = controller({ attachStrategy: "direct_file", qualityPreference: "direct" });
+    direct.playback!.delivery = { fileUrl: "/media/file.mp4", masterManifestUrl: null, variantManifestUrl: null };
+    const { container } = render(<Surface state={direct} runtime={runtime} />);
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "error", { value: { code: 3 }, configurable: true });
+    fireEvent.error(video);
+    expect(runtime.setPlaybackQuality).not.toHaveBeenCalled();
+    expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledOnce();
+  });
+
   it("surfaces native decoding failures and ignores reset-generated pause events", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 200 }));
     const runtime = mockRuntime();

@@ -2740,7 +2740,7 @@ describe("Volt browser player", () => {
     expect(video?.currentTime).toBeCloseTo(1800, 0);
   });
 
-  it("retains playback speed keyboard shortcuts without cluttering settings", async () => {
+  it("changes playback speed from the keyboard and in settings", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
     const user = userEvent.setup();
@@ -2752,12 +2752,15 @@ describe("Volt browser player", () => {
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
     const video = document.querySelector("video") as HTMLVideoElement | null;
     expect(video).not.toBeNull();
-    expect(screen.queryByLabelText("Playback speed")).not.toBeInTheDocument();
     await user.keyboard(">>");
     expect(video?.playbackRate).toBe(1.5);
+    await user.click(screen.getByLabelText("Playback settings"));
+    expect(screen.getByLabelText("Playback speed")).toHaveValue("1.5");
+    await user.selectOptions(screen.getByLabelText("Playback speed"), "1");
+    expect(video?.playbackRate).toBe(1);
   });
 
-  it("keeps subtitle controls reachable until the pointer leaves the toolbar", async () => {
+  it("keeps the controls up while subtitles are being chosen", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
     const user = userEvent.setup();
@@ -2853,11 +2856,15 @@ describe("Volt browser player", () => {
 
     await user.click(await screen.findByRole("link", { name: /Resume at/i }));
 
-    const subtitleSelect = await screen.findByLabelText("Subtitle track");
-    await user.selectOptions(subtitleSelect, "1");
+    const opener = await screen.findByRole("button", { name: "Audio and subtitles" });
+    await user.click(opener);
+    await user.click(screen.getByRole("radio", { name: "English" }));
 
     await waitFor(() => expect(runtime.setSubtitleTrack).toHaveBeenCalledWith(1));
     expect(runtime.setChromePinned).toHaveBeenLastCalledWith(true);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
     await user.click(document.querySelector("video")!);
     await waitFor(() => expect(runtime.setChromePinned).toHaveBeenLastCalledWith(false));
   });
@@ -3256,7 +3263,7 @@ describe("Volt browser player", () => {
     expect(runtime.stopPlayback).not.toHaveBeenCalled();
   });
 
-  it("offers live diagnostics and centered TV controls only when enabled", async () => {
+  it("offers live diagnostics and TV controls only when enabled", async () => {
     const runtime = new MockRuntime(); runtime.restoreAuthenticated();
     const user = userEvent.setup();
     renderApp(runtime, "/player/watch/movie:movie-1");
@@ -3266,7 +3273,8 @@ describe("Volt browser player", () => {
     expect(screen.getByLabelText("Playback statistics")).toHaveTextContent("DIRECT_FILE");
     await user.click(screen.getByLabelText("TV controls"));
     expect(document.querySelector(".watch-lower-transport")).toBeNull();
-    expect(document.querySelector(".watch-center-transport")).not.toBeNull();
+    expect(document.querySelector(".watch-center-transport")).toBeNull();
+    expect(document.querySelector(".watch-tv-transport")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: "Pause playback" })).toHaveLength(1);
   });
 
