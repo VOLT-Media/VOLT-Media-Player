@@ -347,13 +347,13 @@ async function verifyDesktopAndTelevisionDesign(page: import("@playwright/test")
   const header = page.locator(".browse-shell .sidebar");
   const desktopNav = header.getByRole("navigation", { name: "Main navigation" });
   await expect(header).toHaveCSS("height", "76px");
-  await expect(desktopNav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Movies", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/web-desktop-design.png"), animations: "disabled" });
   await page.setViewportSize({ width: 3840, height: 2160 });
   await expect(page.locator(".volt-presentation")).toHaveAttribute("data-device", "standard");
   await expect(header).toHaveCSS("height", "76px");
-  await expect(desktopNav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+  await expect(desktopNav.getByRole("link", { name: "Movies", exact: true })).toBeVisible();
   const television = await page.context().newPage();
   try {
     await television.addInitScript(() => Object.defineProperty(navigator, "userAgent", {
@@ -376,7 +376,8 @@ async function verifyDesktopAndTelevisionDesign(page: import("@playwright/test")
 
 async function verifyMobileBrowse(page: import("@playwright/test").Page) {
   const nav = page.getByRole("navigation", { name: "Browse shortcuts" });
-  await expect(nav.getByRole("link")).toHaveCount(5);
+  // Live TV joins these once a channel source is set up.
+  await expect(nav.getByRole("link")).toHaveCount(4);
   await nav.getByRole("link", { name: "Search titles" }).click();
   await page.getByRole("searchbox", { name: "Search your library" }).fill("Arrival");
   await expect(page).toHaveURL(/\/player\/discover\?q=Arrival$/);
