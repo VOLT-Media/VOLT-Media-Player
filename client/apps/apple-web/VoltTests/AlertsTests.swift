@@ -33,8 +33,8 @@ final class AlertsTests: XCTestCase {
             return (200, self.body("a", "b"))
         }
         let first = await alerts.collect()
-        XCTAssertEqual(first.map(\.id), ["a", "b"])
-        XCTAssertEqual(first.first?.title, "New episode of Dark")
+        XCTAssertEqual(first?.map(\.id), ["a", "b"])
+        XCTAssertEqual(first?.first?.title, "New episode of Dark")
         // The same answer again, as after a lost connection, shows nothing twice.
         let second = await alerts.collect()
         XCTAssertEqual(second, [])
@@ -44,7 +44,9 @@ final class AlertsTests: XCTestCase {
     func testStopsOnceSignedOutButNotWhenTheServerIsAway() async {
         var status = 503
         let alerts = alerts { _, _ in (status, "{}") }
-        _ = await alerts.collect()
+        // Nil has the app ask again soon.
+        let away = await alerts.collect()
+        XCTAssertNil(away)
         XCTAssertEqual(defaults.string(forKey: "voltAlertsKey"), "key")
         status = 401
         _ = await alerts.collect()
