@@ -184,7 +184,7 @@ def helper(volt, notes, port):
 
 def main():
     options = argparse.ArgumentParser()
-    options.add_argument("volt")
+    options.add_argument("volt", type=lambda path: str(Path(path).resolve()))  # It runs from another folder.
     options.add_argument("folder", type=Path)
     options.add_argument("--port", type=int, default=7199)
     chosen = options.parse_args()
