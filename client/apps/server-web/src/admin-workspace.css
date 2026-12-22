@@ -60,6 +60,7 @@
 #root .app-shell .admin-stream-grid .stream-card { padding:20px; display:grid; gap:12px; }
 .stream-facts { border-top:1px solid var(--steel); padding-top:14px; margin:2px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .stream-facts dd { margin:3px 0 0; overflow-wrap:anywhere; }
+.active-streams.admin-stream-list { grid-template-columns:minmax(0,1fr); gap:0; }
 #root .app-shell .admin-stream-list .stream-card { display:grid; align-items:center; grid-template-columns:1.3fr 1fr 1fr; gap:12px; padding:12px 0; border:0; border-bottom:1px solid var(--steel); border-radius:0; }
 .admin-stream-list .stream-card h3,.admin-stream-list .stream-card p { margin:0; }
 .admin-stream-list .stream-progress { display:none; }

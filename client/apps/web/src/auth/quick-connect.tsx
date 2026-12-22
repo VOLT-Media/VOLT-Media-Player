@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
 import type { DeviceRegistration } from "@volt/web-foundation";
 import { BrowserTransportAdapter } from "../runtime/adapters";
+import { OtherWayButton } from "./forms";
 
 // Quick Connect (Jellyfin-compatible): a TV shows a six-digit code and a QR
 // link; a phone that is already signed in approves it, and the TV signs in
@@ -139,28 +140,26 @@ export function QuickConnectCard({
   const code = request?.Code ?? "······";
   const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   return (
-    <section className="auth-card auth-card-wide quick-connect-card" aria-labelledby="auth-flow-title">
-      <span className="eyebrow">Volt</span>
-      <h1 id="auth-flow-title">Sign in with your phone</h1>
-      <div className="quick-connect-layout">
-        {request ? <QrCode value={quickConnectLink(request.Code)} label={`QR code to approve sign-in code ${spaced}`} /> : <div className="quick-connect-qr quick-connect-qr-loading" aria-hidden="true" />}
-        <div className="stack">
-          <ol className="approval-steps">
-            <li>Scan the QR code with a phone or computer that is signed in to Volt.</li>
-            <li>Or open <strong>Settings → Sign in a device</strong> there and enter this code:</li>
-          </ol>
-          <div className="pairing-code" aria-label={`Sign-in code ${spaced}`}>
-            {spaced.split("").map((character, index) => (
-              <span key={index} className={character === " " ? "pairing-code-gap" : undefined}>{character}</span>
-            ))}
-          </div>
-          <p className="approval-status" role="status">{request ? "Waiting for approval…" : "Getting a code…"}</p>
+    <section className="auth-card auth-split" aria-labelledby="auth-flow-title">
+      <div className="auth-split-intro">
+        <h1 id="auth-flow-title">Sign in with your phone</h1>
+        <p>Scan the QR code with a phone or computer that is already signed in.</p>
+        <p>No camera? Open <strong>Settings → Sign in a device</strong> there and enter this code:</p>
+        <div className="pairing-code" aria-label={`Sign-in code ${spaced}`}>
+          {spaced.split("").map((character, index) => (
+            <span key={index} className={character === " " ? "pairing-code-gap" : undefined}>{character}</span>
+          ))}
         </div>
+        {error
+          ? <div className="error-card" role="alert">{error}</div>
+          : <p className="approval-status" role="status">{request ? "Waiting for approval…" : "Getting a code…"}</p>}
       </div>
-      {error ? <div className="error-card" role="alert">{error}</div> : null}
+      <div className="auth-split-main">
+        {request ? <QrCode value={quickConnectLink(request.Code)} label={`QR code to approve sign-in code ${spaced}`} /> : <div className="quick-connect-qr quick-connect-qr-loading" aria-hidden="true" />}
+      </div>
       <div className="auth-links">
-        {error ? <button type="button" className="secondary-button" onClick={() => setAttempt(value => value + 1)}>Get a new code</button> : null}
-        <button type="button" className="link-button" autoFocus onClick={onUsePassword}>Use username and password</button>
+        {error ? <OtherWayButton onClick={() => setAttempt(value => value + 1)}>Get a new code</OtherWayButton> : null}
+        <OtherWayButton autoFocus onClick={onUsePassword}>Use username and password</OtherWayButton>
       </div>
     </section>
   );
