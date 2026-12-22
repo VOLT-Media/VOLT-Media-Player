@@ -17,14 +17,30 @@ use volt_server_core::library::model::{
 pub struct LibraryRootType {
     pub id: String,
     pub name: String,
+    #[graphql(skip)]
     pub path: String,
     pub collection_type: Option<String>,
     pub enabled: bool,
     pub scan_job_id: String,
 }
 
+fn may_see_file_locations(ctx: &Context<'_>) -> bool {
+    app_context(ctx)
+        .app
+        .may_see_file_locations(request_actor(ctx))
+}
+
 #[ComplexObject]
 impl LibraryRootType {
+    /// The library's folder on the server. Empty for people who do not manage libraries.
+    async fn path(&self, ctx: &Context<'_>) -> &str {
+        if may_see_file_locations(ctx) {
+            &self.path
+        } else {
+            ""
+        }
+    }
+
     async fn paths(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
         let id = crate::library::external_videos::root_id(&self.id)?;
         app_context(ctx)
@@ -812,22 +828,55 @@ pub enum MetadataEnrichmentStateType {
 }
 
 #[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
 pub struct MediaSourceType {
     pub id: String,
     pub library_root_id: String,
     pub owner_kind: Option<LibraryItemKindType>,
     pub owner_id: Option<String>,
+    #[graphql(skip)]
     pub path: String,
+    #[graphql(skip)]
     pub relative_path: String,
     pub display_name: String,
+    #[graphql(skip)]
     pub file_size_bytes: u64,
     pub modified_at_ms: u64,
     pub source_signature_scheme: String,
+    #[graphql(skip)]
     pub source_signature_value: String,
     pub availability: MediaSourceAvailabilityType,
     pub probe_status: MediaSourceProbeStatusType,
+    #[graphql(skip)]
     pub probe_error: Option<String>,
     pub technical_details: Option<MediaSourceTechnicalDetailsType>,
+}
+
+/// Details of the file on the server. People who do not manage libraries get empty values,
+/// so that every app keeps the fields it asks for.
+#[ComplexObject]
+impl MediaSourceType {
+    async fn path(&self, ctx: &Context<'_>) -> &str {
+        if may_see_file_locations(ctx) { &self.path } else { "" }
+    }
+
+    async fn relative_path(&self, ctx: &Context<'_>) -> &str {
+        if may_see_file_locations(ctx) { &self.relative_path } else { "" }
+    }
+
+    async fn file_size_bytes(&self, ctx: &Context<'_>) -> u64 {
+        if may_see_file_locations(ctx) { self.file_size_bytes } else { 0 }
+    }
+
+    async fn source_signature_value(&self, ctx: &Context<'_>) -> &str {
+        if may_see_file_locations(ctx) { &self.source_signature_value } else { "" }
+    }
+
+    async fn probe_error(&self, ctx: &Context<'_>) -> Option<&str> {
+        self.probe_error
+            .as_deref()
+            .filter(|_| may_see_file_locations(ctx))
+    }
 }
 
 #[derive(Debug, Clone, SimpleObject)]

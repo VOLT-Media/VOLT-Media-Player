@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::text_search::fold;
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
 use crate::schema::{ApiState, is_away_from_home, request_actor};
@@ -326,7 +327,7 @@ struct FacetNameFilters {
 impl FacetNameFilters {
     fn from_query(query: &ItemFacetsQuery) -> Self {
         Self {
-            search_term: normalized_lowercase(query.search_term.as_deref()),
+            search_term: normalized_lowercase(query.search_term.as_deref()).map(|term| fold(&term)),
             name_starts_with_or_greater: normalized_lowercase(
                 query.name_starts_with_or_greater.as_deref(),
             ),
@@ -339,7 +340,7 @@ impl FacetNameFilters {
         let normalized = name.to_ascii_lowercase();
         self.search_term
             .as_deref()
-            .is_none_or(|term| normalized.contains(term))
+            .is_none_or(|term| fold(name).contains(term))
             && self
                 .name_starts_with
                 .as_deref()

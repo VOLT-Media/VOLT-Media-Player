@@ -264,6 +264,7 @@ fn build_schema_with(
     .data(ResponseCookies::default())
     .data(quick_connect)
     .data(sync_play)
+    .extension(crate::graphql_limits::RequestLimits)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
@@ -2498,7 +2499,14 @@ fn build_cors_layer(config: &AppConfig) -> CorsLayer {
 
     CorsLayer::new()
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             AUTHORIZATION,
             CONTENT_TYPE,
@@ -2664,6 +2672,9 @@ const MAX_TOP_LEVEL_GRAPHQL_FIELDS: usize = 64;
 /// Rejects operations that multiply server work through aliases: too many
 /// top-level fields, or an expensive field selected more than once.
 fn graphql_request_within_limits(request: &async_graphql::Request) -> bool {
+    if !crate::graphql_limits::within_limits(&request.query) {
+        return false;
+    }
     let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
         // Let the executor report the syntax error.
         return true;

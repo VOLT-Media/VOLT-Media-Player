@@ -246,6 +246,7 @@ impl PlaybackStore {
     pub(crate) fn recent_bookmarks(
         &self,
         user_id: UserId,
+        min_position_ms: u64,
         limit: u32,
     ) -> Result<Vec<PlaybackBookmark>> {
         let datastore = self.datastore.clone();
@@ -256,11 +257,13 @@ impl PlaybackStore {
                 SELECT item_kind, item_id, position_ms, runtime_ms, updated_at_ms
                   FROM playback_bookmarks
                  WHERE user_id = {}
+                   AND position_ms >= {}
                  ORDER BY updated_at_ms DESC, item_id ASC
                  LIMIT {}
                 ",
                 &[
                     SqlArg::Text(user_id.to_string()),
+                    SqlArg::I64(i64_from_u64(min_position_ms, "min_position_ms")?),
                     SqlArg::I64(i64::from(limit)),
                 ],
             )

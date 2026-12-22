@@ -389,7 +389,7 @@ where
         let libraries = self.libraries(visible_roots)?;
         let continue_watching = self
             .playback
-            .recent_bookmarks(user_id, HOME_CONTINUE_LIMIT)?
+            .started_bookmarks(user_id, HOME_CONTINUE_LIMIT)?
             .into_iter()
             .filter_map(|bookmark| {
                 self.continue_entry_for_bookmark(&libraries, bookmark, user_id)
@@ -2298,7 +2298,8 @@ fn normalize_search_query(query: &str) -> String {
 fn search_terms(query: &str) -> Vec<String> {
     query
         .split_whitespace()
-        .map(|term| term.to_lowercase())
+        .map(crate::text_search::fold)
+        .filter(|term| !term.is_empty())
         .collect()
 }
 
@@ -2309,8 +2310,8 @@ fn title_card_matches(item: &PlayerTitleCard, library: &PlayerLibrary, terms: &[
         item.summary.as_deref().unwrap_or_default(),
         library.name.as_str(),
     ]
-    .join(" ")
-    .to_lowercase();
+    .join(" ");
+    let haystack = crate::text_search::fold(&haystack);
     terms.iter().all(|term| haystack.contains(term))
 }
 
@@ -2594,8 +2595,8 @@ fn features_for_source(source: Option<&MediaSourceSummary>) -> Vec<String> {
 
 fn info_for_source(source: Option<&MediaSourceSummary>) -> Option<PlayerMediaInfo> {
     source
-        .and_then(|source| source.technical_details.as_ref())
-        .map(media_info)
+        .and_then(|source| Some((source, source.technical_details.as_ref()?)))
+        .map(|(source, details)| media_info(&source.path, details))
 }
 
 fn chapters_for_source(source: Option<&MediaSourceSummary>) -> Vec<PlayerChapter> {

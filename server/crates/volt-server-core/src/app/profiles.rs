@@ -91,6 +91,44 @@ impl App {
         };
         self.ensure_item_age(actor, &format!("{kind}:{id}"))
     }
+    /// Refuses titles that `actor` cannot open, so that nobody can save the id of a
+    /// title in a library that is hidden from them, or above their age rating.
+    pub(crate) fn ensure_titles_visible(&self, actor: &ActorContext, ids: &[String]) -> Result<()> {
+        let repository = self.library.repository();
+        for id in ids {
+            let id = id.trim();
+            let id = id.split_once(':').map_or(id, |(_, id)| id);
+            // Other things can be saved too, such as songs. Those are not titles.
+            let (Ok(movie), Ok(series), Ok(season), Ok(episode)) =
+                (id.parse(), id.parse(), id.parse(), id.parse())
+            else {
+                continue;
+            };
+            let library_id = if let Some(movie) = repository.get_movie(movie)? {
+                Some(movie.library_root_id)
+            } else {
+                let series_id = if let Some(episode) = repository.get_episode(episode)? {
+                    episode.series_id
+                } else if let Some(season) = repository.get_season(season)? {
+                    season.series_id
+                } else {
+                    series
+                };
+                repository
+                    .get_series(series_id)?
+                    .map(|series| series.library_root_id)
+            };
+            let Some(library_id) = library_id else {
+                continue;
+            };
+            if self.authz.can_browse_library(actor, library_id).is_err()
+                || self.ensure_catalog_id_age(actor, id).is_err()
+            {
+                bail!("title not found");
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn ensure_source_age(
         &self,
         actor: &ActorContext,
