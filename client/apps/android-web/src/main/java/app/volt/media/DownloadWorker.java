@@ -44,7 +44,7 @@ final class DownloadWorker extends Thread {
     private final Downloads downloads;
     private final Host host;
     private final Map<String, Long> notBefore = new HashMap<>();
-    /** The same as the page has, because the server ties a sign-in to it. */
+    /** The same as the page has, so that the server sees one device. */
     private static volatile String userAgent;
     private int failures;
     private volatile boolean stopped;

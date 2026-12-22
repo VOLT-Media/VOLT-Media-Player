@@ -419,6 +419,8 @@ final class Downloads {
                 item.bytes = partial(item).length();
                 // Whatever was running ended with the app.
                 if (item.state.equals(DOWNLOADING) || item.state.equals(PREPARING)) item.state = QUEUED;
+                // The server was away when this one stopped. Nobody chose that, so try again.
+                if (item.state.equals(PAUSED) && item.message != null) { item.state = QUEUED; item.message = null; }
             }
         }
         removeUnusedPosters();

@@ -11,6 +11,9 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     @Published private(set) var webView: WKWebView
     let video = NativeVideo()
+    #if os(iOS)
+    let downloads = DownloadsBridge()
+    #endif
     private let websiteDataStore: WKWebsiteDataStore
     private var server: ServerAddress?
     private var navigation: WKNavigation?
@@ -21,6 +24,9 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         webView = Self.makeWebView(websiteDataStore: websiteDataStore, video: video)
         super.init()
         video.isServerPage = { [weak self] url in self?.server?.contains(url) == true }
+        #if os(iOS)
+        downloads.server = { [weak self] in self?.server }
+        #endif
         configureWebView()
     }
 
@@ -45,6 +51,9 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     private func configureWebView() {
         video.attach(to: webView)
+        #if os(iOS)
+        downloads.attach(to: webView)
+        #endif
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
