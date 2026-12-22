@@ -103,6 +103,18 @@ Turn on **Alerts on this device** to hear about them while VOLT is closed:
 
 Open **About & updates** in server settings to see your version and whether a newer one exists. The server asks GitHub for VOLT’s release list once a day and sends nothing about you or your library. You can switch this off on the same page. VOLT never installs an update by itself.
 
+## Documentation
+
+| Page | For |
+| --- | --- |
+| [Set up your VOLT server](docs/setup-guide.md) | New server owners |
+| [How VOLT protects a server](docs/security/README.md) | Owners who want to know how access works |
+| [Talking to a VOLT server](docs/api/README.md) | People who write apps and scripts, with a page about [webhooks](docs/api/webhooks.md) |
+| [Making a plugin for VOLT](docs/plugins/README.md) and [Kodi add-ons](plugins/kodi/README.md) | Adding to a server |
+| [Contributing](CONTRIBUTING.md), [releasing](docs/release/README.md), [decisions](docs/ADR/README.md) and [proposals](docs/RFC/README.md) | People who work on VOLT |
+| [Changelog](CHANGELOG.md) | What is new |
+| [Security policy](SECURITY.md) | Reporting a vulnerability |
+
 ## Licence
 
 VOLT is licensed under either the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer. The packages also include other people’s software under its own licences, listed in the `THIRD-PARTY-NOTICES.txt` that comes with each one.
