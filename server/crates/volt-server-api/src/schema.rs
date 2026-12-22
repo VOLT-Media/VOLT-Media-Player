@@ -647,6 +647,9 @@ pub enum ServeOutcome {
 
 /// How long open streams may hold up a restart.
 const RESTART_GRACE: Duration = Duration::from_secs(10);
+/// How long they may hold up a stop. Docker ends a server that takes over 10 seconds,
+/// and the database still has to be closed by then.
+const STOP_GRACE: Duration = Duration::from_secs(4);
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     app.remote_access_service().set_http_address(listen);
@@ -684,22 +687,30 @@ pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     )
     .with_graceful_shutdown(shutdown_signal)
     .into_future();
-    let restart_deadline = async {
-        app.restart_requested().await;
-        tokio::time::sleep(RESTART_GRACE).await;
+    let mut stopping = shutdown_tx.subscribe();
+    let deadline = async {
+        let _ = stopping.wait_for(|stopping| *stopping).await;
+        let restarts = restarting.load(std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(if restarts { RESTART_GRACE } else { STOP_GRACE }).await;
     };
     let result = tokio::select! {
         result = server => result,
-        _ = restart_deadline => {
-            warn!("closing streams that are still open, to restart the server");
+        _ = deadline => {
+            warn!("closing streams that are still open, to stop the server");
             Ok(())
         }
     };
     let _ = shutdown_tx.send(true);
-    let _ = https.await;
+    // It got the same signal, so it has had its time as well.
+    let https_stop = https.abort_handle();
+    if tokio::time::timeout(Duration::from_secs(1), https).await.is_err() {
+        https_stop.abort();
+    }
     result?;
     if !restarting.load(std::sync::atomic::Ordering::Relaxed) {
         background_tasks.wait().await;
+        let _ = tokio::time::timeout(STOP_GRACE, app.close_datastore()).await;
+        info!("the server has stopped");
         return Ok(ServeOutcome::Stopped);
     }
     info!("restarting the server");
@@ -734,6 +745,17 @@ async fn wait_for_server_shutdown() {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {},
             _ = ctrl_break.recv() => {},
+        }
+        return;
+    }
+    // Docker, systemd and a computer that shuts down all ask with SIGTERM.
+    #[cfg(unix)]
+    if let Ok(mut terminate) =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = terminate.recv() => {},
         }
         return;
     }

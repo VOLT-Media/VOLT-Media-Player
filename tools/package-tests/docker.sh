@@ -20,6 +20,8 @@ status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: applic
 printf 'Package-test-1\n' | docker exec -i volt /app/volt users bootstrap-owner --username owner --display-name Owner --password-stdin
 check setup "$url" "$work/state.json" "$work/media" /media
 
+if docker logs volt 2>&1 | grep -i "permission denied"; then echo "::error::Something in the image may not write where it wants to"; exit 1; fi
+
 echo "== Restart"
 started=$SECONDS; docker stop --time 30 volt > /dev/null; echo "stopped in $((SECONDS - started)) s"
 code=$(docker inspect -f '{{.State.ExitCode}}' volt)
