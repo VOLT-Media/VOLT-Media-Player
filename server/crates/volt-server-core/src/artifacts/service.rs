@@ -146,6 +146,15 @@ impl ArtifactService {
         }
         self.cleanup_source_directory_if_unused(source.id)?;
 
+        // A subtitle file beside the video takes milliseconds, so it is ready right away.
+        for record in self.store.load_subtitle_records_for_source(source.id)? {
+            if record.delivery_kind == SubtitleDeliveryKind::ExternalText
+                && record.status == SubtitleArtifactStatus::Pending
+            {
+                self.derive_subtitle(&record)?;
+            }
+        }
+
         self.store
             .load_subtitle_records_for_source(source.id)
             .map(|records| {
@@ -1203,7 +1212,8 @@ fn subtitle_source_revision(path: &Path) -> Result<String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|error| anyhow!("subtitle file has invalid modification time: {error}"))?
         .as_millis();
-    Ok(format!("{}-{modified_at_ms}", metadata.len()))
+    // The suffix counts changes to the conversion, so subtitles converted before one are redone.
+    Ok(format!("{}-{modified_at_ms}-v2", metadata.len()))
 }
 
 fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<()> {
@@ -1215,7 +1225,7 @@ fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<
     if fs::symlink_metadata(source_path)?.file_type().is_symlink() {
         bail!("subtitle sidecar is a symbolic link");
     }
-    let contents = fs::read_to_string(source_path)?;
+    let contents = decode_subtitle(&fs::read(source_path)?);
     let normalized = match extension.as_str() {
         "vtt" => ensure_webvtt_header(&contents),
         "srt" => srt_to_webvtt(&contents),
@@ -1224,6 +1234,22 @@ fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<
     };
     fs::write(output_path, normalized)?;
     Ok(())
+}
+
+/// Reads subtitle text in whatever encoding it was saved in, with plain line endings. Many
+/// downloaded subtitles are not UTF-8.
+fn decode_subtitle(bytes: &[u8]) -> String {
+    let encoding = match encoding_rs::Encoding::for_bom(bytes) {
+        Some((encoding, _)) => encoding,
+        None if std::str::from_utf8(bytes).is_ok() => encoding_rs::UTF_8,
+        None => {
+            let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
+            detector.feed(bytes, true);
+            detector.guess(None, chardetng::Utf8Detection::Deny)
+        }
+    };
+    let (text, _, _) = encoding.decode(bytes);
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn ensure_webvtt_header(contents: &str) -> String {
@@ -1235,22 +1261,40 @@ fn ensure_webvtt_header(contents: &str) -> String {
     }
 }
 
+/// Cues are separated by exactly one blank line, because everything that later cuts or shifts
+/// the subtitles splits them there.
 fn srt_to_webvtt(contents: &str) -> String {
-    let trimmed = contents.trim_start_matches('\u{feff}');
-    let mut lines = Vec::new();
-    lines.push("WEBVTT".to_string());
-    lines.push(String::new());
-    for line in trimmed.lines() {
-        if line.trim().chars().all(|char| char.is_ascii_digit()) {
+    let mut output = vec!["WEBVTT".to_string()];
+    let mut lines = contents.trim_start_matches('\u{feff}').lines().peekable();
+    let mut in_cue = false;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        let is_cue_number = trimmed.chars().all(|character| character.is_ascii_digit())
+            && lines.peek().is_some_and(|next| next.contains("-->"));
+        if trimmed.is_empty() || is_cue_number {
             continue;
         }
-        if line.contains("-->") {
-            lines.push(line.replace(',', "."));
-        } else {
-            lines.push(line.to_string());
+        if trimmed.contains("-->") {
+            let timing = trimmed.replace(',', ".");
+            output.push(String::new());
+            output.push(match parse_webvtt_time_range(&timing) {
+                Some((start, end)) => format!(
+                    "{} --> {}",
+                    format_webvtt_timestamp(start),
+                    format_webvtt_timestamp(end)
+                ),
+                None => timing,
+            });
+            in_cue = true;
+        } else if in_cue {
+            let text = strip_ass_tags(trimmed);
+            if !text.is_empty() {
+                output.push(text);
+            }
         }
     }
-    lines.join("\n")
+    output.push(String::new());
+    output.join("\n")
 }
 
 fn ass_to_webvtt(contents: &str) -> String {
@@ -1458,7 +1502,8 @@ mod tests {
 
     use super::{
         ArtifactService, SubtitleArtifactStatus, add_webvtt_time_map, ass_to_webvtt,
-        filter_webvtt_range, parse_sidecar_suffix, shift_webvtt, subtitle_candidates_for_source,
+        decode_subtitle, filter_webvtt_range, parse_sidecar_suffix, shift_webvtt, srt_to_webvtt,
+        subtitle_candidates_for_source,
         subtitle_font_attachment_requests,
     };
     use crate::config::AppConfig;
@@ -1642,6 +1687,41 @@ mod tests {
         assert!(mapped.contains("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"));
         assert_eq!(mapped.matches("X-TIMESTAMP-MAP=").count(), 1);
         assert_eq!(add_webvtt_time_map(&mapped), mapped);
+    }
+
+    #[test]
+    fn srt_conversion_keeps_cues_apart_and_keeps_numbers_that_are_spoken() {
+        let converted = srt_to_webvtt(
+            "\u{feff}1\n0:00:01,000 --> 0:00:02,000\n{\\an8}How many?\n\n2\n00:00:03,000 --> 00:00:04,000\n42\n\n\n3\n00:00:05,000 --> 00:00:06,000\nFirst\n\nSecond\n",
+        );
+        assert_eq!(
+            converted,
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHow many?\n\n00:00:03.000 --> 00:00:04.000\n42\n\n00:00:05.000 --> 00:00:06.000\nFirst\nSecond\n"
+        );
+
+        let resumed = shift_webvtt(&converted, 2_500);
+        assert!(!resumed.contains("How many?"));
+        assert!(resumed.contains("00:00:00.500 --> 00:00:01.500\n42"));
+        assert!(resumed.contains("First\nSecond"));
+    }
+
+    #[test]
+    fn subtitles_are_read_in_the_encoding_they_were_saved_in() {
+        let western = "Voilà, le garçon était déjà là. Où êtes-vous allé, chérie ?\r\n";
+        let russian = "Привет, как дела? Мы давно тебя ждали, заходи скорее.\r\n";
+        for (text, encoding) in [
+            (western, encoding_rs::WINDOWS_1252),
+            (russian, encoding_rs::WINDOWS_1251),
+            (russian, encoding_rs::UTF_8),
+        ] {
+            let (bytes, _, _) = encoding.encode(text);
+            assert_eq!(decode_subtitle(&bytes), text.replace("\r\n", "\n"));
+        }
+        let utf16 = [0xff, 0xfe]
+            .into_iter()
+            .chain(western.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect::<Vec<_>>();
+        assert_eq!(decode_subtitle(&utf16), western.replace("\r\n", "\n"));
     }
 
     #[test]

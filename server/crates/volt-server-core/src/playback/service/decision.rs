@@ -1324,6 +1324,32 @@ mod tests {
     }
 
     #[test]
+    fn constrained_h264_plays_wherever_the_plain_profile_does() {
+        let mut profile = playback_profile(&["h264"]);
+        profile.supported_direct_play_containers = vec!["mkv".to_string()];
+        profile.supported_video_codecs[0].profiles =
+            vec!["baseline".to_string(), "high".to_string()];
+        let direct = |video_profile: &str, bit_depth: u32| {
+            let mut details = h264_sdr_details(24.0, bit_depth);
+            details.video_profile = Some(video_profile.to_string());
+            is_direct_file_compatible(
+                &source_record(),
+                &details,
+                &profile,
+                details.audio_tracks.first(),
+                false,
+                u64::MAX,
+            )
+        };
+
+        assert!(direct("Constrained Baseline", 8));
+        assert!(direct("Constrained High", 8));
+        assert!(direct("High", 8));
+        assert!(!direct("Main", 8));
+        assert!(!direct("High 10", 10));
+    }
+
+    #[test]
     fn hdr_source_transcodes_with_tone_mapping_for_sdr_client() {
         let profile = playback_profile(&["h264"]);
         let details = hdr_details();
