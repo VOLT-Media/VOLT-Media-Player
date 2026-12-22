@@ -46,6 +46,8 @@ const ACT = `mutation RunPluginAction($plugin: String!, $page: String!, $action:
 
 const SEARCH_DELAY_MS = 500;
 const SHORTEST_REFRESH_S = 5;
+/** What an action starts in the background is often done by then. */
+const LOOK_AGAIN_MS = 3000;
 
 const reasonOf = (reason: unknown) => reason instanceof Error ? reason.message : t("The server did not answer. Try again.");
 
@@ -141,6 +143,7 @@ export function PluginPage({ plugin, page, search, onSearch, request, poster, di
     working.current = false;
     setBusy("");
     keepPlace();
+    if (refresh) window.setTimeout(() => { if (!working.current) setAttempt(value => value + 1); }, LOOK_AGAIN_MS);
   }
 
   if (!shown) return <section className="plugin-page">{loadError
