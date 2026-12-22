@@ -32,6 +32,11 @@ alive() {
   echo "::error::$flavor: the app is not running after: $1"; exit 1
 }
 
+# On a new emulator Play services restarts itself at any moment, and Android then ends every
+# app whose WebView has borrowed a font from it. The app needs nothing else from it.
+if [[ $flavor == mobile ]]; then
+  adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
+fi
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
