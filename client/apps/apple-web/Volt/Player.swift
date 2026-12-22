@@ -10,6 +10,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     var openExternalURL: ((URL) -> Void)?
 
     @Published private(set) var webView: WKWebView
+    let video = NativeVideo()
     private let websiteDataStore: WKWebsiteDataStore
     private var server: ServerAddress?
     private var navigation: WKNavigation?
@@ -17,14 +18,22 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     init(websiteDataStore: WKWebsiteDataStore) {
         self.websiteDataStore = websiteDataStore
-        webView = Self.makeWebView(websiteDataStore: websiteDataStore)
+        webView = Self.makeWebView(websiteDataStore: websiteDataStore, video: video)
         super.init()
+        video.isServerPage = { [weak self] url in self?.server?.contains(url) == true }
         configureWebView()
     }
 
-    private static func makeWebView(websiteDataStore: WKWebsiteDataStore) -> WKWebView {
+    private static func makeWebView(websiteDataStore: WKWebsiteDataStore, video: NativeVideo) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = websiteDataStore
+        configuration.userContentController.add(NativeVideo.MessageRelay(video), name: NativeVideo.handlerName)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: NativeVideo.bridgeScript(.current), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if #available(iOS 17.0, macOS 14.0, *) {
+            // The page follows native playback and starts the next episode while out of sight.
+            configuration.preferences.inactiveSchedulingPolicy = .none
+        }
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
@@ -35,6 +44,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     private func configureWebView() {
+        video.attach(to: webView)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -51,7 +61,8 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
             webView.stopLoading()
-            webView = Self.makeWebView(websiteDataStore: websiteDataStore)
+            video.end()
+            webView = Self.makeWebView(websiteDataStore: websiteDataStore, video: video)
             configureWebView()
         }
         self.server = server
@@ -129,6 +140,11 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         isLoading = true
     }
 
+    /// A new page starts with nothing playing; the one before it could not say goodbye.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        video.end()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard self.navigation === navigation else { return }
         isLoading = false
@@ -148,6 +164,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        video.end()
         isLoading = false
         error = "The web player closed unexpectedly."
     }
