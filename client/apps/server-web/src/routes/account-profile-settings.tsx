@@ -105,6 +105,6 @@ export function AccountProfileSettings({ userId, profile, admin, editable }: {
       {error ? <p className="error-card" role="alert">{error}</p> : null}
       {saved ? <p role="status">Account settings saved.</p> : null}
       <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save account settings"}</button>
-    </> : <p className="permission-note">Only an administrator can change these settings. Only the owner can change their own PIN.</p>}
+    </> : <p className="permission-note">Only an administrator can change these settings, and only the owner can change the owner’s. Everyone can set their own PIN in the player, under Settings and Account.</p>}
   </form>;
 }

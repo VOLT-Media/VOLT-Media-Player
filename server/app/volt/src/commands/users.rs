@@ -285,7 +285,7 @@ pub fn run(app: &App, args: UsersArgs) -> Result<()> {
         }
         UsersCommand::ClearTwoStep(args) => {
             let user_id = args.find(app)?;
-            if app.recover_authenticator_with_action(&action_context, &system_actor, user_id)? {
+            if app.reset_authenticator_with_action(&action_context, &system_actor, user_id)? {
                 println!(
                     "Two-step verification is off. Sign in with your password and set it up again."
                 );
