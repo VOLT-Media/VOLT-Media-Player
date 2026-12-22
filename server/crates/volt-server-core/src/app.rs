@@ -128,6 +128,8 @@ use crate::search::runtime::SearchRuntime;
 use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
+mod administration;
+pub use administration::ServerLink;
 mod api_keys;
 mod artifacts;
 mod clients;

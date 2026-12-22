@@ -16,6 +16,11 @@ permit(principal == GlobalEntitlement::"library_admin", action in [
     Action::"library_delete_content",
     Action::"library_manage"
 ], resource);
+permit(principal == GlobalEntitlement::"library_watch_all", action in [
+    Action::"library_browse",
+    Action::"library_play",
+    Action::"library_download"
+], resource);
 permit(principal == GlobalEntitlement::"sessions_view_any", action == Action::"sessions_view", resource);
 permit(principal == GlobalEntitlement::"sessions_control_any", action in [Action::"sessions_view", Action::"sessions_control"], resource);
 permit(principal == GlobalEntitlement::"playback_control_any", action == Action::"playback_control", resource);
