@@ -1,0 +1,3 @@
+query Preferences($id: String!, $client: String!) {
+  displayPreferences(displayPreferencesId: $id, client: $client) { customPrefs { key value } }
+}

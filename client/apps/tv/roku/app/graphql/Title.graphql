@@ -1,0 +1,16 @@
+query Title($librarySlug: String!, $titleSlug: String!) {
+  playerTitle(librarySlug: $librarySlug, titleSlug: $titleSlug) {
+    library { id name slug kind }
+    titleRef titleId kind title titleSlug playableRef runtimeMs mediaFeatures metadata summary subtitle posterUrl backdropUrl
+    bookmark { positionMs runtimeMs resumable }
+    resumeEntry {
+      playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl
+      positionMs runtimeMs resumable
+    }
+    nextUpEntry {
+      playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl runtimeMs
+    }
+    userData { itemRef isFavorite played }
+    seasons { seasonId seasonSlug seasonNumber title episodeCount }
+  }
+}

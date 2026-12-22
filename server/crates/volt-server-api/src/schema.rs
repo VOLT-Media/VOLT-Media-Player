@@ -2029,7 +2029,12 @@ fn resolve_hls_lease(
 
 async fn serve_hls_segment_file(path: PathBuf, headers: HeaderMap, head_only: bool) -> Response {
     wait_for_hls_segment_file(&path).await;
-    serve_ranged_binary_file(path, "video/mp4", headers, head_only).await
+    let content_type = if path.extension().is_some_and(|extension| extension == "ts") {
+        "video/mp2t"
+    } else {
+        "video/mp4"
+    };
+    serve_ranged_binary_file(path, content_type, headers, head_only).await
 }
 
 async fn serve_ranged_binary_file(

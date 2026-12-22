@@ -1,0 +1,7 @@
+{
+  "rootDir": "app",
+  "files": ["manifest", "source/**/*", "components/**/*", "graphql/**/*", "images/**/*", "fonts/**/*"],
+  "stagingDir": "out/staging",
+  "createPackage": false,
+  "plugins": ["@rokucommunity/bslint"]
+}

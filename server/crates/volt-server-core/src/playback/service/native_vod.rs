@@ -17,6 +17,10 @@ use crate::runtime::process::ManagedProcess;
 const INDEX_FILE: &str = "native-vod.json";
 const CLIP_MS: u64 = 6_000;
 
+/// `browser_family` of the profile that Volt's Roku app sends.
+const ROKU_FAMILY: &str = "volt_roku";
+const TRANSPORT_STREAM_KEY: &str = "transport_stream";
+
 #[derive(Debug, Serialize, Deserialize)]
 struct VodIndex {
     boundaries_ms: Vec<u64>,
@@ -26,6 +30,22 @@ pub(super) fn uses_native_hls(profile: &PlaybackProfile) -> bool {
     let webkit = matches!(profile.browser_family.to_ascii_lowercase().as_str(), "safari" | "webkit");
     profile.supports_native_hls == Some(true)
         && (webkit || profile.supports_managed_hls == Some(false))
+}
+
+/// Roku plays picture and sound from one HLS segment only when that segment is an
+/// MPEG transport stream. Every other player gets fragmented MP4.
+pub(super) fn needs_transport_stream(profile: &PlaybackProfile) -> bool {
+    profile.browser_family == ROKU_FAMILY
+}
+
+pub(super) fn record(decision: &mut serde_json::Value, transport_stream: bool) {
+    decision["native_vod"] = true.into();
+    if transport_stream { decision[TRANSPORT_STREAM_KEY] = true.into(); }
+}
+
+fn is_transport_stream(decision_json: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(decision_json).ok()
+        .and_then(|value| value.get(TRANSPORT_STREAM_KEY).and_then(|v| v.as_bool())) == Some(true)
 }
 
 pub(super) fn is_native_vod(decision_json: &str) -> bool {
@@ -81,28 +101,37 @@ impl VodIndex {
         Some((*self.boundaries_ms.get(index)?, *self.boundaries_ms.get(index.checked_add(1)?)?))
     }
 
-    fn manifest(&self) -> String {
+    fn manifest(&self, transport_stream: bool) -> String {
         let max_ms = self.boundaries_ms.windows(2).map(|pair| pair[1] - pair[0]).max().unwrap_or(CLIP_MS);
         let mut lines = vec![
-            "#EXTM3U".into(), "#EXT-X-VERSION:7".into(),
+            "#EXTM3U".into(), format!("#EXT-X-VERSION:{}", if transport_stream { 3 } else { 7 }),
             format!("#EXT-X-TARGETDURATION:{}", max_ms.div_ceil(1000)),
             "#EXT-X-MEDIA-SEQUENCE:0".into(), "#EXT-X-PLAYLIST-TYPE:VOD".into(),
             "#EXT-X-INDEPENDENT-SEGMENTS".into(),
         ];
         for (index, pair) in self.boundaries_ms.windows(2).enumerate() {
-            if index > 0 { lines.push("#EXT-X-DISCONTINUITY".into()); }
-            lines.push(format!("#EXT-X-MAP:URI=\"vod_{index:05}_init.mp4\""));
+            // Transport streams describe themselves and keep the film's own clock, so
+            // they simply follow each other.
+            if !transport_stream {
+                if index > 0 { lines.push("#EXT-X-DISCONTINUITY".into()); }
+                lines.push(format!("#EXT-X-MAP:URI=\"vod_{index:05}_init.mp4\""));
+            }
             lines.push(format!("#EXTINF:{:.3},", (pair[1] - pair[0]) as f64 / 1000.0));
-            lines.push(format!("vod_{index:05}.m4s"));
+            lines.push(format!("vod_{index:05}.{}", if transport_stream { "ts" } else { "m4s" }));
         }
         lines.push("#EXT-X-ENDLIST".into());
         format!("{}\n", lines.join("\n"))
     }
 }
 
-fn fragment_identity(name: &str) -> Option<(usize, &'static str)> {
+const TRANSPORT_SEGMENT: &str = "segment_00000.ts";
+const TRANSPORT_PARTS: &str = "parts.csv";
+
+fn fragment_identity(name: &str, transport_stream: bool) -> Option<(usize, &'static str)> {
     let rest = name.strip_prefix("vod_")?;
-    let (digits, file) = if let Some(digits) = rest.strip_suffix("_init.mp4") {
+    let (digits, file) = if transport_stream {
+        (rest.strip_suffix(".ts")?, TRANSPORT_SEGMENT)
+    } else if let Some(digits) = rest.strip_suffix("_init.mp4") {
         (digits, "init.mp4")
     } else { (rest.strip_suffix(".m4s")?, "segment_00000.m4s") };
     if digits.is_empty() || digits.len() > 6 || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
@@ -126,6 +155,72 @@ fn bound_compilation(compilation: &mut StreamWorkerCompilation, end_ms: u64, dur
     let output = args.pop().context("missing HLS output")?;
     args.extend([OsString::from("-to"), OsString::from(format!("{:.3}", end_ms as f64 / 1000.0)), output]);
     compilation.debug_args = args.clone();
+    Ok(())
+}
+
+/// How far a remux starts before the fragment it is for. Seeking lands on the keyframe
+/// before that, so there is always something to cut off.
+const TRANSPORT_PREROLL_MS: u64 = 1_000;
+
+/// Keeps the picture, sound and tracks that the ordinary compiler chose, and writes one
+/// transport stream from `start_ms` to `end_ms`. Fragments follow each other without a
+/// break, so unlike MP4 ones they may not overlap or leave a gap.
+fn bound_transport_stream(compilation: &mut StreamWorkerCompilation, method: PlaybackMethod, end_ms: u64) -> Result<()> {
+    let args = &mut compilation.process.args;
+    args.pop().context("missing HLS output")?;
+    for flag in [
+        "-f", "-max_delay", "-avoid_negative_ts", "-hls_time", "-hls_playlist_type", "-hls_list_size", "-hls_flags", "-hls_segment_type",
+        "-hls_segment_options", "-hls_fmp4_init_filename", "-hls_segment_filename", "-start_number",
+    ] {
+        let position = args.iter().rposition(|arg| arg == flag).ok_or_else(|| anyhow!("HLS compiler missing {flag}"))?;
+        args.drain(position..(position + 2).min(args.len()));
+    }
+    // An MP4 sample entry name, which only a copied HEVC picture has.
+    if let Some(position) = args.iter().position(|arg| arg == "-tag:v") { args.drain(position..position + 2); }
+    let seconds = |ms: u64| format!("{:.3}", ms as f64 / 1000.0);
+    let mut add = |values: &[&str]| args.extend(values.iter().map(OsString::from));
+    // A shift of the first fragment alone would make it overlap the second.
+    add(&["-avoid_negative_ts", "disabled", "-max_delay", "700000"]);
+    if method == PlaybackMethod::HlsRemux {
+        // Frames are stored out of order, so no single time separates two fragments of a
+        // copied picture. The muxer can: it starts a part at every keyframe, and those
+        // that belong to this fragment are joined afterwards.
+        add(&[
+            "-to", &seconds(end_ms + 2_000), "-f", "segment", "-segment_time", "0.001", "-segment_format", "mpegts",
+            "-individual_header_trailer", "0", "-segment_format_options",
+            "mpegts_flags=+pat_pmt_at_frames+initial_discontinuity:avoid_negative_ts=disabled",
+            "-segment_list", TRANSPORT_PARTS, "-segment_list_type", "csv", "part_%05d.ts",
+        ]);
+    } else {
+        // Copied sound would otherwise start well before the picture.
+        add(&[
+            "-copypriorss:a", "0", "-to", &seconds(end_ms), "-mpegts_flags", "+initial_discontinuity", "-f", "mpegts", TRANSPORT_SEGMENT,
+        ]);
+    }
+    compilation.debug_args = args.clone();
+    Ok(())
+}
+
+/// The parts that start within a fragment. Keyframe times are rounded to milliseconds
+/// in the index, hence the small margin.
+fn transport_parts(list: &str, start_ms: u64, end_ms: u64) -> Vec<&str> {
+    let bound = |ms: u64| ms as f64 / 1000.0 - 0.005;
+    list.lines().filter_map(|line| {
+        let mut fields = line.split(',');
+        let (name, start) = (fields.next()?, fields.next()?.trim().parse::<f64>().ok()?);
+        (start >= bound(start_ms) && start < bound(end_ms)).then_some(name)
+    }).collect()
+}
+
+fn join_transport_parts(clip_dir: &Path, start_ms: u64, end_ms: u64) -> Result<()> {
+    let list = fs::read_to_string(clip_dir.join(TRANSPORT_PARTS))?;
+    let mut output = fs::File::create(clip_dir.join(TRANSPORT_SEGMENT))?;
+    for part in transport_parts(&list, start_ms, end_ms) {
+        std::io::copy(&mut fs::File::open(clip_dir.join(part))?, &mut output)?;
+    }
+    for part in list.lines().filter_map(|line| line.split(',').next()) {
+        let _ = fs::remove_file(clip_dir.join(part));
+    }
     Ok(())
 }
 
@@ -153,14 +248,16 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
         let dir = Path::new(lease.work_directory.as_deref().context("missing HLS directory")?);
         fs::create_dir_all(dir)?;
         fs::write(dir.join(INDEX_FILE), serde_json::to_vec(&index)?)?;
-        fs::write(dir.join(VARIANT_PLAYLIST_NAME), index.manifest())?;
+        fs::write(dir.join(VARIANT_PLAYLIST_NAME), index.manifest(decision.transport_stream))?;
         Ok(())
     }
 
     pub async fn lease_native_vod_segment(&self, lease_id: &StreamLeaseId, name: &str) -> Result<PathBuf, LeaseAccessError> {
-        let (index_number, filename) = fragment_identity(name).ok_or(LeaseAccessError::Unknown)?;
         let access = self.lease_hls_access(lease_id)?;
         if !access.native_vod { return Err(LeaseAccessError::WrongScope); }
+        let row = self.store.load_lease_access(lease_id).map_err(|_| LeaseAccessError::Unknown)?.ok_or(LeaseAccessError::Unknown)?;
+        let transport_stream = is_transport_stream(&row.session.decision_json);
+        let (index_number, filename) = fragment_identity(name, transport_stream).ok_or(LeaseAccessError::Unknown)?;
         let index: VodIndex = serde_json::from_slice(&fs::read(access.work_directory.join(INDEX_FILE)).map_err(|_| LeaseAccessError::Unknown)?)
             .map_err(|_| LeaseAccessError::Unknown)?;
         let (start, end) = index.clip(index_number).ok_or(LeaseAccessError::Unknown)?;
@@ -206,9 +303,11 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
             fs::create_dir_all(&clip_dir)?;
             let (source, details) = self.source_and_details_for_session(&row.session)?;
             let json = &row.session.decision_json;
+            let copies_picture = row.session.selected_method == PlaybackMethod::HlsRemux;
+            let seek_ms = if transport_stream && copies_picture { start.saturating_sub(TRANSPORT_PREROLL_MS) } else { start };
             let plan = HlsWorkerPlan {
                 method: row.session.selected_method, source_path: PathBuf::from(source.path), work_dir: clip_dir.clone(),
-                start_position_ms: start, source_video: hls_source_video_from_details(&details),
+                start_position_ms: seek_ms, source_video: hls_source_video_from_details(&details),
                 output_video_codec: hls_output_video_codec_from_decision_json(json),
                 target_video_ref_frames: hls_target_video_ref_frames(json), target_video_level: hls_target_video_level(json),
                 target_video_width: hls_target_video_width(json), target_video_height: hls_target_video_height(json),
@@ -219,7 +318,11 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
                 selected_subtitle_track: self.selected_subtitle_for_session(&row.session)?, transcode_execution_path: None,
             };
             let mut compiled = self.transcode.compile_hls_worker_with_derived_requirements(&plan)?;
-            bound_compilation(&mut compiled.compilation, end, end - start)?;
+            if transport_stream {
+                bound_transport_stream(&mut compiled.compilation, plan.method, end)?;
+            } else {
+                bound_compilation(&mut compiled.compilation, end, end - start)?;
+            }
             let mut process = ManagedProcess::spawn(compiled.compilation.process)?;
             let deadline = Instant::now() + self.startup_timeout;
             loop {
@@ -240,10 +343,15 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
             }
             // Publish only after the process has closed both files. A failed or
             // cancelled attempt must never expose a partial init/media pair.
-            let playlist = fs::read_to_string(clip_dir.join(VARIANT_PLAYLIST_NAME))?;
-            if !playlist.contains("#EXT-X-ENDLIST") || playlist.matches("#EXTINF:").count() != 1
-                || !clip_dir.join(INIT_SEGMENT_NAME).is_file() || !clip_dir.join("segment_00000.m4s").is_file() {
-                bail!("native HLS encoder did not produce a complete fragment");
+            if transport_stream {
+                if copies_picture { join_transport_parts(&clip_dir, start, end)?; }
+                if fs::metadata(clip_dir.join(TRANSPORT_SEGMENT))?.len() == 0 { bail!("native HLS encoder did not produce a complete fragment"); }
+            } else {
+                let playlist = fs::read_to_string(clip_dir.join(VARIANT_PLAYLIST_NAME))?;
+                if !playlist.contains("#EXT-X-ENDLIST") || playlist.matches("#EXTINF:").count() != 1
+                    || !clip_dir.join(INIT_SEGMENT_NAME).is_file() || !clip_dir.join("segment_00000.m4s").is_file() {
+                    bail!("native HLS encoder did not produce a complete fragment");
+                }
             }
             fs::write(&ready, [])?;
             Ok::<_, anyhow::Error>(())
@@ -266,7 +374,7 @@ mod tests {
     #[test]
     fn full_vod_timeline_has_no_fractional_frame_drift() {
         let index = VodIndex::new(5_301_376, Some(24_000.0 / 1001.0), None).unwrap();
-        let manifest = index.manifest();
+        let manifest = index.manifest(false);
         let total: f64 = manifest.lines().filter_map(|line| line.strip_prefix("#EXTINF:"))
             .map(|value| value.trim_end_matches(',').parse::<f64>().unwrap()).sum();
         assert!((total - 5301.376).abs() < 0.001);
@@ -280,17 +388,31 @@ mod tests {
     fn remux_uses_real_keyframes_and_keeps_final_partial_segment() {
         let index = VodIndex::new(22_900, None, Some(&[0, 2500, 8300, 9100, 18100, 21000])).unwrap();
         assert_eq!(index.boundaries_ms, vec![0, 8300, 18100, 22900]);
-        assert!(index.manifest().contains("#EXT-X-TARGETDURATION:10"));
-        assert!(index.manifest().contains("#EXTINF:4.800,"));
+        assert!(index.manifest(false).contains("#EXT-X-TARGETDURATION:10"));
+        assert!(index.manifest(false).contains("#EXTINF:4.800,"));
+        let roku = index.manifest(true);
+        assert!(roku.ends_with("#EXTINF:4.800,\nvod_00002.ts\n#EXT-X-ENDLIST\n"), "{roku}");
+        assert!(!roku.contains("#EXT-X-MAP") && !roku.contains("DISCONTINUITY"));
+    }
+
+    #[test]
+    fn transport_fragments_take_whole_parts_and_leave_none_out() {
+        let list = "part_00000.ts,4.004000,6.005000\npart_00001.ts,6.005995,7.966000\npart_00002.ts,8.008000,12.011000\npart_00003.ts,12.012000,13.9\n";
+        assert_eq!(transport_parts(list, 6_006, 12_012), ["part_00001.ts", "part_00002.ts"]);
+        assert_eq!(transport_parts(list, 12_012, 18_018), ["part_00003.ts"]);
+        assert_eq!(transport_parts(list, 0, 6_006), ["part_00000.ts"]);
     }
 
     #[test]
     fn native_fragment_names_are_strict_and_bounded() {
-        assert_eq!(fragment_identity("vod_00002_init.mp4"), Some((2, "init.mp4")));
-        assert_eq!(fragment_identity("vod_00002.m4s"), Some((2, "segment_00000.m4s")));
+        assert_eq!(fragment_identity("vod_00002_init.mp4", false), Some((2, "init.mp4")));
+        assert_eq!(fragment_identity("vod_00002.m4s", false), Some((2, "segment_00000.m4s")));
         for name in ["../vod_2.m4s", "vod_-1.m4s", "vod_9999999.m4s", "vod_2/3.m4s", "init.mp4"] {
-            assert_eq!(fragment_identity(name), None);
+            assert_eq!(fragment_identity(name, false), None);
         }
+        assert_eq!(fragment_identity("vod_00002.ts", true), Some((2, TRANSPORT_SEGMENT)));
+        assert_eq!(fragment_identity("vod_00002.ts", false), None);
+        assert_eq!(fragment_identity("vod_00002.m4s", true), None);
         assert!(VodIndex::new(0, None, None).is_err());
         assert!(VodIndex::new(u64::MAX, None, None).is_err());
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What stands between this Roku and the server, such as waiting for the owner to approve it. -->
+<component name="MessageScreen" extends="Screen">
+
+  <script type="text/brightscript" uri="pkg:/components/screens/MessageScreen.brs" />
+</component>

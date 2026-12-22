@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A QR code on white, 440 pixels wide. Hidden when the text is too long for one. -->
+<component name="QrCode" extends="Group">
+  <interface>
+    <field id="text" type="string" onChange="Draw" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/shared/qr.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/QrCode.brs" />
+</component>

@@ -157,6 +157,7 @@ struct CachedDecision {
     output_video_codec: HlsOutputVideoCodec,
     tone_map_hdr_to_sdr: bool,
     native_vod: bool,
+    transport_stream: bool,
     /// Where the stream is played besides this client (see `receiver`).
     receiver: ReceiverAccess,
     expires_at_ms: u64,
@@ -325,6 +326,7 @@ where
                     selected.recommended_method,
                     PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
                 ),
+            transport_stream: native_vod::needs_transport_stream(&input.playback_profile),
             receiver: ReceiverAccess::for_profile(&input.playback_profile),
             expires_at_ms: now_ms + Duration::from_secs(DECISION_TTL_SECS).as_millis() as u64,
         };
@@ -613,7 +615,7 @@ where
         })?;
         if decision.native_vod {
             self.prepare_native_vod(&decision, &lease)?;
-            decision_value["native_vod"] = serde_json::Value::Bool(true);
+            native_vod::record(&mut decision_value, decision.transport_stream);
         }
         decision.receiver.record(&mut decision_value);
         let decision_json = serde_json::to_string(&decision_value)?;

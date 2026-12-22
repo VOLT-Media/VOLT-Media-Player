@@ -1,0 +1,3 @@
+mutation RequestClientAuthorization($input: ClientAuthorizationInput!) {
+  requestClientAuthorization(input: $input) { state pairingCode clientToken pollAfterSeconds }
+}

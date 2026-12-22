@@ -1,0 +1,7 @@
+query PlaybackDecision($input: PlaybackDecisionForPlayableInputType!) {
+  playbackDecisionForPlayable(input: $input) {
+    recommendedMethod
+    audioTracks { streamIndex codec language channels isDefault title }
+    subtitleTracks { streamIndex codec language isDefault isForced isSdh title status requiresTranscode deliveryUrl }
+  }
+}

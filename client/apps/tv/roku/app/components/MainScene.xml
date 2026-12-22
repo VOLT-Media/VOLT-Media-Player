@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app: a stack of screens. The top one has the remote. -->
+<component name="MainScene" extends="Scene">
+  <interface>
+    <!-- Shows the screen for where the visit stands, as answered by net/session.brs. -->
+    <function name="ShowStage" />
+    <!-- { name, details } -->
+    <function name="Push" />
+    <function name="Pop" />
+    <function name="ChooseQuality" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/shared/text.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/tracks.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+</component>

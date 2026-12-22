@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plays one video and what comes after it. `details` is { playableRef, resume } for a known video,
+  or { librarySlug, titleSlug } for a title of which the first video has yet to be looked up.
+-->
+<component name="PlayerScreen" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/shared/catalog.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/profile.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/tracks.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/subtitles.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/segments.brs" />
+  <script type="text/brightscript" uri="pkg:/components/player/PlayerScreen.brs" />
+  <script type="text/brightscript" uri="pkg:/components/player/stream.brs" />
+  <script type="text/brightscript" uri="pkg:/components/player/options.brs" />
+</component>

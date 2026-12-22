@@ -1,0 +1,10 @@
+mutation StartPlayback($input: StartPlaybackForPlayableInputType!) {
+  startPlaybackForPlayable(input: $input) {
+    clientStartOffsetMs
+    lease { id mediaTimeOriginMs requestedPositionMs }
+    delivery { fileUrl masterManifestUrl variantManifestUrl }
+    session { id mediaSourceId selectedMethod runtimeMs selectedAudioTrackIndex selectedSubtitleTrackIndex }
+    audioTracks { streamIndex codec language channels isDefault title }
+    subtitleTracks { streamIndex codec language isDefault isForced isSdh title status requiresTranscode deliveryUrl }
+  }
+}

@@ -1,0 +1,3 @@
+mutation RefreshSession($input: RefreshSessionInput!) {
+  refreshSession(input: $input) { viewer { id username displayName } accessToken refreshToken accessTokenExpiresAtMs }
+}

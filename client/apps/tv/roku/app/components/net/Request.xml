@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One question to the server, and its answer. See shared/ask.brs. -->
+<component name="Request" extends="Node">
+  <interface>
+    <field id="kind" type="string" />
+    <field id="details" type="assocarray" />
+    <field id="answer" type="assocarray" alwaysNotify="true" />
+    <!-- Set when nobody waits any more. Playback that starts after that is ended again. -->
+    <field id="abandoned" type="boolean" value="false" />
+  </interface>
+</component>

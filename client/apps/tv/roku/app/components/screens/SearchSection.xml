@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Finds movies and shows by name, typed or spoken. -->
+<component name="SearchSection" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/shared/catalog.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/SearchSection.brs" />
+</component>

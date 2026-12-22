@@ -1,0 +1,21 @@
+query Home {
+  playerHome {
+    continueWatching { ...Resume }
+    nextUp { ...NextUp }
+    recentRails { library { id name slug kind } items { ...Card } }
+  }
+}
+fragment Resume on ContinueWatchingEntryType {
+  playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl
+  positionMs runtimeMs resumable
+}
+fragment NextUp on PlayerNextUpEntryType {
+  playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl runtimeMs
+}
+fragment Card on PlayerTitleCardType {
+  titleRef titleId kind title titleSlug playableRef runtimeMs summary subtitle posterUrl backdropUrl
+  bookmark { positionMs runtimeMs resumable }
+  resumeEntry { ...Resume }
+  nextUpEntry { ...NextUp }
+  userData { itemRef isFavorite played }
+}

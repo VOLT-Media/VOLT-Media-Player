@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Looks for VOLT servers in the home network, by asking every address beside this Roku's own. -->
+<component name="FinderTask" extends="Task">
+  <interface>
+    <!-- One server's address at a time. -->
+    <field id="found" type="string" alwaysNotify="true" />
+    <field id="finished" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/shared/addresses.brs" />
+  <script type="text/brightscript" uri="pkg:/components/net/FinderTask.brs" />
+</component>
