@@ -94,9 +94,14 @@ const CLIENT_NOT_AUTHORIZED_CODE: &str = "CLIENT_NOT_AUTHORIZED";
 /// Lets a waiting client ask the handshake about its pending request.
 const CLIENT_DEVICE_ID_HEADER_NAME: &str = "x-volt-client-device-id";
 /// GraphQL fields an unapproved client may call.
-const PUBLIC_GRAPHQL_FIELDS: [&str; 3] = [
+const PUBLIC_GRAPHQL_FIELDS: [&str; 7] = [
     "requestClientAuthorization",
     "clientAuthorizationStatus",
+    // Whoever holds an invite or password reset link proves it with the link's secret.
+    "accountLink",
+    "acceptInvite",
+    "acceptInviteBrowser",
+    "resetPasswordWithLink",
     "__typename",
 ];
 
@@ -148,6 +153,7 @@ pub struct QueryRoot(
     crate::live_tv::LiveTvQuery,
     EventsQuery,
     IdentityQuery,
+    crate::identity::links::AccountLinksQuery,
     ClientsQuery,
     JobsQuery,
     LibraryQuery,
@@ -169,6 +175,7 @@ pub struct MutationRoot(
     crate::live_tv::LiveTvMutation,
     crate::trailers::TrailersMutation,
     IdentityMutation,
+    crate::identity::links::AccountLinksMutation,
     ClientsMutation,
     JobsMutation,
     LibraryMutation,
@@ -410,7 +417,7 @@ async fn classify_proxied_peer(mut request: axum::extract::Request, next: Next) 
                 .map(|info| info.0)
         });
     if let Some(peer) = peer
-        && peer.ip().is_loopback()
+        && !is_away_from_home(peer)
         && let Some(forwarded) = forwarded_client_ip(request.headers())
     {
         request
@@ -518,7 +525,7 @@ async fn graphql_handler(
     let actor = match account_actor(
         &state.app,
         &headers,
-        request_is_remote && !is_home_network(peer_addr),
+        is_away_from_home(peer_addr),
     ) {
         Ok(actor) => actor,
         Err(response) => {
@@ -751,7 +758,7 @@ async fn graphql_ws_handler(
                                 &app,
                                 &headers,
                                 payload.clone(),
-                                request_is_remote,
+                                is_away_from_home(peer_addr),
                             )?;
                             *authorization.lock() = Some((payload, actor.clone()));
                             let mut data = Data::default();
@@ -874,7 +881,7 @@ async fn lease_file_get_handler(
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, false, is_remote_request(peer_addr)).await
+    lease_file_response(state, lease_id, headers, false, is_away_from_home(peer_addr)).await
 }
 
 async fn lease_file_head_handler(
@@ -883,7 +890,7 @@ async fn lease_file_head_handler(
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, true, is_remote_request(peer_addr)).await
+    lease_file_response(state, lease_id, headers, true, is_away_from_home(peer_addr)).await
 }
 
 async fn lease_file_response(
@@ -976,7 +983,7 @@ async fn hls_master_manifest_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, false, is_remote_request(peer_addr)).await
+    hls_master_manifest_response(state, lease_id, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_master_manifest_head_handler(
@@ -984,7 +991,7 @@ async fn hls_master_manifest_head_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, true, is_remote_request(peer_addr)).await
+    hls_master_manifest_response(state, lease_id, true, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_master_manifest_response(
@@ -1091,7 +1098,7 @@ async fn hls_variant_manifest_handler(
     AxumPath(lease_id): AxumPath<String>,
     Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, query, false, is_remote_request(peer_addr)).await
+    hls_variant_manifest_response(state, lease_id, query, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_variant_manifest_head_handler(
@@ -1100,7 +1107,7 @@ async fn hls_variant_manifest_head_handler(
     AxumPath(lease_id): AxumPath<String>,
     Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, query, true, is_remote_request(peer_addr)).await
+    hls_variant_manifest_response(state, lease_id, query, true, is_away_from_home(peer_addr)).await
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -1242,7 +1249,7 @@ async fn hls_segment_handler(
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, false, is_remote_request(peer_addr)).await
+    hls_segment_response(state, lease_id, segment_id, headers, false, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_segment_head_handler(
@@ -1251,7 +1258,7 @@ async fn hls_segment_head_handler(
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, true, is_remote_request(peer_addr)).await
+    hls_segment_response(state, lease_id, segment_id, headers, true, is_away_from_home(peer_addr)).await
 }
 
 async fn hls_segment_response(
@@ -1293,7 +1300,7 @@ async fn hls_subtitle_manifest_handler(
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleManifestQuery>,
 ) -> Response {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
@@ -1371,7 +1378,7 @@ async fn lease_subtitle_handler(
 
     match state.app.lease_subtitle_access(
         &lease_id,
-        is_remote_request(peer_addr),
+        is_away_from_home(peer_addr),
         stream_index,
         range_ms,
         query.copy_timestamps.unwrap_or(false),
@@ -1420,7 +1427,7 @@ async fn subtitle_artifact_handler(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1477,7 +1484,7 @@ async fn primary_artwork_put_handler(
     let Some(content_type) = request_content_type(&headers) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1504,7 +1511,7 @@ async fn primary_artwork_delete_handler(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1532,7 +1539,7 @@ async fn primary_artwork_response(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -1643,7 +1650,7 @@ async fn trickplay_artifact_tile_response(
     if bearer_token(&headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -2194,9 +2201,7 @@ fn account_actor(
     }
 }
 
-/// A device on the home network (private, link-local or unique-local address). Its
-/// GraphQL actor counts as local, so playback decisions do not apply the internet
-/// bitrate cap to a TV on the same Wi-Fi.
+/// A device on the home network (private, link-local or unique-local address).
 fn is_home_network(peer_addr: SocketAddr) -> bool {
     match peer_addr.ip().to_canonical() {
         std::net::IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
@@ -2219,7 +2224,14 @@ pub(crate) fn client_is_blocked(client: Option<&AuthorizedClient>) -> bool {
 }
 
 pub(crate) fn is_remote_request(peer_addr: SocketAddr) -> bool {
-    !peer_addr.ip().is_loopback()
+    !peer_addr.ip().to_canonical().is_loopback()
+}
+
+/// Whether the viewer is outside this server's home network, which is what a user's
+/// remote access setting and the internet bitrate cap are about. Rules that need the
+/// server computer itself, such as first-run setup, use [`is_remote_request`].
+pub(crate) fn is_away_from_home(peer_addr: SocketAddr) -> bool {
+    is_remote_request(peer_addr) && !is_home_network(peer_addr)
 }
 
 /// The client token a request carries: the `X-Volt-Client` header, else the
@@ -2278,7 +2290,11 @@ fn request_display(headers: &HeaderMap) -> crate::television::RequestDisplay {
 
 /// Top-level fields an operation may select at most once, because each one walks a
 /// whole library or hits the database for an unauthenticated caller.
-const SINGLE_USE_GRAPHQL_FIELDS: [&str; 3] = [
+const SINGLE_USE_GRAPHQL_FIELDS: [&str; 7] = [
+    "accountLink",
+    "acceptInvite",
+    "acceptInviteBrowser",
+    "resetPasswordWithLink",
     "musicAlbums",
     "clientAuthorizationStatus",
     "requestClientAuthorization",
@@ -2434,7 +2450,7 @@ fn validate_socket_authorization(
     };
     authorized_socket_client(app, headers, payload, peer).map_err(|_| reject())?;
     let mut current =
-        authenticated_socket_actor(app, headers, payload.clone(), is_remote_request(peer))
+        authenticated_socket_actor(app, headers, payload.clone(), is_away_from_home(peer))
             .map_err(|_| reject())?;
     // Session activity timestamps and other concurrent sign-ins are not changes
     // to this connection's access. The remaining fields describe its permissions.
@@ -2765,7 +2781,7 @@ async fn local_video_artwork_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
 ) -> Response {
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
@@ -2824,7 +2840,7 @@ async fn channel_avatar_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
 ) -> Response {
-    let actor = match request_actor(&state.app, &headers, is_remote_request(peer_addr)) {
+    let actor = match request_actor(&state.app, &headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
     };

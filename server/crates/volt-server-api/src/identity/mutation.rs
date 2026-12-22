@@ -608,6 +608,10 @@ fn graphql_error_code(error: &AnyhowError) -> Option<&'static str> {
         });
     }
 
+    if let Some(error) = error.downcast_ref::<volt_server_core::identity::links::AccountLinkError>() {
+        return Some(error.code());
+    }
+
     match error.downcast_ref::<AuthorizationError>() {
         Some(AuthorizationError::Forbidden) => return Some("FORBIDDEN"),
         Some(AuthorizationError::AuthenticationRequired) => return Some("UNAUTHENTICATED"),
@@ -654,7 +658,7 @@ pub(crate) fn account_refresh_cookie_name(user_id: UserId) -> String {
 /// Writes the refresh cookies for a new or refreshed browser session: the
 /// per-account cookie always, and the legacy single cookie for sign-in or when the
 /// legacy cookie held the token that was just rotated.
-fn push_browser_session_cookies(
+pub(crate) fn push_browser_session_cookies(
     ctx: &Context<'_>,
     payload: &SessionAuthenticationPayload,
     consumed_refresh_token: Option<&str>,

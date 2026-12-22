@@ -10,7 +10,7 @@ use volt_server_core::authz::model::ActorContext;
 
 use volt_server_core::media_segments::detect::SegmentType;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -134,7 +134,7 @@ fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         warn!("unauthenticated jellyfin-compatible media segments request");

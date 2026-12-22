@@ -1,5 +1,5 @@
 use crate::context::{app_context, request_actor};
-use crate::schema::{ApiState, is_remote_request};
+use crate::schema::{ApiState, is_away_from_home};
 use async_graphql::{Context, SimpleObject};
 use axum::{
     extract::{ConnectInfo, Path, Request, State},
@@ -53,7 +53,7 @@ pub async fn file(
 ) -> Response {
     let app = state.app.clone();
     let Ok(Ok(file)) = tokio::task::spawn_blocking(move || {
-        app.game_asset(ticket, &asset, is_remote_request(peer))
+        app.game_asset(ticket, &asset, is_away_from_home(peer))
     })
     .await
     else {

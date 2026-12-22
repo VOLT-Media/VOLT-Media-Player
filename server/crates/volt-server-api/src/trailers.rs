@@ -51,7 +51,7 @@ pub(crate) async fn stream(
 ) -> Response {
     let app = state.app.clone();
     let path = match tokio::task::spawn_blocking(move || {
-        app.trailer_file(&ticket, crate::schema::is_remote_request(peer))
+        app.trailer_file(&ticket, crate::schema::is_away_from_home(peer))
     })
     .await
     {

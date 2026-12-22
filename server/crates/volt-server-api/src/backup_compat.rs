@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use tracing::warn;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Debug, Default, serde::Deserialize)]
 pub(crate) struct BackupManifestQuery {
@@ -266,7 +266,7 @@ fn elevated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let actor = request_actor(&state.app, headers, is_remote_request(peer_addr))?;
+    let actor = request_actor(&state.app, headers, is_away_from_home(peer_addr))?;
     if actor.is_system || (actor.is_authenticated() && actor.is_admin()) {
         return Ok(actor);
     }

@@ -19,7 +19,7 @@ use volt_server_core::library::commands::{
 };
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 mod available_options;
 
@@ -1787,7 +1787,7 @@ fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());
@@ -1838,7 +1838,7 @@ fn admin_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());

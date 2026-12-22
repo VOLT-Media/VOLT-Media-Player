@@ -105,6 +105,14 @@ impl RateLimiter {
         })
     }
 
+    /// Forgets the hits counted for `key`.
+    pub fn clear(&self, key: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(key);
+    }
+
     fn bump(
         entries: &mut HashMap<String, (Instant, u32)>,
         key: &str,

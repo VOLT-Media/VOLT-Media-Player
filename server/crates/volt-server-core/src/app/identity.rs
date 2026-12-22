@@ -668,7 +668,7 @@ impl App {
         Ok(self.identity.count_enabled_admin_users()? <= 1)
     }
 
-    fn admin_guard_denied(
+    pub(super) fn admin_guard_denied(
         &self,
         action_context: &ActionContext,
         actor: &ActorContext,
@@ -786,7 +786,20 @@ impl App {
     }
 
     pub fn complete_required_password_change(&self, username: &str, current: &str, new: &str, factor: Option<String>, remote: bool) -> Result<bool> {
-        self.identity.complete_required_password_change(username, current, new, factor, remote)?;
+        // This checks a password without signing in, so it shares sign-in's limit on
+        // wrong guesses.
+        let limits = &self.abuse_limits;
+        let username_key = username.trim().to_lowercase();
+        if limits.sign_in_failures.is_limited(&username_key) {
+            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        }
+        self.identity
+            .complete_required_password_change(username, current, new, factor, remote)
+            .inspect_err(|error| {
+                if error.downcast_ref::<IdentityAuthError>().is_some() {
+                    limits.sign_in_failures.allow(&username_key);
+                }
+            })?;
         Ok(true)
     }
 
@@ -797,14 +810,7 @@ impl App {
             "set_user_password",
             self.authz.can_manage_users(actor),
         )?;
-        if actor
-            .user_id()
-            .is_some_and(|actor_user_id| actor_user_id == user_id)
-        {
-            return Err(anyhow!(
-                "use changeMyPassword for the current user password flow"
-            ));
-        }
+        self.ensure_password_resettable(action_context, actor, "set_user_password", user_id)?;
         let commit = self.identity.reset_password_with_action(
             action_context,
             AuditActorRef::from_actor(actor),

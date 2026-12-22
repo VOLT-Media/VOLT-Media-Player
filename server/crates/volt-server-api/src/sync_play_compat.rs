@@ -28,7 +28,7 @@ use tracing::warn;
 use volt_model::identity::ids::SessionId;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 /// Delay before a scheduled play so every member can act on it in time.
 const START_DELAY_MS: i64 = 750;
@@ -695,7 +695,7 @@ fn caller(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> Result<Caller, Response> {
-    let actor: ActorContext = request_actor(&state.app, headers, is_remote_request(peer_addr))?;
+    let actor: ActorContext = request_actor(&state.app, headers, is_away_from_home(peer_addr))?;
     match (actor.user.as_ref(), actor.session_id()) {
         (Some(user), Some(session)) => Ok(Caller {
             session,
