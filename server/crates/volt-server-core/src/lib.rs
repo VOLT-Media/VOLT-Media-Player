@@ -3,6 +3,7 @@ pub mod app;
 pub mod artifacts;
 pub mod audit;
 pub mod authz;
+pub mod casting;
 pub mod clients;
 pub mod collections;
 pub mod config;

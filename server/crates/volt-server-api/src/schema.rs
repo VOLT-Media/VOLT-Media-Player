@@ -26,7 +26,7 @@ use axum::http::header::{
 };
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio::sync::watch;
@@ -34,6 +34,7 @@ use tokio_util::io::ReaderStream;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::{info, warn};
 use volt_model::identity::ids::{MediaSourceId, StreamLeaseId};
+use volt_server_core::casting::CastSettings;
 use volt_server_core::clients::model::{AuthorizedClient, ClientAuthorizationState};
 use volt_server_core::operations::registry::RouteGroup;
 use volt_server_core::playback::service::{HlsSubtitleRendition, LeaseAccessError};
@@ -107,6 +108,7 @@ pub(crate) struct ApiState {
     web_assets: Option<WebAssets>,
     pub(crate) quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
     pub(crate) sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
+    pub(crate) remote: Arc<crate::remote::RemoteHub>,
 }
 
 #[derive(Debug, Clone)]
@@ -233,7 +235,28 @@ fn build_schema_with(
     .finish()
 }
 
+/// Settings of the router that come from outside the app's own configuration.
+#[derive(Debug, Clone)]
+pub struct RouterOptions {
+    pub cast: CastSettings,
+    /// Where the server accepts plain HTTP. Chromecasts load video from here.
+    pub listen: Option<SocketAddr>,
+}
+
+impl Default for RouterOptions {
+    fn default() -> Self {
+        Self {
+            cast: CastSettings::from_env(),
+            listen: None,
+        }
+    }
+}
+
 pub fn build_router(app: Arc<App>) -> Router {
+    build_router_with(app, RouterOptions::default())
+}
+
+pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
     let quick_connect = crate::quick_connect_compat::QuickConnectRegistry::new();
     let schema = build_schema_with(app.clone(), quick_connect.clone());
     let cors = build_cors_layer(app.config());
@@ -252,9 +275,11 @@ pub fn build_router(app: Arc<App>) -> Router {
             );
         }
     }
+    let remote = crate::remote::RemoteHub::new(app.clone(), options.cast, options.listen);
     let state = ApiState {
         schema,
         app,
+        remote,
         web_assets,
         quick_connect,
         sync_play: crate::sync_play_compat::SyncPlayHub::new(),
@@ -335,6 +360,18 @@ pub fn build_router(app: Arc<App>) -> Router {
             "/artifacts/trickplay/{media_source_id}/{width}/{tile_name}",
             get(trickplay_artifact_tile_handler).head(trickplay_artifact_tile_head_handler),
         )
+        .route(
+            "/api/volt/remote/targets",
+            get(crate::remote::targets_handler),
+        )
+        .route(
+            "/api/volt/remote/targets/{target_id}/play",
+            post(crate::remote::play_handler),
+        )
+        .route(
+            "/api/volt/remote/targets/{target_id}/command",
+            post(crate::remote::command_handler),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_authorized_client,
@@ -356,16 +393,125 @@ pub fn build_router(app: Arc<App>) -> Router {
     } else {
         router
     };
-    router
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            measure_upload,
-        ))
-        .layer(middleware::from_fn(promote_jellyfin_query_token))
-        .layer(middleware::from_fn(classify_proxied_peer))
-        .layer(middleware::from_fn(harden_response_headers))
+    let common_layers = |router: Router<ApiState>| {
+        router
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                measure_upload,
+            ))
+            .layer(middleware::from_fn(promote_jellyfin_query_token))
+            .layer(middleware::from_fn(classify_proxied_peer))
+            .layer(middleware::from_fn(harden_response_headers))
+    };
+    common_layers(router)
         .layer(cors)
+        // These have CORS rules of their own, so they join outside that layer.
+        .merge(common_layers(receiver_router(&state)))
         .with_state(state)
+}
+
+/// Streams for AirPlay and Chromecast screens, which fetch the video themselves and
+/// have no Volt sign-in. The lease id is the key: see
+/// [`App::lease_allows_receiver`]. Everything else about a lease (permissions,
+/// expiry, revoked sessions) is checked by the handlers, as on `/media/leases`.
+fn receiver_router(state: &ApiState) -> Router<ApiState> {
+    Router::new()
+        .route(
+            "/media/receivers/{lease_id}/file",
+            get(lease_file_get_handler).head(lease_file_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/master.m3u8",
+            get(hls_master_manifest_handler).head(hls_master_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/variant.m3u8",
+            get(hls_variant_manifest_handler).head(hls_variant_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/native-vod.m3u8",
+            get(hls_variant_manifest_handler).head(hls_variant_manifest_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/segments/{segment_id}",
+            get(hls_segment_handler).head(hls_segment_head_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}/subtitles.m3u8",
+            get(hls_subtitle_manifest_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}/stream.vtt",
+            get(lease_subtitle_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/subtitles/{stream_index}",
+            get(lease_subtitle_handler),
+        )
+        .route(
+            "/media/receivers/{lease_id}/artwork/{key}/{variant}",
+            get(receiver_artwork_handler),
+        )
+        .layer(middleware::from_fn_with_state(state.clone(), require_receiver_lease))
+}
+
+async fn require_receiver_lease(
+    State(state): State<ApiState>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    // The page a Chromecast plays from is on google.com and sends no credentials. A
+    // Volt web app on another address does send them, which rules out the wildcard.
+    let origin = request
+        .headers()
+        .get(axum::http::header::ORIGIN)
+        .filter(|origin| {
+            let allowed = &state.app.config().web_allowed_origins;
+            allowed.iter().any(|known| known.as_bytes() == origin.as_bytes())
+        })
+        .cloned();
+    let lease = request
+        .uri()
+        .path()
+        .strip_prefix("/media/receivers/")
+        .and_then(|path| path.split('/').next())
+        .and_then(|lease| lease.parse::<StreamLeaseId>().ok());
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else if lease.is_some_and(|lease| state.app.lease_allows_receiver(&lease)) {
+        next.run(request).await
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    };
+    let headers = response.headers_mut();
+    if let Some(origin) = origin {
+        headers.insert("access-control-allow-origin", origin);
+        headers.insert(
+            "access-control-allow-credentials",
+            HeaderValue::from_static("true"),
+        );
+    } else {
+        headers.insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    }
+    for (name, value) in [
+        ("vary", "Origin"),
+        ("access-control-allow-methods", "GET, HEAD, OPTIONS"),
+        ("access-control-allow-headers", "Range, Content-Type, Accept-Encoding"),
+        (
+            "access-control-expose-headers",
+            "Accept-Ranges, Content-Length, Content-Range, Content-Type",
+        ),
+    ] {
+        headers.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+    }
+    response
+}
+
+async fn receiver_artwork_handler(
+    state: State<ApiState>,
+    AxumPath((_, key, variant)): AxumPath<(String, String, String)>,
+) -> Response {
+    cached_artwork_handler(state, AxumPath((key, variant))).await
 }
 
 /// Browsers must never sniff a response into an active type, and an image opened
@@ -440,7 +586,13 @@ pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAdd
 }
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
-    let router = build_router(app.clone());
+    let router = build_router_with(
+        app.clone(),
+        RouterOptions {
+            listen: Some(listen),
+            ..RouterOptions::default()
+        },
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let background_tasks = app.spawn_server_background_tasks(shutdown_rx);
     let listener = tokio::net::TcpListener::bind(listen).await?;
@@ -874,7 +1026,7 @@ async fn lease_file_get_handler(
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, false, is_remote_request(peer_addr)).await
+    lease_file_response(state, lease_id, headers, false, stream_is_remote(peer_addr)).await
 }
 
 async fn lease_file_head_handler(
@@ -883,7 +1035,7 @@ async fn lease_file_head_handler(
     AxumPath(lease_id): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    lease_file_response(state, lease_id, headers, true, is_remote_request(peer_addr)).await
+    lease_file_response(state, lease_id, headers, true, stream_is_remote(peer_addr)).await
 }
 
 async fn lease_file_response(
@@ -971,32 +1123,44 @@ async fn lease_file_response(
     response
 }
 
+#[derive(Default, serde::Deserialize)]
+struct HlsMasterQuery {
+    /// `off` leaves text subtitles out, for players that get them separately.
+    subtitles: Option<String>,
+}
+
 async fn hls_master_manifest_handler(
     State(state): State<ApiState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsMasterQuery>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, false, is_remote_request(peer_addr)).await
+    hls_master_manifest_response(state, lease_id, query, false, stream_is_remote(peer_addr)).await
 }
 
 async fn hls_master_manifest_head_handler(
     State(state): State<ApiState>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(lease_id): AxumPath<String>,
+    Query(query): Query<HlsMasterQuery>,
 ) -> Response {
-    hls_master_manifest_response(state, lease_id, true, is_remote_request(peer_addr)).await
+    hls_master_manifest_response(state, lease_id, query, true, stream_is_remote(peer_addr)).await
 }
 
 async fn hls_master_manifest_response(
     state: ApiState,
     lease_id: String,
+    query: HlsMasterQuery,
     head_only: bool,
     request_is_remote: bool,
 ) -> Response {
-    let access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
+    let mut access = match resolve_hls_manifest(&state.app, &lease_id, request_is_remote).await {
         Ok(access) => access,
         Err(response) => return response,
     };
+    if query.subtitles.as_deref() == Some("off") {
+        access.subtitle_renditions.clear();
+    }
 
     let bandwidth = access.bitrate_bps.unwrap_or(8_000_000);
     let mut attributes = vec![
@@ -1091,7 +1255,7 @@ async fn hls_variant_manifest_handler(
     AxumPath(lease_id): AxumPath<String>,
     Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, query, false, is_remote_request(peer_addr)).await
+    hls_variant_manifest_response(state, lease_id, query, false, stream_is_remote(peer_addr)).await
 }
 
 async fn hls_variant_manifest_head_handler(
@@ -1100,7 +1264,7 @@ async fn hls_variant_manifest_head_handler(
     AxumPath(lease_id): AxumPath<String>,
     Query(query): Query<HlsReloadQuery>,
 ) -> Response {
-    hls_variant_manifest_response(state, lease_id, query, true, is_remote_request(peer_addr)).await
+    hls_variant_manifest_response(state, lease_id, query, true, stream_is_remote(peer_addr)).await
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -1242,7 +1406,7 @@ async fn hls_segment_handler(
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, false, is_remote_request(peer_addr)).await
+    hls_segment_response(state, lease_id, segment_id, headers, false, stream_is_remote(peer_addr)).await
 }
 
 async fn hls_segment_head_handler(
@@ -1251,7 +1415,7 @@ async fn hls_segment_head_handler(
     AxumPath((lease_id, segment_id)): AxumPath<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    hls_segment_response(state, lease_id, segment_id, headers, true, is_remote_request(peer_addr)).await
+    hls_segment_response(state, lease_id, segment_id, headers, true, stream_is_remote(peer_addr)).await
 }
 
 async fn hls_segment_response(
@@ -1293,7 +1457,7 @@ async fn hls_subtitle_manifest_handler(
     AxumPath((lease_id, stream_index)): AxumPath<(String, u32)>,
     Query(query): Query<HlsSubtitleManifestQuery>,
 ) -> Response {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = stream_is_remote(peer_addr);
     let access = match resolve_hls_lease(&state.app, &lease_id, request_is_remote) {
         Ok(access) => access,
         Err(response) => return response,
@@ -1371,7 +1535,7 @@ async fn lease_subtitle_handler(
 
     match state.app.lease_subtitle_access(
         &lease_id,
-        is_remote_request(peer_addr),
+        stream_is_remote(peer_addr),
         stream_index,
         range_ms,
         query.copy_timestamps.unwrap_or(false),
@@ -2220,6 +2384,12 @@ pub(crate) fn client_is_blocked(client: Option<&AuthorizedClient>) -> bool {
 
 pub(crate) fn is_remote_request(peer_addr: SocketAddr) -> bool {
     !peer_addr.ip().is_loopback()
+}
+
+/// Whether a stream leaves the home network. GraphQL starts playback by the same
+/// rule, so a viewer without remote access can also watch what it started at home.
+pub(crate) fn stream_is_remote(peer_addr: SocketAddr) -> bool {
+    is_remote_request(peer_addr) && !is_home_network(peer_addr)
 }
 
 /// The client token a request carries: the `X-Volt-Client` header, else the

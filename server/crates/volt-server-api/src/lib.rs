@@ -46,6 +46,7 @@ pub mod playlists_compat;
 pub mod playstate;
 pub mod plugins_compat;
 pub mod quick_connect_compat;
+mod remote;
 pub mod remote_images_compat;
 pub mod scheduled_tasks_compat;
 pub mod schema;
@@ -67,7 +68,9 @@ pub mod video_attachments_compat;
 pub mod videos_compat;
 pub mod years_compat;
 
-pub use schema::{VoltSchema, build_router, build_schema, serve};
+pub use schema::{
+    RouterOptions, VoltSchema, build_router, build_router_with, build_schema, serve,
+};
 
 pub mod trailers;
 mod games;
