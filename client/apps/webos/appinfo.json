@@ -1,0 +1,17 @@
+{
+  "id": "app.volt.media.tv",
+  "version": "0.0.0",
+  "vendor": "VOLT",
+  "type": "web",
+  "main": "index.html",
+  "title": "VOLT",
+  "appDescription": "Your own movies, shows and live TV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "splashBackground": "splash.png",
+  "bgColor": "#0B0C12",
+  "iconColor": "#0B0C12",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "requiredACG": ["network.query"]
+}

@@ -6,6 +6,7 @@ import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from 
 import type { VoltRuntimeLike } from "./runtime/module";
 import { AccountSettings } from "./auth/account-settings";
 import { PlayerPreferencesSettings } from "./player/settings-section";
+import { ChangeServerButton } from "./television-app";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
 const qualities = [["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"],["480","480p"]] as const;
@@ -56,7 +57,7 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
       <div><dt>{server?.name ?? "Volt server"}</dt><dd aria-live="polite">{loading ? "Connecting…" : server ? <span className="server-online">Connected</span> : "Details unavailable"}</dd></div>
       <div><dt>Address</dt><dd>{window.location.host}</dd></div>
       {server?.version && <div><dt>Version</dt><dd>{server.version}</dd></div>}
-    </dl>{!loading && !server && runtime.loadServerIdentity && <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry server details</button>}{adminRoute && <a className="settings-row" href={adminRoute}>Manage server <span aria-hidden="true">›</span></a>}</section>
+    </dl>{!loading && !server && runtime.loadServerIdentity && <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry server details</button>}<ChangeServerButton />{adminRoute && <a className="settings-row" href={adminRoute}>Manage server <span aria-hidden="true">›</span></a>}</section>
     <section id="preferences-Playback" data-selected={section === "Playback"} aria-labelledby="settings-playback"><h2 id="settings-playback">Playback</h2><div className="settings-group">
       <label className="settings-row">Autoplay next episode<input role="switch" type="checkbox" checked={autoplay} disabled={changingAutoplay} onChange={async event => {
         const enabled = event.currentTarget.checked;

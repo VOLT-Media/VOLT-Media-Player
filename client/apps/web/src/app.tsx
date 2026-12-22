@@ -16,6 +16,7 @@ import { ADDONS_ROUTE, AddonHomeShelves, AddonRoute } from "./addons";
 import { HistoryButtons, MainNavigation, QuickSearch, useScrolled, type MainNavItem } from "./desktop-nav";
 import { usePlaybackProgressSaver } from "./playback-progress";
 import { isTelevisionBackKey, markTelevisionBackHandled } from "./device";
+import { TelevisionAppSupport } from "./television-app";
 import { TrailerButton } from "./trailer";
 import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import { useGamepadNavigation } from "./remote-input";
@@ -306,6 +307,7 @@ export function App({
     <div className="volt-presentation" data-device={isTelevision(navigator.userAgent) ? "television" : "standard"}>
       <BrowserRouter>
         <BrowseNavigationSupport />
+        <TelevisionAppSupport />
         <ArtworkAccessToken.Provider value={state.auth.access_token}>
           <AppRoutes state={state} />
         </ArtworkAccessToken.Provider>

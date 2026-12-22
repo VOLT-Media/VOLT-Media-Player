@@ -121,6 +121,8 @@ pub(crate) struct ApiState {
 struct WebAppAssets {
     root_dir: PathBuf,
     index_path: PathBuf,
+    /// The page for televisions, which picks a build their browser can run.
+    television_index_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -1130,8 +1132,13 @@ async fn web_fallback_handler(
         return serve_static_asset(requested_path, head_only, content_type).await;
     }
 
+    let index_path = app_assets
+        .television_index_path
+        .as_ref()
+        .filter(|_| request_display(&headers).television)
+        .unwrap_or(&app_assets.index_path);
     serve_static_asset(
-        app_assets.index_path.clone(),
+        index_path.clone(),
         head_only,
         "text/html; charset=utf-8".to_string(),
     )
@@ -2134,9 +2141,11 @@ fn resolve_web_app_assets(root_dir: PathBuf) -> Option<WebAppAssets> {
     if !index_path.is_file() {
         return None;
     }
+    let television_index_path = Some(root_dir.join("tv.html")).filter(|path| path.is_file());
     Some(WebAppAssets {
         root_dir,
         index_path,
+        television_index_path,
     })
 }
 
