@@ -175,6 +175,14 @@
   color: #fff;
   outline: none;
 }
+html[data-native-video="active"] .live-tv-fullscreen {
+  background: transparent;
+  touch-action: none;
+}
+html[data-native-video="active"] .live-tv-fullscreen video,
+html[data-live-video] #root {
+  visibility: hidden;
+}
 .live-tv-fullscreen video {
   position: absolute;
   inset: 0;
@@ -193,14 +201,14 @@
 }
 .live-tv-fullscreen header {
   top: 0;
-  padding: 4vh 5vw;
+  padding: max(4vh, env(safe-area-inset-top)) max(5vw, env(safe-area-inset-right)) 4vh max(5vw, env(safe-area-inset-left));
   background: linear-gradient(#000e, transparent);
 }
 .live-tv-osd {
   bottom: 0;
   display: grid;
   gap: 0.65em;
-  padding: 4vh 5vw;
+  padding: 4vh max(5vw, env(safe-area-inset-right)) max(4vh, env(safe-area-inset-bottom)) max(5vw, env(safe-area-inset-left));
   background: linear-gradient(transparent, #000e 55%);
 }
 .live-tv-fullscreen [hidden] {
@@ -215,8 +223,28 @@
 }
 .live-tv-transport {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.75em;
+}
+.live-tv-icons {
+  display: flex;
+  gap: 0.75em;
+}
+.live-tv-icon-button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff2;
+  color: #fff;
+  cursor: pointer;
+}
+.live-tv-icon-button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #0b0c12;
 }
 .live-tv-osd input {
   width: 100%;

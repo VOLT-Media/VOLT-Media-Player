@@ -54,6 +54,10 @@ final class NativePlayerTests: XCTestCase {
         XCTAssertEqual(info[MPMediaItemPropertyPlaybackDuration] as? Double, 60)
         XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
         XCTAssertEqual(info[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double, 1.5)
+        XCTAssertNil(info[MPNowPlayingInfoPropertyIsLiveStream])
+        let live = NowPlaying.info(session, .init(position: 12, duration: nil, rate: 1, playing: true, live: true))
+        XCTAssertEqual(live[MPNowPlayingInfoPropertyIsLiveStream] as? Bool, true)
+        XCTAssertNil(live[MPMediaItemPropertyPlaybackDuration])
         XCTAssertNil(PageMediaSession(json: "nonsense"))
     }
 

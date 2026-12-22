@@ -1718,7 +1718,7 @@ function ModernWatchPlaybackSurface({
 
   const nativePlayer = Boolean(videoElement?.dataset.nativeVideo);
   useStoredVolume(nativePlayer || tvControls ? null : videoElement);
-  const pictureInPicture = usePictureInPicture(tvControls || nativePlayer ? null : videoElement);
+  const pictureInPicture = usePictureInPicture(tvControls ? null : videoElement);
   useSleepTimer(sleepTimer, () => {
     if (!controller.paused) runtime.togglePause();
     onSleepTimer(null);

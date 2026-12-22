@@ -319,6 +319,8 @@ export function installNativeHost(): () => void {
   const session = features.mediaSession ? installMediaSession(bridge, features) : null;
   const fullscreen = features.fullscreen ? installFullscreen(bridge) : null;
   const pictureInPicture = features.pictureInPicture ? installPictureInPicture(bridge) : null;
+  // The page's own window would show the empty <video>.
+  if (!pictureInPicture) Object.defineProperty(document, "pictureInPictureEnabled", { configurable: true, get: () => false });
 
   const airPlay = features.airPlay ? installAirPlay(bridge) : null;
 
