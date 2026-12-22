@@ -72,6 +72,58 @@ final class NativePlayerTests: XCTestCase {
         XCTAssertFalse(video.isActive)
     }
 
+    /// The page waits for "seeked", so a jump that the system cuts short has to report as well.
+    func testInterruptedJumpStillReports() async throws {
+        let sound = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try Self.silence(seconds: 30).write(to: sound)
+        defer { try? FileManager.default.removeItem(at: sound) }
+        let webView = WKWebView(frame: .zero)
+        webView.loadHTMLString("""
+        <script>window.events = []; window.__voltNativeVideo = s => {
+          if (s.type !== "timeupdate") events.push(s.type + (s.type === "seeked" ? " " + Math.round(s.positionMs / 1000) : "")) }</script>
+        """, baseURL: nil)
+        func waitFor(_ event: String) async throws -> [String] {
+            var events: [String] = []
+            for _ in 0..<150 where !events.contains(event) {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                events = (try? await webView.evaluateJavaScript("window.events")) as? [String] ?? []
+            }
+            return events
+        }
+        for _ in 0..<100 where (try? await webView.evaluateJavaScript("Boolean(window.events)")) as? Bool != true {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let video = NativeVideo()
+        video.isServerPage = { _ in true }
+        video.attach(to: webView)
+        video.receive("load", [sound.absoluteString, 0, -1])
+        var events = try await waitFor("canplay")
+        XCTAssertTrue(events.contains("canplay"), "\(events)")
+
+        let item = try XCTUnwrap(video.surface.playerLayer.player?.currentItem)
+        video.receive("seek", [20_000])
+        item.cancelPendingSeeks()
+        events = try await waitFor("seeked 20")
+        XCTAssertTrue(events.contains("seeked 20"), "\(events)")
+
+        // Two jumps in a row: only the newer one reports.
+        video.receive("seek", [5_000])
+        video.receive("seek", [10_000])
+        events = try await waitFor("seeked 10")
+        XCTAssertEqual(events.filter { $0.hasPrefix("seeked") }, ["seeked 20", "seeked 10"])
+        video.end()
+    }
+
+    /// A WAV file: 8,000 samples a second, 8 bits, one channel.
+    private static func silence(seconds: Int) -> Data {
+        func number<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        let size = UInt32(seconds * 8_000)
+        var file = Data("RIFF".utf8) + number(36 + size) + Data("WAVEfmt ".utf8) + number(UInt32(16))
+        file += number(UInt16(1)) + number(UInt16(1)) + number(UInt32(8_000)) + number(UInt32(8_000))
+        file += number(UInt16(1)) + number(UInt16(8)) + Data("data".utf8) + number(size)
+        return file + Data(repeating: 128, count: Int(size))
+    }
+
     func testAirPlayListOpensFromTheSystemButton() {
         let surface = PlayerSurface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
         surface.showRoutePicker(for: AVPlayer())

@@ -45,7 +45,7 @@ const native = bridge => {
   let step = 0;
   say('native-profile ' + (bridge.profile() ? 'ok' : 'empty'));
   window.__voltNativeVideo = s => {
-    if (s.type !== 'timeupdate') say('native-' + s.type + (s.message ? ' ' + s.message : ''));
+    if (s.type !== 'timeupdate') say('native-' + s.type + (s.message ? ' ' + s.message : '') + (s.interrupted ? ' interrupted' : ''));
     if (s.type === 'loadedmetadata' && step === 0) { step = 1; bridge.play(); }
     if (s.type === 'ended' && step === 1) { step = 2; bridge.seek(0); bridge.play(); }
     else if (s.type === 'seeked' && step === 2) { step = 3; bridge.pause(); bridge.seek(999999); }
