@@ -6,7 +6,7 @@
 .books-filters input[type=search] { flex: 1 1 200px; max-width: 340px; }
 .books-order { margin-inline-start: auto; color: var(--fog); font-size: .85rem; white-space: nowrap; }
 .book-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 26px 18px; align-items: end; }
-.book-card { display: block; min-width: 0; border-radius: var(--radius-sm); content-visibility: auto; contain-intrinsic-size: 132px 260px; }
+.book-card { display: block; min-width: 0; padding-bottom: 8px; border-radius: var(--radius-xs); content-visibility: auto; contain-intrinsic-size: 132px 260px; }
 .book-card strong, .book-card small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-card strong { margin-top: 8px; font-size: .92rem; font-weight: 600; }
 .book-card small { margin-top: 2px; color: var(--fog); font-size: .78rem; }
@@ -25,7 +25,7 @@
 .book-page > header > .book-cover { flex: none; width: clamp(120px, 20vw, 240px); }
 .book-page > header > div { min-width: 0; }
 .book-page header p { margin: 6px 0 0; }
-.book-author { font-size: 1.1rem; }
+.book-author { font-size: 1.1em; }
 .book-facts { color: var(--fog); font-size: .9rem; }
 .book-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .book-description { max-width: 70ch; margin: 0; line-height: 1.6; color: var(--fog); }
@@ -96,3 +96,7 @@
 }
 [data-device=television] .book-grid { grid-template-columns: repeat(auto-fill, minmax(calc(220 * var(--tv-px)), 1fr)); }
 [data-device=television] .browse-shelf-items > .book-card { flex-basis: calc(220 * var(--tv-px)); }
+
+[data-device=television] :is(.books-page, .book-page) { font-size: max(14px, calc(28 * var(--tv-px))); }
+[data-device=television] :is(.book-card, .book-cover) :is(strong, b) { font-size: max(14px, calc(26 * var(--tv-px))); }
+[data-device=television] :is(.book-card small, .book-facts, .book-now small, .book-options label, .book-chapters span, .book-chapters time, .book-controls .mt-timeline time) { font-size: max(13px, calc(22 * var(--tv-px))); }
