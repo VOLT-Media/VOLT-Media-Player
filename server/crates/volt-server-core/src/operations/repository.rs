@@ -14,6 +14,7 @@ use crate::persistence::sql::runtime::{
 };
 
 const MINUTE_RETENTION_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+mod play_statistics;
 mod viewers;
 const HOUR_RETENTION_MS: u64 = 365 * 24 * 60 * 60 * 1000;
 const HOUR_RESOLUTION_THRESHOLD_MS: u64 = 48 * 60 * 60 * 1000;

@@ -312,7 +312,7 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                 <span>
                   <strong>Allow account creation</strong>
                   <span className="muted-copy">
-                    People using an approved client can create their own standard account.
+                    People using an approved device can create their own account. It sees every library until you change that in Users.
                   </span>
                 </span>
               </label>

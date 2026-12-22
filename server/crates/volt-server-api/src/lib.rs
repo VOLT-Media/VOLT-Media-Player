@@ -1,4 +1,5 @@
 pub mod activity_log_compat;
+pub mod administration;
 pub mod artifacts;
 pub mod artwork;
 pub mod audio_compat;
