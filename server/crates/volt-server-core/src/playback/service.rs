@@ -1864,7 +1864,9 @@ fn subtitle_tracks_with_delivery(
         .iter()
         .cloned()
         .map(|mut track| {
-            track.delivery_url = if track.status == PlaybackSubtitleTrackStatus::Ready
+            // A pending track has an address too: the first request for it starts the
+            // extraction, and answers 503 until the text is there.
+            track.delivery_url = if track.status != PlaybackSubtitleTrackStatus::Unavailable
                 && !track.requires_transcode
             {
                 Some(format!(

@@ -11,7 +11,7 @@ use tracing::warn;
 use volt_server_core::authz::model::ActorContext;
 use volt_server_core::backups::model::BackupEntry;
 
-use crate::schema::{ApiState, is_away_from_home, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 #[derive(Debug, Default, serde::Deserialize)]
 pub(crate) struct BackupManifestQuery {

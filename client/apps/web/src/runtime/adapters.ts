@@ -351,10 +351,7 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     supportsImageSubtitles: false,
     supportsHdr: false,
     supportsDolbyVision: false,
-    maxWidth: window.screen?.width ? Math.round(window.screen.width * window.devicePixelRatio) : null,
-    maxHeight: window.screen?.height
-      ? Math.round(window.screen.height * window.devicePixelRatio)
-      : null,
+    ...screenVideoLimits(),
     maxVideoBitDepth: null,
     maxVideoFrameRateMillifps: 120_000,
     maxVideoRefFrames: null,
@@ -365,6 +362,15 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     bandwidthHintBps: null,
     supportsHlsFmp4: supportsH264 && supportsAac && (supportsManagedHls || supportsNativeHls),
   };
+}
+
+/** The largest picture worth sending. A phone held upright still plays wide video, and
+ * every decoder here handles 1080p, so a small window never forces a conversion. */
+export function screenVideoLimits(): { maxWidth: number | null; maxHeight: number | null } {
+  if (!window.screen?.width || !window.screen.height) return { maxWidth: null, maxHeight: null };
+  const width = Math.round(window.screen.width * window.devicePixelRatio);
+  const height = Math.round(window.screen.height * window.devicePixelRatio);
+  return { maxWidth: Math.max(1920, width, height), maxHeight: Math.max(1080, Math.min(width, height)) };
 }
 
 function mediaElementSupportsType(media: HTMLMediaElement, contentType: string): boolean {

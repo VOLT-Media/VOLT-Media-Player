@@ -3,7 +3,7 @@ import { BackLink, BrowseHistory, useBrowseState } from "./browse-history";
 import { usePageTitle } from "./page-title";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 import { SyncPlayNavigator, useSyncPlayFollower, WatchTogetherPanel } from "./sync-play";
-import { SkipSegmentButton, useMediaSegments } from "./skip-segments";
+import { SkipSegmentButton, activeSkippableSegment, chapterSegments, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
@@ -19,7 +19,7 @@ import { TrailerButton } from "./trailer";
 import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import { useGamepadNavigation } from "./remote-input";
 import { useTvSeek } from "./tv-seek";
-import { SeekThumbnail, chapterSkipAction } from "./seek-preview";
+import { SeekThumbnail } from "./seek-preview";
 import { BrowseContentFocus, BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
 import {
   CSSProperties,
@@ -58,6 +58,8 @@ import {
   PlayerLibrary,
   PlayerLibraryPage,
   PlayerNextUpEntry,
+  PlaybackAudioTrackOption,
+  PlaybackSubtitleTrackOption,
   PlayerPlayable,
   PlayerSeasonDetail,
   PlayerShellSnapshot,
@@ -76,7 +78,6 @@ import {
   PLAYER_ROOT_ROUTE,
   PLAYER_SIGN_IN_ROUTE,
   PLAYER_WATCH_ROUTE,
-  audioTrackLabel,
   formatRuntime,
   normalizeAuthSnapshot,
   normalizeConnectionSnapshot,
@@ -88,11 +89,10 @@ import {
   resolveBrowserEndpoint,
   subtitleTrackLabel,
   subtitleTrackLanguage,
-  subtitleTrackOptionLabel,
   isMusicLibrary,
 } from "@volt/web-foundation";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
-import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
+import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf, useArtworkUrl } from "./browse";
 import { BrowseSkeleton } from "./loading";
 import { PERSON_ROUTE, PersonPage } from "./people";
 import { episodeItemRef, RatingButton, WatchedButton } from "./title-actions";
@@ -104,19 +104,15 @@ import { useWatchMediaBridge } from "./watch-media-bridge";
 import { toggleVideoFullscreen, type WebkitVideo } from "./native-playback";
 import { episodeCoordinates, isTelevision, PlayerIcon, PlayerTitleIdentity } from "./player-controls";
 import { DiscoverPage } from "./discover-page";
-import {
-  TELEVISION_CHROME_HIDE_MS,
-  TelevisionBuffering,
-  TelevisionNextUp,
-  TelevisionPlaybackError,
-  TelevisionSeekHints,
-  TelevisionSeekPreview,
-  TelevisionTracksPanel,
-  clock as televisionClock,
-  introChapterAt,
-  remainingLabel,
-  useTelevisionPlaybackKeys,
-} from "./tv-playback";
+import { automaticQuality, clearAutomaticQuality, lowerStep, startingQuality, useAdaptiveQuality } from "./player/adaptive-quality";
+import { useVideoGestures } from "./player/gestures";
+import { languageKey, languageName } from "./player/labels";
+import { useMediaSession } from "./player/media-session";
+import { ChaptersPanel, EpisodesPanel, ShortcutsPanel, TracksPanel, type PlayerPanel } from "./player/panels";
+import { subtitleOffsetKey, trackPreferences, usePlayerPreferences, usePlayerPreferencesSync, withSubtitleOffset } from "./player/preferences";
+import { PlaybackProblem } from "./player/problem";
+import { PlayerToast, useSleepTimer, useStoredVolume, usePlayerToast, usePictureInPicture, sleepTimerFor, type SleepTimer } from "./player/surface-hooks";
+import { SubtitleLayer } from "./player/subtitles";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
 import { ACCOUNT_LINK_ROUTE, AccountLinkPage } from "./auth/account-link";
@@ -156,6 +152,10 @@ const SEEK_COMMIT_DELAY_MS = 450;
 const HOME_RECENT_SHELVES = ["recent"] as const;
 const SIDEBAR_EXTRAS_DELAY_MS = 1_500;
 const PLAYBACK_RATE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+/** Autoplay stops to check after this many episodes without a key, tap or click. */
+const EPISODES_BEFORE_ASKING = 4;
+/** Buttons over the picture that a remote can press while the controls are hidden. */
+const TV_OVERLAYS = ".watch-skip-segment, .watch-next-up-overlay, .playback-problem";
 
 function generateWatchLaunchToken(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -317,6 +317,7 @@ function shouldForceBrowserSessionRefresh(): boolean {
 }
 
 function AppRoutes({ state }: { state: AppRuntimeState }) {
+  usePlayerPreferencesSync(state.runtime, state.auth.is_authenticated ? state.auth.access_token : null);
   if (!state.ready || !state.runtime) {
     return <BrowseSkeleton label="Loading Volt" hero />;
   }
@@ -1354,6 +1355,9 @@ function ModernWatchPage({
   const request = useRef<{ key: string; promise: Promise<unknown>; settled: boolean } | null>(null);
   const adoptedNext = useRef<string | null>(null);
   const [readyKey, setReadyKey] = useState<string | null>(null);
+  // Outlive a single episode: both are about the whole sitting.
+  const autoplayStreak = useRef(0);
+  const [sleepTimer, setSleepTimer] = useState<SleepTimer>(null);
   const activeWatchLoadKey = `${location.key}:${playableRef}:${requestedStartMode}:${retryAttempt}`;
 
   useEffect(() => {
@@ -1377,8 +1381,10 @@ function ModernWatchPage({
       const alreadyStarted = adoptedNext.current === playableRef &&
         snapshot.playable?.playableRef === playableRef && snapshot.playback !== null;
       adoptedNext.current = null;
+      const tracks = trackPreferences(runtime);
       const promise = alreadyStarted ? Promise.resolve(snapshot) : runtime.loadWatch(
-        playableRef, requestedStartMode, initialQuality(runtime.authSnapshot().viewer?.profile.id),
+        playableRef, requestedStartMode, startingQuality(runtime, initialQuality(runtime.authSnapshot().viewer?.profile.id)),
+        ...(tracks ? [tracks] : []),
       );
       const operation = { key: activeWatchLoadKey, promise, settled: false };
       request.current = operation;
@@ -1439,11 +1445,8 @@ function ModernWatchPage({
   if (!playable) {
     return (
       <div className="watch-shell">
-        {loadError ? <div className="error-card watch-error" role="alert">{loadError}
-          <button type="button" autoFocus onClick={() => { setLoadError(null); setRetryAttempt(attempt => attempt + 1); }}>
-            Retry playback
-          </button>
-        </div> : <FullPageMessage
+        {loadError ? <PlaybackProblem message={loadError} onBack={exitPlayback}
+          onRetry={() => { setLoadError(null); setRetryAttempt(attempt => attempt + 1); }} /> : <FullPageMessage
           title="Ready in a moment"
           body="Preparing your film or episode…"
         />}
@@ -1458,7 +1461,11 @@ function ModernWatchPage({
         backHref={backHref}
         controller={controller}
         loadError={loadError}
+        autoplayStreak={autoplayStreak}
+        sleepTimer={sleepTimer}
+        onSleepTimer={setSleepTimer}
         onBack={exitPlayback}
+        onOpen={(nextPlayableRef) => navigate(playerWatchRoute(nextPlayableRef), { replace: true, state: watchLaunchState("resume") })}
         onPlayNext={(nextPlayableRef) => {
           adoptedNext.current = nextPlayableRef;
           navigate(playerWatchRoute(nextPlayableRef), {
@@ -1477,18 +1484,26 @@ function ModernWatchPlaybackSurface({
   backHref,
   controller,
   loadError,
+  autoplayStreak,
+  sleepTimer,
+  onSleepTimer,
   onBack,
+  onOpen,
   onPlayNext,
-  onRetry,
   playable,
   runtime,
 }: {
   backHref: string;
   controller: PlaybackControllerSnapshot;
   loadError: string | null;
+  /** Episodes started on their own since the viewer last touched anything. */
+  autoplayStreak: { current: number };
+  sleepTimer: SleepTimer;
+  onSleepTimer: (timer: SleepTimer) => void;
   onBack: () => void;
+  /** Opens another episode where the viewer left it. */
+  onOpen: (playableRef: string) => void;
   onPlayNext: (playableRef: string) => void;
-  onRetry?: (quality?: string) => void;
   playable: PlayerPlayable;
   runtime: VoltRuntimeLike;
 }) {
@@ -1502,11 +1517,15 @@ function ModernWatchPlaybackSurface({
   const gamepad = useGamepadNavigation();
   const tvControls = television || simulateTv || gamepad;
   const [showDebug, setShowDebug] = useState(false);
-  const [tracksOpen, setTracksOpen] = useState(false);
-  const tracksButtonRef = useRef<HTMLButtonElement>(null);
-  const settingsRef = useRef<HTMLDetailsElement>(null);
-  const playButtonRef = useRef<HTMLButtonElement>(null);
-  const railRef = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<PlayerPanel | null>(null);
+  const panelOpener = useRef<HTMLElement | null>(null);
+  const menuOpen = settingsOpen || panel !== null;
+  const [touchOnly] = useState(() => window.matchMedia?.("(hover: none)").matches ?? false);
+  const [preferences, updatePreferences] = usePlayerPreferences(runtime);
+  const accessToken = runtime.authSnapshot().access_token;
+  const { toast, announce } = usePlayerToast();
+  const [pictureFill, setPictureFill] = useState(false);
+  const [stillWatching, setStillWatching] = useState(false);
   const [qualityPending, setQualityPending] = useState(false);
   const [waiting, setWaiting] = useState(false);
   // Show the title's blurred artwork until the first frame instead of the browser's poster.
@@ -1517,7 +1536,6 @@ function ModernWatchPlaybackSurface({
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [surfaceError, setSurfaceError] = useState<string | null>(null);
   const chromeHideTimerRef = useRef<number | null>(null);
   const lastStagePointerRef = useRef<{ x: number; y: number } | null>(null);
   const handledAutoplayRef = useRef<string | null>(null);
@@ -1532,12 +1550,11 @@ function ModernWatchPlaybackSurface({
     (trackOptions?.subtitleTracks ?? []).find(
       (track) =>
         track.streamIndex === controller.selectedSubtitleTrackIndex &&
-        track.status === "READY" &&
+        track.status !== "UNAVAILABLE" &&
         !track.requiresTranscode &&
         !!track.deliveryUrl,
     ) ?? null;
-  const seek = useTvSeek(playable.playableRef, ms => runtime.seekTo(ms), setSurfaceError);
-  const skip = chapterSkipAction(playable.chapters, controller.logicalPositionMs);
+  const seek = useTvSeek(playable.playableRef, ms => runtime.seekTo(ms), () => announce("That part could not be loaded. Try again."));
   const displayedTimelinePositionMs =
     seek.preview ?? controller.scrubPreviewPositionMs ?? controller.logicalPositionMs;
   const timelineMaxMs = Math.max(
@@ -1567,10 +1584,14 @@ function ModernWatchPlaybackSurface({
     controller.phase === "failed";
   const terminalErrorMessage =
     loadError ?? (controller.error?.recoverable ? null : controller.error?.message ?? null);
+  const loadingArt = useArtworkUrl(playable.backdropUrl || playable.posterUrl, accessToken);
   const nextUpEntry = controller.nextUpEntry;
-  const mediaSegments = useMediaSegments(playable.itemId, runtime.authSnapshot().access_token);
+  const detectedSegments = useMediaSegments(playable.itemId, accessToken);
+  const mediaSegments = useMemo(
+    () => detectedSegments.length > 0 ? detectedSegments : chapterSegments(playable.chapters), [detectedSegments, playable.chapters]);
+  const activeSegment = activeSkippableSegment(mediaSegments, controller.logicalPositionMs);
   const nextUpCountdownSeconds =
-    controller.nextUpCountdownMs !== null ? Math.max(1, Math.ceil(controller.nextUpCountdownMs / 1000)) : null;
+    controller.nextUpCountdownMs != null ? Math.max(1, Math.ceil(controller.nextUpCountdownMs / 1000)) : null;
 
   useEffect(() => {
     handledAutoplayRef.current = null;
@@ -1588,7 +1609,7 @@ function ModernWatchPlaybackSurface({
     if (
       !playback ||
       controller.paused ||
-      seek.active() || settingsOpen ||
+      seek.active() || menuOpen ||
       (!tvControls && (controller.chromePinned || controlsHoveredRef.current || controlsFocusedRef.current)) ||
       controller.phase === "failed" ||
       controller.phase === "stopped"
@@ -1596,7 +1617,8 @@ function ModernWatchPlaybackSurface({
       return;
     }
     chromeHideTimerRef.current = window.setTimeout(() => {
-      if (tvControls && stageRef.current?.contains(document.activeElement)) {
+      if (tvControls && stageRef.current?.contains(document.activeElement) &&
+          !document.activeElement?.closest(TV_OVERLAYS)) {
         stageRef.current.focus({ preventScroll: true });
       }
       if (tvControls) setTvOverlay(false);
@@ -1623,6 +1645,50 @@ function ModernWatchPlaybackSurface({
   useEffect(() => { setVideoElement(videoRef.current); });
   const seekForGroup = useCallback((positionMs: number) => runtime.seekTo(positionMs), [runtime]);
   useSyncPlayFollower({ itemId: playable.itemId, video: videoElement, seekTo: seekForGroup });
+
+  const nativePlayer = Boolean(videoElement?.dataset.nativeVideo);
+  useStoredVolume(nativePlayer || tvControls ? null : videoElement);
+  const pictureInPicture = usePictureInPicture(tvControls || nativePlayer ? null : videoElement);
+  useSleepTimer(sleepTimer, () => {
+    if (!controller.paused) runtime.togglePause();
+    onSleepTimer(null);
+    announce("Paused by the sleep timer");
+  });
+  const changeQuality = async (quality: string) => {
+    setQualityPending(true);
+    setQualityError(null);
+    try {
+      await runtime.setPlaybackQuality(quality);
+    } catch (error) {
+      setQualityError(String(error));
+      throw error;
+    } finally {
+      setQualityPending(false);
+    }
+  };
+  useAdaptiveQuality({
+    video: videoElement, controller, runtime,
+    onChange: async (quality, direction) => {
+      await changeQuality(quality);
+      announce(direction === "down" ? `Slow connection. Now playing in ${quality}p` : `Connection improved. Now playing in ${quality}p`);
+    },
+  });
+  // The shown track belongs to the browser only in its own full-screen player on iPhones.
+  useEffect(() => {
+    if (!videoElement?.textTracks) return;
+    const tracks = videoElement.textTracks;
+    const sync = () => {
+      const mode = (videoElement as WebkitVideo).webkitDisplayingFullscreen ? "showing" : "disabled";
+      for (const track of Array.from(tracks)) if (track.mode !== mode) track.mode = mode;
+    };
+    sync();
+    for (const type of ["addtrack", "change"]) tracks.addEventListener?.(type, sync);
+    for (const type of ["webkitbeginfullscreen", "webkitendfullscreen"]) videoElement.addEventListener(type, sync);
+    return () => {
+      for (const type of ["addtrack", "change"]) tracks.removeEventListener?.(type, sync);
+      for (const type of ["webkitbeginfullscreen", "webkitendfullscreen"]) videoElement.removeEventListener(type, sync);
+    };
+  }, [videoElement, activeSubtitleTrack?.deliveryUrl]);
 
   useEffect(() => {
     const video = videoRef.current as WebkitVideo | null;
@@ -1654,12 +1720,14 @@ function ModernWatchPlaybackSurface({
     };
     const lastPointer = lastStagePointerRef.current;
     lastStagePointerRef.current = nextPointer;
-    if (chromeVisible) return;
     if (lastPointer === null) { showChrome(); return; }
     if (Math.hypot(nextPointer.x - lastPointer.x, nextPointer.y - lastPointer.y) < 4) {
+      lastStagePointerRef.current = lastPointer;
       return;
     }
-    showChrome();
+    // Moving keeps visible controls up, without another update for every pixel.
+    if (chromeVisible) scheduleChromeHide();
+    else showChrome();
   });
 
   // Repeated skips (holding an arrow, tapping +10 several times) preview on the
@@ -1686,18 +1754,163 @@ function ModernWatchPlaybackSurface({
   }, [playback?.session.id]);
 
   const playNextFromController = useEffectEvent(async () => {
-    const snapshot = (await runtime.playNextPlayable()) as PlaybackControllerSnapshot;
+    const tracks = trackPreferences(runtime);
+    const snapshot = (await runtime.playNextPlayable(...(tracks ? [tracks] : []))) as PlaybackControllerSnapshot;
     const nextPlayableRef = snapshot.playable?.playableRef ?? null;
     if (nextPlayableRef) {
       onPlayNext(nextPlayableRef);
     }
   });
 
+  const toggleFullscreen = useEffectEvent(() => {
+    noteControlInteraction();
+    void toggleVideoFullscreen(stageRef.current, videoRef.current)
+      .catch(() => announce("Fullscreen isn't available yet. Start the video first, then try again."));
+  });
+
+  const openNext = useEffectEvent(() => {
+    noteControlInteraction();
+    if (nextUpEntry) {
+      void playNextFromController().catch(() => announce("The next episode could not be started. Try again."));
+    } else if (playable.nextPlayableRef) onOpen(playable.nextPlayableRef);
+  });
+  const openPrevious = useEffectEvent(() => {
+    if (playable.previousPlayableRef) onOpen(playable.previousPlayableRef);
+  });
+  const hasNext = Boolean(nextUpEntry || playable.nextPlayableRef);
+  const hasPrevious = Boolean(playable.previousPlayableRef);
+
+  const retryPlayback = useEffectEvent((quality?: string) => {
+    if (quality) clearAutomaticQuality(runtime);
+    // Restarting a stream keeps this exact place; the saved bookmark can be a little behind.
+    const restart = playback ? runtime.setPlaybackQuality(quality ?? controller.qualityPreference ?? "auto")
+      : runtime.loadWatch(playable.playableRef, "resume", quality ?? controller.qualityPreference);
+    void restart.then(() => { if (runtime.playbackControllerSnapshot().paused) runtime.togglePause(); })
+      .catch(error => runtime.bridgePlaybackFatalError(String(error)));
+  });
+
+  const openPanel = useEffectEvent((next: PlayerPanel, opener?: HTMLElement | null) => {
+    panelOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setSettingsOpen(false);
+    setPanel(next);
+    runtime.setChromePinned(true);
+    noteControlInteraction();
+  });
+  const closePanel = useEffectEvent(() => {
+    setPanel(null);
+    runtime.setChromePinned(controlsHoveredRef.current || controlsFocusedRef.current);
+    const opener = panelOpener.current;
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    else if (tvControls) focusTvControl("transport");
+    showChrome();
+  });
+
+  const chooseSubtitle = useEffectEvent((track: PlaybackSubtitleTrackOption | null) => {
+    noteControlInteraction();
+    void runtime.setSubtitleTrack(track?.streamIndex ?? null)
+      .catch(() => announce("Those subtitles could not be shown."));
+    // Remember the choice for the next title. Someone who only wants foreign lines
+    // translated keeps that rule when they turn subtitles off once.
+    if (!track) {
+      if (preferences.subtitleMode === "always") updatePreferences({ subtitleMode: "off" });
+      return;
+    }
+    updatePreferences({
+      subtitleLanguage: languageKey(track.language) ?? preferences.subtitleLanguage,
+      ...(preferences.subtitleMode === "off" ? { subtitleMode: track.isForced ? "foreign" as const : "always" as const } : {}),
+    });
+  });
+  const chooseAudio = useEffectEvent((track: PlaybackAudioTrackOption) => {
+    noteControlInteraction();
+    void runtime.setAudioTrack(track.streamIndex).catch(() => announce("That audio track could not be played."));
+    const language = languageKey(track.language);
+    if (language) updatePreferences({ audioLanguage: language });
+  });
+  const toggleSubtitles = useEffectEvent(() => {
+    if (controller.selectedSubtitleTrackIndex !== null && controller.selectedSubtitleTrackIndex !== undefined) {
+      chooseSubtitle(null);
+      announce("Subtitles off");
+      return;
+    }
+    const available = (trackOptions?.subtitleTracks ?? []).filter(track => track.status !== "UNAVAILABLE" && !track.isForced);
+    const wanted = languageKey(preferences.subtitleLanguage);
+    const track = available.find(item => languageKey(item.language) === wanted && !item.requiresTranscode) ??
+      available.find(item => !item.requiresTranscode) ?? available[0];
+    if (!track) { announce("This title has no subtitles"); return; }
+    chooseSubtitle(track);
+    announce(`Subtitles: ${languageName(track.language) ?? track.title ?? "on"}`);
+  });
+  const offsetKey = playback && activeSubtitleTrack
+    ? subtitleOffsetKey(playback.session.mediaSourceId, activeSubtitleTrack.streamIndex) : null;
+  const subtitleOffsetMs = offsetKey ? preferences.subtitleOffsets[offsetKey] ?? 0 : 0;
+
+  const changeVolume = useEffectEvent((delta: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = Math.max(0, Math.min(1, Math.round((video.muted ? delta > 0 ? delta : 0 : video.volume + delta) * 20) / 20));
+    video.muted = next === 0;
+    if (next > 0) video.volume = next;
+    announce(next === 0 ? "Muted" : `Volume ${Math.round(next * 100)}%`);
+  });
+  const toggleMute = useEffectEvent(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const silent = video.muted || video.volume === 0;
+    if (silent && video.volume === 0) video.volume = 1;
+    video.muted = !silent;
+    noteControlInteraction();
+  });
+  const changeRate = useEffectEvent((direction: -1 | 1) => {
+    const rate = stepPlaybackRate(controller.playbackRate, direction);
+    void runtime.setPlaybackRate(rate);
+    announce(rate === 1 ? "Normal speed" : `${rate}× speed`);
+  });
+
+  const skippedSegments = useRef(new Set<string>());
+  useEffect(() => {
+    if (preferences.skipIntros !== "always" || !activeSegment || (activeSegment.type !== "Intro" && activeSegment.type !== "Recap")) return;
+    // Once each: going back into an intro on purpose has to work.
+    const key = `${playable.playableRef}/${activeSegment.type}/${activeSegment.startMs}`;
+    if (skippedSegments.current.has(key)) return;
+    skippedSegments.current.add(key);
+    void runtime.seekTo(activeSegment.endMs);
+    announce(activeSegment.type === "Intro" ? "Skipped the intro" : "Skipped the recap");
+  }, [activeSegment, preferences.skipIntros, playable.playableRef]);
+
+  useMediaSession({
+    playable, controller, accessToken,
+    actions: {
+      play: () => { if (controller.paused || controller.playbackActionRequired) togglePlayback(); },
+      pause: () => { if (!controller.paused) togglePlayback(); },
+      stop: onBack,
+      seekBy: queueRelativeSeek,
+      seekTo: positionMs => { void runtime.seekTo(Math.round(positionMs)); },
+      previous: hasPrevious ? openPrevious : null,
+      next: hasNext ? openNext : null,
+    },
+  });
+
+  const gestures = useVideoGestures({
+    chromeVisible,
+    onToggle: () => { if (settingsOpen) setSettingsOpen(false); else if (panel) closePanel(); else togglePlayback(); },
+    onFullscreen: toggleFullscreen,
+    onShow: showChrome,
+    onHide: () => {
+      if (settingsOpen) setSettingsOpen(false);
+      else if (panel) closePanel();
+      else if (!controller.paused) { clearChromeHideTimer(); runtime.hideChrome(); }
+    },
+    onSkip: direction => {
+      queueRelativeSeek(direction * LONG_REWIND_MS);
+      announce(direction < 0 ? "10 seconds back" : "10 seconds forward");
+    },
+  });
+
   useEffect(() => {
     scheduleChromeHide();
     return () => clearChromeHideTimer();
   }, [
-    settingsOpen,
+    menuOpen,
     seek.preview,
     chromeVisible,
     tvControls ? false : controller.chromePinned,
@@ -1722,16 +1935,21 @@ function ModernWatchPlaybackSurface({
   useLayoutEffect(() => {
     if (tvControls && centerControlsVisible && lastTvFocus.current && !lastTvFocus.current.isConnected &&
         document.activeElement === document.body) focusTvControl("transport");
-  }, [tvControls, centerControlsVisible, controller.nextUpVisible, skip?.label, terminalErrorMessage]);
+  }, [tvControls, centerControlsVisible, controller.nextUpVisible, activeSegment, terminalErrorMessage]);
 
   useLayoutEffect(() => {
     const menu = stageRef.current?.querySelector<HTMLDetailsElement>(".watch-settings[open]");
     if (tvControls && settingsOpen && menu) {
-      const first = menu.querySelector<HTMLElement>('[aria-label="Audio track"]:not(:disabled), [aria-label="Subtitle track"]:not(:disabled)') ??
-        menu.querySelector<HTMLElement>('[aria-label="Playback quality"]:not(:disabled)');
-      first?.focus({ preventScroll: true });
+      menu.querySelector<HTMLElement>(".watch-controls-inline :is(button, select):not(:disabled)")?.focus({ preventScroll: true });
     }
   }, [tvControls, settingsOpen]);
+
+  const stepFrame = useEffectEvent((direction: -1 | 1) => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Most video is 24 or 25 frames a second; browsers do not report the real rate.
+    void runtime.seekTo(Math.max(0, controller.logicalPositionMs + direction * 41));
+  });
 
   const handleTelevisionKey = useEffectEvent((event: KeyboardEvent, stage: HTMLElement): boolean => {
     const key = event.key;
@@ -1740,6 +1958,31 @@ function ModernWatchPlaybackSurface({
     const mediaSeek = key === "MediaRewind" || key === "MediaFastForward";
     const horizontal = key === "ArrowLeft" || key === "ArrowRight";
     const timeline = current.matches(".watch-remote-timeline");
+    if (panel && !key.startsWith("Media")) {
+      // The panel handles its own keys; this only catches focus that slipped out of it.
+      if (isTelevisionBackKey(event)) {
+        event.preventDefault();
+        markTelevisionBackHandled();
+        if (!event.repeat) closePanel();
+      } else if (!current.closest(".player-panel")) {
+        event.preventDefault();
+        stage.querySelector<HTMLElement>(".player-panel-body button:not(:disabled)")?.focus({ preventScroll: true });
+      }
+      return true;
+    }
+    const overlay = current.closest<HTMLElement>(TV_OVERLAYS);
+    if (overlay && (key === "Enter" || key.startsWith("Arrow"))) {
+      if (key === "Enter") {
+        if (event.repeat) event.preventDefault();
+        return true;
+      }
+      const target = directionalTarget(current, Array.from(overlay.querySelectorAll<HTMLElement>("button:not(:disabled)")), key);
+      if (target || overlay.matches(".playback-problem")) {
+        event.preventDefault();
+        target?.focus({ preventScroll: true });
+        return true;
+      }
+    }
     if (isTelevisionBackKey(event)) {
       event.preventDefault();
       markTelevisionBackHandled();
@@ -1833,12 +2076,45 @@ function ModernWatchPlaybackSurface({
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const stage = stageRef.current;
       if (tvControls && stage && handleTelevisionKey(event, stage)) return;
+      if (panel) {
+        if (event.key === "Escape") { event.preventDefault(); closePanel(); }
+        return;
+      }
+      if (event.key === "Escape" && settingsOpen) {
+        event.preventDefault();
+        setSettingsOpen(false);
+        stage?.querySelector<HTMLElement>(".watch-settings > summary")?.focus({ preventScroll: true });
+        return;
+      }
       if (!playback || shouldIgnorePlaybackShortcut(event) ||
           (tvControls && event.target instanceof HTMLElement && event.target.closest("summary, a, .watch-settings[open]"))) {
         return;
       }
-      noteControlInteraction();
       const key = event.key;
+      if (["Shift", "Tab", "Escape", "CapsLock"].includes(key)) return;
+      noteControlInteraction();
+      const command = key.length === 1 ? key.toLowerCase() : key;
+      const commands: Record<string, () => void> = tvControls ? {} : {
+        m: () => { toggleMute(); announce(videoRef.current?.muted ? "Muted" : "Sound on"); },
+        f: toggleFullscreen,
+        c: toggleSubtitles,
+        p: () => { if (pictureInPicture.available) pictureInPicture.toggle(); },
+        "?": () => openPanel("shortcuts"),
+        ArrowUp: () => changeVolume(0.05),
+        ArrowDown: () => changeVolume(-0.05),
+        ...(event.shiftKey && hasNext ? { n: openNext } : {}),
+        ...(controller.paused && !event.shiftKey ? { ",": () => stepFrame(-1), ".": () => stepFrame(1) } : {}),
+      };
+      if (commands[command]) {
+        event.preventDefault();
+        if (!event.repeat || command.startsWith("Arrow") || command === "," || command === ".") commands[command]();
+        return;
+      }
+      if (/^[0-9]$/.test(key) && !tvControls && timelineMaxMs > 0) {
+        event.preventDefault();
+        void runtime.seekTo(Math.round(timelineMaxMs * Number(key) / 10));
+        return;
+      }
       if (key === " " || key.toLowerCase() === "k") {
         event.preventDefault();
         togglePlayback();
@@ -1890,12 +2166,12 @@ function ModernWatchPlaybackSurface({
       }
       if (key === "<" || (event.shiftKey && key === ",")) {
         event.preventDefault();
-        void runtime.setPlaybackRate(stepPlaybackRate(controller.playbackRate, -1));
+        changeRate(-1);
         return;
       }
       if (key === ">" || (event.shiftKey && key === ".")) {
         event.preventDefault();
-        void runtime.setPlaybackRate(stepPlaybackRate(controller.playbackRate, 1));
+        changeRate(1);
       }
     };
     window.addEventListener("keydown", handleShortcut);
@@ -1920,45 +2196,9 @@ function ModernWatchPlaybackSurface({
     tvControls,
   ]);
 
-  const closeTracks = () => {
-    setTracksOpen(false);
-    runtime.setChromePinned(false);
-    tracksButtonRef.current?.focus({ preventScroll: true });
-    scheduleChromeHide();
-  };
-  const closeSettings = () => {
-    if (settingsRef.current) settingsRef.current.open = false;
-    setSettingsOpen(false);
-    runtime.setChromePinned(false);
-    settingsRef.current?.querySelector("summary")?.focus({ preventScroll: true });
-  };
-  // The local TV player (handleTelevisionKey below) owns remote keys; PR 3's
-  // parallel handler stays off so keys are not handled twice.
-  const { seek: televisionSeek } = useTelevisionPlaybackKeys({
-    enabled: false,
-    stageRef,
-    playButtonRef,
-    railRef,
-    controller,
-    runtime,
-    timelineMaxMs,
-    tracksOpen,
-    closeTracks,
-    settingsOpen,
-    closeSettings,
-    togglePlayback: () => togglePlayback(),
-    noteInteraction: () => noteControlInteraction(),
-    onExit: onBack,
-  });
-
-
   useEffect(() => {
     if (tvControls && document.activeElement === document.body) stageRef.current?.focus({ preventScroll: true });
   }, [tvControls]);
-
-  const introChapter = introChapterAt(playable.chapters ?? [], controller.logicalPositionMs);
-  const televisionBuffering = tvControls && !controller.paused && !terminalErrorMessage
-    && (controller.phase === "starting" || controller.phase === "seeking" || controller.phase === "recovering");
 
   useEffect(() => {
     const playableRef = controller.playable?.playableRef ?? null;
@@ -1976,7 +2216,18 @@ function ModernWatchPlaybackSurface({
       return;
     }
     handledAutoplayRef.current = playableRef;
-    void playNextFromController();
+    if (sleepTimer === "episode") {
+      onSleepTimer(null);
+      runtime.dismissNextUpForCurrentPlayable();
+      return;
+    }
+    if (autoplayStreak.current >= EPISODES_BEFORE_ASKING) {
+      runtime.dismissNextUpForCurrentPlayable();
+      setStillWatching(true);
+      return;
+    }
+    autoplayStreak.current++;
+    void playNextFromController().catch(() => announce("The next episode could not be started. Try again."));
   }, [
     controller.autoplayNextCanceled,
     controller.autoplayNextEnabled,
@@ -1987,19 +2238,46 @@ function ModernWatchPlaybackSurface({
     playNextFromController,
   ]);
 
+  const playButton = (
+    <button
+      aria-label={
+        controller.playbackActionRequired
+          ? "Start stream"
+          : controller.paused
+            ? "Resume playback"
+            : "Pause playback"
+      }
+      className="watch-center-button watch-center-button-primary"
+      onClick={() => togglePlayback()}
+      type="button"
+    >
+      {controller.paused || controller.playbackActionRequired ? <WatchPlayGlyph /> : <WatchPauseGlyph />}
+    </button>
+  );
+  const panelButton = (name: PlayerPanel, icon: "episodes" | "chapters" | "subtitles", label: string) => (
+    <button className="watch-icon-button" type="button" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={panel === name}
+      onClick={event => { if (panel === name) closePanel(); else openPanel(name, event.currentTarget); }}><PlayerIcon name={icon} /></button>
+  );
+  const adaptedQuality = automaticQuality(runtime, controller.qualityPreference);
+  const shownQuality = adaptedQuality || controller.qualityPreference === "convert" ? "auto" : controller.qualityPreference ?? "auto";
+  const lowerQuality = lowerStep(controller.qualityPreference ?? "auto", videoElement?.videoHeight ?? 0, null);
+
   return (
     <div
       ref={stageRef}
-      className={`watch-stage volt-cinema${tvControls ? " watch-tv" : ""}${!chromeVisible ? " chrome-hidden" : ""}`}
+      className={`watch-stage volt-cinema${tvControls ? " watch-tv" : ""}${!chromeVisible ? " chrome-hidden" : ""}${pictureFill ? " picture-fill" : ""}`}
       tabIndex={tvControls ? -1 : undefined}
       onFocusCapture={event => { if (tvControls) lastTvFocus.current = event.target; }}
       onMouseMove={(event) => handleStagePointerMove(event)}
+      onKeyDownCapture={() => { autoplayStreak.current = 0; }}
+      onPointerDownCapture={() => { autoplayStreak.current = 0; }}
       onPointerDown={(event) => {
         lastStagePointerRef.current = {
           x: event.clientX,
           y: event.clientY,
         };
-        showChrome();
+        // A tap on the picture decides for itself: it may be hiding the controls.
+        if (event.pointerType !== "touch" || !(event.target instanceof HTMLVideoElement)) showChrome();
       }}
     >
       <div className={`watch-osd watch-osd-top ${chromeVisible ? "is-visible" : ""}`}>
@@ -2022,7 +2300,7 @@ function ModernWatchPlaybackSurface({
       <div className={`watch-video-stage${firstFrameFor !== playable.playableRef ? " is-loading" : ""}`}>
         {firstFrameFor !== playable.playableRef && (playable.backdropUrl || playable.posterUrl) ? (
           <div className="watch-loading-art" aria-hidden="true"
-            style={{ backgroundImage: `url("${resolvePlaybackAssetUrl(playable.backdropUrl || playable.posterUrl || "")}")` }} />
+            style={loadingArt ? { backgroundImage: `url("${loadingArt}")` } : undefined} />
         ) : null}
         <video
           {...videoBindings}
@@ -2033,11 +2311,11 @@ function ModernWatchPlaybackSurface({
           playsInline
           className="direct-player watch-video"
           ref={videoRef}
+          {...gestures}
           onVolumeChange={(event) => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
         >
           {activeSubtitleTrack?.deliveryUrl ? (
             <track
-              default
               key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}`}
               kind="subtitles"
               label={subtitleTrackLabel(activeSubtitleTrack)}
@@ -2046,7 +2324,17 @@ function ModernWatchPlaybackSurface({
             />
           ) : null}
         </video>
-        <SkipSegmentButton
+        <SubtitleLayer
+          video={videoElement}
+          url={activeSubtitleTrack?.deliveryUrl ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
+          offsetMs={subtitleOffsetMs}
+          preferences={preferences}
+          controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}
+          fill={pictureFill}
+          onPreparing={() => announce("Getting the subtitles ready…")}
+          onError={() => announce("The subtitles could not be loaded.")}
+        />
+        {!menuOpen && <SkipSegmentButton
           segments={mediaSegments}
           positionMs={controller.logicalPositionMs}
           durationMs={controller.logicalRuntimeMs ?? null}
@@ -2054,15 +2342,15 @@ function ModernWatchPlaybackSurface({
           autoFocus={tvControls}
           onSeek={positionMs => { noteControlInteraction(); void runtime.seekTo(positionMs); }}
           onPlayNext={() => { noteControlInteraction(); void playNextFromController(); }}
-        />
+        />}
         <div className="watch-center-overlay">
           {controller.nextUpVisible && nextUpEntry ? (
-            <div className="watch-next-up-overlay">
-              <span className="catalog-kicker">Up next</span>
+            <div className="watch-next-up-overlay" role="group" aria-label={stillWatching ? "Still watching?" : "Up next"}>
+              <span className="catalog-kicker">{stillWatching ? "Still watching?" : "Up next"}</span>
               <strong>{nextUpEntry.playableTitle}</strong>
               <p>{nextUpEntry.title}</p>
               <p>
-                {controller.autoplayNextEnabled
+                {stillWatching ? "Autoplay is waiting for you." : controller.autoplayNextEnabled
                   ? controller.autoplayNextCanceled
                     ? "Autoplay canceled for this episode."
                     : nextUpCountdownSeconds !== null
@@ -2081,7 +2369,7 @@ function ModernWatchPlaybackSurface({
                 >
                   {episodePlayLabel(nextUpEntry.playableRef, {entry: nextUpEntry, fallback: "Play next"})}
                 </button>
-                {controller.autoplayNextEnabled && !controller.autoplayNextCanceled && controller.nextUpCountdownMs !== null ? (
+                {controller.autoplayNextEnabled && !controller.autoplayNextCanceled && controller.nextUpCountdownMs != null ? (
                   <button
                     className="secondary-button"
                     onClick={() => {
@@ -2096,9 +2384,11 @@ function ModernWatchPlaybackSurface({
               </div>
             </div>
           ) : null}
-          {centerControlsVisible ? (
+          {centerControlsVisible && !tvControls && !terminalErrorMessage ? (
             <div className="watch-center-transport">
-              {!tvControls && <button
+              {(hasPrevious || hasNext) && <button aria-label="Previous episode" title="Previous episode" className="watch-center-button watch-center-button-small"
+                type="button" disabled={!hasPrevious} onClick={openPrevious}><PlayerIcon name="previous" /></button>}
+              <button
                 aria-label="Rewind 10 seconds"
                 className="watch-center-button"
                 onClick={() => {
@@ -2109,24 +2399,9 @@ function ModernWatchPlaybackSurface({
               >
                 <WatchSeekGlyph direction="backward" />
                 <span className="watch-center-button-caption">10</span>
-              </button>}
-              <button
-                aria-label={
-                  controller.playbackActionRequired
-                    ? "Start stream"
-                    : controller.paused
-                      ? "Resume playback"
-                      : "Pause playback"
-                }
-                className="watch-center-button watch-center-button-primary"
-                onClick={() => {
-                  togglePlayback();
-                }}
-                type="button"
-              >
-                {controller.paused || controller.playbackActionRequired ? <WatchPlayGlyph /> : <WatchPauseGlyph />}
               </button>
-              {!tvControls && <button
+              {playButton}
+              <button
                 aria-label="Forward 10 seconds"
                 className="watch-center-button"
                 onClick={() => {
@@ -2137,7 +2412,9 @@ function ModernWatchPlaybackSurface({
               >
                 <WatchSeekGlyph direction="forward" />
                 <span className="watch-center-button-caption">10</span>
-              </button>}
+              </button>
+              {(hasPrevious || hasNext) && <button aria-label="Next episode" title="Next episode" className="watch-center-button watch-center-button-small"
+                type="button" disabled={!hasNext} onClick={openNext}><PlayerIcon name="next" /></button>}
             </div>
           ) : null}
           {!tvControls && controller.playbackActionRequired && !terminalErrorMessage ? (
@@ -2145,17 +2422,18 @@ function ModernWatchPlaybackSurface({
               Tap to play
             </button>
           ) : null}
-          {tvControls && !controller.paused && (waiting || controller.phase === "recovering" || controller.phase === "starting") && !terminalErrorMessage ?
+          {!controller.paused && (waiting || controller.phase === "recovering" || controller.phase === "starting") && !terminalErrorMessage ?
             <span className="watch-loading" role="status" aria-label="Buffering" /> : null}
-          {terminalErrorMessage || surfaceError ? (
-            <div className="error-card watch-center-error">{terminalErrorMessage ?? surfaceError}
-              {tvControls && <button type="button" onClick={() => {
-                setSurfaceError(null);
-                void runtime.loadWatch(playable.playableRef, "resume", controller.qualityPreference)
-                  .catch(error => setSurfaceError(String(error)));
-              }}>Retry playback</button>}
-            </div>
+          {terminalErrorMessage ? (
+            <PlaybackProblem
+              message={terminalErrorMessage}
+              savedAt={controller.logicalPositionMs > 0 ? formatPlaybackClock(controller.logicalPositionMs) : null}
+              onRetry={() => retryPlayback()}
+              onLowerQuality={lowerQuality ? () => retryPlayback(lowerQuality) : undefined}
+              onBack={onBack}
+            />
           ) : null}
+          <PlayerToast toast={toast} />
         </div>
       </div>
 
@@ -2163,22 +2441,26 @@ function ModernWatchPlaybackSurface({
         <div className="watch-osd-gradient watch-osd-gradient-bottom" />
         <div className="watch-osd-content watch-osd-content-bottom"
           onMouseEnter={() => { if (!tvControls) { controlsHoveredRef.current = true; clearChromeHideTimer(); runtime.setChromePinned(true); } }}
-          onMouseLeave={() => { if (!tvControls) { controlsHoveredRef.current = false; runtime.setChromePinned(settingsOpen || controlsFocusedRef.current); scheduleChromeHide(); } }}
+          onMouseLeave={() => { if (!tvControls) { controlsHoveredRef.current = false; runtime.setChromePinned(menuOpen || controlsFocusedRef.current); scheduleChromeHide(); } }}
           onFocusCapture={event => { if (!tvControls && event.target.matches(":focus-visible")) { controlsFocusedRef.current = true; runtime.setChromePinned(true); } }}
-          onBlurCapture={event => { if (!tvControls && !event.currentTarget.contains(event.relatedTarget)) { controlsFocusedRef.current = false; runtime.setChromePinned(settingsOpen || controlsHoveredRef.current); scheduleChromeHide(); } }}
+          onBlurCapture={event => { if (!tvControls && !event.currentTarget.contains(event.relatedTarget)) { controlsFocusedRef.current = false; runtime.setChromePinned(menuOpen || controlsHoveredRef.current); scheduleChromeHide(); } }}
         >
 
 
-          {tvControls && <div className="watch-seek-preview" hidden={seek.preview === null}>
-            <SeekThumbnail itemId={playable.itemId} sourceId={playback?.session.mediaSourceId} positionMs={seek.preview} runtime={runtime} />
-            {seek.preview !== null && <output aria-label="Seek position">{formatPlaybackClock(seek.preview)}</output>}
-          </div>}
           <ModernWatchRail
             remote={tvControls}
             bufferedPercent={bufferPercent}
             chapters={playable.chapters}
             currentPositionMs={displayedTimelinePositionMs}
             maxPositionMs={timelineMaxMs}
+            previewMs={tvControls ? seek.preview : undefined}
+            preview={positionMs => <>
+              <SeekThumbnail itemId={playable.itemId} sourceId={playback?.session.mediaSourceId} positionMs={positionMs} runtime={runtime} />
+              {positionMs !== null && playable.chapters.length > 1 && <span className="watch-seek-chapter">
+                {chapterLabel(playable.chapters[chapterIndexForPosition(playable.chapters, positionMs)], chapterIndexForPosition(playable.chapters, positionMs))}
+              </span>}
+              {positionMs !== null && <output aria-label="Seek position">{formatPlaybackClock(positionMs)}</output>}
+            </>}
             onCommit={(positionMs) => {
               noteControlInteraction();
               runtime.beginScrub(positionMs);
@@ -2191,14 +2473,7 @@ function ModernWatchPlaybackSurface({
           <div className="watch-transport-row">
             {!tvControls && <div className="watch-volume">
               <button className="watch-icon-button" type="button" aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
-                title={muted || volume === 0 ? "Unmute" : "Mute"} onClick={() => {
-                  if (videoRef.current) {
-                    const silent = videoRef.current.muted || videoRef.current.volume === 0;
-                    if (silent && videoRef.current.volume === 0) videoRef.current.volume = 1;
-                    videoRef.current.muted = !silent;
-                  }
-                  noteControlInteraction();
-                }}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
+                title={muted || volume === 0 ? "Unmute" : "Mute"} onClick={() => toggleMute()}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
               <div className="watch-volume-popup">
                 <input aria-label="Volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} onChange={event => {
                   if (videoRef.current) { videoRef.current.volume = Number(event.currentTarget.value); videoRef.current.muted = false; }
@@ -2209,38 +2484,46 @@ function ModernWatchPlaybackSurface({
             <div className="watch-transport-time">
               <strong>{formatPlaybackClock(displayedTimelinePositionMs)}</strong>
               <span>/ {formatPlaybackClock(timelineMaxMs)}</span>
+              {timelineMaxMs > 0 && <span className="watch-ends-at">Ends at {new Date(
+                Date.now() + Math.max(0, timelineMaxMs - displayedTimelinePositionMs) / controller.playbackRate,
+              ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
             </div>
+            {tvControls && centerControlsVisible && <div className="watch-tv-transport">
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label="Previous episode" disabled={!hasPrevious}
+                onClick={openPrevious}><PlayerIcon name="previous" /></button>}
+              {playButton}
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label="Next episode" disabled={!hasNext}
+                onClick={openNext}><PlayerIcon name="next" /></button>}
+            </div>}
             <div className="watch-action-cluster">
-          {tvControls && skip && <button className="watch-control-button" type="button" onClick={() => {
-            noteControlInteraction(); void runtime.seekTo(skip.endMs);
-          }}>{skip.label}</button>}
+          {playable.itemKind === "EPISODE" && playable.seasonSlug && panelButton("episodes", "episodes", "Episodes")}
+          {playable.chapters.length > 1 && panelButton("chapters", "chapters", "Chapters")}
+          {playback && panelButton("tracks", "subtitles", "Audio and subtitles")}
           <details className="watch-settings" open={settingsOpen} onToggle={event => {
-            const open = event.currentTarget.open; setSettingsOpen(open); runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current);
+            const open = event.currentTarget.open; setSettingsOpen(open); if (open) setPanel(null); runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current);
             if (!open) scheduleChromeHide();
             // A remote has no pointer: move focus into the menu it just opened.
-            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.querySelector<HTMLElement>(".watch-controls-inline select:not([disabled]), .watch-controls-inline button")?.focus({ preventScroll: true })); }
+            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.querySelector<HTMLElement>(".watch-controls-inline :is(button, select):not(:disabled)")?.focus({ preventScroll: true })); }
           }}>
             <summary aria-label="Playback settings" title="Playback settings"><PlayerIcon name="settings" /></summary>
             <div className="watch-controls-inline">
-              {tvControls && playback && <>
-                {controller.logicalPositionMs > 0 && <button type="button" className="watch-control-button" onClick={() => {
-                  noteControlInteraction(); void runtime.seekTo(0);
-                }}>Restart from beginning</button>}
-                <label className="watch-inline-select"><span>Speed</span>
-                  <select aria-label="Playback speed" value={controller.playbackRate} onChange={event => {
-                    noteControlInteraction(); void runtime.setPlaybackRate(Number(event.currentTarget.value));
-                  }}>{PLAYBACK_RATE_OPTIONS.map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select>
-                </label>
-              </>}
+              {tvControls && playback && controller.logicalPositionMs > 0 && <button type="button" className="watch-control-button" onClick={() => {
+                noteControlInteraction(); void runtime.seekTo(0);
+              }}>Restart from beginning</button>}
+              {playback && <label className="watch-inline-select"><span>Speed</span>
+                <select aria-label="Playback speed" value={controller.playbackRate} onChange={event => {
+                  noteControlInteraction(); void runtime.setPlaybackRate(Number(event.currentTarget.value));
+                }}>{PLAYBACK_RATE_OPTIONS.map(rate => <option key={rate} value={rate}>{rate === 1 ? "Normal" : `${rate}×`}</option>)}</select>
+              </label>}
               <label className="watch-inline-select"><span>Quality</span>
-                <select aria-label="Playback quality" value={controller.qualityPreference ?? "auto"} disabled={!playback || qualityPending}
+                <select aria-label="Playback quality" value={shownQuality} disabled={!playback || qualityPending}
                   onChange={event => {
                     const quality = event.currentTarget.value;
-                    setQualityPending(true); setQualityError(null); noteControlInteraction();
-                    void runtime.setPlaybackQuality(quality).catch(error => setQualityError(String(error)))
-                      .finally(() => setQualityPending(false));
+                    clearAutomaticQuality(runtime);
+                    noteControlInteraction();
+                    void changeQuality(quality).catch(() => { /* Shown below the menu. */ });
                   }}>
-                  <option value="auto">Auto · original quality</option>
+                  <option value="auto">Auto · {adaptedQuality ? `${adaptedQuality}p for now` : "original quality"}</option>
                   <option value="direct">Direct play</option>
                   <option value="2160">Up to 4K · 40 Mbps</option>
                   <option value="1080">Up to 1080p · 10 Mbps</option>
@@ -2248,74 +2531,24 @@ function ModernWatchPlaybackSurface({
                   <option value="480">Up to 480p · 1.5 Mbps</option>
                 </select>
               </label>
-              <p className="watch-settings-note">{qualityPending ? "Changing quality…" : "Quality limits preserve the original size when the source is smaller. Direct play requires compatible media and tracks."}</p>
+              <p className="watch-settings-note">{qualityPending ? "Changing quality…" : "Auto plays the original and steps down if your connection is slow."}</p>
               {qualityError ? <p className="watch-settings-error" role="alert">{qualityError}</p> : null}
 
-              {(trackOptions?.audioTracks?.length ?? 0) > 0 ? (
-                <ModernWatchSelect
-                  ariaLabel="Audio track"
-                  label="Audio"
-                  onBlur={() => {
-                    runtime.setChromePinned(settingsOpen || controlsHoveredRef.current || controlsFocusedRef.current);
-                    scheduleChromeHide();
-                  }}
-                  onChange={(event) => {
-                    noteControlInteraction();
-                    void runtime.setAudioTrack(parseOptionalTrackIndex(event.currentTarget.value));
-                  }}
-                  onFocus={() => {
-                    runtime.setChromePinned(true);
-                    noteControlInteraction();
-                  }}
-                  value={controller.selectedAudioTrackIndex?.toString() ?? ""}
-                >
-                  <option value="">Auto</option>
-                  {trackOptions?.audioTracks?.map((track) => (
-                    <option key={track.streamIndex} value={track.streamIndex}>
-                      {audioTrackLabel(track)}
-                    </option>
-                  ))}
-                </ModernWatchSelect>
-              ) : null}
-              {(trackOptions?.subtitleTracks?.length ?? 0) > 0 ? (
-                <ModernWatchSelect
-                  ariaLabel="Subtitle track"
-                  label="Subtitles"
-                  onBlur={() => {
-                    runtime.setChromePinned(settingsOpen || controlsHoveredRef.current || controlsFocusedRef.current);
-                    scheduleChromeHide();
-                  }}
-                  onChange={(event) => {
-                    noteControlInteraction();
-                    void runtime.setSubtitleTrack(parseOptionalTrackIndex(event.currentTarget.value));
-                  }}
-                  onFocus={() => {
-                    runtime.setChromePinned(true);
-                    noteControlInteraction();
-                  }}
-                  value={controller.selectedSubtitleTrackIndex?.toString() ?? ""}
-                >
+              {!nativePlayer && <label className="watch-inline-select"><span>Picture</span>
+                <select aria-label="Picture size" value={pictureFill ? "fill" : "fit"} onChange={event => {
+                  noteControlInteraction(); setPictureFill(event.currentTarget.value === "fill");
+                }}><option value="fit">Whole picture</option><option value="fill">Fill the screen</option></select>
+              </label>}
+              <label className="watch-inline-select"><span>Sleep</span>
+                <select aria-label="Sleep timer" value={sleepTimer === null ? "" : sleepTimer === "episode" ? "episode" : sleepTimer.minutes} onChange={event => {
+                  noteControlInteraction(); onSleepTimer(sleepTimerFor(event.currentTarget.value));
+                }}>
                   <option value="">Off</option>
-                  {trackOptions?.subtitleTracks?.map((track) => (
-                    <option
-                      disabled={track.status !== "READY" && !track.requiresTranscode}
-                      key={track.streamIndex}
-                      value={track.streamIndex}
-                    >
-                      {subtitleTrackOptionLabel(track)}
-                    </option>
-                  ))}
-                </ModernWatchSelect>
-              ) : null}
+                  {nextUpEntry && <option value="episode">End of this episode</option>}
+                  {[15, 30, 45, 60, 90].map(minutes => <option key={minutes} value={minutes}>In {minutes} minutes</option>)}
+                </select>
+              </label>
               <WatchTogetherPanel itemId={playable.itemId} positionMs={controller.logicalPositionMs} title={playable.title} />
-              <RemoteSubtitleSearch
-                itemId={playable.itemId}
-                accessToken={runtime.authSnapshot().access_token}
-                onAdded={async () => {
-                  // Re-negotiating playback picks up the new subtitle track.
-                  await runtime.setPlaybackQuality(controller.qualityPreference ?? "auto").catch(() => undefined);
-                }}
-              />
               {nextUpEntry ? (
                 <button
                   className={`watch-control-button ${controller.autoplayNextEnabled ? "watch-control-button-primary" : ""}`}
@@ -2328,6 +2561,9 @@ function ModernWatchPlaybackSurface({
                   Autoplay {controller.autoplayNextEnabled ? "on" : "off"}
                 </button>
               ) : null}
+              {!tvControls && !touchOnly && <button type="button" className="watch-control-button watch-shortcuts-button" onClick={() => {
+                openPanel("shortcuts", stageRef.current?.querySelector<HTMLElement>(".watch-settings > summary"));
+              }}>Keyboard shortcuts</button>}
               <details className="watch-debug-options">
                 <summary>Debug options</summary>
                 <label><input type="checkbox" checked={showDebug} onChange={event => setShowDebug(event.currentTarget.checked)} /> Show playback statistics</label>
@@ -2344,63 +2580,53 @@ function ModernWatchPlaybackSurface({
               </details>
             </div>
           </details>
+              {pictureInPicture.available && <button className="watch-icon-button watch-pip-button" type="button" aria-pressed={pictureInPicture.active}
+                aria-label="Picture in picture" title="Picture in picture" onClick={() => { noteControlInteraction(); pictureInPicture.toggle(); }}>
+                <PlayerIcon name="pip" /></button>}
               {!tvControls && <button className="watch-icon-button" type="button" aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                title={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={() => {
-                  noteControlInteraction(); setSurfaceError(null);
-                  void toggleVideoFullscreen(stageRef.current, videoRef.current)
-                    .catch(() => setSurfaceError("Fullscreen isn't available yet. Start the video first, then try again."));
-                }}><PlayerIcon name={fullscreen ? "restore" : "fullscreen"} /></button>}
+                title={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={() => toggleFullscreen()}><PlayerIcon name={fullscreen ? "restore" : "fullscreen"} /></button>}
             </div>
           </div>
         </div>
       </div>
+      {panel === "tracks" && <TracksPanel
+        audioTracks={trackOptions?.audioTracks ?? []}
+        subtitleTracks={trackOptions?.subtitleTracks ?? []}
+        selectedAudio={controller.selectedAudioTrackIndex}
+        selectedSubtitle={selectedSubtitleTrack?.streamIndex ?? null}
+        preferences={preferences}
+        offsetMs={subtitleOffsetMs}
+        onAudio={chooseAudio}
+        onSubtitle={chooseSubtitle}
+        onPreferences={updatePreferences}
+        onOffset={offsetMs => {
+          if (offsetKey) updatePreferences({ subtitleOffsets: withSubtitleOffset(preferences.subtitleOffsets, offsetKey, offsetMs) });
+        }}
+        onClose={closePanel}
+        search={
+              <RemoteSubtitleSearch
+                itemId={playable.itemId}
+                accessToken={runtime.authSnapshot().access_token}
+                onAdded={async () => {
+                  // Re-negotiating playback picks up the new subtitle track.
+                  await runtime.setPlaybackQuality(controller.qualityPreference ?? "auto").catch(() => undefined);
+                }}
+              />
+        }
+      />}
+      {panel === "episodes" && <EpisodesPanel playable={playable} runtime={runtime} onChoose={onOpen} onClose={closePanel} />}
+      {panel === "chapters" && <ChaptersPanel chapters={playable.chapters} currentIndex={currentChapterIndex} label={chapterLabel}
+        clock={formatPlaybackClock} onClose={closePanel} onChoose={index => { void runtime.seekToChapter(index); closePanel(); }} />}
+      {panel === "shortcuts" && <ShortcutsPanel onClose={closePanel} />}
     </div>
   );
 }
 
-function ModernWatchSelect({
-  ariaLabel,
-  children,
-  label,
-  onBlur,
-  onChange,
-  onFocus,
-  value,
-}: {
-  ariaLabel: string;
-  children: ReactNode;
-  label: string;
-  onBlur: () => void;
-  onChange: (event: FormEvent<HTMLSelectElement>) => void;
-  onFocus: () => void;
-  value: string;
-}) {
-  return (
-    <label className="watch-inline-select" onPointerDown={onFocus}>
-      <span>{label}</span>
-      <select
-        aria-label={ariaLabel}
-        onBlur={onBlur}
-        onChange={(event) => {
-          onChange(event);
-          const select = event.currentTarget;
-          if (select.closest(".watch-tv")) return;
-          queueMicrotask(() => {
-            if (document.activeElement === select) {
-              select.blur();
-            }
-          });
-        }}
-        onFocus={onFocus}
-        value={value}
-      >
-        {children}
-      </select>
-    </label>
-  );
-}
-
-export function ModernWatchRail({ remote = false, bufferedPercent, chapters, currentPositionMs, maxPositionMs, onCommit, progressPercent }: {
+export function ModernWatchRail({ remote = false, bufferedPercent, chapters, currentPositionMs, maxPositionMs, onCommit, preview, previewMs, progressPercent }: {
+  /** What to show above a place on the timeline; null while nothing is pointed at. */
+  preview?: (positionMs: number | null) => ReactNode;
+  /** The place a remote is seeking to. Pointers set their own. */
+  previewMs?: number | null;
   remote?: boolean; bufferedPercent: number; chapters: PlayerChapter[]; currentPositionMs: number; maxPositionMs: number;
   onCommit: (positionMs: number) => Promise<unknown>; progressPercent: number;
 }) {
@@ -2410,6 +2636,7 @@ export function ModernWatchRail({ remote = false, bufferedPercent, chapters, cur
   const committing = useRef(false);
   const [draft, setDraft] = useState<number | null>(null);
   const [proximity, setProximity] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
   const update = (position: number) => { draftRef.current = position; setDraft(position); };
   const pointerPosition = (clientX: number) => {
     const rect = shellRef.current!.getBoundingClientRect();
@@ -2425,12 +2652,16 @@ export function ModernWatchRail({ remote = false, bufferedPercent, chapters, cur
     }).catch(() => {});
   };
   const percent = draft === null ? progressPercent : maxPositionMs > 0 ? draft / maxPositionMs * 100 : 0;
+  const shownPreview = previewMs ?? draft ?? (remote ? null : hover);
   return <div ref={shellRef} className="watch-rail-shell" style={{ "--watch-rail-proximity": proximity } as CSSProperties}
-    onPointerEnter={() => setProximity(1)} onPointerLeave={() => { if (!dragging.current) setProximity(0); }}>
+    onPointerEnter={() => setProximity(1)} onPointerLeave={() => { setHover(null); if (!dragging.current) setProximity(0); }}
+    onPointerMove={event => { if (event.pointerType !== "touch" && maxPositionMs > 0) setHover(pointerPosition(event.clientX)); }}>
+    {preview && <div className="watch-seek-preview" hidden={shownPreview === null}
+      style={{ "--seek-at": `${shownPreview === null || maxPositionMs <= 0 ? 0 : shownPreview / maxPositionMs * 100}%` } as CSSProperties}>{preview(shownPreview)}</div>}
     <div className="watch-rail-track">
       <div className="watch-rail-buffer" style={{ width: `${bufferedPercent}%` }} />
       <div className="watch-rail-progress" style={{ width: `${percent}%` }} />
-      {maxPositionMs > 0 ? chapters.map((chapter, index) => <span aria-hidden="true" className="watch-rail-marker"
+      {maxPositionMs > 0 ? chapters.filter(({ startPositionMs }) => startPositionMs > 0 && startPositionMs < maxPositionMs - 1000).map((chapter, index) => <span aria-hidden="true" className="watch-rail-marker"
         key={`${chapter.startPositionMs}-${index}`} style={{ left: `${Math.max(0,Math.min(100,chapter.startPositionMs/maxPositionMs*100))}%` }} />) : null}
       <div className="watch-rail-thumb" style={{ left: `${percent}%` }} />
     </div>
@@ -2479,7 +2710,7 @@ function WatchSeekGlyph({ direction }: { direction: "backward" | "forward" }) {
   return (
     <svg aria-hidden="true" className="watch-glyph watch-glyph-seek" viewBox="0 0 24 24">
       <g transform={transform} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M20 8a9 9 0 1 0 1 8M20 3v5h-5" />
+        <path d="M19.4 7.6A9 9 0 1 0 21 12.8M20 3v5h-5" />
       </g>
     </svg>
   );
@@ -2559,14 +2790,12 @@ function shouldIgnorePlaybackShortcut(event: KeyboardEvent): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
-  const tag = target.tagName.toLowerCase();
-  return (
-    target.isContentEditable ||
-    tag === "input" ||
-    tag === "textarea" ||
-    tag === "select" ||
-    tag === "button"
-  );
+  if (target.isContentEditable || target.closest("textarea, select")) return true;
+  if (target.closest("button, summary, a")) return event.key === " " || event.key === "Enter";
+  const input = target.closest("input");
+  if (!input) return false;
+  // Arrows on the timeline skip like everywhere else; the volume slider keeps its own.
+  return input.type !== "range" || (!input.matches(".watch-rail-input") && event.key.startsWith("Arrow"));
 }
 
 function formatPlaybackClock(positionMs: number): string {
@@ -2580,14 +2809,6 @@ function formatPlaybackClock(positionMs: number): string {
       .padStart(2, "0")}`;
   }
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
-}
-
-function parseOptionalTrackIndex(value: string): number | null {
-  if (!value) {
-    return null;
-  }
-  const parsed = Number.parseInt(value, 10);
-  return Number.isNaN(parsed) ? null : parsed;
 }
 
 function FullPageMessage({ title, body }: { title: string; body: string }) {

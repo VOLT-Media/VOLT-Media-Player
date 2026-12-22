@@ -134,7 +134,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.mouse.move(300, 220);
   await page.mouse.move(330, 240);
   await page.getByLabel("Playback settings", { exact: true }).click();
-  await expect(page.getByLabel("Playback speed", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Playback speed", { exact: true })).toHaveValue("1");
   const quality = page.getByLabel("Playback quality", { exact: true });
   await expect(quality).toBeVisible();
   await quality.selectOption("direct");
@@ -155,7 +155,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await expect(page.getByLabel("Playback statistics", { exact: true })).toContainText("HLS_TRANSCODE");
   await page.getByLabel("TV controls", { exact: true }).check();
   await expect(page.locator(".watch-stage")).toHaveClass(/\bwatch-tv\b/);
-  await expect(page.locator(".watch-center-transport")).toBeVisible();
+  await expect(page.locator(".watch-tv-transport")).toBeVisible();
   await expect(page.locator(".watch-lower-transport")).toHaveCount(0);
   await page.getByLabel("TV controls", { exact: true }).uncheck();
   await expect(page.locator(".watch-stage")).not.toHaveClass(/\bwatch-tv\b/);

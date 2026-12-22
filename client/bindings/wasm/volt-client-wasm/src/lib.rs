@@ -1,4 +1,5 @@
 mod playback_quality;
+mod track_preferences;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -8,7 +9,7 @@ use std::str::FromStr;
 use js_sys::{Function, Promise, Reflect};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use serde_wasm_bindgen::{from_value, to_value};
+use serde_wasm_bindgen::from_value;
 use volt_client_core::ClientConfig;
 use volt_client_core::artifacts::graphql::{
     ARTIFACT_EVENT_HISTORY_QUERY, DELETE_SUBTITLE_ARTIFACT_MUTATION,
@@ -2649,8 +2650,10 @@ impl VoltRuntime {
         playable_ref: String,
         start_mode: String,
         quality: Option<String>,
+        track_preferences: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let quality = quality.unwrap_or_else(|| "auto".to_owned());
+        let track_preferences = track_preferences.map(js_to_json).transpose()?;
         if let Some(session_id) = self.controller_playback_session_id() {
             let current_position_ms = self
                 .playback_controller
@@ -2710,25 +2713,32 @@ impl VoltRuntime {
 
         let playback_profile = playback_quality::profile_for_quality(js_to_json(profile_probe?.await?)?, &quality)
             .map_err(js_error)?;
-        let selected_audio_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_audio_track_index;
-        let selected_subtitle_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_subtitle_track_index;
-        let decision_envelope = js_to_json(
+        let mut decision_envelope = js_to_json(
             self.playback_decision(to_js_value(&json!({
                 "mediaId": playable_snapshot.media_id,
                 "playbackProfile": playback_profile.clone(),
-                "selectedAudioTrackIndex": selected_audio_track_index,
-                "selectedSubtitleTrackIndex": selected_subtitle_track_index,
             }))?)
             .await?,
         )?;
+        // The first answer lists the file's tracks. Ask again only when this viewer
+        // wants different ones, so playback starts once, on the right tracks.
+        let (audio, subtitle) = track_preferences
+            .zip(PlaybackDecisionSnapshot::graphql_value(&decision_envelope).ok())
+            .map(|(preferences, decision)| {
+                track_preferences::preferred_tracks(decision, &preferences)
+            })
+            .unwrap_or_default();
+        if audio.is_some() || subtitle.is_some() {
+            decision_envelope = js_to_json(
+                self.playback_decision(to_js_value(&json!({
+                    "mediaId": playable_snapshot.media_id,
+                    "playbackProfile": playback_profile.clone(),
+                    "selectedAudioTrackIndex": audio,
+                    "selectedSubtitleTrackIndex": subtitle,
+                }))?)
+                .await?,
+            )?;
+        }
         let decision_snapshot = PlaybackDecisionSnapshot::from_graphql_data(&decision_envelope)
             .map_err(|error| js_error(error.to_string()))?;
         let decision = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)
@@ -3169,7 +3179,10 @@ impl VoltRuntime {
     }
 
     #[wasm_bindgen(js_name = playNextPlayable)]
-    pub async fn play_next_playable(&mut self) -> Result<JsValue, JsValue> {
+    pub async fn play_next_playable(
+        &mut self,
+        track_preferences: Option<JsValue>,
+    ) -> Result<JsValue, JsValue> {
         let Some(next_playable_ref) = self
             .playback_controller
             .borrow()
@@ -3192,7 +3205,7 @@ impl VoltRuntime {
         }
 
         let quality = self.playback_controller.borrow().snapshot.quality_preference.clone();
-        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality))
+        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality), track_preferences)
             .await
     }
 
@@ -5726,7 +5739,8 @@ fn next_up_visible_for_position(snapshot: &PlaybackControllerSnapshot) -> bool {
         return false;
     };
     let remaining_ms = runtime_ms.saturating_sub(snapshot.logical_position_ms);
-    remaining_ms <= NEXT_UP_VISIBLE_WINDOW_MS
+    // A very short episode would otherwise open with its own ending.
+    remaining_ms <= NEXT_UP_VISIBLE_WINDOW_MS.min(runtime_ms / 5)
 }
 
 fn chapter_start_position_ms(chapters: &[Value], chapter_index: usize) -> Option<u64> {
@@ -5966,6 +5980,12 @@ fn browser_session_state(
     })
 }
 
+/// Absent values reach JavaScript as `null`, as the shared types promise. The default
+/// is `undefined`, which slips past every `=== null` check in the clients.
+fn to_value<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
+    value.serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+}
+
 fn to_js_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     to_value(value).map_err(js_error_from)
 }
@@ -6002,7 +6022,10 @@ fn js_string(value: &JsValue) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{PlaybackAttachStrategy, graphql_request_payload, playback_attach_strategy};
+    use super::{
+        PlaybackAttachStrategy, PlaybackControllerSnapshot, graphql_request_payload,
+        next_up_visible_for_position, playback_attach_strategy,
+    };
 
     #[test]
     fn native_vod_seek_and_resume_use_absolute_media_time() {
@@ -6019,6 +6042,22 @@ mod tests {
             "session": { "selectedMethod": "HLS_TRANSCODE" },
             "delivery": { "variantManifestUrl": "/media/leases/example/variant.m3u8" }
         })));
+    }
+
+    #[test]
+    fn next_up_waits_for_the_end_even_in_a_very_short_episode() {
+        let at = |runtime_ms, position_ms| {
+            next_up_visible_for_position(&PlaybackControllerSnapshot {
+                next_up_entry: Some(json!({ "playableRef": "episode:2" })),
+                logical_runtime_ms: Some(runtime_ms),
+                logical_position_ms: position_ms,
+                ..Default::default()
+            })
+        };
+        assert!(!at(2_000, 0));
+        assert!(at(2_000, 1_700));
+        assert!(!at(1_320_000, 1_290_000));
+        assert!(at(1_320_000, 1_301_000));
     }
 
     #[test]

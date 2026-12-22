@@ -1,13 +1,6 @@
 import { useEffect, useState } from "react";
 import { resolveBrowserEndpoint } from "@volt/web-foundation";
-import type { PlayerChapter, VoltRuntimeLike } from "./runtime/module";
-
-export function chapterSkipAction(chapters: PlayerChapter[], position: number) {
-  const labels: Record<string, string> = { intro: "Skip intro", recap: "Skip recap", credits: "Skip credits", "end credits": "Skip credits" };
-  const chapter = chapters.find(chapter => chapter.startPositionMs <= position && chapter.endPositionMs !== null && position < chapter.endPositionMs);
-  const label = labels[chapter?.title?.trim().toLowerCase() ?? ""];
-  return chapter && label && chapter.endPositionMs !== null ? { label, endMs: chapter.endPositionMs } : null;
-}
+import type { VoltRuntimeLike } from "./runtime/module";
 
 export type TrickplayTiles = {
   status: string; thumbnailWidthPx: number; thumbnailHeightPx: number;

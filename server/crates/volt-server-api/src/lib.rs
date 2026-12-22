@@ -1,3 +1,6 @@
+// The merged GraphQL roots nest one level per feature and pass the default of 128.
+#![recursion_limit = "256"]
+
 pub mod activity_log_compat;
 pub mod administration;
 pub mod artifacts;
