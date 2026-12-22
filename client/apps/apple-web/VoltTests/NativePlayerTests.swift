@@ -4,6 +4,7 @@ import WebKit
 import XCTest
 @testable import Volt
 
+@MainActor
 final class NativePlayerTests: XCTestCase {
     func testProfileOnlyClaimsWhatAVPlayerOpens() throws {
         let profile = NativeProfile.make(.init(av1: false, hdr: false, dolbyVision: false, pictureInPicture: true))
@@ -55,7 +56,6 @@ final class NativePlayerTests: XCTestCase {
         XCTAssertNil(PageMediaSession(json: "nonsense"))
     }
 
-    @MainActor
     func testRefusesMediaFromAnotherServer() {
         let video = NativeVideo()
         video.isServerPage = { $0.host == "volt.local" }
@@ -68,7 +68,6 @@ final class NativePlayerTests: XCTestCase {
     }
 
     /// The page reads the bridge while it starts, so it has to be there first and answer at once.
-    @MainActor
     func testPageSeesTheBridge() async throws {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(WKUserScript(

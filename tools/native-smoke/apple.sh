@@ -16,8 +16,8 @@ arguments=(-voltServerAddress http://127.0.0.1:7199)
 echo "== Unit tests"
 xcodebuild test -project "$project" -scheme Volt -destination "platform=macOS" -derivedDataPath "$build" \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > "$out/tests.log" 2>&1 \
-  || { grep -E "error:|failed|Failing" "$out/tests.log" | sort -u | head -60 || tail -50 "$out/tests.log"; exit 1; }
-grep -E "Executed [0-9]+ tests" "$out/tests.log" | tail -1
+  || { grep -E "error:|failed|Failing" "$out/tests.log" | sort -u | head -60 || tail -50 "$out/tests.log"; failed=1; }
+grep -E "Executed [0-9]+ tests" "$out/tests.log" | tail -1 || true
 
 make "platform=macOS"
 echo "== macOS"
