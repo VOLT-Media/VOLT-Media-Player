@@ -2112,7 +2112,7 @@ describe("Volt browser player", () => {
     renderApp(runtime, path);
     expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
     expect(screen.getByText("There is nothing at this address.")).toBeInTheDocument();
-    expect(document.title).toBe("Page not found · VOLT");
+    await waitFor(() => expect(document.title).toBe("Page not found · VOLT"));
     expect(window.location.pathname).toBe(path);
     await userEvent.setup().click(screen.getByRole("link", { name: "Go home" }));
     expect(await screen.findByRole("region", { name: "Featured title" })).toBeInTheDocument();
