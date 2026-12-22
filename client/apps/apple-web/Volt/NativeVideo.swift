@@ -84,6 +84,8 @@ final class NativeVideo: NSObject, ObservableObject {
     private var ended = false
     private var isBroadcast = false
     private var seeking = false
+    /// Counts jumps, so that only the newest one reports.
+    private var seeks = 0
     private var rate: Float = 1
 
     override init() {
@@ -264,7 +266,7 @@ final class NativeVideo: NSObject, ObservableObject {
     private func startPlayer() {
         ended = false
         // Paused until the server dropped that part of the broadcast: catch up with it.
-        if let range = liveRangeMs, positionMs < range.lowerBound { player.seek(to: .positiveInfinity) }
+        if let range = liveRangeMs, positionMs < range.lowerBound { jump(to: .positiveInfinity) }
         activateAudio()
         player.defaultRate = rate
         player.play()
@@ -284,16 +286,23 @@ final class NativeVideo: NSObject, ObservableObject {
 
     private func seek(toMs target: Double) {
         guard isActive, player.currentItem != nil else { return }
-        let current = generation
-        seeking = true
         ended = false
         let limits = liveRangeMs ?? 0...max(0, durationMs ?? .greatestFiniteMagnitude)
-        player.seek(to: Self.time(min(max(target, limits.lowerBound), limits.upperBound)), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        jump(to: Self.time(min(max(target, limits.lowerBound), limits.upperBound)))
+    }
+
+    /// The page waits for "seeked", so the newest jump always reports. A newer jump ends an
+    /// older one early; the system can too, and then this one is tried once more.
+    private func jump(to time: CMTime, retrying: Bool = false) {
+        seeks += 1
+        seeking = true
+        let current = generation, number = seeks
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
-                // A newer seek replaces this one and reports when it is done.
-                guard let self, finished, current == self.generation else { return }
+                guard let self, current == self.generation, number == self.seeks else { return }
+                if !finished, !retrying { return self.jump(to: time, retrying: true) }
                 self.seeking = false
-                self.emit("seeked")
+                self.emit("seeked", retrying ? ["interrupted": true] : [:])
                 self.publishState()
             }
         }
