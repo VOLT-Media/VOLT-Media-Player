@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import type { BookChapter, BookPart, BookProgress, BookSection, BooksApi, OpenedBook, Place } from "./api";
 
 export const BOOKS_ROUTE = "/player/books";
@@ -8,7 +9,9 @@ export const readerRoute = (id: string) => `${bookRoute(id)}/read`;
 export function hours(milliseconds: number): string {
   const minutes = Math.max(1, Math.round(milliseconds / 60000));
   const whole = Math.floor(minutes / 60);
-  return [whole && `${whole} hr`, (minutes % 60 || !whole) && `${minutes % 60} min`].filter(Boolean).join(" ");
+  const left = minutes % 60;
+  if (!whole) return t("{minutes} min", { minutes: left });
+  return left ? t("{hours} hr {minutes} min", { hours: whole, minutes: left }) : t("{hours} hr", { hours: whole });
 }
 
 /** "1:02:03", for a place in a chapter. */

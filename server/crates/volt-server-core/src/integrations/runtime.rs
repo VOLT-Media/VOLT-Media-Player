@@ -150,7 +150,7 @@ impl IntegrationRuntime {
         let Some(cursor) = self.cursor()? else {
             return Ok(false);
         };
-        let events = self.event_log.list_events_after_topics(cursor, &TOPICS, BATCH)?;
+        let events = self.event_log.list_settled_events_after_topics(cursor, &TOPICS, BATCH)?;
         let more = events.len() == BATCH as usize;
         let server_name = self.webhooks.server_name();
         let mut queued = Queued::default();

@@ -9,6 +9,26 @@
     ]
   },
   {
+    "name": "FFmpeg for Windows",
+    "version": "9.1",
+    "license": "GPL-3.0-or-later",
+    "source": "https://github.com/FFmpeg/FFmpeg/tree/74e4393595",
+    "note": "A separate program that comes with VOLT Server for Windows. VOLT's own code is not under this licence. Built by gyan.dev: https://github.com/GyanD/codexffmpeg/releases/tag/9.1",
+    "texts": [
+      "GPL-3.0.txt"
+    ]
+  },
+  {
+    "name": "FFmpeg for macOS",
+    "version": "8.1.3-2",
+    "license": "GPL-3.0-or-later",
+    "source": "https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2",
+    "note": "A separate program that comes with VOLT Server for macOS. VOLT's own code is not under this licence. Built by the Jellyfin project: https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2",
+    "texts": [
+      "GPL-3.0.txt"
+    ]
+  },
+  {
     "name": "Inter, Unbounded and JetBrains Mono fonts",
     "version": "",
     "license": "OFL-1.1",

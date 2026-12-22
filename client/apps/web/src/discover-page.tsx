@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
-import { browserUuid, isBooksLibrary, isMusicLibrary, playerLibraryRoute, playerTitleRoute, playerWatchRoute, type PlayerLibrary, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
+import { browserUuid, isBooksLibrary, isMusicLibrary, playerLibraryRoute, playerTitleRoute, playerWatchRoute, type PlayerLibrary, type PlayerLibraryPage, type PlayerTitleCard, t } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseArtwork, BrowseIcon, BrowseTitle } from "./browse";
 import { isTelevision } from "./device";
@@ -96,7 +96,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     let active = true;
     void runtime.loadPlayerLibraries().then(data => {
       if (active) setLibraries((data as { playerLibraries: PlayerLibrary[] }).playerLibraries);
-    }).catch(() => { if (active) setError("Your libraries couldn’t load. Try again."); });
+    }).catch(() => { if (active) setError(t("Your libraries couldn’t load. Try again.")); });
     return () => { active = false; };
   }, [runtime, revision, retry]);
   useEffect(() => {
@@ -116,7 +116,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     setPhonePage(null);
     void runtime.loadPlayerLibrary(activeLibrary.slug,{limit:24,offset:0}).then(raw => {
       if (current) setPhonePage((raw as { playerLibrary?: PlayerLibraryPage }).playerLibrary ?? null);
-    }).catch(() => { if(current) setError("Your library couldn’t load. Try again."); });
+    }).catch(() => { if(current) setError(t("Your library couldn’t load. Try again.")); });
     return () => { current = false; };
   },[phone,libraryView,activeLibrary?.slug,revision,retry,runtime]);
   useEffect(() => {
@@ -136,7 +136,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
         if (!active) return;
         setResult((data as { playerSearch: SearchResults }).playerSearch);
         setPeople(found);
-      }).catch(() => { if (active) setError("Titles couldn’t load. Try again."); })
+      }).catch(() => { if (active) setError(t("Titles couldn’t load. Try again.")); })
         .finally(() => { if (active) setLoading(false); });
     }, query.trim() ? 250 : 0);
     return () => { active = false; window.clearTimeout(timer); };
@@ -153,10 +153,10 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const channel = channelName ? channels?.find(item => item.name.toLocaleLowerCase() === channelName.toLocaleLowerCase()) : undefined;
   if (channelName) {
     return <section className="mobile-discovery channel-page">
-      <Link className="text-button channel-back" to="/player/discover">‹ Search</Link>
+      <Link className="text-button channel-back" to="/player/discover">{`‹ ${t("Search")}`}</Link>
       <h1>{channel?.name ?? channelName}</h1>
       {channel ? <YouTubeChannelVideos channel={channel} runtime={runtime} /> :
-        channels ? <p>No videos from this channel.</p> : <BrowseSkeleton label="Loading channel" />}
+        channels ? <p>{t("No videos from this channel.")}</p> : <BrowseSkeleton label={t("Loading channel")} />}
     </section>;
   }
   const groups = result?.libraries.filter(({library}) => !libraryFilter || library.id === libraryFilter) ?? [];
@@ -167,13 +167,13 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   // There is nothing to search in a list that is still empty.
   const emptyList = favoritesOnly && !query.trim() && result?.totalCount === 0;
   return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}${keyboard ? " tv-search" : ""}`}>
-    <h1>{favoritesOnly ? "My List" : libraryView ? "Library" : "Search"}</h1>
+    <h1>{favoritesOnly ? t("My List") : libraryView ? t("Library") : t("Search")}</h1>
     {keyboard && <TelevisionKeyboard value={query} onChange={editQuery} />}
-    {!libraryView && !emptyList && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
-      <input ref={field} type="search" readOnly={keyboard} tabIndex={keyboard ? -1 : undefined} value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
+    {!libraryView && !emptyList && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">{favoritesOnly ? t("Search My List") : t("Search your library")}</span>
+      <input ref={field} type="search" readOnly={keyboard} tabIndex={keyboard ? -1 : undefined} value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? t("Search My List") : t("Movies, shows and more")}
         onChange={event => editQuery(event.currentTarget.value)} />
     </label>}
-    {libraryView && phone && activeLibrary && <><div role="group" aria-label="Choose library" className="spec-filters">
+    {libraryView && phone && activeLibrary && <><div role="group" aria-label={t("Choose library")} className="spec-filters">
       {libraries.map(item => ownPage(item) ? <Link key={item.id} to={ownPage(item)!}>{item.name}</Link> :
         <button key={item.id} aria-pressed={item.slug===activeLibrary.slug} onClick={() => {setError(null);setSelectedLibrary(item.slug);}}>{item.name}</button>)}</div>
       {activePhonePage && <div className="phone-library-titles">
@@ -181,21 +181,21 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
         {activePhonePage.items.length > 0 ? <ExpandableTitles key={activeLibrary.slug} grid portrait={!landscape} video={landscape}
           librarySlug={activeLibrary.slug} title={activeLibrary.name} items={activePhonePage.items} runtime={runtime}
           onPlay={(ref,resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`,{state:{autostart:true,startMode:resume ? "resume" : "beginning",launchToken:browserUuid()}})}/> :
-          phoneVideos.length === 0 && <p>No titles in this library yet.</p>}
+          phoneVideos.length === 0 && <p>{t("No titles in this library yet.")}</p>}
       </div>}
-      <Link to={ownPage(activeLibrary) ?? playerLibraryRoute(activeLibrary.slug)}>Browse all {activeLibrary.name}</Link></>}
-    {!favoritesOnly && !query.trim() && !(libraryView && phone && activeLibrary) && <div className="mobile-library-grid" aria-label="Your libraries">
-      {libraries.map(library => <Link key={library.id} to={ownPage(library) ?? playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={libraryIcon(library)} /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
-      {!libraries.length && !error && <p>Your libraries will appear here when they’re added to this server.</p>}
+      <Link to={ownPage(activeLibrary) ?? playerLibraryRoute(activeLibrary.slug)}>{t("Browse all {name}", { name: activeLibrary.name })}</Link></>}
+    {!favoritesOnly && !query.trim() && !(libraryView && phone && activeLibrary) && <div className="mobile-library-grid" aria-label={t("Your libraries")}>
+      {libraries.map(library => <Link key={library.id} to={ownPage(library) ?? playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={libraryIcon(library)} /><strong>{library.name}</strong><span>{t("Browse library")} <span aria-hidden="true">›</span></span></Link>)}
+      {!libraries.length && !error && <p>{t("Your libraries will appear here when they’re added to this server.")}</p>}
     </div>}
     {showChannels && channels && <YouTubeChannelCards channels={channels} />}
-    {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
-    {loading && <BrowseSkeleton label={favoritesOnly ? "Loading your list" : "Searching your library"} />}
-    {!loading && result?.totalCount === 0 && !people.length && <div className="empty-note"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? "Save something for later" : "No matching titles"}</h2><p>{query.trim() ? "Try another title or clear your search." : "Choose My List on any title to keep it here."}</p></div>}
-    {result && result.libraries.length > 1 && <div className="spec-filters" role="group" aria-label="Filter matching libraries">
-      <button aria-pressed={!libraryFilter} onClick={() => changeParam("library", "")}>All ({result.totalCount})</button>
+    {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></p>}
+    {loading && <BrowseSkeleton label={favoritesOnly ? t("Loading your list") : t("Searching your library")} />}
+    {!loading && result?.totalCount === 0 && !people.length && <div className="empty-note"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? t("Save something for later") : t("No matching titles")}</h2><p>{query.trim() ? t("Try another title or clear your search.") : t("Choose My List on any title to keep it here.")}</p></div>}
+    {result && result.libraries.length > 1 && <div className="spec-filters" role="group" aria-label={t("Filter matching libraries")}>
+      <button aria-pressed={!libraryFilter} onClick={() => changeParam("library", "")}>{t("All ({count})", { count: result.totalCount })}</button>
       {result.libraries.map(({library, totalCount}) => <button key={library.id} aria-pressed={libraryFilter === library.id} onClick={() => changeParam("library", library.id)}>{library.name} ({totalCount})</button>)}</div>}
-    {top && topGroup && <section className="search-top" aria-label="Top result"><h2>Top result</h2>{isTelevision(navigator.userAgent) ?
+    {top && topGroup && <section className="search-top" aria-label={t("Top result")}><h2>{t("Top result")}</h2>{isTelevision(navigator.userAgent) ?
       <BrowseTitle item={top} librarySlug={topGroup.library.slug} runtime={runtime} onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: televisionWatchState(resume) })} /> :
       <Link to={playerTitleRoute(topGroup.library.slug,top.titleSlug)}>
         <BrowseArtwork url={top.posterUrl ?? top.backdropUrl} title={top.title}/><span><small>{topGroup.library.name}</small><strong>{top.title}</strong>{top.subtitle && <small>{top.subtitle}</small>}{top.summary && <p>{top.summary}</p>}</span></Link>}</section>}
@@ -204,10 +204,10 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
       <h2>{library.name}</h2><ExpandableTitles items={items} librarySlug={library.slug} title={library.name} runtime={runtime} grid portrait
         onPlay={(ref, resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`, { state: { autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid() } })} />
     </section>)}
-    {(offset > 0 || result?.libraries.some(library => offset + library.items.length < library.totalCount)) && <nav className="mobile-pagination" aria-label="Result pages">
-      <button className="secondary-button" disabled={loading || offset === 0} onClick={() => changeParam("offset", String(Math.max(0, offset - PAGE_SIZE)))}>Previous</button>
-      <span>Page {Math.floor(offset / PAGE_SIZE) + 1}</span>
-      <button className="secondary-button" disabled={loading || !result?.libraries.some(library => offset + library.items.length < library.totalCount)} onClick={() => changeParam("offset", String(offset + PAGE_SIZE))}>Next</button>
+    {(offset > 0 || result?.libraries.some(library => offset + library.items.length < library.totalCount)) && <nav className="mobile-pagination" aria-label={t("Result pages")}>
+      <button className="secondary-button" disabled={loading || offset === 0} onClick={() => changeParam("offset", String(Math.max(0, offset - PAGE_SIZE)))}>{t("Previous")}</button>
+      <span>{t("Page {number}", { number: Math.floor(offset / PAGE_SIZE) + 1 })}</span>
+      <button className="secondary-button" disabled={loading || !result?.libraries.some(library => offset + library.items.length < library.totalCount)} onClick={() => changeParam("offset", String(offset + PAGE_SIZE))}>{t("Next")}</button>
     </nav>}
   </section>;
 }

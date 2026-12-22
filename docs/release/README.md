@@ -18,7 +18,7 @@
 | Android | `Volt-Android-Phone-<v>.apk` and `Volt-Android-TV-<v>.apk` to sideload, plus `.aab` bundles for Google Play |
 | Docker | `ghcr.io/volt-media/volt-media-player` for `linux/amd64` and `linux/arm64`, with FFmpeg, Python for Kodi add-ons and Meilisearch included |
 
-The Windows and macOS servers and the Docker image bundle the pinned Meilisearch from `tools/meilisearch/pin.json`, checked against its SHA-256.
+The Windows and macOS servers and the Docker image bundle the pinned Meilisearch from `tools/meilisearch/pin.json`, checked against its SHA-256. The Windows and macOS servers also bundle the pinned FFmpeg from `tools/media-tools/pin.json`, checked in the same way.
 
 ## Secrets
 
@@ -66,9 +66,16 @@ Signing removes the "Unknown publisher" label. SmartScreen can still warn about 
 ## Licences and notices
 
 - `cargo xtask web build` writes `THIRD-PARTY-NOTICES.txt` with every Rust crate, web package and bundled program in the server and web apps. Run `cargo xtask licenses` to write it on its own.
-- Crates and web packages are found automatically. Programs that VOLT bundles in other ways, such as Meilisearch, are listed in `packaging/licenses/components.json`. A test fails if the Meilisearch version there is out of date.
+- Crates and web packages are found automatically. Programs that VOLT bundles in other ways, such as Meilisearch, are listed in `packaging/licenses/components.json`. A test fails if the Meilisearch or FFmpeg version there is out of date.
+- FFmpeg is a separate program under the GPL, so its licence and a link to its source code travel with it in `resources/media-tools/licenses`. Only pin GPL builds. `tools/fetch-media-tools.py` refuses builds with "nonfree" parts or libfdk-aac, because those may not be passed on.
 - The Android apps carry their own list. The build stops when a new library group appears, so its licence gets checked.
 - VOLT's own `LICENSE` files are copied from the repository root into every package. Tagged builds stop if there is none.
+
+## Updating FFmpeg
+
+1. In `tools/media-tools/pin.json`, set the version, download address, SHA-256, source and build page for each platform.
+2. Set the same versions and sources in `packaging/licenses/components.json`.
+3. Open a pull request. The release checks install the packages on Windows and macOS and play and convert a film with them.
 
 ## Update notices
 

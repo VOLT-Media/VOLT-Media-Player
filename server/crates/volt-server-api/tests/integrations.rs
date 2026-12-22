@@ -21,15 +21,18 @@ use axum::{Json, Router};
 use datastore_runtime::run_datastore_future;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use sqlx::Connection;
 use tokio::sync::watch;
 use tower::ServiceExt;
 use volt_model::identity::access::AssignableRole;
 use volt_model::library::MediaSourceTechnicalDetails;
+use volt_model::server_events::SERVER_PROBLEM_RAISED_TOPIC;
 use volt_server_api::build_router;
 use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
 use volt_server_core::library::commands::AddLibraryRoot;
 use volt_server_core::library::persistence::StoreLibraryRepository;
 use volt_server_core::library::repository::LibraryRepository;
+use volt_server_core::persistence::datastore::DatastoreEngine;
 use volt_server_core::persistence::sql::runtime::StoreDatastore;
 use volt_server_core::{App, AppConfig};
 
@@ -768,6 +771,63 @@ async fn trakt_and_volt_keep_each_other_up_to_date() -> Result<()> {
             };
             assert_eq!(left, None, "{table}");
         }
+        Ok(())
+    })
+    .await
+}
+
+/// PostgreSQL numbers an event when it is written, but shows it when its transaction ends.
+/// The command line is a second program that writes events, so a later event can show first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_event_that_shows_up_late_still_arrives() -> Result<()> {
+    support::run_datastore_case(|config, root, engine| async move {
+        if engine != DatastoreEngine::Postgres {
+            return Ok(());
+        }
+        let database = config.datastore_url.clone().context("no database address")?;
+        let server = Server::start(config, &root)?;
+        let (receiver, address) = Receiver::start().await?;
+        server.ask(CREATE, webhook(&address, &["server.problem"])).await?;
+        // The first look at the log only remembers where it ends.
+        let cursors = "SELECT CAST(COUNT(*) AS TEXT) FROM integration_cursors";
+        eventually!("the first look", server.look_up(cursors).await?.filter(|count| count == "1"));
+
+        let write = |title: &str| {
+            let problem = json!({"code": "low_disk", "key": title, "title": title, "message": "Full"});
+            sqlx::AssertSqlSafe(format!(
+                "INSERT INTO event_log (event_id, topic, occurred_at_ms, payload_json)
+                 VALUES ('{}', '{SERVER_PROBLEM_RAISED_TOPIC}', 1, '{problem}')",
+                uuid::Uuid::now_v7()
+            ))
+        };
+        let (early, late) = (write("Early"), write("Late"));
+        let slow = run_datastore_future(async move {
+            let mut slow = sqlx::PgConnection::connect(&database).await?;
+            sqlx::query("BEGIN").execute(&mut slow).await?;
+            sqlx::query(early).execute(&mut slow).await?;
+            let mut quick = sqlx::PgConnection::connect(&database).await?;
+            sqlx::query(late).execute(&mut quick).await?;
+            Ok(slow)
+        })?;
+        // Both readers of the log look at it at least once meanwhile.
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        run_datastore_future(async move {
+            let mut slow = slow;
+            Ok(drop(sqlx::query("COMMIT").execute(&mut slow).await?))
+        })?;
+
+        // The machine that runs the test may have problems of its own.
+        let ours = |sent: &Received| {
+            let summary = sent.json()["summary"].as_str()?.to_string();
+            ["Problem: Early", "Problem: Late"].contains(&summary.as_str()).then_some(summary)
+        };
+        let told = eventually!("both problems", {
+            let told = receiver.of_type("server.problem").iter().filter_map(ours).collect::<Vec<_>>();
+            (told.len() == 2).then_some(told)
+        });
+        assert_eq!(told, ["Problem: Early", "Problem: Late"]);
+        let alerts = "SELECT CAST(COUNT(DISTINCT title) AS TEXT) FROM notifications WHERE title IN ('Early', 'Late')";
+        eventually!("both alerts", server.look_up(alerts).await?.filter(|count| count == "2"));
         Ok(())
     })
     .await

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, RenderingCancelledException, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { t } from "@volt/web-foundation";
 import type { BookContentsEntry } from "./api";
 import { useNumberedPages } from "./picture-pages";
 import type { PagesProps } from "./reader";
@@ -78,5 +79,5 @@ function PdfDocument({ pdf, zoom, contentsPage, ...props }: PagesProps & { pdf: 
     }).catch(error => { if (active && !(error instanceof RenderingCancelledException)) props.onError(); });
     return () => { active = false; stop(); };
   }, [pdf, page, zoom, size]);
-  return <div className="reader-sheet" ref={holder}><canvas ref={canvas} role="img" aria-label={`${props.opened.book.title}, page ${page + 1}`} /></div>;
+  return <div className="reader-sheet" ref={holder}><canvas ref={canvas} role="img" aria-label={t("{title}, page {page}", { title: props.opened.book.title, page: page + 1 })} /></div>;
 }

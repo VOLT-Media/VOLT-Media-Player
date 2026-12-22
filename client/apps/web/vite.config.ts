@@ -49,7 +49,7 @@ export default defineConfig({
   },
   test: {
     exclude: ["e2e/**"],
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "tv/**/*.test.{ts,mjs}"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "tv/**/*.test.{ts,mjs}", "scripts/**/*.test.mjs"],
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
   },

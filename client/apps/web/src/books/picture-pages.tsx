@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { t } from "@volt/web-foundation";
 import { pageLocator, pagePlace } from "./place";
 import type { PagesProps } from "./reader";
 
@@ -9,7 +10,7 @@ export function useNumberedPages({ progress, onPlace, onEdge, commands }: PagesP
   useEffect(() => {
     if (!count) return;
     const last = page === count - 1;
-    onPlace({ locator: pageLocator({ section: page, offset: 0 }), fraction: last ? 1 : page / count, finished: last, label: `Page ${page + 1} of ${count}` }, !opening.current);
+    onPlace({ locator: pageLocator({ section: page, offset: 0 }), fraction: last ? 1 : page / count, finished: last, label: t("Page {page} of {count}", { page: page + 1, count }) }, !opening.current);
     opening.current = false;
   }, [page, count]);
   const go = (next: number) => setPage(Math.min(count - 1, Math.max(0, next)));
@@ -29,5 +30,5 @@ export function ComicPages(props: PagesProps) {
   const page = useNumberedPages(props, sections.length);
   // The next picture is ready before it is asked for.
   useEffect(() => { if (sections[page + 1]) new Image().src = sections[page + 1].url; }, [page, sections]);
-  return <img className="reader-picture" key={page} src={sections[page].url} alt={`${book.title}, page ${page + 1}`} onError={props.onError} />;
+  return <img className="reader-picture" key={page} src={sections[page].url} alt={t("{title}, page {page}", { title: book.title, page: page + 1 })} onError={props.onError} />;
 }

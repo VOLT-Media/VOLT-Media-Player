@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { t } from "@volt/web-foundation";
 import type { Album, Track } from "../music-page";
 import { useMusicMediaSession } from "../music-media-session";
 import { Action, useAudioState } from "../music-transport";
@@ -147,14 +148,14 @@ export function AudiobookProvider({ accessToken, onPlaying, children }: {
       const place = at ?? audioPlace(next, next.book.progress);
       const pace = next.book.progress?.speed ?? lastSpeed();
       keeper.current = new PlaceKeeper(() => latestApi.current, id, next.book.progress,
-        failed => setError(failed ? "Your place could not be saved. VOLT keeps trying while you listen." : ""));
+        failed => setError(failed ? t("Your place could not be saved. VOLT keeps trying while you listen.") : ""));
       pending.current = place.seconds;
       pausedAt.current = Date.now();
       setPart(place.part);
       setSpeedState(pace);
       setOpened(next);
     } catch {
-      if (ticket === request.current) setError("This audiobook could not be opened. Check the connection and try again.");
+      if (ticket === request.current) setError(t("This audiobook could not be opened. Check the connection and try again."));
     }
   }, [resume, seek, start, stop]);
 
@@ -164,7 +165,7 @@ export function AudiobookProvider({ accessToken, onPlaying, children }: {
     if (!opened) return;
     if (recovering.current) {
       wanted.current = false;
-      setError("This audiobook could not be played. Check the server connection and the file.");
+      setError(t("This audiobook could not be played. Check the server connection and the file."));
       return;
     }
     recovering.current = true;
@@ -175,7 +176,7 @@ export function AudiobookProvider({ accessToken, onPlaying, children }: {
     } catch {
       recovering.current = false;
       wanted.current = false;
-      setError("The connection to the server was lost. Press play to go on.");
+      setError(t("The connection to the server was lost. Press play to go on."));
     }
   }
 
@@ -295,13 +296,13 @@ export function AudiobookProvider({ accessToken, onPlaying, children }: {
 
 export function SkipButton({ seconds }: { seconds: -15 | 30 }) {
   const { skip } = useAudiobookPlayer();
-  return <span className="book-skip"><Action name={seconds < 0 ? "Back 15 seconds" : "Forward 30 seconds"} icon={seconds < 0 ? "rewind" : "forward"} onClick={() => skip(seconds)} />
+  return <span className="book-skip"><Action name={seconds < 0 ? t("Back 15 seconds") : t("Forward 30 seconds")} icon={seconds < 0 ? "rewind" : "forward"} onClick={() => skip(seconds)} />
     <span aria-hidden="true">{Math.abs(seconds)}</span></span>;
 }
 
 function PlayButton() {
   const { playing, toggle } = useAudiobookPlayer();
-  return <Action name={playing ? "Pause" : "Play"} icon={playing ? "pause" : "play"} className="mt-play" onClick={toggle} />;
+  return <Action name={playing ? t("Pause") : t("Play")} icon={playing ? "pause" : "play"} className="mt-play" onClick={toggle} />;
 }
 
 /** The small bar shown while the person is on another page. */
@@ -309,11 +310,11 @@ export function AudiobookBar({ hidden }: { hidden: boolean }) {
   const { opened, chapter, stop } = useAudiobookPlayer();
   if (!opened || hidden) return null;
   const { book } = opened;
-  return <aside className="studio-transport mt-floating book-floating" aria-label="Audiobook player">
+  return <aside className="studio-transport mt-floating book-floating" aria-label={t("Audiobook player")}>
     <BookCover book={book} />
-    <div className="mt-identity"><Link to={bookRoute(book.id)} aria-label={`Open ${book.title}`}><strong>{book.title}</strong></Link><small>{opened.chapters[chapter]?.title}</small></div>
+    <div className="mt-identity"><Link to={bookRoute(book.id)} aria-label={t("Open {title}", { title: book.title })}><strong>{book.title}</strong></Link><small>{opened.chapters[chapter]?.title}</small></div>
     <SkipButton seconds={-15} /><PlayButton />
-    <Action name="Close audiobook" icon="close" onClick={() => void stop()} />
+    <Action name={t("Close audiobook")} icon="close" onClick={() => void stop()} />
   </aside>;
 }
 
@@ -321,7 +322,9 @@ function remaining(opened: OpenedBook, place: AudioPlace, speed: number) {
   const total = opened.book.durationMs;
   if (!total) return null;
   const left = total * (1 - audioFraction(opened.parts, place));
-  return left < 30_000 ? null : `${hours(left / speed)} left${speed === 1 ? "" : ` at ${speed}×`}`;
+  if (left < 30_000) return null;
+  const time = hours(left / speed);
+  return speed === 1 ? t("{time} left", { time }) : t("{time} left at {speed}×", { time, speed });
 }
 
 /** Every control, on the page of the book that is playing. */
@@ -337,30 +340,30 @@ export function AudiobookControls() {
   if (!opened) return null;
   const { start, end } = chapterSpan(opened, chapter, length);
   const span = end - start, at = Math.min(Math.max(0, place.seconds - start), span || Infinity);
-  return <section className="studio-transport book-controls" aria-label="Audiobook player">
-    <div className="book-now"><small>Chapter {chapter + 1} of {opened.chapters.length}</small><strong>{opened.chapters[chapter]?.title}</strong>
+  return <section className="studio-transport book-controls" aria-label={t("Audiobook player")}>
+    <div className="book-now"><small>{t("Chapter {number} of {count}", { number: chapter + 1, count: opened.chapters.length })}</small><strong>{opened.chapters[chapter]?.title}</strong>
       <small>{remaining(opened, place, speed)}</small></div>
     <div className="mt-timeline"><time>{clock(at)}</time>
-      <input type="range" aria-label="Place in chapter" aria-valuetext={`${clock(at)} of ${clock(span)}`} min={0} max={span || 1} step="any" value={at} disabled={!span}
+      <input type="range" aria-label={t("Place in chapter")} aria-valuetext={t("{time} of {total}", { time: clock(at), total: clock(span) })} min={0} max={span || 1} step="any" value={at} disabled={!span}
         onChange={event => seek({ part: place.part, seconds: start + Number(event.target.value) })} />
       <time>−{clock(span - at)}</time></div>
     <div className="mt-controls">
-      <Action name="Previous chapter" icon="previous" onClick={() => goToChapter(at > 5 || chapter === 0 ? chapter : chapter - 1)} />
+      <Action name={t("Previous chapter")} icon="previous" onClick={() => goToChapter(at > 5 || chapter === 0 ? chapter : chapter - 1)} />
       <SkipButton seconds={-15} /><PlayButton /><SkipButton seconds={30} />
-      <Action name="Next chapter" icon="next" disabled={chapter + 1 >= opened.chapters.length} onClick={() => goToChapter(chapter + 1)} />
+      <Action name={t("Next chapter")} icon="next" disabled={chapter + 1 >= opened.chapters.length} onClick={() => goToChapter(chapter + 1)} />
     </div>
     <div className="book-options">
-      <label>Speed<select value={speed} onChange={event => setSpeed(Number(event.target.value))}>
+      <label>{t("Speed")}<select value={speed} onChange={event => setSpeed(Number(event.target.value))}>
         {[...new Set([...SPEEDS, speed])].sort((a, b) => a - b).map(value => <option key={value} value={value}>{value}×</option>)}</select></label>
-      <label>Sleep timer<select value={timed ? "timed" : sleep ? "chapter" : ""} onChange={event => {
+      <label>{t("Sleep timer")}<select value={timed ? "timed" : sleep ? "chapter" : ""} onChange={event => {
         const { value } = event.target;
         setSleep(value === "chapter" ? "chapter" : value ? { at: Date.now() + Number(value) * 60_000 } : null);
       }}>
-        <option value="">Off</option>
-        {timed && <option value="timed" disabled>{Math.max(1, Math.ceil((timed.at - Date.now()) / 60_000))} min left</option>}
-        {SLEEP_MINUTES.map(value => <option key={value} value={value}>{value} minutes</option>)}
-        <option value="chapter">End of chapter</option></select></label>
-      <Action name="Close audiobook" icon="close" onClick={() => void stop()} />
+        <option value="">{t("Off")}</option>
+        {timed && <option value="timed" disabled>{t("{minutes} min left", { minutes: Math.max(1, Math.ceil((timed.at - Date.now()) / 60_000)) })}</option>}
+        {SLEEP_MINUTES.map(value => <option key={value} value={value}>{t("{count} minutes", { count: value })}</option>)}
+        <option value="chapter">{t("End of chapter")}</option></select></label>
+      <Action name={t("Close audiobook")} icon="close" onClick={() => void stop()} />
     </div>
     {error && <p role="alert">{error}</p>}
   </section>;

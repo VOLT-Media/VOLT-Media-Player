@@ -1,3 +1,4 @@
+import { t, plural } from "@volt/web-foundation";
 import { useContext, useEffect, useState } from "react";
 import type { PlayerTitleCard } from "@volt/web-foundation";
 import { ArtworkAccessToken, useArtworkUrl } from "./browse";
@@ -79,14 +80,14 @@ export function SubscriptionsRow({ subscriptions, selected, onSelect }: {
 }) {
   if (subscriptions.length < 2) return null;
   return <section className="subscriptions" aria-labelledby="subscriptions-title">
-    <h2 id="subscriptions-title">Subscriptions</h2>
-    <div className="subscriptions-row" role="group" aria-label="Channels">
+    <h2 id="subscriptions-title">{t("Subscriptions")}</h2>
+    <div className="subscriptions-row" role="group" aria-label={t("Channels")}>
       <button type="button" className="subscription" aria-pressed={!selected} onClick={() => onSelect("")}>
-        <span className="subscription-avatar subscription-all" aria-hidden="true">All</span>
-        <span className="subscription-name">All channels</span>
+        <span className="subscription-avatar subscription-all" aria-hidden="true">{t("All")}</span>
+        <span className="subscription-name">{t("All channels")}</span>
       </button>
       {subscriptions.map(channel => <button key={channel.name} type="button" className="subscription"
-        aria-pressed={selected === channel.name} title={`${channel.name} · ${channel.count} ${channel.count === 1 ? "video" : "videos"}`}
+        aria-pressed={selected === channel.name} title={`${channel.name} · ${plural(channel.count, "{count} video", "{count} videos")}`}
         onClick={() => onSelect(selected === channel.name ? "" : channel.name)}>
         <Avatar name={channel.name} imageUrl={channel.imageUrl} channelUrl={channel.channelImageUrl} />
         <span className="subscription-name">{channel.name}</span>

@@ -1,7 +1,7 @@
 import { CARD_DETAILS_HINT } from "./card-remote";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { playerTitleRoute, type PlayerTitleCard } from "@volt/web-foundation";
+import { playerTitleRoute, type PlayerTitleCard, locale, t } from "@volt/web-foundation";
 import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 import { isTelevision } from "./device";
 import { resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
@@ -71,7 +71,7 @@ export function formatReleaseDate(date: string | null | undefined) {
   const match = date?.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
   const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return day.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 /** A missing or failed image keeps its space and an accessible title nearby. */
@@ -112,10 +112,10 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
   const playback = titlePlayback(item);
   const card = <>
     <BrowseArtwork url={portrait ? item.posterUrl ?? item.backdropUrl : item.backdropUrl ?? item.posterUrl} title={item.title} />
-    {item.userData?.played === false && <span className="unwatched-marker" aria-label="Unwatched" title="Unwatched" />}
+    {item.userData?.played === false && <span className="unwatched-marker" aria-label={t("Unwatched")} title={t("Unwatched")} />}
     <div className="browse-caption">
       <strong>{item.title}</strong>
-      <span>{[item.subtitle ?? (item.kind === "SERIES" ? "Series" : "Movie"), formatReleaseDate(item.releaseDate)].filter(Boolean).join(" · ")}</span>
+      <span>{[item.subtitle ?? (item.kind === "SERIES" ? t("Series") : t("Movie")), formatReleaseDate(item.releaseDate)].filter(Boolean).join(" · ")}</span>
       {item.summary ? <p className="browse-synopsis">{item.summary}</p> : null}
     </div>
   </>;
@@ -134,10 +134,10 @@ export function BrowseTitle({ item, librarySlug, selected, onSelect, portrait = 
   }
   if (television) return <article className={`tv-browse-card${portrait ? " tv-browse-portrait" : ""}`} data-browse-card>
     <button type="button" className="browse-title" data-browse-primary data-browse-item={item.titleRef} aria-busy={opening}
-      aria-label={`${playback?.resume ? "Resume" : "Play"} ${item.title}`} aria-description={CARD_DETAILS_HINT} onClick={() => void play()}>{card}</button>
+      aria-label={playback?.resume ? t("Resume {title}", { title: item.title }) : t("Play {title}", { title: item.title })} aria-description={t(CARD_DETAILS_HINT)} onClick={() => void play()}>{card}</button>
     <Link className="tv-card-details" to={to} data-browse-details data-browse-item={`${item.titleRef}:details`}
-      aria-label={`Details for ${item.title}`}>{CARD_DETAILS_HINT}</Link>
-    {error && <p className="tv-card-error" role="alert">Playback couldn’t start. Try again.</p>}
+      aria-label={t("Details for {title}", { title: item.title })}>{t(CARD_DETAILS_HINT)}</Link>
+    {error && <p className="tv-card-error" role="alert">{t("Playback couldn’t start. Try again.")}</p>}
   </article>;
   return <Link className={`browse-title${selected ? " is-selected" : ""}`} to={to}
     aria-expanded={onSelect ? !!selected : undefined}
@@ -184,12 +184,12 @@ export function ShelfRail({ label, children, className = "browse-shelf-items", r
   }
   return <div className="shelf-rail">
     <div ref={rail} data-browse-rail={label} className={className} role={role} aria-label={role ? label : undefined} aria-orientation={role === "tablist" ? "horizontal" : undefined}>{children}</div>
-    {!television && <><button className="shelf-arrow shelf-arrow-previous" type="button" aria-label={`Previous in ${label}`}
+    {!television && <><button className="shelf-arrow shelf-arrow-previous" type="button" aria-label={t("Previous in {label}", { label })}
       hidden={!controls.previous && !controls.next} aria-disabled={!controls.previous} tabIndex={controls.previous ? 0 : -1}
       style={{ top: controls.top }} onClick={() => controls.previous && page(-1)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg>
     </button>
-    <button className="shelf-arrow shelf-arrow-next" type="button" aria-label={`Next in ${label}`}
+    <button className="shelf-arrow shelf-arrow-next" type="button" aria-label={t("Next in {label}", { label })}
       hidden={!controls.previous && !controls.next} aria-disabled={!controls.next} tabIndex={controls.next ? 0 : -1}
       style={{ top: controls.top }} onClick={() => controls.next && page(1)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7" /></svg>

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { t } from "@volt/web-foundation";
 import { isTelevision } from "../device";
 import { usePageTitle } from "../page-title";
 import { useBooksApi, type BookContentsEntry, type BookProgress, type OpenedBook, type Place } from "./api";
@@ -66,7 +67,7 @@ export function BookReader({ accessToken }: { accessToken: string | null }) {
   const keeper = useRef<PlaceKeeper | null>(null);
   const waiting = useRef<{ place: Place; timer: number } | null>(null);
   const root = useRef<HTMLElement>(null);
-  usePageTitle(opened?.book.title ?? "Books");
+  usePageTitle(opened?.book.title ?? t("Books"));
 
   useEffect(() => {
     let active = true;
@@ -110,7 +111,7 @@ export function BookReader({ accessToken }: { accessToken: string | null }) {
       const newer = await keeper.current?.newer();
       if (newer && !newer.finished && document.visibilityState === "visible") {
         commands.current?.goToProgress(newer);
-        setNotice("Moved to where you were on your other device.");
+        setNotice(t("Moved to where you were on your other device."));
       }
     };
     const leaving = () => void flush();
@@ -174,38 +175,38 @@ export function BookReader({ accessToken }: { accessToken: string | null }) {
     if (format === "EPUB") changeAppearance({ size: next }); else setZoom(next);
   };
   const props = opened && { opened, progress: opened.book.progress, onPlace, commands, onError: () => setFailed(true),
-    onEdge: (direction: 1 | -1) => setNotice(direction > 0 ? "You’ve reached the end." : "This is the first page.") };
+    onEdge: (direction: 1 | -1) => setNotice(direction > 0 ? t("You’ve reached the end.") : t("This is the first page.")) };
   const paper = format === "EPUB" ? themeColors(appearance.theme) : themeColors("dark");
-  return <section className="book-reader" ref={root} tabIndex={-1} aria-label={opened ? `Reading ${opened.book.title}` : "Reader"} data-bars={bars}
+  return <section className="book-reader" ref={root} tabIndex={-1} aria-label={opened ? t("Reading {title}", { title: opened.book.title }) : t("Reader")} data-bars={bars}
     style={{ background: paper[0], color: paper[1] }}>
     <header>
-      <button onClick={close} aria-label="Close book">‹ <span>Close</span></button>
+      <button onClick={close} aria-label={t("Close book")}>‹ <span>{t("Close")}</span></button>
       <strong>{opened?.book.title}</strong>
-      {contents.length > 0 && <button aria-expanded={panel === "contents"} onClick={() => setPanel(panel === "contents" ? null : "contents")}>Contents</button>}
-      {opened && format !== "COMIC" && <button aria-expanded={panel === "appearance"} aria-label={format === "EPUB" ? "Text size and colours" : "Zoom"} onClick={() => setPanel(panel === "appearance" ? null : "appearance")}>Aa</button>}
+      {contents.length > 0 && <button aria-expanded={panel === "contents"} onClick={() => setPanel(panel === "contents" ? null : "contents")}>{t("Contents")}</button>}
+      {opened && format !== "COMIC" && <button aria-expanded={panel === "appearance"} aria-label={format === "EPUB" ? t("Text size and colours") : t("Zoom")} onClick={() => setPanel(panel === "appearance" ? null : "appearance")}>Aa</button>}
     </header>
     <div className="reader-stage" onPointerDown={event => { press.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={released} onPointerCancel={() => { press.current = null; }}>
-      {failed ? <div className="reader-message" role="alert"><p>This book couldn’t be shown. The file may be damaged, protected or moved.</p></div>
-        : !props ? <div className="reader-message" role="status"><p>Opening…</p></div>
+      {failed ? <div className="reader-message" role="alert"><p>{t("This book couldn’t be shown. The file may be damaged, protected or moved.")}</p></div>
+        : !props ? <div className="reader-message" role="status"><p>{t("Opening…")}</p></div>
         : format === "EPUB" ? <><EpubPages {...props} appearance={appearance} /><div className="reader-glass" /></>
         : format === "COMIC" ? <ComicPages {...props} />
-        : <Suspense fallback={<div className="reader-message" role="status"><p>Opening…</p></div>}><PdfPages {...props} zoom={zoom} onContents={setContents} /></Suspense>}
+        : <Suspense fallback={<div className="reader-message" role="status"><p>{t("Opening…")}</p></div>}><PdfPages {...props} zoom={zoom} onContents={setContents} /></Suspense>}
     </div>
-    {panel === "contents" && <nav className="reader-panel" aria-label="Contents"><ol>{contents.map((entry, index) =>
+    {panel === "contents" && <nav className="reader-panel" aria-label={t("Contents")}><ol>{contents.map((entry, index) =>
       <li key={index} style={{ paddingInlineStart: `${entry.depth}rem` }}><button onClick={() => { setPanel(null); commands.current?.goToContents(index); }}>{entry.title}</button></li>)}</ol></nav>}
-    {panel === "appearance" && <div className="reader-panel reader-look" role="group" aria-label={format === "EPUB" ? "Text size and colours" : "Zoom"}>
-      <div><button aria-label="Smaller" disabled={value === steps[0]} onClick={() => resize(-1)}>A−</button><output>{format === "EPUB" ? value : Math.round(value * 100)}%</output>
-        <button aria-label="Larger" disabled={value === steps[steps.length - 1]} onClick={() => resize(1)}>A+</button></div>
+    {panel === "appearance" && <div className="reader-panel reader-look" role="group" aria-label={format === "EPUB" ? t("Text size and colours") : t("Zoom")}>
+      <div><button aria-label={t("Smaller")} disabled={value === steps[0]} onClick={() => resize(-1)}>A−</button><output>{format === "EPUB" ? value : Math.round(value * 100)}%</output>
+        <button aria-label={t("Larger")} disabled={value === steps[steps.length - 1]} onClick={() => resize(1)}>A+</button></div>
       {format === "EPUB" && <div>{(["dark", "sepia", "light"] as const).map(theme => <button key={theme} aria-pressed={appearance.theme === theme}
-        style={{ background: themeColors(theme)[0], color: themeColors(theme)[1] }} onClick={() => changeAppearance({ theme })}>{{ dark: "Dark", sepia: "Sepia", light: "Light" }[theme]}</button>)}</div>}
+        style={{ background: themeColors(theme)[0], color: themeColors(theme)[1] }} onClick={() => changeAppearance({ theme })}>{{ dark: t("Dark"), sepia: t("Sepia"), light: t("Light") }[theme]}</button>)}</div>}
     </div>}
-    {(notice || unsaved) && <p className="reader-notice" role="status">{unsaved ? "Your page could not be saved. Check the connection." : notice}</p>}
+    {(notice || unsaved) && <p className="reader-notice" role="status">{unsaved ? t("Your page could not be saved. Check the connection.") : notice}</p>}
     <footer>
-      <button aria-label="Previous page" onClick={() => commands.current?.previous()}>‹</button>
-      <input type="range" aria-label="Place in book" aria-valuetext={place.label ?? `${Math.round(place.fraction * 100)}%`} min={0} max={1} step={0.001} value={place.fraction}
+      <button aria-label={t("Previous page")} onClick={() => commands.current?.previous()}>‹</button>
+      <input type="range" aria-label={t("Place in book")} aria-valuetext={place.label ?? `${Math.round(place.fraction * 100)}%`} min={0} max={1} step={0.001} value={place.fraction}
         onChange={event => commands.current?.goToFraction(Number(event.target.value))} />
       <span>{place.label ?? `${Math.round(place.fraction * 100)}%`}</span>
-      <button aria-label="Next page" onClick={() => commands.current?.next()}>›</button>
+      <button aria-label={t("Next page")} onClick={() => commands.current?.next()}>›</button>
     </footer>
   </section>;
 }
