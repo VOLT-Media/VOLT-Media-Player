@@ -1,0 +1,54 @@
+# Builds the Apple TV app, then uses it with a remote in a simulator, against a real VOLT server.
+# Screenshots and logs are kept as artifacts.
+name: Apple TV
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/apple-tv.yml
+      - client/apps/tv/appletv/**
+      - client/apps/apple-web/Volt/NativeProfile.swift
+      - client/apps/apple-web/Volt/ServerAddress.swift
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-tv-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  apple-tv:
+    name: Apple TV
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build for a real Apple TV, without signing
+        run: |
+          xcodebuild build -project client/apps/tv/appletv/VoltTV.xcodeproj -scheme VoltTV -configuration Release \
+            -destination "generic/platform=tvOS" -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u; tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+          grep "warning:" "$RUNNER_TEMP/build.log" | sort -u || true
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-tv
+      - name: Install FFmpeg
+        run: brew install --quiet ffmpeg
+      - name: Build the server
+        run: cargo build -p volt --locked
+      - name: Test
+        run: client/apps/tv/appletv/tools/test.sh target/debug/volt "$RUNNER_TEMP/apple-tv"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apple-tv
+          path: |
+            ${{ runner.temp }}/apple-tv/*.log
+            ${{ runner.temp }}/apple-tv/screenshots

@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { isTelevisionBackKey } from "./device";
 import { SavedDialog } from "./saved-lists";
@@ -103,11 +104,11 @@ export function TelevisionAppSupport() {
     return () => window.removeEventListener("keydown", back);
   }, [app]);
   if (!app || !asking) return null;
-  return <SavedDialog label="Exit VOLT" onClose={() => setAsking(false)}>
-    <h2>Exit VOLT?</h2>
+  return <SavedDialog label={t("Exit VOLT")} onClose={() => setAsking(false)}>
+    <h2 className="exit-question">{t("Exit VOLT?")}</h2>
     <div className="saved-dialog-actions exit-app-actions">
-      <button type="button" className="primary-button" data-autofocus onClick={() => exitApp(app)}>Exit</button>
-      <button type="button" className="secondary-button" onClick={() => setAsking(false)}>Stay</button>
+      <button type="button" className="primary-button" data-autofocus onClick={() => exitApp(app)}>{t("Exit")}</button>
+      <button type="button" className="secondary-button" onClick={() => setAsking(false)}>{t("Stay")}</button>
     </div>
   </SavedDialog>;
 }
@@ -116,7 +117,7 @@ export function ChangeServerButton() {
   const [failed, setFailed] = useState(false);
   if (!televisionApp()) return null;
   return <>
-    <button type="button" className="change-server" onClick={() => { setFailed(false); chooseAnotherServer(() => setFailed(true)); }}>Use a different server</button>
-    {failed ? <p className="change-server-problem" role="alert">Close VOLT and open it again. Press Back while it connects to see your servers.</p> : null}
+    <button type="button" className="secondary-button change-server" onClick={() => { setFailed(false); chooseAnotherServer(() => setFailed(true)); }}>{t("Use a different server")}</button>
+    {failed ? <p className="change-server-problem" role="alert">{t("Close VOLT and open it again. Press Back while it connects to see your servers.")}</p> : null}
   </>;
 }

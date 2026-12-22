@@ -158,12 +158,21 @@ async fn run_runtime_loop(
         service.mark_starting(Some(binary_path.display().to_string()));
         service.configure_backend_connection(base_url, master_key.clone());
 
+        // It otherwise makes these folders where VOLT was started, which may be read-only.
+        let beside_data = |name: &str| service.data_dir().with_file_name(name).into_os_string();
         let args = vec![
             OsString::from("--http-addr"),
             OsString::from(bind_addr.to_string()),
             OsString::from("--db-path"),
             OsString::from(service.data_dir().display().to_string()),
+            OsString::from("--dump-dir"),
+            beside_data("dumps"),
+            OsString::from("--snapshot-dir"),
+            beside_data("snapshots"),
             OsString::from("--no-analytics"),
+            // VOLT asks every few seconds whether it is well, and it logs every question.
+            OsString::from("--log-level"),
+            OsString::from("WARN"),
         ];
         let mut process = match ManagedProcess::spawn(ManagedProcessSpec {
             label: "search.meili".to_string(),

@@ -174,7 +174,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn suggestions_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         suggestions_should_require_authentication_case(config, expected_engine).await
@@ -197,7 +197,7 @@ async fn suggestions_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn suggestions_should_return_jellyfin_query_result() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         suggestions_query_result_case(config, &root, "suggestions-owner", expected_engine).await
@@ -264,7 +264,7 @@ async fn suggestions_query_result_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn suggestions_should_validate_query_and_user_visibility() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         suggestions_should_validate_query_and_user_visibility_case(config, expected_engine).await

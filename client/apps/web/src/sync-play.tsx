@@ -1,6 +1,7 @@
+import { rich } from "@volt/web-ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { playerWatchRoute } from "@volt/web-foundation";
+import { playerWatchRoute, t } from "@volt/web-foundation";
 import { browserClientDevice } from "./auth/session";
 
 // "Watch together" over Volt's Jellyfin-compatible SyncPlay: REST requests to
@@ -24,12 +25,14 @@ export type SyncPlayState = {
   groupState: string;
   queue: SyncPlayQueueItem[];
   playingIndex: number;
+  /** Where the group was in that item when the queue arrived. */
+  startPositionMs: number;
   /** Bumped on each new queue so followers re-sync. */
   queueRevision: number;
   notice: string | null;
 };
 
-const EMPTY: SyncPlayState = { groupId: null, groupName: null, participants: [], groupState: "Idle", queue: [], playingIndex: -1, queueRevision: 0, notice: null };
+const EMPTY: SyncPlayState = { groupId: null, groupName: null, participants: [], groupState: "Idle", queue: [], playingIndex: -1, startPositionMs: 0, queueRevision: 0, notice: null };
 
 export type SocketMessage = { MessageType?: string; Data?: Record<string, unknown> };
 type Message = SocketMessage;
@@ -114,20 +117,23 @@ class SyncPlayClient {
           break;
         }
         case "UserJoined":
-          this.set({ participants: [...this.state.participants, String(payload)], notice: `${String(payload)} joined` });
+          this.set({ participants: [...this.state.participants, String(payload)], notice: t("{name} joined", { name: String(payload) }) });
           break;
         case "UserLeft": {
           const name = String(payload);
           const index = this.state.participants.indexOf(name);
-          this.set({ participants: this.state.participants.filter((_, i) => i !== index), notice: `${name} left` });
+          this.set({ participants: this.state.participants.filter((_, i) => i !== index), notice: t("{name} left", { name }) });
           break;
         }
         case "GroupLeft":
         case "NotInGroup":
           this.set({ ...EMPTY, queueRevision: this.state.queueRevision });
           break;
+        case "LibraryAccessDenied":
+          this.set({ ...EMPTY, queueRevision: this.state.queueRevision, notice: t("The group moved on to something that is not in your libraries.") });
+          break;
         case "GroupDoesNotExist":
-          this.set({ notice: "That group has ended." });
+          this.set({ notice: t("That group has ended.") });
           break;
         case "StateUpdate":
           this.set({ groupState: String((payload as Record<string, unknown>)?.State ?? this.state.groupState) });
@@ -138,7 +144,10 @@ class SyncPlayClient {
             itemId: String(item.ItemId), playlistItemId: String(item.PlaylistItemId),
             playableRef: typeof item.VoltPlayableRef === "string" ? item.VoltPlayableRef : null,
           }));
-          this.set({ queue: playlist, playingIndex: Number(queue.PlayingItemIndex ?? -1), queueRevision: this.state.queueRevision + 1 });
+          const playingIndex = Number(queue.PlayingItemIndex ?? -1);
+          // Adding or moving something further down the queue leaves what plays alone.
+          const restarts = queue.Reason === "NewPlaylist" || playlist[playingIndex]?.playlistItemId !== this.currentPlaylistItemId();
+          this.set({ queue: playlist, playingIndex, startPositionMs: Math.round(Number(queue.StartPositionTicks ?? 0) / TICKS_PER_MS), queueRevision: this.state.queueRevision + (restarts ? 1 : 0) });
           break;
         }
       }
@@ -159,14 +168,14 @@ class SyncPlayClient {
   }
 
   private async post(path: string, body: unknown = {}): Promise<Response> {
-    if (!this.token) throw new Error("Sign in to watch together.");
+    if (!this.token) throw new Error(t("Sign in to watch together."));
     const response = await fetch(`/SyncPlay/${path}`, {
       method: "POST",
       credentials: "same-origin",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!response.ok && response.status !== 204) throw new Error(path === "Join" ? "That group has ended." : "Watch together is unavailable right now.");
+    if (!response.ok && response.status !== 204) throw new Error(path === "Join" ? t("That group has ended.") : t("Watch together is unavailable right now."));
     return response;
   }
 
@@ -227,65 +236,118 @@ export function SyncPlayNavigator({ accessToken }: { accessToken: string | null 
   return null;
 }
 
+/** How long to wait for this player to reach the group's position. */
+const LANDING_LIMIT_MS = 20_000;
+
 /** Watch page: applies group commands to the video and reports this viewer's
  * play / pause / seek to the group. */
-export function useSyncPlayFollower({ itemId, video, seekTo }: {
+export function useSyncPlayFollower({ itemId, video, seekTo, originMs, streamId, requestedMs }: {
   itemId: string;
   video: HTMLVideoElement | null;
   seekTo: (positionMs: number) => Promise<unknown> | void;
+  /** Where in the title the stream's own clock starts: converted streams begin
+   * at the position that was asked for, not at the start of the title. */
+  originMs: number;
+  /** Changes when a seek needed a new stream. */
+  streamId: string | null;
+  /** The position that stream was asked for. */
+  requestedMs: number;
 }) {
   const state = useSyncPlayState();
   const echoUntil = useRef(0);
+  const landing = useRef(0);
+  const origin = useRef(originMs);
+  origin.current = originMs;
   const inGroupForItem = Boolean(state.groupId) && state.queue[state.playingIndex]?.itemId === itemId;
 
   // Group -> this player.
   useEffect(() => {
     if (!inGroupForItem || !video) return;
-    const timers: number[] = [];
-    const apply = (fn: () => void, windowMs = ECHO_WINDOW_MS) => { echoUntil.current = Date.now() + windowMs; fn(); };
+    const position = () => origin.current + video.currentTime * 1000;
+    const expectEcho = (windowMs = ECHO_WINDOW_MS) => { echoUntil.current = Math.max(echoUntil.current, Date.now() + windowMs); };
+    let startTimer: number | undefined;
+    let landTimer: number | undefined;
+    const cancel = () => { window.clearTimeout(startTimer); window.clearInterval(landTimer); landing.current = 0; };
+    // Exact when the picture is already loaded; a new stream only when far off.
+    const goTo = (target: number) => {
+      const adrift = Math.abs(position() - target);
+      const at = (target - origin.current) / 1000;
+      const loaded = Array.from({ length: video.buffered.length }, (_, i) => i)
+        .some(i => video.buffered.start(i) <= at && at <= video.buffered.end(i));
+      if (loaded && adrift > 100) video.currentTime = at;
+      else if (adrift > DRIFT_MS) void seekTo(target);
+    };
+    // Stop, go to the group's position, and say so once there. The group waits.
+    const land = (target: number) => {
+      cancel();
+      expectEcho();
+      landing.current = Date.now();
+      video.pause();
+      goTo(target);
+      landTimer = window.setInterval(() => {
+        expectEcho();
+        const there = video.readyState >= 3 && !video.seeking && Math.abs(position() - target) <= DRIFT_MS;
+        if (!there && Date.now() - landing.current < LANDING_LIMIT_MS) return;
+        window.clearInterval(landTimer);
+        landing.current = 0;
+        // A seek that needed a new stream starts playing on its own.
+        video.pause();
+        void syncPlay.ready(position(), false).catch(() => undefined);
+      }, 200);
+    };
     const off = syncPlay.onCommand(command => {
-      const here = video.currentTime * 1000;
-      if (command.command === "Pause" || command.command === "Stop") {
-        apply(() => {
-          video.pause();
-          if (Math.abs(here - command.positionMs) > DRIFT_MS) void seekTo(command.positionMs);
-        });
-      } else if (command.command === "Seek") {
-        // A seek outside the buffer reloads the stream: ignore its events longer.
-        apply(() => { video.pause(); void seekTo(command.positionMs); }, 4_000);
-        const done = () => { void syncPlay.ready(command.positionMs, false).catch(() => undefined); };
-        video.addEventListener("seeked", done, { once: true });
-        timers.push(window.setTimeout(done, 4_000));
+      if (command.command === "Seek") {
+        land(command.positionMs);
       } else if (command.command === "Unpause") {
-        const delay = Math.max(0, command.whenLocalMs - Date.now());
-        timers.push(window.setTimeout(() => apply(() => {
+        cancel();
+        startTimer = window.setTimeout(() => {
           const target = command.positionMs + Math.max(0, Date.now() - command.whenLocalMs);
-          if (Math.abs(video.currentTime * 1000 - target) > DRIFT_MS) void seekTo(target);
+          const adrift = Math.abs(position() - target) > DRIFT_MS;
+          expectEcho(adrift ? 4_000 : undefined);
+          if (adrift) void seekTo(target);
           void video.play().catch(() => undefined);
-        }), delay));
+        }, Math.max(0, command.whenLocalMs - Date.now()));
+      } else {
+        // While landing, the group is only holding for this player.
+        if (landing.current && command.command === "Pause") return;
+        cancel();
+        expectEcho();
+        video.pause();
+        if (Math.abs(position() - command.positionMs) > DRIFT_MS) expectEcho(4_000);
+        goTo(command.positionMs);
       }
     });
-    // Joined or switched item: tell the group this player can play.
-    const announce = () => { void syncPlay.ready(video.currentTime * 1000, !video.paused).catch(() => undefined); };
-    if (video.readyState >= 3) announce(); else video.addEventListener("canplay", announce, { once: true });
-    return () => { off(); timers.forEach(timer => window.clearTimeout(timer)); video.removeEventListener("canplay", announce); };
+    // Joined or switched item: catch up, then tell the group this player can play.
+    land(state.startPositionMs);
+    return () => { off(); cancel(); };
+    // The start position belongs to the queue revision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inGroupForItem, video, seekTo, state.queueRevision]);
 
   // This player -> group.
   useEffect(() => {
     if (!inGroupForItem || !video) return;
-    const own = () => Date.now() > echoUntil.current;
+    // Closing the page stops the video; that is leaving, not pausing for everyone.
+    let closing = false;
+    const onPageHide = () => { closing = true; };
+    const onPageShow = () => { closing = false; };
+    const own = () => !closing && !landing.current && Date.now() > echoUntil.current;
+    const position = () => origin.current + video.currentTime * 1000;
     const onPlay = () => { if (own()) void syncPlay.unpause().catch(() => undefined); };
     const onPause = () => { if (own() && !video.ended) void syncPlay.pause().catch(() => undefined); };
-    const onSeeked = () => { if (own()) void syncPlay.seek(video.currentTime * 1000).catch(() => undefined); };
-    const onWaiting = () => { if (own()) void syncPlay.buffering(video.currentTime * 1000, true).catch(() => undefined); };
-    const onPlaying = () => { void syncPlay.ready(video.currentTime * 1000, true).catch(() => undefined); };
+    const onSeeked = () => { if (own()) void syncPlay.seek(position()).catch(() => undefined); };
+    const onWaiting = () => { if (own() && !video.seeking) void syncPlay.buffering(position(), true).catch(() => undefined); };
+    const onPlaying = () => { if (!landing.current) void syncPlay.ready(position(), true).catch(() => undefined); };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     video.addEventListener("play", onPlay);
     video.addEventListener("pause", onPause);
     video.addEventListener("seeked", onSeeked);
     video.addEventListener("waiting", onWaiting);
     video.addEventListener("playing", onPlaying);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       video.removeEventListener("play", onPlay);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("seeked", onSeeked);
@@ -293,6 +355,18 @@ export function useSyncPlayFollower({ itemId, video, seekTo }: {
       video.removeEventListener("playing", onPlaying);
     };
   }, [inGroupForItem, video]);
+
+  // A seek outside what this stream holds opens a new stream instead of firing
+  // "seeked" for the new position.
+  const lastStream = useRef(streamId);
+  useEffect(() => {
+    const changed = streamId !== null && lastStream.current !== null && lastStream.current !== streamId;
+    lastStream.current = streamId ?? lastStream.current;
+    if (!changed || !inGroupForItem || landing.current || Date.now() <= echoUntil.current) return;
+    echoUntil.current = Date.now() + ECHO_WINDOW_MS;
+    void syncPlay.seek(requestedMs).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streamId]);
 
   return state;
 }
@@ -311,30 +385,29 @@ export function WatchTogetherPanel({ itemId, positionMs, title }: { itemId: stri
   const playingHere = state.queue[state.playingIndex]?.itemId === itemId;
   return (
     <details className="watch-together" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open && !inGroup) void syncPlay.groups().then(setGroups); }}>
-      <summary>{inGroup ? `Watching together · ${state.participants.length}` : "Watch together"}</summary>
+      <summary>{inGroup ? t("Watching together · {count}", { count: state.participants.length }) : t("Watch together")}</summary>
       {inGroup ? (
         <div className="watch-together-body">
           <p className="watch-settings-note"><strong>{state.groupName}</strong>: {state.participants.join(", ")}</p>
           {state.notice ? <p className="watch-settings-note" role="status">{state.notice}</p> : null}
-          {!playingHere ? <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.setQueue(itemId, positionMs))}>Watch this with the group</button> : null}
-          <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.leave())}>Leave group</button>
+          {!playingHere ? <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.setQueue(itemId, positionMs))}>{t("Watch this with the group")}</button> : null}
+          <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.leave())}>{t("Leave group")}</button>
         </div>
       ) : (
         <div className="watch-together-body">
-          <p className="watch-settings-note">Play, pause and seek stay in step for everyone in the group, on any Volt or Jellyfin app.</p>
+          {state.notice ? <p className="watch-settings-note" role="status">{state.notice}</p> : null}
+          <p className="watch-settings-note">{t("Play, pause and seek stay in step for everyone in the group, on any Volt or Jellyfin app.")}</p>
           <button type="button" className="watch-control-button watch-control-button-primary" disabled={busy}
-            onClick={() => void run(() => syncPlay.create(`Watching ${title}`, itemId, positionMs))}>Start a group</button>
+            onClick={() => void run(() => syncPlay.create(t("Watching {title}", { title }), itemId, positionMs))}>{t("Start a group")}</button>
           {groups && groups.length > 0 ? (
-            <ul className="watch-together-groups" aria-label="Groups to join">
+            <ul className="watch-together-groups" aria-label={t("Groups to join")}>
               {groups.map(group => (
                 <li key={group.GroupId}>
-                  <button type="button" disabled={busy} onClick={() => void run(() => syncPlay.join(group.GroupId))}>
-                    Join {group.GroupName} <small>{group.Participants.join(", ")}</small>
-                  </button>
+                  <button type="button" disabled={busy} onClick={() => void run(() => syncPlay.join(group.GroupId))}>{t("Join {name}", { name: group.GroupName })} <small>{group.Participants.join(", ")}</small></button>
                 </li>
               ))}
             </ul>
-          ) : groups ? <p className="watch-settings-note">No groups right now.</p> : null}
+          ) : groups ? <p className="watch-settings-note">{t("No groups right now.")}</p> : null}
         </div>
       )}
       {error ? <p className="watch-settings-error" role="alert">{error}</p> : null}

@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PlayerPreferences } from "./preferences";
 import { cuesAt, parseVtt, type SubtitleCue } from "./vtt";
@@ -29,7 +30,7 @@ async function fetchCues(url: string, signal: AbortSignal, onPreparing: () => vo
       if (++waits === 2) onPreparing();
       await pause(waits < 5 ? 1_000 : 3_000, signal);
     } else {
-      if ((response && response.status < 500) || failures >= RETRY_DELAYS_MS.length) throw new Error("Subtitles could not be loaded.");
+      if ((response && response.status < 500) || failures >= RETRY_DELAYS_MS.length) throw new Error(t("Subtitles could not be loaded."));
       await pause(RETRY_DELAYS_MS[failures++], signal);
     }
   }

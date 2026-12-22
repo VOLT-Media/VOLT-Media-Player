@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 mod support;
 
 use std::{future::Future, sync::Arc, time::Duration};
@@ -434,7 +438,7 @@ fn seed_ready_external_subtitle_artifact(
     Ok((movie_id, media_source_id))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn subtitles_query_and_http_route_expose_ready_webvtt_artifacts() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         subtitles_query_and_http_route_expose_ready_webvtt_artifacts_case(
@@ -447,7 +451,7 @@ async fn subtitles_query_and_http_route_expose_ready_webvtt_artifacts() -> Resul
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn delete_subtitle_artifact_graphql_emits_event_and_updates_projection() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         delete_subtitle_artifact_graphql_case(config, &root, expected_engine).await
@@ -619,8 +623,7 @@ async fn subtitles_query_and_http_route_expose_ready_webvtt_artifacts_case(
         ),
     );
     let subtitle_artifacts_next =
-        tokio::spawn(async move { subtitle_artifacts_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { subtitle_artifacts_stream.next().await }).await;
 
     let subtitle_artifacts_json = execute_client_core_operation(
         &schema,
@@ -689,8 +692,7 @@ async fn subtitles_query_and_http_route_expose_ready_webvtt_artifacts_case(
                 }),
         ),
     );
-    let seek_artifacts_next = tokio::spawn(async move { seek_artifacts_stream.next().await });
-    tokio::task::yield_now().await;
+    let seek_artifacts_next = listen(async move { seek_artifacts_stream.next().await }).await;
 
     let seek_artifacts_json = execute_client_core_operation(
         &schema,
@@ -887,7 +889,7 @@ async fn delete_subtitle_artifact_graphql_case(
             }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
+    let library_next_response = listen(async move { library_stream.next().await }).await;
     let mut artifact_stream = Box::pin(
         schema.clone().execute_stream(
             GraphqlRequest::new(ARTIFACT_EVENTS_SUBSCRIPTION)
@@ -901,8 +903,7 @@ async fn delete_subtitle_artifact_graphql_case(
                 }),
         ),
     );
-    let artifact_next_response = tokio::spawn(async move { artifact_stream.next().await });
-    tokio::task::yield_now().await;
+    let artifact_next_response = listen(async move { artifact_stream.next().await }).await;
 
     let delete_json = execute_client_core_operation(
         &schema,

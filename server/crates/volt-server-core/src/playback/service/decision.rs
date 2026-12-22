@@ -49,9 +49,9 @@ struct AudioTranscodeTargets {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TargetVideoDimensions {
-    width: u32,
-    height: u32,
+pub(super) struct TargetVideoDimensions {
+    pub(super) width: u32,
+    pub(super) height: u32,
 }
 
 impl TranscodeOutputPreferences {
@@ -71,15 +71,6 @@ impl TranscodeOutputPreferences {
         self.supported_video_codecs
             .iter()
             .any(|value| normalize_codec(value) == codec.as_str())
-    }
-}
-
-pub(super) fn method_priority(method: PlaybackMethod) -> u8 {
-    match method {
-        PlaybackMethod::DirectFile => 0,
-        PlaybackMethod::HlsRemux => 1,
-        PlaybackMethod::HlsTranscode => 2,
-        PlaybackMethod::Unsupported => 3,
     }
 }
 
@@ -147,12 +138,21 @@ pub(super) fn decision_for_source(
         reasons.push(PlaybackReasonCode::DirectFileNotSupported);
     }
 
+    // Most films carry sound a browser or TV cannot decode (AC-3, DTS, TrueHD)
+    // beside a picture it can. Convert only the sound then: the picture keeps
+    // its quality and its HDR, and the server does a small part of the work.
+    let copy_audio = hls_copy_audio_supports_track(
+        playback_profile,
+        effective_audio_track(details, selected_audio_track),
+    );
+    let audio_conversion_ok = hls_transcode_available && actor.transcoding_allowed;
     let remux_ok = !selected_subtitle_requires_transcode
         && hls_remux_available
         && playback_profile.supports_hls_fmp4
         && !tone_map_hdr_to_sdr
         && dolby_vision_compatible
-        && is_hls_copy_compatible(details, playback_profile, selected_audio_track)
+        && is_hls_copy_video_compatible(details, playback_profile)
+        && (copy_audio || audio_conversion_ok)
         && !remote_bitrate_exceeded(
             actor.request_is_remote,
             details.bitrate_bps,
@@ -163,9 +163,8 @@ pub(super) fn decision_for_source(
         candidates.push(PlaybackMethod::HlsRemux);
     }
 
-    let transcode_ok = hls_transcode_available
-        && playback_profile.supports_hls_fmp4
-        && actor.transcoding_allowed;
+    let transcode_ok =
+        hls_transcode_available && playback_profile.supports_hls_fmp4 && actor.transcoding_allowed;
     if transcode_ok {
         candidates.push(PlaybackMethod::HlsTranscode);
     }
@@ -173,6 +172,9 @@ pub(super) fn decision_for_source(
     let recommended_method = if direct_ok {
         PlaybackMethod::DirectFile
     } else if remux_ok {
+        if !copy_audio {
+            reasons.push(PlaybackReasonCode::UnsupportedAudioCodec);
+        }
         PlaybackMethod::HlsRemux
     } else if transcode_ok {
         if selected_subtitle_requires_transcode {
@@ -218,11 +220,9 @@ pub(super) fn decision_for_source(
     let target_video_level = target_video_level(playback_profile, output_video_codec);
     let target_video_dimensions = target_video_dimensions(details, playback_profile);
     let effective_audio_track = effective_audio_track(details, selected_audio_track);
-    let copy_audio_for_transcode =
-        hls_copy_audio_supports_track(playback_profile, effective_audio_track);
-    let target_audio = (!copy_audio_for_transcode)
+    let target_audio = (!copy_audio)
         .then(|| target_audio_transcode_targets(playback_profile, effective_audio_track));
-    let audio_bitrate_budget_bps = if copy_audio_for_transcode {
+    let audio_bitrate_budget_bps = if copy_audio {
         effective_audio_track.and_then(|track| track.bitrate_bps)
     } else {
         target_audio.and_then(|audio| audio.bitrate_bps)
@@ -245,10 +245,12 @@ pub(super) fn decision_for_source(
             target_video_width: None,
             target_video_height: None,
             target_video_bitrate_bps: None,
-            target_audio_bitrate_bps: None,
-            target_audio_sample_rate_hz: None,
-            target_audio_channels: None,
-            audio_mode: if selected_subtitle_is_text {
+            target_audio_bitrate_bps: target_audio.and_then(|audio| audio.bitrate_bps),
+            target_audio_sample_rate_hz: target_audio.and_then(|audio| audio.sample_rate_hz),
+            target_audio_channels: target_audio.and_then(|audio| audio.channels),
+            audio_mode: if !copy_audio {
+                "aac".to_string()
+            } else if selected_subtitle_is_text {
                 "copy+external_text_subtitles".to_string()
             } else {
                 "copy".to_string()
@@ -274,12 +276,7 @@ pub(super) fn decision_for_source(
             target_audio_bitrate_bps: target_audio.and_then(|audio| audio.bitrate_bps),
             target_audio_sample_rate_hz: target_audio.and_then(|audio| audio.sample_rate_hz),
             target_audio_channels: target_audio.and_then(|audio| audio.channels),
-            audio_mode: if copy_audio_for_transcode {
-                "copy"
-            } else {
-                "aac"
-            }
-            .to_string(),
+            audio_mode: if copy_audio { "copy" } else { "aac" }.to_string(),
         }),
         PlaybackMethod::DirectFile | PlaybackMethod::Unsupported => None,
     };
@@ -328,7 +325,7 @@ fn playback_profile_supports_codec(
         .any(|support| normalize_codec(&support.codec) == codec.as_str())
 }
 
-fn source_requires_tone_map_hdr_to_sdr(
+pub(super) fn source_requires_tone_map_hdr_to_sdr(
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
 ) -> bool {
@@ -385,7 +382,7 @@ fn dolby_vision_supports_source(
             .any(|support| support.profile == profile && support.max_level >= level)
 }
 
-fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
+pub(super) fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
     if details.video_dovi_profile.is_some() {
         return true;
     }
@@ -419,7 +416,7 @@ fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
             })
 }
 
-fn is_direct_file_compatible(
+pub(super) fn is_direct_file_compatible(
     source: &MediaSourceRecord,
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
@@ -479,7 +476,7 @@ fn is_direct_file_compatible(
     true
 }
 
-fn copy_video_supports_source(
+pub(super) fn copy_video_supports_source(
     profile: &PlaybackProfile,
     details: &MediaSourceTechnicalDetails,
 ) -> bool {
@@ -494,13 +491,12 @@ fn copy_video_supports_source(
     // The advertised H.264 profiles are 8-bit; HEVC Main 10 is a different capability.
     if codec == "h264"
         && (!matches!(details.video_bit_depth, None | Some(8))
-            || normalize_text(details.video_profile.as_deref())
-                .is_some_and(|value| {
-                    !matches!(
-                        canonical_codec_profile("h264", &value),
-                        "baseline" | "main" | "high"
-                    )
-                }))
+            || normalize_text(details.video_profile.as_deref()).is_some_and(|value| {
+                !matches!(
+                    canonical_codec_profile("h264", &value),
+                    "baseline" | "main" | "high"
+                )
+            }))
     {
         return false;
     }
@@ -560,7 +556,7 @@ fn video_profile_supports_source(
     }
 }
 
-fn audio_profile_supports_track(
+pub(super) fn audio_profile_supports_track(
     playback_profile: &PlaybackProfile,
     selected_audio_track: Option<&MediaAudioTrack>,
 ) -> bool {
@@ -596,10 +592,9 @@ fn capped_u64_value_supported(value: Option<u64>, max_value: Option<u64>) -> boo
     max_value.is_none_or(|max_value| value.is_some_and(|value| value <= max_value))
 }
 
-fn is_hls_copy_compatible(
+fn is_hls_copy_video_compatible(
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
-    selected_audio_track: Option<&MediaAudioTrack>,
 ) -> bool {
     matches!(
         details
@@ -609,10 +604,6 @@ fn is_hls_copy_compatible(
             .as_deref(),
         Some("h264" | "hevc")
     ) && copy_video_supports_source(playback_profile, details)
-        && hls_copy_audio_supports_track(
-            playback_profile,
-            effective_audio_track(details, selected_audio_track),
-        )
 }
 
 fn hls_copy_audio_supports_track(
@@ -867,7 +858,7 @@ fn canonical_codec_profile<'a>(codec: &str, value: &'a str) -> &'a str {
     }
 }
 
-fn normalize_codec(value: &str) -> String {
+pub(super) fn normalize_codec(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
@@ -884,7 +875,7 @@ fn target_video_level(
         .filter(|level| parse_video_level(output_codec, Some(level.as_str())).is_some())
 }
 
-fn target_video_dimensions(
+pub(super) fn target_video_dimensions(
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
 ) -> Option<TargetVideoDimensions> {
@@ -1247,18 +1238,61 @@ mod tests {
     fn browsers_direct_play_the_names_ffprobe_reports() {
         let browser = ["mp4", "webm"];
         let h264 = ["baseline", "main", "high"];
-        assert!(direct_plays("Film.mp4", "mov", "h264", "High", &browser, &h264));
-        assert!(direct_plays("Film.M4V", "mov,mp4,m4a,3gp", "h264", "Main", &browser, &h264));
-        assert!(direct_plays("Clip.mp4", "mov", "h264", "Constrained Baseline", &browser, &h264));
-        assert!(direct_plays("Clip.webm", "matroska", "vp9", "Profile 0", &browser, &["profile0"]));
+        assert!(direct_plays(
+            "Film.mp4", "mov", "h264", "High", &browser, &h264
+        ));
+        assert!(direct_plays(
+            "Film.M4V",
+            "mov,mp4,m4a,3gp",
+            "h264",
+            "Main",
+            &browser,
+            &h264
+        ));
+        assert!(direct_plays(
+            "Clip.mp4",
+            "mov",
+            "h264",
+            "Constrained Baseline",
+            &browser,
+            &h264
+        ));
+        assert!(direct_plays(
+            "Clip.webm",
+            "matroska",
+            "vp9",
+            "Profile 0",
+            &browser,
+            &["profile0"]
+        ));
 
         // A QuickTime or Matroska file still needs a client that lists it.
-        assert!(!direct_plays("Clip.mov", "mov", "h264", "High", &browser, &h264));
-        assert!(!direct_plays("Film.mkv", "matroska", "h264", "High", &browser, &h264));
-        assert!(direct_plays("Film.mkv", "matroska", "h264", "High", &["mkv"], &h264));
+        assert!(!direct_plays(
+            "Clip.mov", "mov", "h264", "High", &browser, &h264
+        ));
+        assert!(!direct_plays(
+            "Film.mkv", "matroska", "h264", "High", &browser, &h264
+        ));
+        assert!(direct_plays(
+            "Film.mkv",
+            "matroska",
+            "h264",
+            "High",
+            &["mkv"],
+            &h264
+        ));
         // Different capabilities stay different.
-        assert!(!direct_plays("Film.mp4", "mov", "h264", "High 10", &browser, &h264));
-        assert!(!direct_plays("Clip.webm", "matroska", "vp9", "Profile 2", &browser, &["profile0"]));
+        assert!(!direct_plays(
+            "Film.mp4", "mov", "h264", "High 10", &browser, &h264
+        ));
+        assert!(!direct_plays(
+            "Clip.webm",
+            "matroska",
+            "vp9",
+            "Profile 2",
+            &browser,
+            &["profile0"]
+        ));
     }
 
     #[test]
@@ -1434,7 +1468,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_source_transcodes_when_profile_caps_sample_rate() {
+    fn only_the_sound_is_converted_when_profile_caps_sample_rate() {
         let mut profile = playback_profile(&["h264"]);
         profile.supported_audio_codecs[0].max_sample_rate_hz = Some(48_000);
         let mut details = h264_sdr_details(24.0, 8);
@@ -1454,10 +1488,11 @@ mod tests {
                 &TranscodeOutputPreferences::new(false, false, vec!["h264".to_string()]),
             );
 
-        assert_eq!(method, PlaybackMethod::HlsTranscode);
-        assert!(!candidates.contains(&PlaybackMethod::HlsRemux));
+        assert_eq!(method, PlaybackMethod::HlsRemux);
+        assert!(candidates.contains(&PlaybackMethod::HlsTranscode));
         assert!(!tone_map_hdr_to_sdr);
         let summary = summary.expect("transcode summary");
+        assert_eq!(summary.video_mode, "copy");
         assert_eq!(summary.audio_mode, "aac");
         assert_eq!(summary.target_audio_bitrate_bps, Some(256_000));
         assert_eq!(summary.target_audio_sample_rate_hz, Some(48_000));
@@ -1485,10 +1520,11 @@ mod tests {
                 &TranscodeOutputPreferences::new(false, false, vec!["h264".to_string()]),
             );
 
-        assert_eq!(method, PlaybackMethod::HlsTranscode);
-        assert!(!candidates.contains(&PlaybackMethod::HlsRemux));
+        assert_eq!(method, PlaybackMethod::HlsRemux);
+        assert!(candidates.contains(&PlaybackMethod::HlsTranscode));
         assert!(!tone_map_hdr_to_sdr);
         let summary = summary.expect("transcode summary");
+        assert_eq!(summary.video_mode, "copy");
         assert_eq!(summary.audio_mode, "aac");
         assert_eq!(summary.target_audio_bitrate_bps, Some(640_000));
         assert_eq!(summary.target_audio_sample_rate_hz, Some(48_000));
@@ -1510,8 +1546,8 @@ mod tests {
                 &TranscodeOutputPreferences::new(false, false, vec!["h264".to_string()]),
             );
 
-        assert_eq!(method, PlaybackMethod::HlsTranscode);
-        assert!(!candidates.contains(&PlaybackMethod::HlsRemux));
+        assert_eq!(method, PlaybackMethod::HlsRemux);
+        assert!(candidates.contains(&PlaybackMethod::HlsTranscode));
         assert!(!tone_map_hdr_to_sdr);
     }
 
@@ -1774,32 +1810,57 @@ mod tests {
                                 });
                         }
                         let (method, summary) = dolby_decision(&details, &profile);
-                        let expected = if supported && channels <= 6 {
-                            if container == "mp4" {
-                                PlaybackMethod::DirectFile
-                            } else if codec != "truehd" {
-                                PlaybackMethod::HlsRemux
-                            } else {
-                                PlaybackMethod::HlsTranscode
-                            }
+                        // The HDR picture is never converted for its sound.
+                        let sound_plays = supported && channels <= 6;
+                        let expected = if sound_plays && container == "mp4" {
+                            PlaybackMethod::DirectFile
                         } else {
-                            PlaybackMethod::HlsTranscode
+                            PlaybackMethod::HlsRemux
                         };
                         assert_eq!(
                             method, expected,
                             "{codec} {channels} {container} supported={supported}"
                         );
-                        if expected == PlaybackMethod::HlsTranscode {
-                            let summary = summary.unwrap();
-                            assert_eq!(summary.audio_mode, "aac");
-                            assert_eq!(summary.target_audio_channels, Some(2));
-                        } else if let Some(summary) = summary {
-                            assert_eq!(summary.audio_mode, "copy");
+                        if let Some(summary) = summary {
+                            assert_eq!(summary.video_mode, "copy");
+                            assert_eq!(summary.video_tone_mapping, None);
+                            if sound_plays && codec != "truehd" {
+                                assert_eq!(summary.audio_mode, "copy");
+                            } else {
+                                assert_eq!(summary.audio_mode, "aac");
+                                assert_eq!(summary.target_audio_channels, Some(2));
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn sound_is_not_converted_for_someone_without_conversion_rights() {
+        let mut details = h264_sdr_details(24.0, 8);
+        details.audio_tracks[0].codec = Some("dts".into());
+        let mut actor = ActorContext::system();
+        actor.transcoding_allowed = false;
+        let decide = |actor: &ActorContext| {
+            decision_for_source(
+                actor,
+                &source_record(),
+                &details,
+                &playback_profile(&["h264"]),
+                None,
+                None,
+                u64::MAX,
+                true,
+                true,
+                &TranscodeOutputPreferences::new(false, false, vec!["h264".into()]),
+            )
+            .0
+        };
+        assert_eq!(decide(&actor), PlaybackMethod::Unsupported);
+        actor.transcoding_allowed = true;
+        assert_eq!(decide(&actor), PlaybackMethod::HlsRemux);
     }
 
     #[test]
@@ -1932,7 +1993,8 @@ mod tests {
             false,
             u64::MAX
         ));
-        assert!(is_hls_copy_compatible(&details, &profile, Some(&other)));
+        assert!(is_hls_copy_video_compatible(&details, &profile));
+        assert!(hls_copy_audio_supports_track(&profile, Some(&other)));
         profile.supports_native_audio_tracks = Some(true);
         profile.browser_family = "volt_avplayer".into();
         assert!(is_direct_file_compatible(
@@ -1971,8 +2033,9 @@ mod tests {
     fn exoplayer_direct_plays_bluray_dolby_vision_7_remux() {
         let mut profile = playback_profile(&["h264", "hevc", "av1", "vp9"]);
         profile.browser_family = "volt_exoplayer".into();
-        profile.supported_direct_play_containers =
-            ["mkv", "matroska", "webm", "mp4", "m4v", "mov"].map(String::from).to_vec();
+        profile.supported_direct_play_containers = ["mkv", "matroska", "webm", "mp4", "m4v", "mov"]
+            .map(String::from)
+            .to_vec();
         profile.supported_video_codecs[1].profiles = vec!["main".into(), "main10".into()];
         profile.supported_audio_codecs = ["aac", "ac3", "eac3", "dts", "truehd"]
             .map(|codec| PlaybackAudioCodecSupport {
@@ -1988,7 +2051,12 @@ mod tests {
         profile.supports_hdr = true;
         profile.supports_dolby_vision = true;
         profile.supported_dolby_vision_profiles = [5, 8, 10]
-            .map(|profile| volt_model::playback::model::PlaybackDolbyVisionSupport { profile, max_level: 9 })
+            .map(
+                |profile| volt_model::playback::model::PlaybackDolbyVisionSupport {
+                    profile,
+                    max_level: 9,
+                },
+            )
             .to_vec();
         profile.max_width = Some(3840);
         profile.max_height = Some(2160);
@@ -2007,7 +2075,17 @@ mod tests {
         details.audio_tracks[0].channels = Some(8);
         details.audio_tracks[0].bitrate_bps = None;
         details.audio_tracks[0].bit_depth = Some(0);
-        assert!(is_direct_file_compatible(&source_record(), &details, &profile, None, false, u64::MAX));
-        assert_eq!(dolby_decision(&details, &profile).0, PlaybackMethod::DirectFile);
+        assert!(is_direct_file_compatible(
+            &source_record(),
+            &details,
+            &profile,
+            None,
+            false,
+            u64::MAX
+        ));
+        assert_eq!(
+            dolby_decision(&details, &profile).0,
+            PlaybackMethod::DirectFile
+        );
     }
 }

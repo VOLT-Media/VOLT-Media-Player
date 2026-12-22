@@ -316,9 +316,7 @@ fn hls_manifest_audio_codec(
     summary: Option<&TranscodePlanSummary>,
     source: HlsManifestCodecSource<'_>,
 ) -> Option<String> {
-    if summary
-        .is_some_and(|summary| summary.required && summary.audio_mode.eq_ignore_ascii_case("aac"))
-    {
+    if summary.is_some_and(|summary| summary.audio_mode.eq_ignore_ascii_case("aac")) {
         return Some("mp4a.40.2".to_string());
     }
 

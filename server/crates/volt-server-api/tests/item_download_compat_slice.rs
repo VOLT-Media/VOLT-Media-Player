@@ -151,7 +151,7 @@ async fn get(
     Ok((status, headers, body))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_download_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_download_should_require_authentication_case(config, expected_engine).await
@@ -179,7 +179,7 @@ async fn item_download_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_download_should_stream_original_file_and_ranges() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         item_download_case(config, &root, "item-download-owner", expected_engine).await
@@ -187,7 +187,7 @@ async fn item_download_should_stream_original_file_and_ranges() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_download_should_return_not_found_for_unknown_item() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_download_should_return_not_found_for_unknown_item_case(config, expected_engine).await
@@ -195,7 +195,7 @@ async fn item_download_should_return_not_found_for_unknown_item() -> Result<()> 
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_file_should_require_play_when_download_is_disabled() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         item_file_should_require_play_when_download_is_disabled_case(config, &root, expected_engine)

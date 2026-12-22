@@ -90,3 +90,24 @@ it("allows a Kodi source to prepare beyond the tuner deadline and still returns 
   await expect(waitForLivePlaylist("/media/live-tv/qa/index.m3u8",controller().signal,65_000)).rejects.toThrow("No providers available");
   expect(fetcher).toHaveBeenCalledTimes(before+1);
 });
+it("waits for a second segment so the picture does not freeze straight away", async () => {
+  const one = "#EXTM3U\n#EXTINF:2,\nsegment_000000.ts\n";
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(one))
+    .mockResolvedValue(new Response(`${one}#EXTINF:2,\nsegment_000001.ts\n`));
+  vi.stubGlobal("fetch", fetcher);
+  const ready = waitForLivePlaylist("/test", controller().signal);
+  await vi.advanceTimersByTimeAsync(500);
+  await ready;
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it("plays with one segment when no second one arrives", async () => {
+  const fetcher = vi
+    .fn()
+    .mockImplementation(async () => new Response("#EXTM3U\n#EXTINF:2,\na.ts\n"));
+  vi.stubGlobal("fetch", fetcher);
+  const ready = waitForLivePlaylist("/test", controller().signal);
+  await vi.advanceTimersByTimeAsync(3_500);
+  await ready;
+});

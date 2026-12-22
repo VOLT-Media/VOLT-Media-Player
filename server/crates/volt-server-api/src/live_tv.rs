@@ -106,6 +106,15 @@ impl LiveTvMutation {
                 .cancel_live_tv_recording(request_actor(ctx), &id)?,
         ))
     }
+    async fn delete_live_tv_recording(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+    ) -> async_graphql::Result<bool> {
+        Ok(app_context(ctx)
+            .app
+            .delete_live_tv_recording(request_actor(ctx), &id)?)
+    }
     async fn manage_kodi(
         &self,
         ctx: &Context<'_>,
@@ -143,12 +152,21 @@ impl LiveTvMutation {
         url: String,
         guide_url: Option<String>,
         #[graphql(default = false)] device_guide: bool,
+        #[graphql(default = 1)] simultaneous: i32,
     ) -> async_graphql::Result<Json<Value>> {
         let app = app_context(ctx).app.clone();
         let actor = request_actor(ctx).clone();
         Ok(Json(
             tokio::task::spawn_blocking(move || {
-                app.add_live_tv_source(&actor, name, kind, url, guide_url, device_guide)
+                app.add_live_tv_source(
+                    &actor,
+                    name,
+                    kind,
+                    url,
+                    guide_url,
+                    device_guide,
+                    simultaneous,
+                )
             })
             .await
             .map_err(|_| async_graphql::Error::new("Tuner connection failed"))??,

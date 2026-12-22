@@ -92,20 +92,98 @@ pub fn channel_endpoint(raw: &str, source: &str) -> Result<(Url, Vec<SocketAddr>
     }
     Ok((url, addresses))
 }
+/// Where a redirect answer points, or `None` when the answer is the content itself.
+pub(super) fn redirect_target(
+    from: &Url,
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+) -> Result<Option<String>> {
+    if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return Ok(None);
+    }
+    let location = headers
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .context("The address redirects without saying where to")?;
+    let mut target = from.join(location)?;
+    target.set_fragment(None);
+    Ok(Some(target.into()))
+}
+/// Guides are often published compressed (`.xml.gz`) and in older encodings.
+fn decode(bytes: Vec<u8>, limit: u64) -> Result<String> {
+    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut plain = Vec::new();
+        flate2::read::MultiGzDecoder::new(bytes.as_slice())
+            .take(limit + 1)
+            .read_to_end(&mut plain)
+            .context("The compressed guide is damaged")?;
+        if plain.len() as u64 > limit {
+            bail!("The tuner or guide response is too large");
+        }
+        plain
+    } else {
+        bytes
+    };
+    if encoding_rs::Encoding::for_bom(&bytes).is_none() {
+        let bytes = match String::from_utf8(bytes) {
+            Ok(text) => return Ok(text),
+            Err(error) => error.into_bytes(),
+        };
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]);
+        let declared = ['"', '\'']
+            .into_iter()
+            .find_map(|q| {
+                Some(
+                    head.split_once(&format!("encoding={q}"))?
+                        .1
+                        .split_once(q)?
+                        .0,
+                )
+            })
+            .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
+            .filter(|encoding| *encoding != encoding_rs::UTF_8)
+            .unwrap_or(encoding_rs::WINDOWS_1252);
+        return Ok(declared.decode(&bytes).0.into_owned());
+    }
+    Ok(encoding_rs::UTF_8.decode(&bytes).0.into_owned())
+}
 fn get(raw: &str, limit: u64) -> Result<String> {
     get_with_timeout(raw, limit, Duration::from_secs(15))
 }
 fn get_with_timeout(raw: &str, limit: u64, timeout: Duration) -> Result<String> {
-    let (url, addresses) = endpoint(raw)?;
-    let http = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-        .build()?;
-    let response = http.get(url).send().map_err(|_| {
-        anyhow::anyhow!("Cannot reach the tuner or guide. Check its address and connection.")
-    })?;
+    let mut address = raw.to_owned();
+    let mut redirects = 0;
+    let response = loop {
+        // Each hop is checked like the first address, and an internet address
+        // can never lead to a device at home.
+        let (url, addresses) = if redirects == 0 {
+            endpoint(&address)?
+        } else {
+            channel_endpoint(&address, raw.trim())?
+        };
+        let response = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout)
+            .resolve_to_addrs(
+                url.host_str().context("Address needs a hostname")?,
+                &addresses,
+            )
+            .build()?
+            .get(url.clone())
+            .send()
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "Cannot reach the tuner or guide. Check its address and connection."
+                )
+            })?;
+        match redirect_target(&url, response.status(), response.headers())? {
+            Some(_) if redirects == 5 => bail!("The tuner or guide redirects too many times"),
+            Some(next) => address = next,
+            None => break response,
+        }
+        redirects += 1;
+    };
     if !response.status().is_success() {
         bail!(
             "The tuner or guide returned HTTP {}",
@@ -117,7 +195,7 @@ fn get_with_timeout(raw: &str, limit: u64, timeout: Duration) -> Result<String> 
     if body.len() as u64 > limit {
         bail!("The tuner or guide response is too large");
     }
-    Ok(String::from_utf8(body).context("Tuner data must be UTF-8")?)
+    decode(body, limit.saturating_mul(3))
 }
 fn channel_id(source: &str, key: &str) -> String {
     use sha2::{Digest, Sha256};
@@ -129,6 +207,19 @@ fn attribute(line: &str, name: &str) -> String {
         .map(|(v, _)| v.to_string())
         .unwrap_or_default()
 }
+/// The display name: everything after the first comma outside quotes.
+fn channel_name(info: &str) -> &str {
+    let mut quoted = false;
+    for (index, c) in info.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            ',' if !quoted => return info[index + 1..].trim(),
+            _ => {}
+        }
+    }
+    // An unbalanced quote hides the separator; the last comma is the best guess.
+    info.rsplit_once(',').map_or("", |(_, name)| name.trim())
+}
 pub fn parse_m3u(body: &str, source: &Source) -> Result<Vec<Channel>> {
     if !body
         .trim_start_matches('\u{feff}')
@@ -139,7 +230,9 @@ pub fn parse_m3u(body: &str, source: &Source) -> Result<Vec<Channel>> {
         bail!("Use a channel-list M3U from your network tuner, not a video playlist");
     }
     let mut pending = None;
-    let mut channels = Vec::new();
+    let mut channels: Vec<Channel> = Vec::new();
+    let mut known = std::collections::HashSet::new();
+    let mut unusable = 0;
     for line in body.lines().map(str::trim) {
         if line.starts_with("#EXTINF:") {
             pending = Some(line);
@@ -148,15 +241,17 @@ pub fn parse_m3u(body: &str, source: &Source) -> Result<Vec<Channel>> {
                 if channels.len() >= 2000 {
                     bail!("A source can contain at most 2,000 channels");
                 }
-                let parsed = Url::parse(line)?;
-                if !matches!(parsed.scheme(), "http" | "https")
-                    || !parsed.username().is_empty()
-                    || parsed.password().is_some()
-                    || line.len() > 2048
-                {
-                    bail!("Channel streams must use HTTP or HTTPS without embedded credentials");
+                // One multicast or damaged address must not cost the rest of the list.
+                if !Url::parse(line).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && line.len() <= 2048
+                }) {
+                    unusable += 1;
+                    continue;
                 }
-                let name = info.rsplit_once(',').map(|(_, n)| n.trim()).unwrap_or("");
+                let name = channel_name(info);
                 let number = attribute(info, "tvg-chno");
                 let mut guide_id = attribute(info, "tvg-id");
                 if guide_id.is_empty() {
@@ -167,8 +262,20 @@ pub fn parse_m3u(body: &str, source: &Source) -> Result<Vec<Channel>> {
                     };
                 }
                 if !name.is_empty() {
+                    // HD, SD and backup versions often share one guide ID. The
+                    // first keeps the plain ID so saved favourites stay valid.
+                    let mut id = channel_id(&source.id, &guide_id);
+                    if !known.insert(id.clone()) {
+                        id = channel_id(&source.id, &format!("{guide_id}\n{name}"));
+                        if !known.insert(id.clone()) {
+                            id = channel_id(&source.id, &format!("{guide_id}\n{name}\n{line}"));
+                            if !known.insert(id.clone()) {
+                                continue;
+                            }
+                        }
+                    }
                     channels.push(Channel {
-                        id: channel_id(&source.id, &guide_id),
+                        id,
                         guide_id,
                         name: name.chars().take(160).collect(),
                         number,
@@ -179,9 +286,42 @@ pub fn parse_m3u(body: &str, source: &Source) -> Result<Vec<Channel>> {
             }
         }
     }
-    channels.sort_by(|a, b| a.id.cmp(&b.id));
-    channels.dedup_by(|a, b| a.id == b.id);
+    if channels.is_empty() && unusable > 0 {
+        bail!("Channel streams must use HTTP or HTTPS without embedded credentials");
+    }
+    if unusable > 0 {
+        tracing::info!(source = %source.id, skipped = unusable, "Live TV skipped channels with unsupported addresses");
+    }
     Ok(channels)
+}
+/// XMLTV times: a date with optional time parts, then an optional offset. The
+/// format says a time without an offset is UTC.
+fn xmltv_time(value: &str) -> Option<i64> {
+    let value = value.trim();
+    let digits = value.bytes().take_while(u8::is_ascii_digit).count();
+    let (moment, zone) = value.split_at(digits);
+    if !matches!(digits, 8 | 10 | 12 | 14) {
+        return None;
+    }
+    let moment =
+        chrono::NaiveDateTime::parse_from_str(&format!("{moment:0<14}"), "%Y%m%d%H%M%S").ok()?;
+    let zone = zone.trim();
+    let minutes = match zone {
+        "" | "Z" | "UTC" | "GMT" => 0,
+        _ => {
+            let sign = match zone.as_bytes()[0] {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return None,
+            };
+            let offset = zone[1..].replace(':', "");
+            if offset.len() != 4 || !offset.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            sign * (offset[..2].parse::<i64>().ok()? * 60 + offset[2..].parse::<i64>().ok()?)
+        }
+    };
+    Some(moment.and_utc().timestamp_millis() - minutes * 60_000)
 }
 pub fn parse_lineup(body: &str, source: &Source) -> Result<Vec<Channel>> {
     let entries: Vec<Value> = serde_json::from_str(body)
@@ -263,14 +403,20 @@ pub fn parse_xmltv(body: &str, channels: &[Channel], now: i64) -> Result<Vec<Pro
             nodes_limit: 1_000_000,
         },
     )?;
-    let mut aliases = std::collections::HashMap::new();
+    // Several channels (HD, SD, backup) can share one guide entry.
+    let mut aliases = std::collections::HashMap::<String, Vec<String>>::new();
     for c in channels {
-        aliases.insert(c.guide_id.clone(), c.id.clone());
-        if !c.number.is_empty() {
-            aliases
-                .entry(c.number.clone())
-                .or_insert_with(|| c.id.clone());
-        }
+        aliases
+            .entry(c.guide_id.clone())
+            .or_default()
+            .push(c.id.clone());
+    }
+    let numbers = channels.iter().map(|c| (&c.number, &c.id));
+    let names = channels.iter().map(|c| (&c.name, &c.id));
+    for (alias, id) in numbers.chain(names).filter(|(alias, _)| !alias.is_empty()) {
+        aliases
+            .entry(alias.clone())
+            .or_insert_with(|| vec![id.clone()]);
     }
     // HDHomeRun uses its own XMLTV IDs; map display-name channel numbers too.
     for node in document.descendants().filter(|n| n.has_tag_name("channel")) {
@@ -285,21 +431,42 @@ pub fn parse_xmltv(body: &str, channels: &[Channel], now: i64) -> Result<Vec<Pro
             }
         }
     }
-    let time = |s: &str| {
-        chrono::DateTime::parse_from_str(s.trim(), "%Y%m%d%H%M%S %z").map(|t| t.timestamp_millis())
-    };
+    let time = |node: &roxmltree::Node, name: &str| node.attribute(name).and_then(xmltv_time);
+    // The stop time is optional; such a programme lasts until the next one starts.
+    let mut starts = std::collections::HashMap::<&str, Vec<i64>>::new();
+    for node in document
+        .descendants()
+        .filter(|n| n.has_tag_name("programme"))
+    {
+        if let (Some(id), Some(start)) = (node.attribute("channel"), time(&node, "start")) {
+            starts.entry(id).or_default().push(start);
+        }
+    }
+    for list in starts.values_mut() {
+        list.sort_unstable();
+    }
     let mut programs = Vec::new();
     for node in document
         .descendants()
         .filter(|n| n.has_tag_name("programme"))
     {
-        let Some(id) = node.attribute("channel").and_then(|id| aliases.get(id)) else {
+        let Some((guide_id, ids)) = node
+            .attribute("channel")
+            .and_then(|id| Some((id, aliases.get(id)?)))
+        else {
             continue;
         };
-        let (Ok(start), Ok(end)) = (
-            time(node.attribute("start").unwrap_or("")),
-            time(node.attribute("stop").unwrap_or("")),
-        ) else {
+        let Some(start) = time(&node, "start") else {
+            continue;
+        };
+        let end = match node.attribute("stop") {
+            Some(_) => time(&node, "stop"),
+            None => starts
+                .get(guide_id)
+                .and_then(|list| list.get(list.partition_point(|s| *s <= start)))
+                .copied(),
+        };
+        let Some(end) = end else {
             continue;
         };
         if end <= now || start > now + 7 * 24 * 3600 * 1000 || end <= start {
@@ -314,15 +481,17 @@ pub fn parse_xmltv(body: &str, channels: &[Channel], now: i64) -> Result<Vec<Pro
                 .take(max)
                 .collect::<String>()
         };
-        programs.push(Program {
-            channel_id: id.clone(),
-            title: text("title", 240),
-            description: text("desc", 1000),
-            category: text("category", 120),
-            is_new: node.children().any(|child| child.has_tag_name("new")),
-            starts_at: start,
-            ends_at: end,
-        });
+        for id in ids {
+            programs.push(Program {
+                channel_id: id.clone(),
+                title: text("title", 240),
+                description: text("desc", 1000),
+                category: text("category", 120),
+                is_new: node.children().any(|child| child.has_tag_name("new")),
+                starts_at: start,
+                ends_at: end,
+            });
+        }
         if programs.len() >= 50_000 {
             break;
         }
@@ -553,6 +722,82 @@ mod tests {
         assert_eq!(parse_m3u(list, &source()).unwrap()[0].id, c[0].id);
         assert!(parse_m3u("#EXTM3U\n#EXT-X-TARGETDURATION:6", &source()).is_err());
         assert!(parse_m3u("#EXTM3U\n#EXTINF:-1,Bad\nfile:///private", &source()).is_err());
+    }
+    #[test]
+    fn m3u_import_keeps_the_rest_of_an_untidy_list() {
+        let list = "#EXTM3U\n#EXTINF:-1 tvg-id=\"one\",One HD\nhttp://127.0.0.1/hd\n\
+            #EXTINF:-1 tvg-id=\"m\",Multicast\nudp://@239.0.0.1:1234\n\
+            #EXTINF:-1 tvg-id=\"bad\",Damaged\nnot an address\n\
+            #EXTINF:-1 tvg-id=\"one\",One SD\nhttp://127.0.0.1/sd\n\
+            #EXTINF:-1 tvg-id=\"q\" tvg-name=\"A, B\",News, Weather\nhttp://127.0.0.1/news\n";
+        let channels = parse_m3u(list, &source()).unwrap();
+        let names: Vec<_> = channels.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["One HD", "One SD", "News, Weather"]);
+        assert_ne!(channels[0].id, channels[1].id);
+        assert_eq!(channels[0].id, channel_id("test", "one"));
+        // Both versions of the channel show the same programmes.
+        let now = xmltv_time("20260930120000").unwrap();
+        let xml = r#"<tv><programme channel="one" start="20260930120000" stop="20260930130000"><title>Shared</title></programme></tv>"#;
+        assert_eq!(parse_xmltv(xml, &channels, now).unwrap().len(), 2);
+    }
+    #[test]
+    fn xmltv_times_without_an_offset_are_utc_and_stop_is_optional() {
+        let noon = xmltv_time("20260930120000 +0000").unwrap();
+        for value in [
+            "20260930120000",
+            "202609301200",
+            "2026093012",
+            "20260930120000 Z",
+            "20260930130000 +0100",
+            "20260930130000+01:00",
+            "20260930070000 -0500",
+        ] {
+            assert_eq!(xmltv_time(value), Some(noon), "{value}");
+        }
+        for value in [
+            "",
+            "2026",
+            "20261330120000",
+            "20260930120000 BST",
+            "20260930120000 +é0",
+        ] {
+            assert_eq!(xmltv_time(value), None, "{value}");
+        }
+        let channels = parse_m3u(
+            "#EXTM3U\n#EXTINF:-1 tvg-id=\"x\",News\nhttp://127.0.0.1/a",
+            &source(),
+        )
+        .unwrap();
+        let xml = r#"<tv><channel id="n"><display-name>News</display-name></channel><programme channel="n" start="20260930120000"><title>First</title></programme><programme channel="n" start="20260930123000"><title>Last</title></programme></tv>"#;
+        let guide = parse_xmltv(xml, &channels, noon).unwrap();
+        assert_eq!(guide.len(), 1);
+        assert_eq!(guide[0].ends_at - guide[0].starts_at, 1_800_000);
+    }
+    #[test]
+    fn compressed_and_older_guide_encodings_are_read() {
+        use std::io::Write;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all("<tv>Café</tv>".as_bytes()).unwrap();
+        let gz = gz.finish().unwrap();
+        assert_eq!(decode(gz.clone(), 1000).unwrap(), "<tv>Café</tv>");
+        assert!(decode(gz, 5).is_err());
+        let latin = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><tv>Caf\xe9</tv>".to_vec();
+        assert!(decode(latin, 1000).unwrap().contains("Café"));
+    }
+    #[test]
+    fn redirects_are_resolved_against_the_answering_address() {
+        let from = Url::parse("https://tv.example/a/list").unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert!(redirect_target(&from, reqwest::StatusCode::FOUND, &headers).is_err());
+        headers.insert("location", "../b?c=1".parse().unwrap());
+        assert_eq!(
+            redirect_target(&from, reqwest::StatusCode::FOUND, &headers).unwrap(),
+            Some("https://tv.example/b?c=1".into())
+        );
+        assert_eq!(
+            redirect_target(&from, reqwest::StatusCode::OK, &headers).unwrap(),
+            None
+        );
     }
     #[test]
     fn xmltv_handles_timezone_aliases_and_rejects_entities() {

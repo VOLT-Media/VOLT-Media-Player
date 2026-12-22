@@ -100,7 +100,7 @@ final class NativeVideo {
      * still carry an HDR10 HEVC base layer. Offer the plain decoders too, so ExoPlayer
      * plays that layer in HDR10 instead of failing.
      */
-    private static java.util.List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> decoderInfos(
+    static java.util.List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> decoderInfos(
             String mimeType, boolean secure, boolean tunneling)
             throws androidx.media3.exoplayer.mediacodec.MediaCodecUtil.DecoderQueryException {
         java.util.List<androidx.media3.exoplayer.mediacodec.MediaCodecInfo> infos = new java.util.ArrayList<>(

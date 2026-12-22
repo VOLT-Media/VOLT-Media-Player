@@ -33,6 +33,9 @@ use crate::schema::{ApiState, is_away_from_home, request_actor};
 /// Delay before a scheduled play so every member can act on it in time.
 const START_DELAY_MS: i64 = 750;
 const TICKS_PER_MS: i64 = 10_000;
+/// How long a member whose connection dropped keeps their place. Long enough to
+/// reload the page or change network, short enough that a closed app is gone.
+const ABSENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GroupState {
@@ -57,6 +60,14 @@ impl GroupState {
 struct Member {
     user_name: String,
     buffering: bool,
+    /// When its connection dropped. The others do not wait for it.
+    away_since: Option<tokio::time::Instant>,
+}
+
+impl Member {
+    fn holds_group(&self) -> bool {
+        self.buffering && self.away_since.is_none()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +114,10 @@ impl Group {
         })
     }
 
+    fn item_ids(&self) -> Vec<String> {
+        self.queue.iter().map(|item| item.item_id.clone()).collect()
+    }
+
     fn playing_item_id(&self) -> String {
         self.playing_index
             .and_then(|index| self.queue.get(index))
@@ -141,6 +156,25 @@ impl SyncPlayHub {
             .push(sender);
     }
 
+    /// Call once a socket is open. A member whose connection had dropped, or who
+    /// reloaded the page, gets the group back and catches up with it.
+    fn rejoin(&self, session: SessionId, playable_ref: &dyn Fn(&str) -> Option<String>) {
+        let returning = {
+            let mut inner = self.inner.lock();
+            inner.group_of(session).and_then(|group| {
+                let member = group
+                    .members
+                    .get(&session)
+                    .filter(|member| member.away_since.is_some())?;
+                Some((member.user_name.clone(), group.id.clone()))
+            })
+        };
+        if let Some((user_name, group_id)) = returning {
+            let body = json!({ "GroupId": group_id });
+            let _ = self.handle(session, &user_name, "Join", &body, playable_ref);
+        }
+    }
+
     pub(crate) fn prune_sockets(&self, session: SessionId) {
         let mut inner = self.inner.lock();
         if let Some(senders) = inner.sockets.get_mut(&session) {
@@ -151,7 +185,87 @@ impl SyncPlayHub {
         }
     }
 
-    /// Sends `message` to every open window or app of a session. `false` when there is none.
+    /// Call after a socket closed. The group carries on without a member who has
+    /// no connection left, and drops them unless they return in time.
+    pub(crate) fn socket_closed(self: &Arc<Self>, session: SessionId) {
+        self.prune_sockets(session);
+        let since = tokio::time::Instant::now();
+        if !self.set_away(session, since) {
+            return;
+        }
+        let hub = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(ABSENCE_LIMIT).await;
+            hub.remove_absent(session, since);
+        });
+    }
+
+    /// `false` when the session is in no group, or still has a connection.
+    fn set_away(&self, session: SessionId, since: tokio::time::Instant) -> bool {
+        let mut outbox = Outbox::new();
+        {
+            let mut inner = self.inner.lock();
+            if inner.sockets.contains_key(&session) {
+                return false;
+            }
+            let Some(group) = inner.group_of(session) else {
+                return false;
+            };
+            if let Some(member) = group.members.get_mut(&session) {
+                member.away_since = Some(since);
+            }
+            settle(group, Utc::now(), &mut outbox);
+        }
+        self.deliver(outbox);
+        true
+    }
+
+    /// Only for the absence that began at `since`: a later one has its own timer.
+    fn remove_absent(&self, session: SessionId, since: tokio::time::Instant) {
+        let mut outbox = Outbox::new();
+        {
+            let mut inner = self.inner.lock();
+            let still_away = inner
+                .group_of(session)
+                .and_then(|group| group.members.get(&session))
+                .is_some_and(|member| member.away_since == Some(since));
+            if still_away {
+                inner.leave(session, Utc::now(), &mut outbox);
+            }
+        }
+        self.deliver(outbox);
+    }
+
+    /// The other members of the caller's group.
+    fn others(&self, session: SessionId) -> Vec<SessionId> {
+        let mut inner = self.inner.lock();
+        inner
+            .group_of(session)
+            .map(|group| {
+                group
+                    .members
+                    .keys()
+                    .copied()
+                    .filter(|member| *member != session)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Takes a member out because the group moved on to something they may not see.
+    fn deny(&self, session: SessionId) {
+        let mut outbox = Outbox::new();
+        {
+            let mut inner = self.inner.lock();
+            let group_id = inner.membership.get(&session).cloned().unwrap_or_default();
+            inner.leave(session, Utc::now(), &mut outbox);
+            outbox.push((session, access_denied(&group_id)));
+        }
+        self.deliver(outbox);
+    }
+
+    /// Sends `message` to every socket of a session that isn't a Volt window, such as
+    /// a Jellyfin app. `false` when there is none.
     pub(crate) fn send_to_session(&self, session: SessionId, message: &Value) -> bool {
         let inner = self.inner.lock();
         let Some(senders) = inner.sockets.get(&session) else {
@@ -176,15 +290,21 @@ impl SyncPlayHub {
         }
     }
 
-    fn groups(&self) -> Vec<Value> {
+    /// Every group with the items in its queue, for the caller to filter.
+    fn groups(&self) -> Vec<(Value, Vec<String>)> {
         let inner = self.inner.lock();
         let mut groups = inner.groups.values().collect::<Vec<_>>();
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        groups.into_iter().map(Group::info).collect()
+        groups
+            .into_iter()
+            .map(|group| (group.info(), group.item_ids()))
+            .collect()
     }
 
-    fn group(&self, id: &str) -> Option<Value> {
-        self.inner.lock().groups.get(id).map(Group::info)
+    fn group(&self, id: &str) -> Option<(Value, Vec<String>)> {
+        let inner = self.inner.lock();
+        let group = inner.groups.get(id)?;
+        Some((group.info(), group.item_ids()))
     }
 
     /// Runs one SyncPlay request for `session`. `Err` is the HTTP status.
@@ -242,6 +362,10 @@ fn array_field<'a>(body: &'a Value, name: &str) -> Vec<&'a str> {
         .unwrap_or_default()
 }
 
+fn owned(values: Vec<&str>) -> Vec<String> {
+    values.into_iter().map(str::to_string).collect()
+}
+
 fn lower_first(name: &str) -> String {
     let mut chars = name.chars();
     chars
@@ -263,7 +387,20 @@ fn group_update(group_id: &str, kind: &str, data: Value) -> String {
     .to_string()
 }
 
+fn access_denied(group_id: &str) -> String {
+    group_update(
+        group_id,
+        "LibraryAccessDenied",
+        Value::String(String::new()),
+    )
+}
+
 impl HubState {
+    fn group_of(&mut self, session: SessionId) -> Option<&mut Group> {
+        let group_id = self.membership.get(&session)?;
+        self.groups.get_mut(group_id)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn apply(
         &mut self,
@@ -307,6 +444,7 @@ impl HubState {
                     Member {
                         user_name: user_name.into(),
                         buffering: false,
+                        away_since: None,
                     },
                 );
                 let info = group.info();
@@ -336,11 +474,19 @@ impl HubState {
                     .copied()
                     .filter(|s| *s != session)
                     .collect::<Vec<_>>();
+                // While something plays, everyone holds for a newcomer until their
+                // player has reached the same moment.
+                let playing = group.state == GroupState::Playing;
+                let returning = group.members.contains_key(&session);
+                if playing {
+                    hold(group, now);
+                }
                 group.members.insert(
                     session,
                     Member {
                         user_name: user_name.into(),
-                        buffering: false,
+                        buffering: playing || group.state == GroupState::Waiting,
+                        away_since: None,
                     },
                 );
                 group.last_updated = now;
@@ -350,14 +496,21 @@ impl HubState {
                     group_update(&group_id, "GroupJoined", group.info()),
                 ));
                 for other in others {
-                    outbox.push((
-                        other,
-                        group_update(&group_id, "UserJoined", Value::String(user_name.into())),
-                    ));
+                    if !returning {
+                        outbox.push((
+                            other,
+                            group_update(&group_id, "UserJoined", Value::String(user_name.into())),
+                        ));
+                    }
+                    if playing {
+                        outbox.push((other, command_message(group, "Pause", now)));
+                        outbox.push((other, state_update(group, "Buffer")));
+                    }
                 }
                 if !group.queue.is_empty() {
                     outbox.push((session, play_queue(group, "NewPlaylist", playable_ref)));
-                    outbox.push((session, state_command(group, now)));
+                    outbox.push((session, command_message(group, "Pause", now)));
+                    outbox.push((session, state_update(group, "Buffer")));
                 }
                 return Ok(None);
             }
@@ -496,7 +649,7 @@ impl HubState {
                 if group.queue.is_empty() {
                     return Ok(None);
                 }
-                if group.members.values().any(|m| m.buffering) {
+                if group.members.values().any(Member::holds_group) {
                     group.resume_when_ready = true;
                     group.state = GroupState::Waiting;
                     broadcast(outbox, state_update(group, "Unpause"));
@@ -538,10 +691,7 @@ impl HubState {
                 }
                 if group.state == GroupState::Playing {
                     // Everyone holds at the group position until this member catches up.
-                    group.position_ticks = group.position_at(now);
-                    group.playing_since = None;
-                    group.state = GroupState::Waiting;
-                    group.resume_when_ready = true;
+                    hold(group, now);
                     broadcast(outbox, command_message(group, "Pause", now));
                     broadcast(outbox, state_update(group, "Buffer"));
                 }
@@ -550,17 +700,7 @@ impl HubState {
                 if let Some(member) = group.members.get_mut(&session) {
                     member.buffering = false;
                 }
-                let all_ready = group.members.values().all(|m| !m.buffering);
-                if all_ready && group.state == GroupState::Waiting {
-                    if group.resume_when_ready {
-                        play(group, now);
-                        broadcast(outbox, command_message(group, "Unpause", now));
-                        broadcast(outbox, state_update(group, "Ready"));
-                    } else {
-                        group.state = GroupState::Paused;
-                        broadcast(outbox, state_update(group, "Ready"));
-                    }
-                }
+                settle(group, now, outbox);
             }
             "SetIgnoreWait" => {
                 if bool_field(body, "IgnoreWait").unwrap_or(false)
@@ -568,6 +708,7 @@ impl HubState {
                 {
                     member.buffering = false;
                 }
+                settle(group, now, outbox);
             }
             "Ping" => {}
             _ => return Err(StatusCode::NOT_FOUND),
@@ -575,7 +716,7 @@ impl HubState {
         Ok(None)
     }
 
-    fn leave(&mut self, session: SessionId, _now: DateTime<Utc>, outbox: &mut Outbox) {
+    fn leave(&mut self, session: SessionId, now: DateTime<Utc>, outbox: &mut Outbox) {
         let Some(group_id) = self.membership.remove(&session) else {
             return;
         };
@@ -602,6 +743,36 @@ impl HubState {
                     Value::String(member.user_name.clone()),
                 ),
             ));
+        }
+        // They may have been the one everybody was waiting for.
+        settle(group, now, outbox);
+    }
+}
+
+/// Stops at the current moment until every member is ready, then plays on.
+fn hold(group: &mut Group, now: DateTime<Utc>) {
+    group.position_ticks = group.position_at(now);
+    group.playing_since = None;
+    group.state = GroupState::Waiting;
+    group.resume_when_ready = true;
+}
+
+/// Ends the wait once nobody holds the group up.
+fn settle(group: &mut Group, now: DateTime<Utc>, outbox: &mut Outbox) {
+    if group.state != GroupState::Waiting || group.members.values().any(Member::holds_group) {
+        return;
+    }
+    let mut messages = Vec::new();
+    if group.resume_when_ready {
+        play(group, now);
+        messages.push(command_message(group, "Unpause", now));
+    } else {
+        group.state = GroupState::Paused;
+    }
+    messages.push(state_update(group, "Ready"));
+    for member in group.members.keys() {
+        for message in &messages {
+            outbox.push((*member, message.clone()));
         }
     }
 }
@@ -639,21 +810,6 @@ fn command_message(group: &Group, command: &str, now: DateTime<Utc>) -> String {
         },
     })
     .to_string()
-}
-
-/// The command that brings a late joiner to the group's current state.
-fn state_command(group: &Group, now: DateTime<Utc>) -> String {
-    match group.state {
-        GroupState::Playing => {
-            // Re-anchor: the joiner starts from the live position shortly.
-            let mut catch_up = group.clone();
-            catch_up.position_ticks =
-                group.position_at(now + Duration::milliseconds(START_DELAY_MS));
-            catch_up.playing_since = Some(now + Duration::milliseconds(START_DELAY_MS));
-            command_message(&catch_up, "Unpause", now)
-        }
-        _ => command_message(group, "Pause", now),
-    }
 }
 
 fn state_update(group: &Group, reason: &str) -> String {
@@ -700,6 +856,7 @@ fn play_queue(
 // ---- HTTP handlers ---------------------------------------------------------
 
 struct Caller {
+    actor: ActorContext,
     session: SessionId,
     user: UserId,
     user_name: String,
@@ -713,6 +870,7 @@ fn caller(
     let actor: ActorContext = request_actor(&state.app, headers, is_away_from_home(peer_addr))?;
     match (actor.user.as_ref(), actor.session_id()) {
         (Some(user), Some(session)) => Ok(Caller {
+            actor: actor.clone(),
             session,
             user: user.id,
             user_name: if user.display_name.trim().is_empty() {
@@ -725,13 +883,32 @@ fn caller(
     }
 }
 
+/// A group is named after what it watches, so it only shows to people who may
+/// watch that themselves.
+fn may_watch(state: &ApiState, actor: &ActorContext, user: UserId, item_ids: &[String]) -> bool {
+    let mut checked = std::collections::HashSet::new();
+    item_ids
+        .iter()
+        .filter(|id| checked.insert(id.as_str()))
+        .all(|id| crate::items_compat::ensure_item_visible(state, actor, user, id).is_ok())
+}
+
 pub(crate) async fn groups_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
 ) -> Response {
     match caller(&state, &headers, peer_addr) {
-        Ok(_) => (StatusCode::OK, Json(state.sync_play.groups())).into_response(),
+        Ok(caller) => {
+            let groups = state
+                .sync_play
+                .groups()
+                .into_iter()
+                .filter(|(_, items)| may_watch(&state, &caller.actor, caller.user, items))
+                .map(|(info, _)| info)
+                .collect::<Vec<_>>();
+            (StatusCode::OK, Json(groups)).into_response()
+        }
         Err(response) => response,
     }
 }
@@ -742,15 +919,18 @@ pub(crate) async fn group_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(group_id): AxumPath<String>,
 ) -> Response {
-    if let Err(response) = caller(&state, &headers, peer_addr) {
-        return response;
-    }
+    let caller = match caller(&state, &headers, peer_addr) {
+        Ok(caller) => caller,
+        Err(response) => return response,
+    };
     let Ok(group_id) = uuid::Uuid::parse_str(group_id.as_str()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     match state.sync_play.group(&group_id.to_string()) {
-        Some(info) => (StatusCode::OK, Json(info)).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+        Some((info, items)) if may_watch(&state, &caller.actor, caller.user, &items) => {
+            (StatusCode::OK, Json(info)).into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -809,6 +989,34 @@ pub(crate) async fn command_handler(
         .next()
         .unwrap_or_default()
         .to_string();
+    // Joining, or adding something to watch, needs access to it.
+    let wanted = match command.as_str() {
+        "Join" => str_field(&body, "GroupId")
+            .and_then(|id| state.sync_play.group(id))
+            .map(|(_, items)| items)
+            .unwrap_or_default(),
+        "SetNewQueue" => owned(array_field(&body, "PlayingQueue")),
+        "Queue" => owned(array_field(&body, "ItemIds")),
+        _ => Vec::new(),
+    };
+    if !may_watch(&state, &caller.actor, caller.user, &wanted) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if command != "Join" && !wanted.is_empty() {
+        for member in state.sync_play.others(caller.session) {
+            let allowed = state
+                .app
+                .actor_for_active_session(member, false)
+                .is_ok_and(|actor| {
+                    actor
+                        .user_id()
+                        .is_some_and(|user| may_watch(&state, &actor, user, &wanted))
+                });
+            if !allowed {
+                state.sync_play.deny(member);
+            }
+        }
+    }
     let app = state.app.clone();
     let playable_ref = move |item_id: &str| app.playable_ref_for_item_id(item_id);
     match state.sync_play.handle(
@@ -860,6 +1068,9 @@ pub(crate) async fn socket_handler(
         let (mut sink, mut stream) = socket.split();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
         hub.register_socket(caller.session, sender.clone());
+        hub.rejoin(caller.session, &|item_id: &str| {
+            app.playable_ref_for_item_id(item_id)
+        });
         let _ = sender.send(json!({ "MessageType": "ForceKeepAlive", "Data": 60 }).to_string());
         let remote = remote_hub.open_socket(
             caller.session,
@@ -902,7 +1113,10 @@ pub(crate) async fn socket_handler(
         drop(remote);
         drop(sender);
         writer.abort();
-        hub.prune_sockets(caller.session);
+        // Wait for the task to let go of its receiver: until then the connection
+        // still looks open.
+        let _ = writer.await;
+        hub.socket_closed(caller.session);
     })
 }
 
@@ -1027,7 +1241,65 @@ mod tests {
         handle(&hub, b, "Join", json!({"GroupId": info["GroupId"]})).unwrap();
         let got = messages(&mut rb);
         assert!(got.iter().any(|m| m["Data"]["Type"] == "PlayQueue"));
-        assert!(got.iter().any(|m| m["Data"]["Command"] == "Unpause"));
+        // The group holds for the newcomer, then everyone plays on together.
+        assert!(got.iter().any(|m| m["Data"]["Command"] == "Pause"));
+        assert!(!got.iter().any(|m| m["Data"]["Command"] == "Unpause"));
+        handle(&hub, b, "Ready", json!({})).unwrap();
+        assert!(
+            messages(&mut rb)
+                .iter()
+                .any(|m| m["Data"]["Command"] == "Unpause")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_member_whose_app_closed_neither_blocks_nor_stays() {
+        let hub = SyncPlayHub::new();
+        let (a, b) = (session(), session());
+        let (ta, mut ra) = tokio::sync::mpsc::unbounded_channel();
+        let (tb, rb) = tokio::sync::mpsc::unbounded_channel();
+        hub.register_socket(a, ta);
+        hub.register_socket(b, tb);
+        let info = handle(&hub, a, "New", json!({})).unwrap().unwrap();
+        handle(&hub, b, "Join", json!({"GroupId": info["GroupId"]})).unwrap();
+        handle(&hub, a, "SetNewQueue", json!({"PlayingQueue": ["x"]})).unwrap();
+        handle(&hub, a, "Ready", json!({})).unwrap();
+        messages(&mut ra);
+
+        drop(rb);
+        hub.socket_closed(b);
+        assert!(
+            messages(&mut ra)
+                .iter()
+                .any(|m| m["Data"]["Command"] == "Unpause")
+        );
+        // Back in time: still a member.
+        let (tb, mut rb) = tokio::sync::mpsc::unbounded_channel();
+        hub.register_socket(b, tb);
+        hub.rejoin(b, &|id: &str| Some(id.to_string()));
+        assert!(
+            messages(&mut rb)
+                .iter()
+                .any(|m| m["Data"]["Type"] == "PlayQueue")
+        );
+        tokio::time::sleep(ABSENCE_LIMIT * 2).await;
+        assert_eq!(
+            hub.groups()[0].0["Participants"].as_array().unwrap().len(),
+            2
+        );
+
+        drop(rb);
+        hub.socket_closed(b);
+        tokio::time::sleep(ABSENCE_LIMIT * 2).await;
+        assert!(
+            messages(&mut ra)
+                .iter()
+                .any(|m| m["Data"]["Type"] == "UserLeft")
+        );
+        drop(ra);
+        hub.socket_closed(a);
+        tokio::time::sleep(ABSENCE_LIMIT * 2).await;
+        assert!(hub.groups().is_empty());
     }
 
     #[test]

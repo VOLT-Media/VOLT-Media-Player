@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useState } from "react";
 import { AppearanceControls } from "@volt/web-ui";
 import { Link, useLocation } from "react-router-dom";
@@ -22,32 +23,34 @@ export type AdminPageLink = { to: string; label: string; allowed: (auth: AuthSna
  * Route in app.tsx. Groups with nothing the account may open are left out.
  */
 export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
-  { label: "Home", pages: [
-    { to: "/admin/operations", label: "Dashboard", allowed: canReadOperations },
-    { to: "/admin/statistics", label: "Statistics", allowed: canReadOperations },
+  { label: msg("Home"), pages: [
+    { to: "/admin/operations", label: msg("Dashboard"), allowed: canReadOperations },
+    { to: "/admin/statistics", label: msg("Statistics"), allowed: canReadOperations },
   ] },
-  { label: "Activity", pages: [
-    { to: "/admin/watching", label: "Watching now", allowed: canReadOperations },
-    { to: "/admin/users/history", label: "Watch history", allowed: canManageUsers },
-    { to: "/admin/audit", label: "Activity log", allowed: canReadOperations },
+  { label: msg("Activity"), pages: [
+    { to: "/admin/watching", label: msg("Watching now"), allowed: canReadOperations },
+    { to: "/admin/users/history", label: msg("Watch history"), allowed: canManageUsers },
+    { to: "/admin/audit", label: msg("Activity log"), allowed: canReadOperations },
   ] },
-  { label: "Media", pages: [
-    { to: "/admin/library", label: "Libraries", allowed: canManageLibrary },
-    { to: "/admin/titles", label: "Titles & artwork", allowed: canManageLibrary },
-    { to: "/admin/tv-guide", label: "Live TV & DVR", allowed: isAdmin },
-    { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin },
+  { label: msg("Media"), pages: [
+    { to: "/admin/library", label: msg("Libraries"), allowed: canManageLibrary },
+    { to: "/admin/titles", label: msg("Titles & artwork"), allowed: canManageLibrary },
+    { to: "/admin/tv-guide", label: msg("Live TV & DVR"), allowed: isAdmin },
+    { to: "/admin/kodi", label: msg("Kodi add-ons"), allowed: isAdmin },
   ] },
-  { label: "People", pages: [
-    { to: "/admin/users", label: "Users", allowed: canManageUsers },
-    { to: "/admin/clients", label: "Devices", allowed: canManageUsers },
+  { label: msg("People"), pages: [
+    { to: "/admin/users", label: msg("Users"), allowed: canManageUsers },
+    { to: "/admin/clients", label: msg("Devices"), allowed: canManageUsers },
   ] },
-  { label: "Server", pages: [
-    { to: "/admin/settings", label: "General", allowed: isAdmin },
-    { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: canReadOperations },
-    { to: "/admin/remote-access", label: "Remote access", allowed: isAdmin },
-    { to: "/admin/tasks", label: "Tasks", allowed: canReadOperations },
-    { to: "/admin/backups", label: "Backups", allowed: canManageBackups },
-    { to: "/admin/about", label: "About & updates", allowed: canReadOperations },
+  { label: msg("Server"), pages: [
+    { to: "/admin/settings", label: msg("General"), allowed: isAdmin },
+    { to: "/admin/hardware-acceleration", label: msg("Playback & encoding"), allowed: canReadOperations },
+    { to: "/admin/remote-access", label: msg("Remote access"), allowed: isAdmin },
+    { to: "/admin/webhooks", label: msg("Webhooks"), allowed: isAdmin },
+    { to: "/admin/trakt", label: "Trakt", allowed: isAdmin },
+    { to: "/admin/tasks", label: msg("Tasks"), allowed: canReadOperations },
+    { to: "/admin/backups", label: msg("Backups"), allowed: canManageBackups },
+    { to: "/admin/about", label: msg("About & updates"), allowed: canReadOperations },
   ] },
 ];
 
@@ -64,30 +67,30 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
       document.getElementById("admin-menu-toggle")?.focus();
     }
   }}>
-    <a className="admin-brand" href="/player/" aria-label="Volt player">
+    <a className="admin-brand" href="/player/" aria-label={t("Volt player")}>
       <img className="charged-play" src={chargedPlay} alt="" />
-      <span><strong>VOLT</strong><small>Server admin</small></span>
+      <span><strong>VOLT</strong><small>{t("Server admin")}</small></span>
     </a>
     <button className="admin-menu-toggle" id="admin-menu-toggle" aria-controls="admin-rail-content" aria-expanded={menuOpen}
-      onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? "Close menu" : "Menu"}</button>
+      onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? t("Close menu") : t("Menu")}</button>
     <div className="admin-rail-content" id="admin-rail-content">
       <ServerSwitcher connection={connection} server={server} manage={isAdmin(auth)} />
-      <nav className="nav-groups" aria-label="Server navigation">
+      <nav className="nav-groups" aria-label={t("Server navigation")}>
         {adminSections.map(section => {
           const pages = section.pages.filter(page => page.allowed(auth));
           if (!pages.length) return null;
           const id = `nav-${section.label.toLowerCase()}`;
           return <div className="nav-group" role="group" aria-labelledby={id} key={section.label}>
-            <h2 className="nav-group-label" id={id}>{section.label}</h2>
-            {pages.map(page => pageLink(page.to, page.label, page.to === "/admin/about" && updateAvailable ? "Update" : undefined))}
+            <h2 className="nav-group-label" id={id}>{t(section.label)}</h2>
+            {pages.map(page => pageLink(page.to, t(page.label), page.to === "/admin/about" && updateAvailable ? t("Update##badge") : undefined))}
           </div>;
         })}
-        <div className="nav-group nav-group--account">{pageLink("/admin/account", "My account")}</div>
+        <div className="nav-group nav-group--account">{pageLink("/admin/account", t("My account"))}</div>
       </nav>
       <div className="admin-rail-footer">
-        <a className="admin-browse-link" href="/player/">← Back to Volt</a>
-        <details className="admin-appearance"><summary>Appearance</summary><AppearanceControls /></details>
-        <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">Sign out</button>
+        <a className="admin-browse-link" href="/player/">{t("← Back to Volt")}</a>
+        <details className="admin-appearance"><summary>{t("Appearance")}</summary><AppearanceControls /></details>
+        <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">{t("Sign out")}</button>
         {signOutError && <small className="admin-connection-error" role="alert">{signOutError}</small>}
         {connection?.last_error && <small className="admin-connection-error" role="status">{connection.last_error}</small>}
       </div>

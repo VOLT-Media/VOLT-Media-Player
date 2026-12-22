@@ -310,7 +310,7 @@ fn full_prune_preserves_monotonic_live_and_durable_sequences_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn server_background_tasks_register_event_log_prune_job_without_immediate_prune() -> Result<()>
 {
     run_async_datastore_case(
@@ -345,7 +345,7 @@ async fn server_background_tasks_register_event_log_prune_job_without_immediate_
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn server_background_tasks_skip_prune_event_when_nothing_is_deleted() -> Result<()> {
     run_async_datastore_case(server_background_tasks_skip_prune_event_when_nothing_is_deleted_case)
         .await

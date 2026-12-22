@@ -100,7 +100,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn lyrics_routes_should_require_auth_and_report_absent_provider_honestly() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         lyrics_absent_provider_case(config, expected_engine).await
@@ -174,7 +174,7 @@ async fn lyrics_absent_provider_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn lyrics_routes_should_read_upload_and_delete_local_sidecars() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         lyrics_sidecar_case(config, &root, expected_engine).await

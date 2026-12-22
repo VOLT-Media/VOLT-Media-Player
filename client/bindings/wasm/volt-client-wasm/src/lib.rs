@@ -100,7 +100,8 @@ use volt_client_core::playback::graphql::{
     ACTIVE_PLAYBACK_SESSIONS_FOR_PLAYABLE_QUERY, ACTIVE_PLAYBACK_SESSIONS_QUERY,
     END_PLAYBACK_SESSION_MUTATION, LOAD_PLAYABLE_FOR_WATCH_QUERY,
     LOAD_PLAYBACK_BOOKMARK_FOR_PLAYABLE_QUERY, LOAD_PLAYBACK_BOOKMARK_QUERY,
-    PING_PLAYBACK_SESSION_MUTATION, PLAYBACK_BOOKMARK_EVENT_HISTORY_QUERY, PLAYBACK_DECISION_QUERY,
+    PING_PLAYBACK_SESSION_MUTATION, PLAYABLE_VERSIONS_QUERY, SET_PLAYABLE_VERSION_MUTATION,
+    PLAYBACK_BOOKMARK_EVENT_HISTORY_QUERY, PLAYBACK_DECISION_QUERY,
     PLAYBACK_EVENT_HISTORY_QUERY, PLAYBACK_SESSION_QUERY, REPORT_PLAYBACK_PROGRESS_MUTATION,
     SEEK_PLAYBACK_MUTATION, SET_PLAYBACK_BOOKMARK_POSITION_FOR_PLAYABLE_MUTATION,
     START_PLAYBACK_MUTATION,
@@ -929,6 +930,23 @@ impl VoltRuntime {
     #[wasm_bindgen(js_name = stopLiveTv)]
     pub async fn stop_live_tv(&self, session_id: String) -> Result<JsValue, JsValue> {
         let data = self.graphql("mutation($id:String!){stopLiveTv(sessionId:$id)}", json!({"id":session_id}), Some(self.current_access_token()?)).await?;
+        to_value(&data).map_err(js_error_from)
+    }
+
+    /// The files of a movie or episode, marked with the one this device would play at
+    /// the given quality.
+    #[wasm_bindgen(js_name = loadPlayableVersions)]
+    pub async fn load_playable_versions(&self, playable_ref: String, quality: String) -> Result<JsValue, JsValue> {
+        let profile = js_to_json(self.start_playback_profile_probe()?.await?)?;
+        let profile = playback_quality::profile_for_quality(profile, &quality).map_err(js_error)?;
+        let data = self.graphql(PLAYABLE_VERSIONS_QUERY, json!({"playableRef":playable_ref,"playbackProfile":profile}), Some(self.current_access_token()?)).await?;
+        to_value(&data).map_err(js_error_from)
+    }
+
+    /// Remembers the version to play, or goes back to the best one without an id.
+    #[wasm_bindgen(js_name = setPlayableVersion)]
+    pub async fn set_playable_version(&self, playable_ref: String, media_source_id: Option<String>) -> Result<JsValue, JsValue> {
+        let data = self.graphql(SET_PLAYABLE_VERSION_MUTATION, json!({"playableRef":playable_ref,"mediaSourceId":media_source_id}), Some(self.current_access_token()?)).await?;
         to_value(&data).map_err(js_error_from)
     }
 
@@ -2783,6 +2801,8 @@ impl VoltRuntime {
             decision_envelope = js_to_json(
                 self.playback_decision(to_js_value(&json!({
                     "mediaId": playable_snapshot.media_id,
+                    // Track numbers belong to the file that listed them.
+                    "mediaSourceId": decided_media_source_id(&decision_envelope),
                     "playbackProfile": playback_profile.clone(),
                     "selectedAudioTrackIndex": audio,
                     "selectedSubtitleTrackIndex": subtitle,
@@ -4948,6 +4968,8 @@ impl VoltRuntime {
         let decision_envelope = js_to_json(
             self.playback_decision(to_js_value(&json!({
                 "mediaId": media_id,
+                // Another version can have other tracks and another cut, so stay on this one.
+                "mediaSourceId": json_string_at(&playback, "/session/mediaSourceId"),
                 "playbackProfile": playback_profile.clone(),
                 "selectedAudioTrackIndex": selected_audio_track_index,
                 "selectedSubtitleTrackIndex": selected_subtitle_track_index,
@@ -5755,6 +5777,13 @@ fn normalize_playback_rate(rate: f64) -> f64 {
                 .then_with(|| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal))
         })
         .unwrap_or(DEFAULT_PLAYBACK_RATE)
+}
+
+/// The file a playback decision settled on.
+fn decided_media_source_id(decision_envelope: &Value) -> Option<String> {
+    PlaybackDecisionSnapshot::graphql_value(decision_envelope)
+        .ok()
+        .and_then(|decision| json_string_at(decision, "/mediaSource/mediaSourceId"))
 }
 
 fn json_string_at(value: &Value, pointer: &str) -> Option<String> {

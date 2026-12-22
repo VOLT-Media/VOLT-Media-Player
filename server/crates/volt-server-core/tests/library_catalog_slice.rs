@@ -22,6 +22,7 @@ use volt_server_core::library::commands::AddLibraryRoot;
 use volt_server_core::library::jobs::scan_root_job_id;
 use volt_server_core::library::model::ScannedMediaFile;
 use volt_server_core::library::persistence::StoreLibraryRepository;
+use volt_server_core::library::probe::ffprobe::FfprobeMediaSourceProber;
 use volt_server_core::library::probe::port::MediaSourceProber;
 use volt_server_core::library::repository::LibraryRepository;
 use volt_server_core::library::scanner::filesystem::LocalFilesystemScanner;
@@ -1079,6 +1080,51 @@ fn probe_pending_sources_persists_technical_details_from_the_prober_case(
 }
 
 #[test]
+fn files_should_wait_for_ffmpeg_instead_of_being_marked_unreadable() -> Result<()> {
+    run_datastore_case(files_should_wait_for_ffmpeg_instead_of_being_marked_unreadable_case)
+}
+
+fn files_should_wait_for_ffmpeg_instead_of_being_marked_unreadable_case(
+    config: AppConfig,
+    base: &Path,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = app_for_config(config, expected_engine)?;
+    let repository = store_library_repository(&app)?;
+    let without_ffmpeg = LibraryService::new(
+        repository.clone(),
+        LocalFilesystemScanner,
+        FfprobeMediaSourceProber::new(Some(base.join("not-installed"))),
+    );
+    let root_path = create_library_root_path(base, "movies")?;
+    create_media_file(Path::new(&root_path), "Waiting.mp4", b"read me later")?;
+    let root = without_ffmpeg
+        .add_root(
+            &ActionContext::system(),
+            AuditActorRef::system(false),
+            AddLibraryRoot {
+                name: "Movies".to_string(),
+                path: root_path,
+                collection_type: None,
+            },
+        )?
+        .value;
+    without_ffmpeg.scan_root(root.id)?;
+
+    let report = without_ffmpeg.probe_pending_sources(10)?;
+    assert!(report.tool_missing);
+    assert_eq!((report.attempted_sources, report.failed_sources), (0, 0));
+    assert!(without_ffmpeg.has_pending_probe_sources()?);
+
+    let installed = LibraryService::new(repository, LocalFilesystemScanner, StubProber);
+    let report = installed.probe_pending_sources(10)?;
+    assert!(!report.tool_missing);
+    assert_eq!(report.succeeded_sources, 1);
+    assert!(!installed.has_pending_probe_sources()?);
+    Ok(())
+}
+
+#[test]
 fn scan_and_probe_with_action_should_record_library_audit_entries() -> Result<()> {
     run_datastore_case(scan_and_probe_with_action_should_record_library_audit_entries_case)
 }
@@ -1116,7 +1162,7 @@ fn scan_and_probe_with_action_should_record_library_audit_entries_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scan_root_job_emits_walk_summary_and_supports_cancellation() -> Result<()> {
     run_async_datastore_case(scan_root_job_emits_walk_summary_and_supports_cancellation_case).await
 }

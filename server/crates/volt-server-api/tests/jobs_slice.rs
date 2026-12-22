@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -27,7 +31,7 @@ fn admin_request(app: &Arc<App>, query: impl Into<String>) -> GraphqlRequest {
     })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn jobs_queries_and_mutations_require_operations_permissions() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         jobs_queries_and_mutations_require_operations_permissions_case(config, expected_engine)
@@ -137,7 +141,7 @@ async fn jobs_queries_and_mutations_require_operations_permissions_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn job_events_subscription_receives_run_queued_after_semantic_mutation() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         job_events_subscription_receives_run_queued_after_semantic_mutation_case(
@@ -162,8 +166,7 @@ async fn job_events_subscription_receives_run_queued_after_semantic_mutation_cas
             .clone()
             .execute_stream(admin_request(&app, JOB_EVENTS_SUBSCRIPTION)),
     );
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mutation = schema
         .execute(admin_request(&app, RUN_JOB_NOW_MUTATION).variables(
@@ -274,7 +277,7 @@ async fn job_events_subscription_receives_run_queued_after_semantic_mutation_cas
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn jobs_queries_reject_limits_above_the_cap() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         jobs_queries_reject_limits_above_the_cap_case(config, expected_engine).await
@@ -320,7 +323,7 @@ async fn jobs_queries_reject_limits_above_the_cap_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn job_run_query_is_visible_to_operators_and_hidden_from_anonymous_users() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         job_run_query_is_visible_to_operators_and_hidden_from_anonymous_users_case(

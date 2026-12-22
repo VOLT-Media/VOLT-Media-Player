@@ -178,6 +178,8 @@ pub struct QueryRoot(
     crate::remote_access::RemoteAccessQuery,
     TitlesQuery,
     crate::updates::UpdatesQuery,
+    crate::downloads::DownloadsQuery,
+    crate::integrations::IntegrationsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -203,6 +205,8 @@ pub struct MutationRoot(
     crate::remote_access::RemoteAccessMutation,
     TitlesMutation,
     crate::updates::UpdatesMutation,
+    crate::downloads::DownloadsMutation,
+    crate::integrations::IntegrationsMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -354,6 +358,18 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             get(crate::trailers::stream).head(crate::trailers::stream),
         )
         .route(
+            "/media/downloads/{id}",
+            axum::routing::delete(crate::downloads::release_handler),
+        )
+        .route(
+            "/media/downloads/{id}/status",
+            get(crate::downloads::status_handler),
+        )
+        .route(
+            "/media/downloads/{id}/file",
+            get(crate::downloads::file_handler).head(crate::downloads::file_handler),
+        )
+        .route(
             "/media/leases/{lease_id}/file",
             get(lease_file_get_handler).head(lease_file_head_handler),
         )
@@ -412,6 +428,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             "/api/volt/remote/targets/{target_id}/command",
             post(crate::remote::command_handler),
         )
+        .merge(crate::notifications::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_authorized_client,
@@ -427,8 +444,11 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             "/api/volt/remote-check/{code}",
             get(crate::remote_access::probe_handler),
         )
-        .merge(crate::jellyfin_compat_routes::router())
+        .merge(crate::jellyfin_compat_routes::router().route_layer(
+            middleware::from_fn_with_state(state.clone(), crate::items_compat::music::answer),
+        ))
         .merge(client_gated)
+        .merge(crate::notifications::feed_route())
         .route("/metrics", get(metrics_handler))
         .route("/operations", get(operations_compat_redirect_handler))
         .route("/playground", get(graphql_playground));
@@ -645,9 +665,13 @@ pub enum ServeOutcome {
 
 /// How long open streams may hold up a restart.
 const RESTART_GRACE: Duration = Duration::from_secs(10);
+/// How long they may hold up a stop. Docker ends a server that takes over 10 seconds,
+/// and the database still has to be closed by then.
+const STOP_GRACE: Duration = Duration::from_secs(4);
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     app.remote_access_service().set_http_address(listen);
+    app.set_http_port(listen.port());
     let router = build_router_with(
         app.clone(),
         RouterOptions {
@@ -682,22 +706,30 @@ pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     )
     .with_graceful_shutdown(shutdown_signal)
     .into_future();
-    let restart_deadline = async {
-        app.restart_requested().await;
-        tokio::time::sleep(RESTART_GRACE).await;
+    let mut stopping = shutdown_tx.subscribe();
+    let deadline = async {
+        let _ = stopping.wait_for(|stopping| *stopping).await;
+        let restarts = restarting.load(std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(if restarts { RESTART_GRACE } else { STOP_GRACE }).await;
     };
     let result = tokio::select! {
         result = server => result,
-        _ = restart_deadline => {
-            warn!("closing streams that are still open, to restart the server");
+        _ = deadline => {
+            warn!("closing streams that are still open, to stop the server");
             Ok(())
         }
     };
     let _ = shutdown_tx.send(true);
-    let _ = https.await;
+    // It got the same signal, so it has had its time as well.
+    let https_stop = https.abort_handle();
+    if tokio::time::timeout(Duration::from_secs(1), https).await.is_err() {
+        https_stop.abort();
+    }
     result?;
     if !restarting.load(std::sync::atomic::Ordering::Relaxed) {
         background_tasks.wait().await;
+        let _ = tokio::time::timeout(STOP_GRACE, app.close_datastore()).await;
+        info!("the server has stopped");
         return Ok(ServeOutcome::Stopped);
     }
     info!("restarting the server");
@@ -732,6 +764,17 @@ async fn wait_for_server_shutdown() {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {},
             _ = ctrl_break.recv() => {},
+        }
+        return;
+    }
+    // Docker, systemd and a computer that shuts down all ask with SIGTERM.
+    #[cfg(unix)]
+    if let Ok(mut terminate) =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = terminate.recv() => {},
         }
         return;
     }
@@ -1319,6 +1362,10 @@ async fn hls_master_manifest_response(
     }
     if !access.subtitle_renditions.is_empty() {
         attributes.push("SUBTITLES=\"subs\"".to_string());
+    }
+    // Unless told otherwise, Apple's player offers closed captions that may not exist.
+    if query.subtitles.as_deref() == Some("off") {
+        attributes.push("CLOSED-CAPTIONS=NONE".to_string());
     }
 
     let mut manifest_lines = vec!["#EXTM3U".to_string(), "#EXT-X-VERSION:7".to_string()];
@@ -2268,7 +2315,7 @@ fn map_lease_access_error(error: LeaseAccessError) -> Response {
     }
 }
 
-fn access_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn access_token(headers: &HeaderMap) -> Option<String> {
     bearer_token(headers)
         .map(str::to_string)
         .or_else(|| media_browser_token(headers))
@@ -3095,12 +3142,21 @@ async fn local_video_artwork_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    let source = match kind.as_str() {
+    local_video_artwork_response(&state, &actor, &kind, &id).await
+}
+
+pub(crate) async fn local_video_artwork_response(
+    state: &ApiState,
+    actor: &volt_server_core::authz::model::ActorContext,
+    kind: &str,
+    id: &str,
+) -> Response {
+    let source = match kind {
         "source" => match id.parse::<MediaSourceId>() {
-            Ok(id) => state.app.playback_media_source(&actor, id),
+            Ok(id) => state.app.playback_media_source(actor, id),
             Err(_) => return StatusCode::NOT_FOUND.into_response(),
         },
-        "episode" => state.app.file_media_source(&actor, &id),
+        "episode" => state.app.file_media_source(actor, id),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     let source = match source {
@@ -3190,10 +3246,14 @@ async fn cached_artwork_handler(
     State(state): State<ApiState>,
     AxumPath((key, variant)): AxumPath<(String, String)>,
 ) -> Response {
+    cached_artwork_response(&state, &key, &variant).await
+}
+
+pub(crate) async fn cached_artwork_response(state: &ApiState, key: &str, variant: &str) -> Response {
     let Some(path) = volt_server_core::metadata::artwork_cache::ArtworkCache::asset_path(
         state.app.config(),
-        &key,
-        &variant,
+        key,
+        variant,
     ) else {
         return StatusCode::NOT_FOUND.into_response();
     };

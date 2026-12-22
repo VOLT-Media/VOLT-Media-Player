@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useRef } from "react";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890".split("");
@@ -11,7 +12,7 @@ export function TelevisionKeyboard({ value, onChange, label = "Search" }: {
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const type = (next: string) => onChange(next.slice(0, 256));
-  return <div ref={grid} className="tv-keyboard" role="group" aria-label={`${label} keyboard`}
+  return <div ref={grid} className="tv-keyboard" role="group" aria-label={t("{label} keyboard", { label })}
     onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key.length === 1 && /[\p{L}\p{N} '\-:&.,!?]/u.test(event.key)) { event.preventDefault(); type(value + event.key); return; }
@@ -22,9 +23,9 @@ export function TelevisionKeyboard({ value, onChange, label = "Search" }: {
         aria-label={letter} onClick={() => type(value + letter.toLowerCase())}>{letter}</button>)}
     </div>
     <div className="tv-keyboard-actions">
-      <button type="button" className="tv-key tv-key-wide" onClick={() => type(value + " ")}>Space</button>
-      <button type="button" className="tv-key tv-key-wide" aria-disabled={!value} onClick={() => type(value.slice(0, -1))}>Delete</button>
-      <button type="button" className="tv-key tv-key-wide" aria-disabled={!value} onClick={() => type("")}>Clear</button>
+      <button type="button" className="tv-key tv-key-wide" onClick={() => type(value + " ")}>{t("Space")}</button>
+      <button type="button" className="tv-key tv-key-wide" aria-disabled={!value} onClick={() => type(value.slice(0, -1))}>{t("Delete")}</button>
+      <button type="button" className="tv-key tv-key-wide" aria-disabled={!value} onClick={() => type("")}>{t("Clear")}</button>
     </div>
   </div>;
 }

@@ -132,7 +132,7 @@ fn resolved_episode_metadata(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn shows_compat_routes_should_list_seasons_and_episodes() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         shows_compat_routes_case(config, &root, expected_engine).await
@@ -641,6 +641,24 @@ async fn shows_compat_routes_case(
         .await?;
     assert_eq!(position_response.status(), StatusCode::OK);
 
+    let episodes_with_position = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/Shows/{series_id}/Episodes?UserId={user_id}"))
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    let body = to_bytes(episodes_with_position.into_body(), 64 * 1024).await?;
+    let episodes_with_position: Value = serde_json::from_slice(&body)?;
+    assert!(
+        episodes_with_position["Items"][0]["UserData"]["PlaybackPositionTicks"]
+            .as_u64()
+            .is_some_and(|ticks| ticks > 0),
+        "a show's episode list says where to resume"
+    );
+
     let next_up_response = router
         .clone()
         .oneshot(
@@ -714,6 +732,36 @@ async fn shows_compat_routes_case(
         .await?;
     assert_eq!(bad_response.status(), StatusCode::BAD_REQUEST);
 
+    // Marking a season marks each of its episodes, and the season then reads as watched.
+    for (method, played) in [(Method::POST, true), (Method::DELETE, false)] {
+        let marked = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/UserPlayedItems/{season_id}?UserId={user_id}"))
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(marked.status(), StatusCode::OK);
+        for list in ["Seasons", "Episodes"] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/Shows/{series_id}/{list}?UserId={user_id}"))
+                        .header(AUTHORIZATION, format!("Bearer {token}"))
+                        .body(Body::empty())?,
+                )
+                .await?;
+            let body = to_bytes(response.into_body(), 64 * 1024).await?;
+            let items: Value = serde_json::from_slice(&body)?;
+            for item in items["Items"].as_array().context("items")? {
+                assert_eq!(item["UserData"]["Played"], played, "{list}");
+            }
+        }
+    }
     Ok(())
 }
 

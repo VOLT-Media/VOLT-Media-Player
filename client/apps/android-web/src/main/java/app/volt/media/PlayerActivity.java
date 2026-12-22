@@ -45,17 +45,27 @@ public final class PlayerActivity extends Activity {
     private FrameLayout root;
     private WebView player;
     private NativeVideo nativeVideo;
+    private Alerts alerts;
+    /** The page of a pressed alert, until the player opens it. */
+    private String requestedLink;
     private View video;
     private WebChromeClient.CustomViewCallback videoCallback;
     private Bitmap televisionPoster;
     private ValueCallback<Uri[]> fileCallback;
     private boolean phoneFullscreen;
+    private Runnable detachDownloads;
+    private Button downloadsButton;
+    private final Runnable offerDownloads = this::offerDownloads;
     private URI server;
 
     private static final int CHOOSE_FILE = 1;
+    /** Away from home an address can take minutes to fail, so don't wait for that. */
+    private static final long SLOW_SERVER_MS = 4_000;
+    private static PlayerActivity open;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        open = this;
         root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
         root.setBackgroundColor(Color.BLACK);
@@ -64,12 +74,29 @@ public final class PlayerActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
+        // Android restores the last intent with the app, long after the alert was pressed.
+        if (state == null) requestedLink = Alerts.checkedLink(getIntent().getStringExtra(Alerts.LINK));
         String saved = getPreferences(MODE_PRIVATE).getString("server", "");
         try {
             openServer(parseServer(saved));
         } catch (IllegalArgumentException e) {
             showSetup(saved, "");
         }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String link = Alerts.checkedLink(intent.getStringExtra(Alerts.LINK));
+        if (link == null) return;
+        if (player == null) { requestedLink = link; return; }
+        String path = org.json.JSONObject.quote(link);
+        // The page moves there by itself when it can, without loading again.
+        player.evaluateJavascript("window.__voltOpenAlert ? window.__voltOpenAlert(" + path + ") : location.assign(" + path + ")", null);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == Alerts.REQUEST_PERMISSION && alerts != null) alerts.finishEnabling();
     }
 
     static URI parseServer(String input) {
@@ -171,6 +198,8 @@ public final class PlayerActivity extends Activity {
                 address.setError("Enter the server address, including its port if needed. Servers outside your home network need https://.");
             }
         });
+        Button watch = OfflineTitles.button(this);
+        if (watch != null) form.addView(watch);
         address.setOnEditorActionListener((v, action, event) -> { connect.performClick(); return true; });
         if (saved.isEmpty()) address.requestFocus(); else connect.requestFocus();
     }
@@ -234,6 +263,7 @@ public final class PlayerActivity extends Activity {
             }
             // Android can end the app at any moment, not only after onPause.
             @Override public void onPageFinished(WebView view, String url) { saveSignIn(); }
+            @Override public void onPageCommitVisible(WebView view, String url) { if (player == view) withdrawDownloads(); }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) { saveSignIn(); }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
@@ -256,6 +286,15 @@ public final class PlayerActivity extends Activity {
             @Override public void setFullscreen(boolean active) { setPhoneFullscreen(active); }
         }, isTelevision());
         player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
+        detachDownloads = OfflineTitles.attach(this, player, server.getScheme() + "://" + server.getRawAuthority());
+        root.postDelayed(offerDownloads, SLOW_SERVER_MS);
+        if (!isTelevision()) {
+            WebView page = player;
+            alerts = new Alerts(this, this::isServerPage, state -> page.evaluateJavascript(
+                    "window.__voltAlertsChanged && window.__voltAlertsChanged('" + state + "')", null));
+            alerts.serverOpened();
+            player.addJavascriptInterface(alerts, Alerts.JS_NAME);
+        }
         player.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d("VoltWeb", message.messageLevel() + " " + message.message());
@@ -300,7 +339,30 @@ public final class PlayerActivity extends Activity {
         root.addView(player);
         updateTelevisionWindow();
         player.requestFocus();
-        player.loadUrl(server.toString());
+        player.loadUrl(requestedLink == null ? server.toString() : server.resolve(requestedLink).toString());
+        requestedLink = null;
+    }
+
+    private void offerDownloads() {
+        if (player == null || downloadsButton != null) return;
+        downloadsButton = OfflineTitles.button(this);
+        if (downloadsButton == null) return;
+        FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        place.bottomMargin = (int) (48 * getResources().getDisplayMetrics().density);
+        root.addView(downloadsButton, place);
+    }
+
+    private void withdrawDownloads() {
+        root.removeCallbacks(offerDownloads);
+        if (downloadsButton != null) root.removeView(downloadsButton);
+        downloadsButton = null;
+    }
+
+    /** A downloaded title is about to play, and the page would not notice that its video ended. */
+    static void stopVideo() {
+        if (open == null || open.nativeVideo == null || !open.nativeVideo.playsInBackground()) return;
+        open.nativeVideo.pageStarted();
+        open.player.reload();
     }
 
     /** WebView opens no further file pickers until the last one has an answer. */
@@ -369,6 +431,8 @@ public final class PlayerActivity extends Activity {
         finishFileChoice(null);
         hideVideo();
         setPhoneFullscreen(false);
+        withdrawDownloads();
+        if (detachDownloads != null) { detachDownloads.run(); detachDownloads = null; }
         if (nativeVideo != null) { nativeVideo.close(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
@@ -582,11 +646,13 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        OfflineTitles.resume(this);
         if (player != null) player.onResume();
     }
 
     @Override protected void onDestroy() {
         closePlayer();
+        if (open == this) open = null;
         super.onDestroy();
     }
 }

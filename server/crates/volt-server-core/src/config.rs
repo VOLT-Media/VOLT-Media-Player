@@ -61,6 +61,9 @@ pub struct AppConfig {
     /// Where TMDB is reached, when not directly (a mirror or a test server).
     pub tmdb_base_url: Option<String>,
     pub tmdb_image_base_url: Option<String>,
+    /// Where Trakt is. Only tests and local development change these.
+    pub trakt_api_base_url: Option<String>,
+    pub trakt_auth_base_url: Option<String>,
     pub media_tools_bundle_dir: PathBuf,
     pub media_fixture_dir: PathBuf,
     pub media_tools_path_fallback_enabled: bool,
@@ -179,6 +182,8 @@ impl Default for AppConfig {
             smg_timeout_secs: env_u64("VOLT_SMG_TIMEOUT_SECS", 30),
             tmdb_base_url: env_optional_string("VOLT_TMDB_BASE_URL"),
             tmdb_image_base_url: env_optional_string("VOLT_TMDB_IMAGE_BASE_URL"),
+            trakt_api_base_url: env_optional_string("VOLT_TRAKT_API_BASE_URL"),
+            trakt_auth_base_url: env_optional_string("VOLT_TRAKT_AUTH_BASE_URL"),
             smg_default_language: std::env::var("VOLT_SMG_DEFAULT_LANGUAGE")
                 .ok()
                 .map(|value| value.trim().to_string())

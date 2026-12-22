@@ -13,10 +13,14 @@ use volt_server_core::{App, AppConfig};
 
 const HOST: &str = "media.example.com";
 
+/// Below the ports that systems hand out by themselves: other tests run at the same time,
+/// and one of them could be given this port before the server opens it.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
+    use std::hash::{BuildHasher, RandomState};
+    let start = RandomState::new().hash_one(std::process::id());
+    (0..20_000)
+        .map(|step| 12_000 + (start.wrapping_add(step) % 20_000) as u16)
+        .find(|port| TcpListener::bind(("0.0.0.0", *port)).is_ok())
         .expect("a free port")
 }
 
@@ -78,6 +82,7 @@ async fn https_port_serves_the_site_and_answers_certificate_validation() -> Resu
         .add_root_certificate(reqwest::Certificate::from_pem(certificate.as_bytes())?)
         .resolve(HOST, SocketAddr::from(([127, 0, 0, 1], https_port)))
         .no_proxy()
+        .timeout(Duration::from_secs(60))
         .build()?;
     let site = format!("https://{HOST}:{https_port}");
     let health = client.get(format!("{site}/health")).send().await?;
@@ -100,7 +105,12 @@ async fn https_port_serves_the_site_and_answers_certificate_validation() -> Resu
     let name = ServerName::try_from(host.validation_server_name())?;
     let validate = || async {
         let stream = TcpStream::connect(("127.0.0.1", https_port)).await?;
-        connector.connect(name.clone(), stream).await
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            connector.connect(name.clone(), stream),
+        )
+        .await
+        .expect("an answer within a minute")
     };
     assert!(validate().await.is_err(), "nothing is being validated yet");
 

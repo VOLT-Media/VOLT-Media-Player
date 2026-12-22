@@ -3,6 +3,7 @@ param(
     [ValidateSet('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'Samsung', 'LG', 'VIDAA')]
     [string[]]$Target = @('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'Samsung', 'LG', 'VIDAA'),
     [ValidateSet('debug', 'release')][string]$AndroidMode = 'debug',
+    # A folder with ffmpeg.exe and ffprobe.exe to use instead of the pinned FFmpeg.
     [string]$MediaToolsDirectory,
     [string]$TrailerToolsDirectory,
     [switch]$DevelopmentSigned,
@@ -12,7 +13,9 @@ param(
     # Defaults to a new timestamped folder under .tmp/packages.
     [string]$OutputDirectory,
     # Skip downloading the pinned Meilisearch binary into the server package.
-    [switch]$SkipSearchEngine
+    [switch]$SkipSearchEngine,
+    # Skip downloading the pinned FFmpeg into the server package.
+    [switch]$SkipMediaTools
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -90,9 +93,9 @@ try {
         }
         CopyFolder 'resources/web' (Join-Path $destination 'resources/web')
         CopyFolder 'resources/media-fixtures' (Join-Path $destination 'resources/media-fixtures')
+        $python = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'py' }
         if (!$SkipSearchEngine) {
             # volt.exe looks for tools/meilisearch/<pinned asset> next to itself.
-            $python = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'py' }
             Run $python @('-I', 'tools/fetch-meilisearch.py', 'windows-x86_64', (Join-Path $destination 'tools/meilisearch'))
         }
         if ($MediaToolsDirectory) {
@@ -114,6 +117,11 @@ try {
             & (Join-Path $bundledTools 'ffmpeg.exe') -version 2>&1 | Set-Content (Join-Path $ffmpegNotices 'binary-version.txt')
         } elseif (Test-Path 'resources/media-tools') {
             CopyFolder 'resources/media-tools' (Join-Path $destination 'resources/media-tools')
+        } elseif (!$SkipMediaTools) {
+            $bundledTools = Join-Path $destination 'resources/media-tools'
+            Run $python @('-I', 'tools/fetch-media-tools.py', 'windows-x86_64', $bundledTools)
+            Run (Join-Path $bundledTools 'ffmpeg.exe') @('-hide_banner', '-version')
+            Run (Join-Path $bundledTools 'ffprobe.exe') @('-hide_banner', '-version')
         }
         if ($TrailerToolsDirectory) {
             $manifest = Get-Content -LiteralPath (Join-Path $TrailerToolsDirectory 'source.json') -Raw | ConvertFrom-Json
@@ -138,9 +146,9 @@ Metadata uses https://smg.scryer.media/ unless VOLT_SMG_BASE_URL is explicitly s
 Set that environment variable to a custom endpoint, or an empty value to disable.
 Optional: Volt_Server.exe --port 7071 --data-dir "D:\Volt data"
 volt.exe is also included for normal CLI/server operation.
-If FFmpeg/FFprobe are not bundled, configure them in Server Settings before
-scanning/transcoding. Windows firewall access for LAN clients needs the owner's
-usual network approval. This is a portable app, not an installed Windows service.
+FFmpeg, which reads and converts media, is included in resources\media-tools. It is a
+separate program under the GNU GPL: see resources\media-tools\licenses.
+Windows firewall access for LAN clients needs the owner's usual network approval. This is a portable app, not an installed Windows service.
 Licences are in THIRD-PARTY-NOTICES.txt and the licenses folder.
 '@
         $readme | Set-Content (Join-Path $destination 'Read me.txt')

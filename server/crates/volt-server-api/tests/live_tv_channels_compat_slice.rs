@@ -64,7 +64,7 @@ fn viewer_access_token(app: &App, client_device_id: &str) -> Result<String> {
     Ok(auth.access_token)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn live_tv_and_channels_should_report_absent_feature_surfaces() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         live_tv_channels_case(config, expected_engine).await

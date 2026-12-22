@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -133,7 +137,7 @@ fn create_library_path(base: &std::path::Path, name: &str) -> Result<String> {
     Ok(path.canonicalize()?.to_string_lossy().into_owned())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn add_library_root_returns_the_created_root() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_add",
@@ -228,7 +232,7 @@ async fn add_library_root_returns_the_created_root_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_roots_returns_persisted_roots() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_query",
@@ -287,7 +291,7 @@ async fn library_roots_returns_persisted_roots_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_root_lifecycle_mutations_update_roots_and_publish_events() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_lifecycle",
@@ -344,8 +348,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
         &app,
         &library_events_subscription(Some(root_id)),
     )));
-    let rename_next_response = tokio::spawn(async move { rename_stream.next().await });
-    tokio::task::yield_now().await;
+    let rename_next_response = listen(async move { rename_stream.next().await }).await;
 
     let rename_response = schema
         .execute(admin_request(
@@ -392,8 +395,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
         &app,
         &library_events_subscription(Some(root_id)),
     )));
-    let path_next_response = tokio::spawn(async move { path_stream.next().await });
-    tokio::task::yield_now().await;
+    let path_next_response = listen(async move { path_stream.next().await }).await;
     let path_response = schema
         .execute(admin_request(
             &app,
@@ -441,8 +443,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
         &library_events_subscription(Some(root_id)),
     )));
     let collection_type_next_response =
-        tokio::spawn(async move { collection_type_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { collection_type_stream.next().await }).await;
     let collection_type_response = schema
         .execute(admin_request(
             &app,
@@ -495,8 +496,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
         &app,
         &library_events_subscription(Some(root_id)),
     )));
-    let enabled_next_response = tokio::spawn(async move { enabled_stream.next().await });
-    tokio::task::yield_now().await;
+    let enabled_next_response = listen(async move { enabled_stream.next().await }).await;
     let enabled_response = schema
         .execute(admin_request(
             &app,
@@ -542,8 +542,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
         &app,
         &library_events_subscription(Some(root_id)),
     )));
-    let remove_next_response = tokio::spawn(async move { remove_stream.next().await });
-    tokio::task::yield_now().await;
+    let remove_next_response = listen(async move { remove_stream.next().await }).await;
     let remove_response = schema
         .execute(admin_request(
             &app,
@@ -601,7 +600,7 @@ async fn library_root_lifecycle_mutations_update_roots_and_publish_events_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn events_subscription_receives_library_root_added_after_the_mutation() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_events",
@@ -637,8 +636,7 @@ async fn events_subscription_receives_library_root_added_after_the_mutation_case
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut library_stream = Box::pin(schema.clone().execute_stream(admin_request(
         &app,
@@ -667,8 +665,7 @@ async fn events_subscription_receives_library_root_added_after_the_mutation_case
         }
         "#,
     )));
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let mutation = schema
         .execute(admin_request(
@@ -750,7 +747,7 @@ async fn events_subscription_receives_library_root_added_after_the_mutation_case
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_events_subscription_receives_root_scanned_after_the_mutation() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_scan_events",
@@ -809,8 +806,7 @@ async fn library_events_subscription_receives_root_scanned_after_the_mutation_ca
                 }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let native_scan_json = execute_client_operation(
         &schema,
@@ -859,7 +855,7 @@ async fn library_events_subscription_receives_root_scanned_after_the_mutation_ca
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_events_subscription_receives_sources_probed_after_the_mutation() -> Result<()> {
     run_datastore_case(
         "volt_api_library_sources_probed_events",
@@ -904,8 +900,7 @@ async fn library_events_subscription_receives_sources_probed_after_the_mutation_
         }
         "#,
     )));
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let response = schema
         .execute(admin_request(
@@ -956,7 +951,7 @@ async fn library_events_subscription_receives_sources_probed_after_the_mutation_
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn events_subscription_requires_an_authenticated_admin_session() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_event_auth",
@@ -999,7 +994,7 @@ async fn events_subscription_requires_an_authenticated_admin_session_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn query_then_subscribe_flow_works_for_bootstrap_and_live_change() -> Result<()> {
     run_datastore_case(
         "volt_api_library_root_query_subscribe",
@@ -1055,8 +1050,7 @@ async fn query_then_subscribe_flow_works_for_bootstrap_and_live_change_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mutation = schema
         .execute(admin_request(
@@ -1205,7 +1199,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn managed_library_configuration_is_atomic_and_preserves_folder_order() -> Result<()> {
     use serde_json::json;
 

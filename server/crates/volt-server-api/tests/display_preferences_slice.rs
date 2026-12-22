@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use anyhow::{Context, Result, anyhow};
 use async_graphql::Request as GraphqlRequest;
 use axum::body::{Body, to_bytes};
@@ -38,7 +42,7 @@ fn graphql_request(
         })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn display_preferences_should_return_defaults_and_accept_updates() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         exercise_display_preferences_case(config, expected_engine).await
@@ -46,7 +50,7 @@ async fn display_preferences_should_return_defaults_and_accept_updates() -> Resu
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn display_preferences_graphql_updates_and_publishes_events() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         exercise_display_preferences_graphql_case(config, expected_engine).await
@@ -175,8 +179,7 @@ async fn exercise_display_preferences_graphql_case(
             })),
         ),
     ));
-    let next_event = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_event = listen(async move { stream.next().await }).await;
 
     let update_response = schema
         .execute(

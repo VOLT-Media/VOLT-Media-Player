@@ -20,7 +20,7 @@ fn test_config(root: &std::path::Path) -> AppConfig {
     config
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn get_utc_time_should_return_jellyfin_time_sync_response() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         get_utc_time_case(config, expected_engine).await

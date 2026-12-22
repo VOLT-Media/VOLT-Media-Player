@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -155,7 +159,7 @@ fn stub_technical_details() -> volt_model::library::MediaSourceTechnicalDetails 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn collection_graphql_actions_emit_events_and_project_state() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         collection_graphql_actions_emit_events_and_project_state_case(config, expected_engine).await
@@ -163,7 +167,7 @@ async fn collection_graphql_actions_emit_events_and_project_state() -> Result<()
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn collection_items_resolve_playable_summaries() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         collection_items_resolve_playable_summaries_case(config, expected_engine).await
@@ -328,8 +332,7 @@ async fn collection_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let create_response = schema
         .execute(
@@ -458,8 +461,7 @@ async fn collection_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut collection_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), COLLECTION_EVENTS_SUBSCRIPTION).variables(
@@ -470,8 +472,7 @@ async fn collection_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let collection_next = tokio::spawn(async move { collection_stream.next().await });
-    tokio::task::yield_now().await;
+    let collection_next = listen(async move { collection_stream.next().await }).await;
 
     let add_response = schema
         .execute(
@@ -591,8 +592,7 @@ async fn collection_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut collection_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), COLLECTION_EVENTS_SUBSCRIPTION).variables(
@@ -603,8 +603,7 @@ async fn collection_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let collection_next = tokio::spawn(async move { collection_stream.next().await });
-    tokio::task::yield_now().await;
+    let collection_next = listen(async move { collection_stream.next().await }).await;
 
     let remove_response = schema
         .execute(

@@ -12,9 +12,6 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // A separate hidden console contains only this tray and its child. Never
-        // attach to another server's console or send a machine-wide signal.
-        NativeConsole.CreateOwnedConsole();
         if (args.Length == 2 && args[0] == "--test-child")
             return SelfTest.RunChild(args[1]);
         if (args.Length == 2 && args[0] == "--self-test")
@@ -93,10 +90,13 @@ internal sealed class ServerProcess : IDisposable
         log = new StreamWriter(logPath, append: true) { AutoFlush = true };
         var info = new ProcessStartInfo(executable)
         {
-            UseShellExecute = false, CreateNoWindow = false,
+            UseShellExecute = false,
+            // The server gets a console without a window, and its own group in it, so that it can
+            // be asked to stop. A console window, even a hidden one, is closed by an installer that
+            // updates VOLT, and closing it ends everything in that console, the installer included.
+            CreateNoWindow = true, CreateNewProcessGroup = true,
             WorkingDirectory = directory,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         if (environment != null) foreach (var pair in environment) info.Environment[pair.Key] = pair.Value;
@@ -112,7 +112,7 @@ internal sealed class ServerProcess : IDisposable
     {
         var owned = child;
         if (owned == null || owned.HasExited) return true;
-        if (!NativeConsole.SignalBreak()) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
+        if (!NativeConsole.SignalBreak(owned.Id) && !owned.HasExited) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
         try { await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; } // Never force-kill database work or unrelated processes.
     }
@@ -137,9 +137,12 @@ internal sealed class TrayContext : ApplicationContext
     private bool probing;
     private bool disposed;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly CloseRequestWindow closeRequests;
     internal TrayContext(Settings settings)
     {
         this.settings = settings;
+        closeRequests = new CloseRequestWindow(CloseForWindows);
+        CloseRequestWindow.RestartAfterUpdate(settings);
         Directory.CreateDirectory(settings.DataDirectory);
         var menu = new ContextMenuStrip();
         menu.Items.Add(status);
@@ -246,42 +249,76 @@ internal sealed class TrayContext : ApplicationContext
         if (!await StopAsync()) return;
         timer.Stop(); icon.Visible = false; ExitThread();
     }
+    /// <summary>An installer that replaces VOLT, or Windows shutting down, doesn't wait for an answer.</summary>
+    private void CloseForWindows()
+    {
+        if (disposed) return;
+        timer.Stop(); icon.Visible = false;
+        try { Task.Run(server.StopAsync).Wait(TimeSpan.FromSeconds(25)); }
+        catch (AggregateException) { } // The server ended first, or Windows ends it.
+        ExitThread();
+    }
     private static void ShowError(string text) => MessageBox.Show(text, "Volt Server", MessageBoxButtons.OK, MessageBoxIcon.Error);
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { disposed = true; timer.Dispose(); icon.Dispose(); server.Dispose(); http.Dispose(); }
+        if (disposing) { disposed = true; closeRequests.DestroyHandle(); timer.Dispose(); icon.Dispose(); server.Dispose(); http.Dispose(); }
         base.Dispose(disposing);
     }
+}
+
+/// <summary>
+/// A tray icon has no window that installers and Windows can ask to close, so without this one an
+/// update finds VOLT's files in use.
+/// </summary>
+internal sealed class CloseRequestWindow : NativeWindow
+{
+    private const int WmClose = 0x0010, WmEndSession = 0x0016;
+    private readonly Action close;
+    internal CloseRequestWindow(Action close) { this.close = close; CreateHandle(new CreateParams { Caption = "Volt Server" }); }
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == WmClose || (message.Msg == WmEndSession && message.WParam != IntPtr.Zero)) { close(); return; }
+        base.WndProc(ref message);
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterApplicationRestart(string arguments, int flags);
+    /// <summary>Lets an installer that closed VOLT open it again. Not after a crash, a hang or a restart of Windows.</summary>
+    internal static void RestartAfterUpdate(Settings settings) =>
+        _ = RegisterApplicationRestart($"--port {settings.Port} --data-dir \"{settings.DataDirectory.TrimEnd('\\')}\"", 1 | 2 | 8);
 }
 
 internal static class NativeConsole
 {
     internal delegate bool Handler(uint signal);
     private static readonly Handler IgnoreOwnSignal = _ => true;
+    private static readonly object gate = new();
     [DllImport("kernel32.dll")] private static extern bool AllocConsole();
     [DllImport("kernel32.dll")] private static extern bool FreeConsole();
-    [DllImport("kernel32.dll")] private static extern bool AttachConsole(uint processId);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(uint processId);
     [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("kernel32.dll")] internal static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);
-    internal static void CreateOwnedConsole()
+    /// <summary>Asks one server, and nothing else, to finish and stop.</summary>
+    internal static bool SignalBreak(int server)
     {
-        // The test child must share the tray's console, just like volt.exe.
-        if (Environment.GetCommandLineArgs().Contains("--test-child"))
+        lock (gate)
         {
-            // WinExe test children do not automatically inherit a console.
-            // Attach only to this test process's own parent; normal volt.exe is
-            // a console executable and inherits the private console directly.
-            AttachConsole(0xffffffff);
-            return;
+            FreeConsole();
+            if (!AttachConsole((uint)server)) return false;
+            try
+            {
+                SetConsoleCtrlHandler(IgnoreOwnSignal, true);
+                return GenerateConsoleCtrlEvent(1, (uint)server);
+            }
+            finally { FreeConsole(); }
         }
-        FreeConsole();
-        if (!AllocConsole()) throw new InvalidOperationException("Could not create Volt's private control console.");
-        ShowWindow(GetConsoleWindow(), 0);
-        SetConsoleCtrlHandler(IgnoreOwnSignal, true);
     }
-    internal static bool SignalBreak() => GenerateConsoleCtrlEvent(1, 0);
+    /// <summary>The test child is this windowed program, which gets no console the way volt.exe does.</summary>
+    internal static void CreateForTestChild()
+    {
+        if (!AllocConsole()) throw new InvalidOperationException("Could not create the test console.");
+        ShowWindow(GetConsoleWindow(), 0);
+    }
 }
 
 internal static class SelfTest
@@ -326,6 +363,7 @@ internal static class SelfTest
 
     internal static int RunChild(string directory)
     {
+        NativeConsole.CreateForTestChild();
         using var stopped = new ManualResetEventSlim();
         NativeConsole.Handler handler = signal => { if (signal == 1) { stopped.Set(); return true; } return false; };
         NativeConsole.SetConsoleCtrlHandler(handler, true);

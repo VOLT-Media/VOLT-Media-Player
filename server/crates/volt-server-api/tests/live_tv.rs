@@ -167,7 +167,7 @@ async fn dvr_records_tuner_packets_and_recovers_scheduled_work() -> Result<()> {
             "hdhomerun".into(),
             tuner.url.clone(),
             Some(format!("{}/guide.xml", tuner.url)),
-            false,
+            false, 1,
         )
     })?;
     let src = settings["sources"][0]["id"].as_str().unwrap();
@@ -226,14 +226,45 @@ async fn dvr_records_tuner_packets_and_recovers_scheduled_work() -> Result<()> {
     })
     .await;
     result??;
-    let recorded = std::fs::read(directory.path().join(format!("volt-{id}.ts")))?;
+    let jobs = restored.live_tv_recordings(&owner)?;
+    let record = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["id"] == id)
+        .unwrap();
+    let file = directory.path().join(record["fileName"].as_str().unwrap());
+    assert!(record["fileName"].as_str().unwrap().starts_with("Fixture News - Volt Test Channel - "));
+    let recorded = std::fs::read(&file)?;
     assert!(recorded.len() > 188 * 80);
     assert_eq!(recorded.len() % 188, 0);
     assert_eq!(&recorded[..188 * 80], &expected[..188 * 80]);
     assert!(!directory.path().join(format!("volt-{id}.part")).exists());
+    // A finished recording plays through a normal session, even with its tuner off,
+    // and is seekable from the start.
+    let played = restored.start_live_tv(&owner, &format!("recording:{id}"))?;
+    let session = played["id"].as_str().unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let list = restored.live_tv_file(session, "index.m3u8", false)?;
+            if std::fs::read_to_string(list).is_ok_and(|text| text.contains("#EXT-X-ENDLIST")) {
+                break Ok::<(), anyhow::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await??;
+    let first = restored.live_tv_file(session, "segment_000000.ts", false)?;
+    assert!(std::fs::metadata(first)?.len() > 0);
+    restored.stop_live_tv(&owner, session)?;
+    assert!(restored.live_tv_file(session, "index.m3u8", false).is_err());
+    restored.delete_live_tv_recording(&owner, id)?;
+    assert!(!file.exists());
+    assert!(restored.start_live_tv(&owner, &format!("recording:{id}")).is_err());
+
     let later = chrono::Utc::now().timestamp_millis();
     programme["startsAt"] = json!(later);
-    programme["endsAt"] = json!(later + 60_000);
+    programme["endsAt"] = json!(later + 30_000);
     restored.save_configuration_override(
         &owner,
         &format!("volt-live-tv-guide-{src}"),
@@ -256,11 +287,11 @@ async fn dvr_records_tuner_packets_and_recovers_scheduled_work() -> Result<()> {
     })
     .await?;
     assert!(
-        !directory
-            .path()
-            .join(format!("volt-{active_id}.ts"))
-            .exists()
+        restored
+            .delete_live_tv_recording(&owner, active_id)
+            .is_ok()
     );
+    // Losing the signal pauses the recording; it continues when the tuner returns.
     let interrupted = restored.schedule_live_tv_recording(&owner, channel, later)?;
     let interrupted_id = interrupted["id"].as_str().unwrap();
     let partial = directory.path().join(format!("volt-{interrupted_id}.part"));
@@ -270,28 +301,47 @@ async fn dvr_records_tuner_packets_and_recovers_scheduled_work() -> Result<()> {
         }
     })
     .await?;
+    assert!(
+        restored
+            .delete_live_tv_recording(&owner, interrupted_id)
+            .is_err()
+    );
+    tuner.unavailable.store(true, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    tuner.unavailable.store(false, Ordering::Relaxed);
     shutdown.send_replace(true);
     tasks.wait().await;
     drop(restored);
+    // The server stopped, but what was recorded is kept and continued.
+    let before = std::fs::metadata(&partial)?.len();
+    assert!(before > 0);
     let reopened = App::new(config)?;
     let (shutdown, rx) = tokio::sync::watch::channel(false);
     let tasks = reopened.spawn_server_background_tasks(rx);
-    tokio::time::timeout(Duration::from_secs(8), async {
+    let record = tokio::time::timeout(Duration::from_secs(50), async {
         loop {
-            if reopened
-                .live_tv_recordings(&owner)?
+            let jobs = reopened.live_tv_recordings(&owner)?;
+            let record = jobs
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|j| j["id"] == interrupted_id && j["status"] == "interrupted")
-            {
-                return Ok::<(), anyhow::Error>(());
+                .find(|j| j["id"] == interrupted_id)
+                .unwrap();
+            match record["status"].as_str() {
+                Some("completed") => return Ok::<_, anyhow::Error>(record.clone()),
+                Some("scheduled" | "recording") => {
+                    tokio::time::sleep(Duration::from_millis(100)).await
+                }
+                _ => anyhow::bail!("unexpected recording status: {record}"),
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
     .await??;
     assert!(!partial.exists());
+    assert!(record["message"].as_str().unwrap().contains("part is missing"));
+    let kept = std::fs::metadata(directory.path().join(record["fileName"].as_str().unwrap()))?;
+    assert!(kept.len() > before, "{} then {}", before, kept.len());
+    assert_eq!(kept.len() % 188, 0);
     shutdown.send_replace(true);
     tasks.wait().await;
     Ok(())
@@ -387,7 +437,7 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
             "hdhomerun".into(),
             tuner.url.clone(),
             None,
-            false
+            false, 1,
         ))
         .is_err()
     );
@@ -399,7 +449,7 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
             "hdhomerun".into(),
             tuner.url.clone(),
             Some(format!("{}/guide.xml", tuner.url)),
-            false,
+            false, 1,
         )
     })?;
     assert_eq!(settings["sources"][0]["channelCount"], 1);
@@ -411,7 +461,7 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
             "hdhomerun".into(),
             tuner.url.clone(),
             None,
-            false
+            false, 1,
         ))
         .is_err()
     );
@@ -454,7 +504,7 @@ async fn live_tv_persistence_permissions_tuner_guide_and_playback() -> Result<()
             "kodi".into(),
             String::new(),
             None,
-            false,
+            false, 1,
         )
     })?;
     let kodi_id = kodi_settings["sources"][1]["id"].as_str().unwrap();

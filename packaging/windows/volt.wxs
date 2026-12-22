@@ -16,7 +16,8 @@
            UpgradeCode="$(var.UpgradeCode)"
            Scope="perMachine"
            Compressed="yes">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- Test versions share the numeric version of the final one, and must replace each other too. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="VoltIcon" SourceFile="$(var.IconFile)" />
@@ -43,7 +44,7 @@
     </StandardDirectory>
 
     <StandardDirectory Id="DesktopFolder">
-      <Component Id="DesktopShortcut" Condition="INSTALLDESKTOPSHORTCUT">
+      <Component Id="DesktopShortcut" Condition="INSTALLDESKTOPSHORTCUT = 1">
         <Shortcut Id="DesktopAppShortcut"
                   Name="$(var.ProductName)"
                   Target="[INSTALLFOLDER]$(var.ExeName)"

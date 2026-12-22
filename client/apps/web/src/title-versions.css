@@ -1,0 +1,27 @@
+/* The versions of a film, between its actions and its tabs. */
+.title-versions { padding: 22px 38px 0; }
+.title-versions h3 { margin: 0 0 12px; }
+.version-list { display: flex; flex-wrap: wrap; gap: 10px; }
+.version-option {
+  display: grid; align-content: start; gap: 4px; min-width: 170px; max-width: 340px; min-height: 60px; padding: 11px 16px; text-align: left;
+  color: var(--text); background: #ffffff0a; border: 1.5px solid #ffffff24; border-radius: var(--radius-sm); font: inherit; cursor: pointer;
+  transition: background 140ms, border-color 140ms;
+}
+.version-option strong { font-size: .92rem; font-weight: 600; }
+.version-option small { color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.version-option .version-file { overflow-wrap: anywhere; }
+.version-option:hover:not(:disabled) { background: #ffffff14; border-color: #ffffff52; }
+.version-option[aria-pressed="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.version-option:disabled { opacity: .55; cursor: not-allowed; }
+.browse-shell .title-page .title-versions { padding-left: var(--browse-gutter); padding-right: var(--browse-gutter); }
+
+@media (max-width: 700px) {
+  .title-versions { padding-top: 18px; }
+  .version-list { display: grid; }
+  .version-option { max-width: none; }
+}
+
+[data-device="television"] .version-option { min-width: calc(260 * var(--tv-px)); max-width: calc(520 * var(--tv-px)); padding: calc(16 * var(--tv-px)) calc(22 * var(--tv-px)); }
+[data-device="television"] .title-versions h3 { font-size: calc(1.15 * var(--tv-body-size)); }
+[data-device="television"] .version-option :is(strong, small) { font-size: var(--tv-body-size); }
+@media (prefers-reduced-motion: reduce) { .version-option { transition: none; } }

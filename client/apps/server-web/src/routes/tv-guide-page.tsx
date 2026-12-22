@@ -1,3 +1,4 @@
+import { locale, plural, t } from "@volt/web-foundation";
 import { DvrSettings, type DvrConfig } from "./dvr-settings";
 import { useEffect, useRef, useState } from "react";
 import type { AuthSnapshot } from "@volt/web-foundation";
@@ -24,7 +25,7 @@ export const LIVE_SETTINGS = "query{liveTvSettings}";
 export const LIVE_CONFIGURE =
   "mutation($enabled:Boolean!,$freeProvider:String!){configureLiveTv(enabled:$enabled,freeProvider:$freeProvider)}";
 export const LIVE_ADD =
-  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide)}";
+  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!,$simultaneous:Int=1){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide,simultaneous:$simultaneous)}";
 export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; addonsOnly?: boolean }) {
   const client = useSessionClient();
   const [settings, setSettings] = useState<TunerSettings | null>(null),
@@ -69,7 +70,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
       return true;
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "The setting could not be saved.",
+        e instanceof Error ? e.message : t("The setting could not be saved."),
       );
       return false;
     } finally {
@@ -79,20 +80,20 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
   if (!isAdmin(auth))
     return (
       <PageSection
-        title="TV Guide"
-        description="An administrator can set up Live TV."
+        title={t("TV Guide")}
+        description={t("An administrator can set up Live TV.")}
       >
-        <p>Ask your server owner to manage tuners.</p>
+        <p>{t("Ask your server owner to manage tuners.")}</p>
       </PageSection>
     );
-  if (addonsOnly) return <PageSection title="Kodi add-ons" description="Manage video add-ons and their repositories on this server.">
-    {error && <p role="alert">{error} <button onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
-    {!settings && !error && <p role="status">Loading add-ons…</p>}
+  if (addonsOnly) return <PageSection title={t("Kodi add-ons")} description={t("Manage video add-ons and their repositories on this server.")}>
+    {error && <p role="alert">{error} <button onClick={() => setRetry(value => value + 1)}>{t("Retry")}</button></p>}
+    {!settings && !error && <p role="status">{t("Loading add-ons…")}</p>}
     {settings && <>              {!settings.sources.some(s => s.kind === "kodi") && <section className="tv-settings-card">
-                <h2>Kodi plug-ins</h2>
-                <p>Run compatible Python video add-ons on this Volt server.</p>
+                <h2>{t("Kodi plug-ins")}</h2>
+                <p>{t("Run compatible Python video add-ons on this Volt server.")}</p>
                 <button className="secondary-button" disabled={busy} onClick={() => void mutate(LIVE_ADD,
-                  {name:"Video add-ons", kind:"kodi", url:"", guideUrl:null, deviceGuide:false})}>Enable plug-in hosting</button>
+                  {name:t("Video add-ons"), kind:"kodi", url:"", guideUrl:null, deviceGuide:false})}>{t("Enable plug-in hosting")}</button>
               </section>}
               {settings.sources.filter(s => s.kind === "kodi").map(s =>
                 <KodiRepositories key={s.id} sourceId={s.id} name={s.name}/>)}
@@ -100,8 +101,8 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
   </PageSection>;
   return (
     <PageSection
-      title="Live TV & DVR"
-      description="Tuners, guide data and recordings."
+      title={t("Live TV & DVR")}
+      description={t("Tuners, guide data and recordings.")}
     >
       {error && (
         <div className="error-card" role="alert">
@@ -110,22 +111,21 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
             className="text-button"
             onClick={() => setRetry((v) => v + 1)}
           >
-            Try again
+            {t("Try again")}
           </button>
         </div>
       )}
       {!settings && !error && (
-        <AdminSkeleton label="Loading TV Guide settings" />
+        <AdminSkeleton label={t("Loading TV Guide settings")} />
       )}
       {settings && (
         <div className="tv-settings-stack">
           <section className="tv-settings-card">
             <div className="tv-settings-heading">
               <div>
-                <h2>Live TV</h2>
+                <h2>{t("Live TV")}</h2>
                 <p>
-                  Show Live TV in navigation and allow adult profiles to watch
-                  your channels.
+                  {t("Show Live TV in navigation and allow adult profiles to watch your channels.")}
                 </p>
               </div>
               <label className="tv-enable">
@@ -140,26 +140,24 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                     })
                   }
                 />
-                Enable Live TV
+                {t("Enable Live TV")}
               </label>
             </div>
             {!settings.enabled && (
               <p className="field-help">
-                Off by default. Your tuner settings are kept when this is
-                switched off.
+                {t("Off by default. Your tuner settings are kept when this is switched off.")}
               </p>
             )}
           </section>
           {settings.enabled && (
             <>
               <section className="tv-settings-card tv-manage-providers">
-                <h2>Free TV services</h2>
+                <h2>{t("Free TV services")}</h2>
                 <p>
-                  These services open in their official app or website, where
-                  their channels and guide are available.
+                  {t("These services open in their official app or website, where their channels and guide are available.")}
                 </p>
                 <label>
-                  Service
+                  {t("Service")}
                   <select
                     value={settings.freeProvider}
                     disabled={busy}
@@ -170,25 +168,23 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                       })
                     }
                   >
-                    <option value="">None</option>
-                    <option value="pluto">Pluto TV — official service</option>
+                    <option value="">{t("None")}</option>
+                    <option value="pluto">{t("Pluto TV — official service")}</option>
                     <option value="plex">
-                      Plex Live TV — official service
+                      {t("Plex Live TV — official service")}
                     </option>
                   </select>
                 </label>
                 <p className="field-help">
-                  Volt does not import, remove ads from, or restream these
-                  providers’ channels.
+                  {t("Volt does not import, remove ads from, or restream these providers’ channels.")}
                 </p>
               </section>
               <section className="tv-settings-card tv-manage-tuners">
                 <div className="tv-settings-heading">
                   <div>
-                    <h2>Your tuners</h2>
+                    <h2>{t("Your tuners")}</h2>
                     <p>
-                      Watch channels from your antenna or an authorised network
-                      tuner inside Volt.
+                      {t("Watch channels from your antenna or an authorised network tuner inside Volt.")}
                     </p>
                   </div>
                   <button
@@ -196,13 +192,12 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                     disabled={busy}
                     onClick={() => setAdding(true)}
                   >
-                    Add tuner
+                    {t("Add tuner")}
                   </button>
                 </div>
                 {settings.sources.length === 0 ? (
                   <p className="muted-copy">
-                    No tuners yet. Add an HDHomeRun or a network tuner with an
-                    M3U channel list.
+                    {t("No tuners yet. Add an HDHomeRun or a network tuner with an M3U channel list.")}
                   </p>
                 ) : (
                   <div className="tv-tuners">
@@ -211,15 +206,14 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                         <div>
                           <strong>{s.name}</strong>
                           <p>
-                            {s.kind === "hdhomerun"
-                              ? "HDHomeRun"
-                              : s.kind === "kodi" ? "Kodi add-ons" : "Network tuner"}{" "}
-                            · {s.kind === "kodi" ? "Hosted by Volt" : `${s.channelCount} channels`} · {s.tunerCount}{" "}
-                            simultaneous{" "}
-                            {s.tunerCount === 1 ? "stream" : "streams"}
+                            {[
+                              s.kind === "hdhomerun" ? "HDHomeRun" : s.kind === "kodi" ? t("Kodi add-ons") : t("Network tuner"),
+                              s.kind === "kodi" ? t("Hosted by Volt") : plural(s.channelCount, "{count} channel", "{count} channels"),
+                              plural(s.tunerCount, "{count} simultaneous stream", "{count} simultaneous streams"),
+                            ].join(" · ")}
                           </p>
                           <small>
-                            Updated {new Date(s.refreshedAt).toLocaleString()}
+                            {t("Updated {date}", { date: new Date(s.refreshedAt).toLocaleString(locale()) })}
                           </small>
                           {s.guideMessage && (
                             <p role="status">{s.guideMessage}</p>
@@ -234,9 +228,9 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                               { id: s.id },
                             )
                           }
-                          aria-label={`Remove ${s.name}`}
+                          aria-label={t("Remove {name}", { name: s.name })}
                         >
-                          Remove
+                          {t("Remove")}
                         </button>
                       </article>
                     ))}
@@ -248,17 +242,15 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                     disabled={busy}
                     onClick={() => void mutate("mutation{refreshLiveTv}", {})}
                   >
-                    {busy ? "Updating…" : "Refresh channels & guide"}
+                    {busy ? t("Updating…") : t("Refresh channels & guide")}
                   </button>
                 )}
                 <p className="field-help">
-                  Guide data refreshes automatically. Protected channels are
-                  excluded. Other network tuners must provide direct MPEG-TS
-                  streams; USB tuners need a network bridge such as TVHeadend.
+                  {t("Guide data refreshes automatically. Protected channels are excluded. Channel lists can use MPEG-TS or HLS streams; USB tuners need a network bridge such as TVHeadend.")}
                 </p>
               </section>
               {settings.dvr && <DvrSettings config={settings.dvr} onSave={setSettings}/>}
-              <a className="secondary-button" href="/admin/kodi">Manage Kodi add-ons</a>
+              <a className="secondary-button" href="/admin/kodi">{t("Manage Kodi add-ons")}</a>
             </>
           )}
         </div>
@@ -305,19 +297,19 @@ export function AddTunerDialog({
       }}
     >
       <div className="dialog-heading">
-        <span className="dialog-kicker">Live TV</span>
+        <span className="dialog-kicker">{t("Live TV")}</span>
         <button
           className="icon-button"
-          aria-label="Close add tuner"
+          aria-label={t("Close add tuner")}
           disabled={busy}
           onClick={onClose}
         >
           ×
         </button>
       </div>
-      <h2 id="add-tuner-title">Add a tuner</h2>
+      <h2 id="add-tuner-title">{t("Add a tuner")}</h2>
       <p className="muted-copy">
-        Connect a tuner you own or a stream source you are authorised to use.
+        {t("Connect a tuner you own or a stream source you are authorised to use.")}
       </p>
       <form
         className="stack"
@@ -334,13 +326,16 @@ export function AddTunerDialog({
               guideUrl: values.get("guideUrl") || null,
               deviceGuide:
                 kind === "hdhomerun" && values.get("deviceGuide") === "on",
+              ...(kind === "m3u"
+                ? { simultaneous: Number(values.get("simultaneous")) || 1 }
+                : {}),
             });
             onClose();
           } catch (err) {
             setError(
               err instanceof Error
                 ? err.message
-                : "Could not connect to the tuner.",
+                : t("Could not connect to the tuner."),
             );
           } finally {
             setBusy(false);
@@ -349,27 +344,27 @@ export function AddTunerDialog({
       >
         <fieldset className="dialog-fields" disabled={busy}>
           <label>
-            Tuner type
+            {t("Tuner type")}
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="hdhomerun">HDHomeRun</option>
-              <option value="m3u">Other network tuner (M3U)</option>
-              <option value="kodi">Kodi video add-ons</option>
+              <option value="m3u">{t("Other network tuner (M3U)")}</option>
+              <option value="kodi">{t("Kodi video add-ons")}</option>
             </select>
           </label>
           <label>
-            Name
+            {t("Name")}
             <input
               name="name"
               required
               maxLength={100}
-              placeholder="Living room tuner"
+              placeholder={t("Living room tuner")}
               autoFocus
             />
           </label>
           {kind !== "kodi" && <label>
             {kind === "hdhomerun"
-              ? "Tuner address"
-              : "M3U channel-list address"}
+              ? t("Tuner address")
+              : t("M3U channel-list address")}
             <input
               key={kind}
               name="url"
@@ -383,7 +378,7 @@ export function AddTunerDialog({
             />
           </label>}
           {kind !== "kodi" && <label>
-            XMLTV guide address (optional)
+            {t("XMLTV guide address (optional)")}
             <input
               name="guideUrl"
               type="url"
@@ -392,9 +387,25 @@ export function AddTunerDialog({
             />
           </label>}
           {kind === "hdhomerun" && (
-            <label className="checkbox-row">
+            <label className="toggle-row">
               <input name="deviceGuide" type="checkbox" defaultChecked />
-              Use the HDHomeRun guide service when no XMLTV address is provided
+              <span>{t("Use the HDHomeRun guide service when no XMLTV address is provided")}</span>
+            </label>
+          )}
+          {kind === "m3u" && (
+            <label>
+              {t("Streams at the same time")}
+              <input
+                name="simultaneous"
+                type="number"
+                min={1}
+                max={16}
+                defaultValue={1}
+                required
+              />
+              <span className="field-help">
+                {t("How many people and recordings may use this list at once. Check your provider’s limit before raising it.")}
+              </span>
             </label>
           )}
         </fieldset>
@@ -410,10 +421,10 @@ export function AddTunerDialog({
             disabled={busy}
             onClick={onClose}
           >
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="primary-button" disabled={busy}>
-            {busy ? "Connecting…" : "Connect & find channels"}
+            {busy ? t("Connecting…") : t("Connect & find channels")}
           </button>
         </div>
       </form>

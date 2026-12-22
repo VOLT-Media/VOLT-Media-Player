@@ -12,7 +12,16 @@
 		A10000000000000000000006 = {isa = PBXBuildFile; fileRef = A1000000000000000000001A; };
 		A10000000000000000000007 = {isa = PBXBuildFile; fileRef = A1000000000000000000001B; };
 		A10000000000000000000008 = {isa = PBXBuildFile; fileRef = A1000000000000000000001C; };
+		A10000000000000000000009 = {isa = PBXBuildFile; fileRef = A1000000000000000000001E; };
+		A1000000000000000000000A = {isa = PBXBuildFile; fileRef = A1000000000000000000001F; };
+		A1000000000000000000000B = {isa = PBXBuildFile; fileRef = A10000000000000000000020; };
+		A1000000000000000000000C = {isa = PBXBuildFile; fileRef = A10000000000000000000025; };
 
+		A1000000000000000000000D = {isa = PBXBuildFile; fileRef = A10000000000000000000026; };
+		A1000000000000000000000E = {isa = PBXBuildFile; fileRef = A10000000000000000000027; };
+
+		A10000000000000000000026 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Alerts.swift; sourceTree = "<group>"; };
+		A10000000000000000000027 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertsTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoltApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
@@ -20,6 +29,10 @@
 		A1000000000000000000001A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeProfile.swift; sourceTree = "<group>"; };
 		A1000000000000000000001B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlaying.swift; sourceTree = "<group>"; };
 		A1000000000000000000001C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlayerTests.swift; sourceTree = "<group>"; };
+		A1000000000000000000001E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Downloads.swift; sourceTree = "<group>"; };
+		A1000000000000000000001F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Downloader.swift; sourceTree = "<group>"; };
+		A10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000025 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsTests.swift; sourceTree = "<group>"; };
 		A1000000000000000000001D = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoltTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -29,19 +42,19 @@
 		A10000000000000000000021 = {isa = PBXGroup; children = (A10000000000000000000018, A10000000000000000000022, A10000000000000000000024, A10000000000000000000023); sourceTree = "<group>"; };
 		A10000000000000000000022 = {
 			isa = PBXGroup;
-			children = (A10000000000000000000011, A10000000000000000000012, A10000000000000000000013, A10000000000000000000019, A1000000000000000000001A, A1000000000000000000001B, A10000000000000000000014, A10000000000000000000015, A10000000000000000000016);
+			children = (A10000000000000000000011, A10000000000000000000012, A10000000000000000000013, A10000000000000000000019, A1000000000000000000001A, A1000000000000000000001B, A1000000000000000000001E, A1000000000000000000001F, A10000000000000000000020, A10000000000000000000026, A10000000000000000000014, A10000000000000000000015, A10000000000000000000016);
 			path = Volt;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000023 = {isa = PBXGroup; children = (A10000000000000000000017, A1000000000000000000001D); name = Products; sourceTree = "<group>"; };
 
-		A10000000000000000000024 = {isa = PBXGroup; children = (A1000000000000000000001C); path = VoltTests; sourceTree = "<group>"; };
+		A10000000000000000000024 = {isa = PBXGroup; children = (A1000000000000000000001C, A10000000000000000000025, A10000000000000000000027); path = VoltTests; sourceTree = "<group>"; };
 
-		A10000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001, A10000000000000000000002, A10000000000000000000003, A10000000000000000000005, A10000000000000000000006, A10000000000000000000007, A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B, A1000000000000000000000D); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000032 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000033 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
 
-		A10000000000000000000034 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000008); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000034 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000008, A1000000000000000000000C, A1000000000000000000000E); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000035 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 
 		A10000000000000000000040 = {
@@ -88,7 +101,7 @@
 		A10000000000000000000061 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000071, A10000000000000000000072); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000062 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000073, A10000000000000000000074); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000063 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000075, A10000000000000000000076); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A10000000000000000000071 = {isa = XCBuildConfiguration; buildSettings = { ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A10000000000000000000071 = {isa = XCBuildConfiguration; buildSettings = { ENABLE_TESTABILITY = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		A10000000000000000000072 = {isa = XCBuildConfiguration; buildSettings = { SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
 		A10000000000000000000073 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Debug; };
 		A10000000000000000000074 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Release; };

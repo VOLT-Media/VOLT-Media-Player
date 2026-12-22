@@ -192,7 +192,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_ancestors_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_ancestors_should_require_authentication_case(config, expected_engine).await
@@ -219,7 +219,7 @@ async fn item_ancestors_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_ancestors_should_return_library_and_root_for_movie() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         movie_ancestors_case(config, &root, "item-ancestors-owner", expected_engine).await
@@ -227,7 +227,7 @@ async fn item_ancestors_should_return_library_and_root_for_movie() -> Result<()>
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_ancestors_should_return_root_for_library_folder() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         item_ancestors_should_return_root_for_library_folder_case(config, &root, expected_engine)
@@ -262,7 +262,7 @@ async fn item_ancestors_should_return_root_for_library_folder_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_ancestors_should_return_series_season_and_episode_hierarchy() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         item_ancestors_should_return_series_season_and_episode_hierarchy_case(
@@ -291,7 +291,7 @@ async fn item_ancestors_should_return_series_season_and_episode_hierarchy_case(
     assert_series_ancestors(router, &token, &user_id.to_string(), &library_id).await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_ancestors_should_validate_item_ids() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_ancestors_should_validate_item_ids_case(config, expected_engine).await

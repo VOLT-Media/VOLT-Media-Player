@@ -23,7 +23,7 @@ use volt_model::library::{
 };
 use volt_model::media_runtime::{
     HardwareAccelerationDecodePolicy, HardwareAccelerationPolicyMode,
-    HardwareAccelerationStackKind, HardwareAccelerationStatus,
+    HardwareAccelerationStackKind, HardwareAccelerationStatus, MediaRuntimeState,
 };
 use volt_model::operations::{
     HARDWARE_ACCELERATION_POLICY_CHANGED_TOPIC, HARDWARE_ACCELERATION_REVALIDATED_TOPIC,
@@ -139,16 +139,19 @@ mod backups;
 mod clients;
 mod collections;
 mod configuration;
+pub mod downloads;
 mod identity;
 mod profiles;
 mod external_videos;
 pub use external_videos::ExternalVideo;
 mod library;
+mod notifications;
 mod playback;
 mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+mod integrations;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -216,7 +219,6 @@ pub struct App {
     #[allow(dead_code)]
     personalization: PersonalizationService,
     recommendations: crate::recommendations::service::RecommendationService,
-    #[allow(dead_code)]
     notifications: NotificationService,
     playback: PlaybackService<StoreLibraryRepository>,
     #[allow(dead_code)]
@@ -240,6 +242,9 @@ pub struct App {
     people: crate::metadata::people::PeopleService,
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
+    downloads: crate::downloads::OfflineDownloadService,
+    integrations: crate::integrations::IntegrationRuntime,
+    server_events: crate::server_events::ServerEventsService,
 }
 
 fn log_metadata_provider_status(
@@ -437,10 +442,35 @@ impl App {
             )?;
         }
         let updates = crate::updates::UpdateService::new(configuration.clone());
+        let downloads = crate::downloads::OfflineDownloadService::new(
+            datastore.datastore(),
+            // Beside the folder for live conversions, which is emptied on every start.
+            config.playback_hls_root_dir.with_file_name("offline-downloads"),
+            playback.clone(),
+            transcode.clone(),
+        );
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
+        let server_events = crate::server_events::ServerEventsService::new(datastore.datastore(), event_bus.clone());
+        let integrations = crate::integrations::IntegrationRuntime::new(
+            datastore.datastore(),
+            event_bus.clone(),
+            crate::integrations::webhooks::WebhookService::new(
+                datastore.datastore(),
+                configuration.clone(),
+                config.listen_addr.port(),
+            ),
+            crate::integrations::trakt::TraktService::new(
+                &config,
+                datastore.datastore(),
+                configuration.clone(),
+                (*datastore.personalization_store()).clone(),
+                event_bus.clone(),
+            )?,
+        );
+        let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -459,7 +489,7 @@ impl App {
                 .with_local_video(&config)
                 .with_artwork(artwork.clone()),
             personalization,
-            notifications: NotificationService::default(),
+            notifications,
             playback,
             transcode,
             artifacts,
@@ -480,6 +510,9 @@ impl App {
             people,
             artwork,
             updates,
+            downloads,
+            integrations,
+            server_events,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -533,12 +566,17 @@ impl App {
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
         handles.push(self.updates.spawn(shutdown.clone()));
-        handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
+        handles.push(self.downloads.spawn(shutdown.clone()));
+        handles.extend(self.integrations.spawn(shutdown.clone()));
+        handles.extend(self.spawn_server_events(shutdown.clone()));
+        handles.extend(self.notifications.spawn(shutdown.clone()));
+        handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
         handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
+        self.probe_waiting_sources();
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
         handles.extend(
             OperationsRuntime::spawn(self.operations.clone(), shutdown.clone()).into_handles(),
@@ -546,6 +584,24 @@ impl App {
         handles.extend(self.media_runtime.spawn_background_tasks(shutdown.clone()));
         handles.extend(PlaybackRuntime::spawn(self.playback.clone(), shutdown).into_handles());
         ServerBackgroundTasks { handles }
+    }
+
+    /// Starts reading files that a scan found and nothing has read yet, for instance
+    /// because the server stopped halfway or FFmpeg was missing.
+    fn probe_waiting_sources(&self) {
+        let started = self.library.has_pending_probe_sources().and_then(|waiting| {
+            if waiting {
+                self.jobs.run_job_now(
+                    &ActionContext::system(),
+                    &ActorContext::system(),
+                    crate::library::jobs::PROBE_PENDING_SOURCES_JOB_ID,
+                )?;
+            }
+            Ok(())
+        });
+        if let Err(error) = started {
+            tracing::warn!(%error, "files waiting to be read could not be started");
+        }
     }
 
     pub fn graphql_action_context(&self, request_is_remote: bool) -> ActionContext {
@@ -973,6 +1029,31 @@ impl App {
         Ok(commit.value)
     }
 
+    /// The episodes of the season an item id names. None when it names something else.
+    pub fn season_episode_refs(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<Vec<String>>> {
+        let Some(place) = self.player_item_place(actor, item_id)? else {
+            return Ok(None);
+        };
+        let (Some(season_id), None) = (place.season_id, place.episode_id) else {
+            return Ok(None);
+        };
+        let episodes = self
+            .library
+            .repository()
+            .list_episodes_for_series(place.card.title_id.parse::<SeriesId>()?)?;
+        Ok(Some(
+            episodes
+                .into_iter()
+                .filter(|episode| episode.season_id == season_id)
+                .map(|episode| format!("episode:{}", episode.id))
+                .collect(),
+        ))
+    }
+
     /// Marks a group of items, such as every episode of a season, all or nothing.
     pub fn set_user_items_played_with_action(
         &self,
@@ -1181,6 +1262,42 @@ impl App {
     pub fn player_libraries(&self, actor: &ActorContext) -> Result<Vec<PlayerLibrary>> {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?.libraries(VisiblePlayerRoots::new(&roots))
+    }
+
+    /// A token for an app that cannot renew its sign-in. See
+    /// [`IdentityService::issue_lasting_access_token`].
+    pub fn lasting_access_token(
+        &self,
+        auth: &volt_model::identity::session::SessionAuthenticationPayload,
+    ) -> Result<String> {
+        self.identity
+            .issue_lasting_access_token(&auth.viewer.profile, &auth.session)
+    }
+
+    /// Reads for `actor` that share what they load. For one request that opens many titles.
+    pub fn player_reading(
+        &self,
+        actor: &ActorContext,
+    ) -> Result<crate::player::service::PlayerReading<StoreLibraryRepository>> {
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for player titles");
+        };
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.reading(roots, user_id)
+    }
+
+    /// The title, season or episode an item id names, if `actor` may see it.
+    pub fn player_item_place(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<crate::player::service::PlayerItemPlace>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.item_place(
+            VisiblePlayerRoots::new(&roots),
+            item_id,
+            actor.user_id(),
+        )
     }
 
     pub fn player_home(&self, actor: &ActorContext) -> Result<PlayerHome> {
@@ -2526,7 +2643,19 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
-        Ok(self.media_runtime.status())
+        let status = self.media_runtime.status();
+        if status.probe.state == MediaRuntimeState::Ready
+            && status.stream_worker.state == MediaRuntimeState::Ready
+        {
+            return Ok(status);
+        }
+        // Someone may have installed FFmpeg since: look again, and read the files
+        // that were waiting for it.
+        let status = self.media_runtime.validate();
+        if status.probe.state == MediaRuntimeState::Ready {
+            self.probe_waiting_sources();
+        }
+        Ok(status)
     }
 
     pub fn hardware_acceleration_status(

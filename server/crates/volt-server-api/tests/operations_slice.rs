@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -155,7 +159,7 @@ async fn assert_operations_client_queries_execute(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn operations_graphql_queries_require_operations_read() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         operations_graphql_queries_require_operations_read_case(config, expected_engine).await
@@ -344,7 +348,7 @@ async fn operations_graphql_queries_require_operations_read_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn operations_events_subscription_receives_hardware_policy_changes() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         operations_events_subscription_receives_hardware_policy_changes_case(
@@ -378,8 +382,7 @@ async fn operations_events_subscription_receives_hardware_policy_changes_case(
                 }),
         ),
     );
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mutation = schema
         .execute(
@@ -537,7 +540,7 @@ async fn operations_events_subscription_receives_hardware_policy_changes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn http_routes_record_control_plane_metrics() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         http_routes_record_control_plane_metrics_case(config, expected_engine).await
@@ -602,7 +605,7 @@ async fn http_routes_record_control_plane_metrics_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn metrics_endpoint_enforces_enablement_and_remote_token_auth() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         metrics_endpoint_enforces_enablement_and_remote_token_auth_case(config, expected_engine)
@@ -682,7 +685,7 @@ async fn metrics_endpoint_enforces_enablement_and_remote_token_auth_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn root_should_serve_built_web_assets_with_spa_fallback() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         root_should_serve_built_web_assets_with_spa_fallback_case(config, &root, expected_engine)
@@ -851,7 +854,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn upload_counts_consumed_bytes_by_socket_peer_and_protects_viewing_history() -> Result<()> {
     let temp = tempdir()?;
     let app = Arc::new(App::new(test_config(temp.path()))?);

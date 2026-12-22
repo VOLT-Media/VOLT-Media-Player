@@ -3,10 +3,28 @@ import WebKit
 
 @main
 struct VoltApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
+
+    init() {
+        Alerts.shared.start()
+    }
+
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
             PlayerWindow()
         }
+        .backgroundTask(.appRefresh(Alerts.backgroundTask)) {
+            await Alerts.shared.scheduleBackgroundCheck()
+            await Alerts.shared.check()
+        }
+        #else
+        WindowGroup {
+            PlayerWindow()
+        }
+        #endif
     }
 }
 
@@ -15,16 +33,44 @@ struct PlayerWindow: View {
     @AppStorage("voltServerAddress") private var savedAddress = ""
     @StateObject private var player = Player(websiteDataStore: .default())
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editingServer = false
+    @State private var showingDownloads = false
 
     var body: some View {
-        Group {
+        // One container, so that what is attached to it outlives the change from form to player.
+        ZStack {
             if player.hasServer {
-                PlayerScreen(player: player, video: player.video) { editingServer = true }
+                PlayerScreen(player: player, video: player.video, openDownloads: { showingDownloads = true }) { editingServer = true }
             } else {
-                ServerForm(address: savedAddress, connect: connect)
+                VStack {
+                    ServerForm(address: savedAddress, connect: connect)
+                    DownloadsButton { showingDownloads = true }
+                }
             }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showingDownloads) { DownloadsView() }
+        .onAppear {
+            player.downloads.open = { [weak player] in
+                // The page can't tell that its video ended, so it starts afresh.
+                if player?.video.isActive == true { player?.reload() }
+                showingDownloads = true
+            }
+            player.uncoverPage = {
+                OfflinePlayer.shared.close()
+                showingDownloads = false
+            }
+            #if DEBUG
+            // Nothing can press buttons in a simulator, so tools/native-smoke asks this way.
+            if let itemRef = UserDefaults.standard.string(forKey: "voltPlayDownload"),
+               let item = Downloader.shared.downloads.visible.first(where: { $0.itemRef == itemRef }) {
+                showingDownloads = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { OfflinePlayer.shared.play(item.id) }
+            }
+            #endif
+        }
+        #endif
         .onAppear {
             player.openExternalURL = { [openURL] url in openURL(url) }
         }
@@ -32,6 +78,11 @@ struct PlayerWindow: View {
             startSavedServer()
         }
         .onAppear(perform: startSavedServer)
+        #if os(iOS)
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { Alerts.shared.scheduleBackgroundCheck() }
+        }
+        #endif
         .sheet(isPresented: $editingServer) {
             ServerForm(address: savedAddress, cancel: { editingServer = false }, connect: connect)
         }
@@ -55,6 +106,7 @@ struct PlayerWindow: View {
 private struct PlayerScreen: View {
     @ObservedObject var player: Player
     @ObservedObject var video: NativeVideo
+    var openDownloads: () -> Void
     var editServer: () -> Void
 
     var body: some View {
@@ -71,6 +123,7 @@ private struct PlayerScreen: View {
                         Text("Couldn’t open Volt").font(.title2)
                         Text(error).foregroundStyle(.secondary)
                         Button("Try again", action: player.reload)
+                        DownloadsButton(action: openDownloads)
                         Button("Change server", action: editServer)
                     }
                     .multilineTextAlignment(.center)
@@ -78,7 +131,12 @@ private struct PlayerScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.regularMaterial)
                 } else if player.isLoading {
-                    ProgressView("Opening Volt").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    VStack(spacing: 16) {
+                        ProgressView("Opening Volt")
+                        // Away from home an address can take a minute to fail, so don't wait for that.
+                        DownloadsButton(action: openDownloads)
+                    }
+                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             .ignoresSafeArea(edges: video.isFullscreen ? .all : [])
@@ -110,6 +168,18 @@ private struct PlayerScreen: View {
         .buttonStyle(.borderless)
         .padding(.horizontal)
         .frame(height: 44)
+    }
+}
+
+/// Offered wherever the server can't be reached, if there is something to watch.
+@MainActor
+private struct DownloadsButton: View {
+    var action: () -> Void
+
+    var body: some View {
+        #if os(iOS)
+        if !Downloader.shared.downloads.visible.isEmpty { Button("Watch downloads", action: action) }
+        #endif
     }
 }
 

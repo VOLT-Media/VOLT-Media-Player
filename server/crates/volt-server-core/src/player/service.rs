@@ -2,13 +2,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use volt_model::identity::ids::{EpisodeId, MovieId, SeriesId, UserId};
-use volt_model::library::{LibraryRootSummary, MediaSourceSummary, SeriesDetail};
+use volt_model::identity::ids::{EpisodeId, LibraryId, MovieId, SeriesId, UserId};
+use volt_model::library::{LibraryRootSummary, MediaSourceSummary, SeriesDetail, resolution_label};
 use volt_model::playback::model::{PlaybackBookmark, PlaybackItemKind};
 use volt_model::player::{
     ContinueWatchingEntry, PlayerAdjacentPlayable, PlayerChapter, PlayerEpisodeEntry, PlayerHome,
-    PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryKind, PlayerLibraryPage, PlayerMediaAudio,
-    PlayerMediaInfo, PlayerMediaSubtitle, PlayerNextUpEntry, PlayerPlayable,
+    PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryKind, PlayerLibraryPage,
+    PlayerMediaInfo, PlayerNextUpEntry, PlayerPlayable,
     PlayerRecentRail, PlayerSavedTitle, PlayerSearchLibraryResults, PlayerSearchResults, PlayerSeasonDetail,
     PlayerSeasonSummary, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind, PlayerUserItemData,
     PlayerUserItemKind,
@@ -18,7 +18,7 @@ use crate::metadata::model::TitleKind;
 use crate::library::model::LibraryBrowsePage;
 use crate::library::record::{MovieRecord, SeriesRecord};
 use crate::library::repository::LibraryRepository;
-use crate::library::service::DefaultLibraryService;
+use crate::library::service::{DefaultLibraryService, media_features, media_info};
 use crate::personalization::model::{
     PersonalizedItemKind, PersonalizedItemRef, UserItemData as StoredUserItemData,
 };
@@ -87,6 +87,68 @@ struct PlayerReadContext {
     bookmarks: HashMap<String, PlaybackBookmark>,
     series: Mutex<HashMap<SeriesId, Option<SeriesDetail>>>,
     slugs: Mutex<HashMap<String, Arc<HashMap<String, String>>>>,
+    libraries: Mutex<Option<Vec<PlayerLibrary>>>,
+    targets: Mutex<HashMap<LibraryId, Arc<HashMap<String, TitleTarget>>>>,
+}
+
+/// Several reads for one person that share what they load, for lists that open many
+/// titles. Use it for one request only: it does not notice later changes.
+#[derive(Debug)]
+pub struct PlayerReading<R> {
+    service: PlayerService<R>,
+    roots: Vec<LibraryRootSummary>,
+    user_id: UserId,
+}
+
+impl<R> PlayerReading<R>
+where
+    R: LibraryRepository + Clone + 'static,
+{
+    pub fn library(
+        &self,
+        library_slug: &str,
+        page: LibraryBrowsePage,
+    ) -> Result<Option<PlayerLibraryPage>> {
+        self.service.library_page(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            page,
+            Some(self.user_id),
+        )
+    }
+
+    pub fn title(&self, library_slug: &str, title_slug: &str) -> Result<Option<PlayerTitleDetail>> {
+        self.service.title_detail(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            title_slug,
+            self.user_id,
+        )
+    }
+
+    pub fn season(
+        &self,
+        library_slug: &str,
+        title_slug: &str,
+        season_slug: &str,
+    ) -> Result<Option<PlayerSeasonDetail>> {
+        self.service.season_detail(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            title_slug,
+            season_slug,
+            self.user_id,
+        )
+    }
+}
+
+/// Where an item id leads: its library, its title, and the season or episode in it.
+#[derive(Debug, Clone)]
+pub struct PlayerItemPlace {
+    pub library: PlayerLibrary,
+    pub card: PlayerTitleCard,
+    pub season_id: Option<volt_model::identity::ids::SeasonId>,
+    pub episode_id: Option<EpisodeId>,
 }
 
 impl<R> PlayerService<R>
@@ -135,6 +197,18 @@ where
         Ok(reader)
     }
 
+    pub(crate) fn reading(
+        &self,
+        roots: Vec<LibraryRootSummary>,
+        user_id: UserId,
+    ) -> Result<PlayerReading<R>> {
+        Ok(PlayerReading {
+            service: self.for_read(Some(user_id))?,
+            roots,
+            user_id,
+        })
+    }
+
     fn stored_user_data(
         &self,
         user_id: UserId,
@@ -155,6 +229,24 @@ where
             return Ok(context.bookmarks.get(item_id).cloned());
         }
         self.playback.bookmark_for_media_id(user_id, item_id)
+    }
+
+    /// The file that stands for a title. Merged versions can come from other libraries,
+    /// so only the ones this person can see count.
+    fn primary_source<'a>(
+        &self,
+        libraries: &[PlayerLibrary],
+        user_id: UserId,
+        item_kind: PlaybackItemKind,
+        item_id: &str,
+        sources: &'a [MediaSourceSummary],
+    ) -> Result<Option<&'a MediaSourceSummary>> {
+        let visible = sources
+            .iter()
+            .filter(|source| libraries.iter().any(|library| library.id == source.library_root_id))
+            .collect::<Vec<_>>();
+        self.playback
+            .primary_source(user_id, item_kind, item_id, &visible)
     }
 
     fn series_detail_cached(&self, id: SeriesId) -> Result<Option<SeriesDetail>> {
@@ -227,6 +319,11 @@ where
         &self,
         visible_roots: VisiblePlayerRoots<'_>,
     ) -> Result<Vec<PlayerLibrary>> {
+        if let Some(context) = &self.read_context
+            && let Some(libraries) = context.libraries.lock().unwrap().as_ref()
+        {
+            return Ok(libraries.clone());
+        }
         let mut libraries = Vec::new();
         let slug_map = unique_slug_map(
             visible_roots
@@ -275,6 +372,9 @@ where
 
         libraries
             .sort_by(|left, right| left.name.cmp(&right.name).then(left.id.0.cmp(&right.id.0)));
+        if let Some(context) = &self.read_context {
+            *context.libraries.lock().unwrap() = Some(libraries.clone());
+        }
         Ok(libraries)
     }
 
@@ -544,9 +644,16 @@ where
                 };
                 let user_data = self.movie_user_data(Some(user_id), movie.id)?;
                 let bookmark = self.bookmark(user_id, &movie.id.to_string())?;
-                let runtime_ms = detail.runtime_ms.or_else(|| {
-                    runtime_for_source(detail.media_sources.first(), bookmark.as_ref())
-                });
+                let primary_source = self.primary_source(
+                    &libraries,
+                    user_id,
+                    PlaybackItemKind::Movie,
+                    &movie.id.to_string(),
+                    &detail.media_sources,
+                )?;
+                let runtime_ms = detail
+                    .runtime_ms
+                    .or_else(|| runtime_for_source(primary_source, bookmark.as_ref()));
                 let subtitle = movie_subtitle(
                     detail.metadata_provider.as_deref(),
                     detail.studio.as_deref(),
@@ -576,8 +683,8 @@ where
                             resumable: bookmark.resumable,
                         });
                 Ok(Some(PlayerTitleDetail {
-                    media_features: media_features(detail.media_sources.first()),
-                    media_info: media_info(detail.media_sources.first()),
+                    media_features: features_for_source(primary_source),
+                    media_info: info_for_source(primary_source),
                     library,
                     title_ref: movie_title_ref(movie.id),
                     title_id: movie.id.to_string(),
@@ -615,10 +722,23 @@ where
                     Some(user_id),
                 )?;
                 let user_data = self.series_user_data(Some(user_id), series.id)?;
+                let mut played_seasons = std::collections::HashSet::new();
+                for season in &detail.seasons {
+                    let mut played = !season.episodes.is_empty();
+                    for episode in &season.episodes {
+                        played &= self
+                            .stored_user_data(user_id, &episode_item_ref(episode.id))?
+                            .played;
+                    }
+                    if played {
+                        played_seasons.insert(season.id.to_string());
+                    }
+                }
                 let seasons = detail
                     .seasons
                     .iter()
                     .map(|season| PlayerSeasonSummary {
+                        played: played_seasons.contains(&season.id.to_string()),
                         season_id: season.id,
                         season_slug: slug_map
                             .get(&season.id.to_string())
@@ -636,8 +756,8 @@ where
                     .flat_map(|episode| &episode.media_sources)
                     .next();
                 Ok(Some(PlayerTitleDetail {
-                    media_features: media_features(first_source),
-                    media_info: media_info(first_source),
+                    media_features: features_for_source(first_source),
+                    media_info: info_for_source(first_source),
                     library,
                     title_ref: series_title_ref(series.id),
                     title_id: series.id.to_string(),
@@ -789,7 +909,13 @@ where
                 let title_slug = self
                     .title_slug_for_movie(&library, movie_id)?
                     .unwrap_or_else(|| slugify_segment(&detail.title, "title"));
-                let primary_source = detail.media_sources.first();
+                let primary_source = self.primary_source(
+                    &libraries,
+                    user_id,
+                    PlaybackItemKind::Movie,
+                    &movie_id.to_string(),
+                    &detail.media_sources,
+                )?;
                 let bookmark = self.bookmark(user_id, &movie_id.to_string())?;
                 let user_data = self.movie_user_data(Some(user_id), movie_id)?;
                 Ok(Some(PlayerPlayable {
@@ -851,12 +977,18 @@ where
                     .season_slug_for_episode(episode.series_id, episode.season_id)?
                     .unwrap_or_else(|| default_season_slug(1));
                 let bookmark = self.bookmark(user_id, &episode.id.to_string())?;
-                let primary_source = series_detail
-                    .seasons
-                    .iter()
-                    .flat_map(|season| season.episodes.iter())
-                    .find(|candidate| candidate.id == episode.id)
-                    .and_then(|candidate| candidate.media_sources.first());
+                let primary_source = self.primary_source(
+                    &libraries,
+                    user_id,
+                    PlaybackItemKind::Episode,
+                    &episode.id.to_string(),
+                    series_detail
+                        .seasons
+                        .iter()
+                        .flat_map(|season| season.episodes.iter())
+                        .find(|candidate| candidate.id == episode.id)
+                        .map_or(&[], |candidate| candidate.media_sources.as_slice()),
+                )?;
                 let (previous_playable, next_playable) =
                     neighboring_episode_playables(&series_detail, episode.id);
                 let previous_playable_ref = previous_playable
@@ -932,6 +1064,96 @@ where
             titles.extend(reader.saved_title(&libraries, item_id)?);
         }
         Ok(titles)
+    }
+
+    /// Finds the title an id names, or the one a season or episode id belongs to.
+    /// None when nobody has that id or the reader may not see it.
+    pub(crate) fn item_place(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+        item_id: &str,
+        user_id: Option<UserId>,
+    ) -> Result<Option<PlayerItemPlace>> {
+        let reader = self.for_read(user_id)?;
+        let libraries = reader.libraries(visible_roots)?;
+        let repository = reader.library.repository();
+        // The slug list holds the titles people can open: matched, with a file that is there.
+        let place = |library_id: LibraryId, key: String, poster: Option<&str>| {
+            let Some(library) = libraries.iter().find(|library| library.id == library_id) else {
+                return Ok(None);
+            };
+            let listed = reader.slugs_for_library(library)?.contains_key(&key);
+            Ok::<_, anyhow::Error>(
+                (listed && reader.library.content_allowed(poster)).then(|| library.clone()),
+            )
+        };
+        if let Some(movie) = repository.get_movie(item_id.parse()?)? {
+            let key = route_key(PlayerTitleKind::Movie, &movie.id.to_string());
+            let poster = movie.poster_url.as_deref();
+            let Some(library) = place(movie.library_root_id, key, poster)? else {
+                return Ok(None);
+            };
+            let subtitle = movie_subtitle(
+                movie.metadata_provider.as_deref(),
+                movie.studio.as_deref(),
+                movie.release_year,
+            );
+            let mut card = reader.movie_card(
+                &library,
+                movie.id,
+                movie.title,
+                movie.sort_title,
+                movie.summary,
+                subtitle,
+                movie.runtime_ms,
+                movie.poster_url,
+                user_id,
+            )?;
+            card.release_date = movie.release_date;
+            return Ok(Some(PlayerItemPlace {
+                library,
+                card,
+                season_id: None,
+                episode_id: None,
+            }));
+        }
+        let episode = repository.get_episode(item_id.parse()?)?;
+        let season = match &episode {
+            Some(_) => None,
+            None => repository.get_season(item_id.parse()?)?,
+        };
+        let series_id = match (&episode, &season) {
+            (Some(episode), _) => episode.series_id,
+            (None, Some(season)) => season.series_id,
+            (None, None) => item_id.parse()?,
+        };
+        let Some(series) = repository.get_series(series_id)? else {
+            return Ok(None);
+        };
+        let key = route_key(PlayerTitleKind::Series, &series.id.to_string());
+        let poster = series.poster_url.as_deref();
+        let Some(library) = place(series.library_root_id, key, poster)? else {
+            return Ok(None);
+        };
+        let card = reader.series_card(
+            &library,
+            series.id,
+            series.title,
+            series.sort_title,
+            series.summary,
+            series.year,
+            series.poster_url,
+            user_id,
+        )?;
+        Ok(Some(PlayerItemPlace {
+            library,
+            card,
+            season_id: episode
+                .as_ref()
+                .map(|episode| episode.season_id)
+                .or(season.map(|season| season.id)),
+            episode_id: episode.map(|episode| episode.id),
+        }))
     }
 
     fn saved_title(
@@ -1354,34 +1576,41 @@ where
         library: &PlayerLibrary,
         title_slug: &str,
     ) -> Result<Option<TitleTarget>> {
+        if let Some(context) = &self.read_context
+            && let Some(targets) = context.targets.lock().unwrap().get(&library.id)
+        {
+            return Ok(targets.get(title_slug).cloned());
+        }
         let movies = self.library.visible_movies(&[library.id])?;
         let series = self.library.visible_series(&[library.id])?;
-        let slug_map = self.slugs_for_library(library)?;
-
+        let slugs = self.slugs_for_library(library)?;
+        let mut targets = HashMap::with_capacity(movies.len() + series.len());
         for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {
-                continue;
-            }
-            if slug_map
-                .get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
-                .is_some_and(|slug| slug == title_slug)
+            if let Some(slug) = slugs.get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
             {
-                return Ok(Some(TitleTarget::Movie(movie)));
+                targets
+                    .entry(slug.clone())
+                    .or_insert(TitleTarget::Movie(movie));
             }
         }
         for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {
-                continue;
-            }
-            if slug_map
-                .get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
-                .is_some_and(|slug| slug == title_slug)
+            if let Some(slug) =
+                slugs.get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
             {
-                return Ok(Some(TitleTarget::Series(series)));
+                targets
+                    .entry(slug.clone())
+                    .or_insert(TitleTarget::Series(series));
             }
         }
-
-        Ok(None)
+        let target = targets.get(title_slug).cloned();
+        if let Some(context) = &self.read_context {
+            context
+                .targets
+                .lock()
+                .unwrap()
+                .insert(library.id, Arc::new(targets));
+        }
+        Ok(target)
     }
 
     fn title_slug_for_movie(
@@ -2053,83 +2282,6 @@ where
     }
 }
 
-fn resolution_label(width: u32) -> &'static str {
-    match width {
-        3800.. => "4K",
-        1900.. => "1080p",
-        1200.. => "720p",
-        _ => "SD",
-    }
-}
-
-fn media_features(source: Option<&MediaSourceSummary>) -> Vec<String> {
-    let Some(details) = source.and_then(|source| source.technical_details.as_ref()) else {
-        return Vec::new();
-    };
-    let mut features = Vec::new();
-    if let Some(width) = details.width {
-        features.push(resolution_label(width).into());
-    }
-    if details
-        .video_dovi_profile
-        .is_some_and(|profile| profile > 0)
-    {
-        features.push("Dolby Vision".into());
-    }
-    if details
-        .video_color_transfer
-        .as_deref()
-        .is_some_and(|transfer| matches!(transfer, "smpte2084" | "arib-std-b67"))
-        || details
-            .video_dovi_profile
-            .is_some_and(|profile| profile > 0)
-    {
-        features.push("HDR".into());
-    }
-    if details.audio_tracks.iter().any(|track| {
-        track.profile.as_deref().is_some_and(|profile| {
-            let profile = profile.to_ascii_lowercase();
-            profile.contains("atmos") || profile.contains("joc")
-        })
-    }) {
-        features.push("Dolby Atmos".into());
-    }
-    features
-}
-
-fn media_info(source: Option<&MediaSourceSummary>) -> Option<PlayerMediaInfo> {
-    let details = source?.technical_details.as_ref()?;
-    Some(PlayerMediaInfo {
-        width: details.width,
-        height: details.height,
-        video_codec: details.video_codec.clone(),
-        video_bit_depth: details.video_bit_depth,
-        frame_rate: details.frame_rate,
-        bitrate_bps: details.bitrate_bps,
-        audio: details
-            .audio_tracks
-            .iter()
-            .map(|track| PlayerMediaAudio {
-                language: track.language.clone(),
-                codec: track.codec.clone(),
-                profile: track.profile.clone(),
-                channels: track.channels,
-                title: track.title.clone(),
-            })
-            .collect(),
-        subtitles: details
-            .subtitle_tracks
-            .iter()
-            .map(|track| PlayerMediaSubtitle {
-                language: track.language.clone(),
-                title: track.title.clone(),
-                is_forced: track.is_forced,
-                is_sdh: track.is_sdh,
-            })
-            .collect(),
-    })
-}
-
 fn page_items<T: Clone>(items: Vec<T>, page: &LibraryBrowsePage) -> Vec<T> {
     let start = page.offset as usize;
     if start >= items.len() {
@@ -2431,6 +2583,19 @@ fn runtime_for_source(
                 .and_then(|details| details.duration_ms)
         })
         .or_else(|| bookmark.and_then(|bookmark| bookmark.runtime_ms))
+}
+
+fn features_for_source(source: Option<&MediaSourceSummary>) -> Vec<String> {
+    source
+        .and_then(|source| source.technical_details.as_ref())
+        .map(media_features)
+        .unwrap_or_default()
+}
+
+fn info_for_source(source: Option<&MediaSourceSummary>) -> Option<PlayerMediaInfo> {
+    source
+        .and_then(|source| source.technical_details.as_ref())
+        .map(media_info)
 }
 
 fn chapters_for_source(source: Option<&MediaSourceSummary>) -> Vec<PlayerChapter> {

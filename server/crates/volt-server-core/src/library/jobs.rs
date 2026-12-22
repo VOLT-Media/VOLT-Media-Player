@@ -135,6 +135,7 @@ where
             report.failed_sources += batch.failed_sources;
             report.last_probed_source_id =
                 batch.last_probed_source_id.or(report.last_probed_source_id);
+            report.tool_missing = batch.tool_missing;
             if first && batch.succeeded_sources > 0 {
                 // Matching runs alongside, so the first titles show up at once.
                 self.start_matching()?;
@@ -167,7 +168,11 @@ where
             )?;
         }
         Ok(JobExecutionOutcome::succeeded(json!({
-            "message": "probe pass completed",
+            "message": if report.tool_missing {
+                "FFmpeg is not installed, so new files are waiting to be read"
+            } else {
+                "probe pass completed"
+            },
             "attemptedSources": report.attempted_sources,
             "succeededSources": report.succeeded_sources,
             "failedSources": report.failed_sources,

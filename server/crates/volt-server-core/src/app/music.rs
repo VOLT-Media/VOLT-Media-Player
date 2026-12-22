@@ -28,6 +28,13 @@ pub struct Track {
     pub format: String,
     pub lyrics: Option<String>,
     pub stream_url: String,
+    pub disc: u32,
+    /// Position on the disc; 0 when the file does not say.
+    pub number: u32,
+    pub year: Option<u32>,
+    pub genre: Option<String>,
+    pub channels: Option<u8>,
+    pub sample_rate: Option<u32>,
 }
 #[derive(Debug, Clone)]
 pub struct Album {
@@ -36,6 +43,25 @@ pub struct Album {
     pub artist: String,
     pub artwork_url: Option<String>,
     pub tracks: Vec<Track>,
+}
+/// One folder of a music library the viewer may play.
+#[derive(Debug, Clone)]
+pub struct MusicFolder {
+    pub library: LibraryId,
+    pub library_name: String,
+    directory: PathBuf,
+    index: Arc<Index>,
+}
+impl MusicFolder {
+    pub fn albums(&self) -> &[Album] {
+        &self.index.albums
+    }
+    /// The file behind a track or artwork ID, if it is still inside this folder.
+    pub fn file(&self, asset: &str) -> Option<PathBuf> {
+        let file = self.index.files.get(asset)?;
+        let resolved = fs::canonicalize(file).ok()?;
+        (resolved == *file && resolved.starts_with(&self.directory)).then_some(resolved)
+    }
 }
 #[derive(Debug, Default)]
 struct Index {
@@ -301,11 +327,20 @@ fn scan(
                     .and_then(|t| t.get_string(&ItemKey::Lyrics))
                     .map(str::to_owned),
                 stream_url: id.clone(),
+                disc: tag.and_then(Accessor::disk).unwrap_or(1),
+                number: tag.and_then(Accessor::track).unwrap_or(0),
+                year: tag.and_then(Accessor::year).filter(|year| *year > 0),
+                genre: tag
+                    .and_then(Accessor::genre)
+                    .map(|genre| genre.trim().to_owned())
+                    .filter(|genre| !genre.is_empty()),
+                channels: media.as_ref().and_then(|f| f.properties().channels()),
+                sample_rate: media.as_ref().and_then(|f| f.properties().sample_rate()),
             };
             index.files.insert(id, path.clone());
             grouped.entry((album_artist, album)).or_default().push((
-                tag.and_then(Accessor::disk).unwrap_or(1),
-                tag.and_then(Accessor::track).unwrap_or(0),
+                track.disc,
+                track.number,
                 path,
                 track,
             ));
@@ -379,10 +414,33 @@ impl App {
         let session = actor
             .session_id()
             .ok_or_else(|| anyhow!("Sign in to browse music"))?;
+        let mut albums = Vec::new();
+        for folder in self.music_folders(actor)? {
+            let ticket = self.library.music.issue(
+                session,
+                folder.library,
+                folder.directory,
+                folder.index.clone(),
+            )?;
+            for mut album in folder.index.albums.clone() {
+                let url = |id: &str| format!("/media/music/{ticket}/{id}");
+                album.artwork_url = album.artwork_url.map(|id| url(&id));
+                for track in &mut album.tracks {
+                    track.stream_url = url(&track.id);
+                }
+                albums.push(album);
+            }
+        }
+        albums.sort_by(|a, b| (&a.artist, &a.title, &a.id).cmp(&(&b.artist, &b.title, &b.id)));
+        albums.dedup_by(|a, b| a.id == b.id);
+        Ok(albums)
+    }
+    /// Every music folder this account may play, with its indexed albums.
+    pub fn music_folders(&self, actor: &ActorContext) -> Result<Vec<MusicFolder>> {
         if !self.content_filter_for_actor(actor)?.allows(None) {
             return Ok(Vec::new());
         }
-        let mut albums = Vec::new();
+        let mut folders = Vec::new();
         for root in self.library_roots(actor)? {
             if !root.enabled
                 || root.collection_type.as_deref() != Some("music")
@@ -393,24 +451,19 @@ impl App {
             for folder in self.library_root_paths(actor, root.id)? {
                 let dir = fs::canonicalize(&folder)
                     .map_err(|e| anyhow!("Cannot open music folder {folder}: {e}"))?;
-                let index = self.library.music.index(&dir)?;
-                let ticket = self
-                    .library
-                    .music
-                    .issue(session, root.id, dir, index.clone())?;
-                for mut album in index.albums.clone() {
-                    let url = |id: &str| format!("/media/music/{ticket}/{id}");
-                    album.artwork_url = album.artwork_url.map(|id| url(&id));
-                    for track in &mut album.tracks {
-                        track.stream_url = url(&track.id);
-                    }
-                    albums.push(album);
-                }
+                folders.push(MusicFolder {
+                    library: root.id,
+                    library_name: root.name.clone(),
+                    index: self.library.music.index(&dir)?,
+                    directory: dir,
+                });
             }
         }
-        albums.sort_by(|a, b| (&a.artist, &a.title, &a.id).cmp(&(&b.artist, &b.title, &b.id)));
-        albums.dedup_by(|a, b| a.id == b.id);
-        Ok(albums)
+        Ok(folders)
+    }
+    /// Whether this account may save copies from the library.
+    pub fn can_download_music(&self, actor: &ActorContext, library: LibraryId) -> bool {
+        self.authz.can_download_library(actor, library).is_ok()
     }
     pub fn music_asset(&self, ticket: Uuid, asset: &str, remote: bool) -> Result<PathBuf> {
         let grant = self

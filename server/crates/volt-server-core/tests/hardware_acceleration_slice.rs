@@ -29,7 +29,7 @@ fn hardware_acceleration_policy_should_persist_across_app_restart() -> Result<()
     )
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hardware_acceleration_policy_should_work_with_postgres_when_env_url_is_available()
 -> Result<()> {
     let Some(raw_url) = std::env::var("VOLT_TEST_POSTGRES_URL")

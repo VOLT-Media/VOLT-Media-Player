@@ -8,11 +8,9 @@ use serde::Serialize;
 use std::net::SocketAddr;
 use tracing::warn;
 use volt_model::identity::ids::UserId;
-use volt_model::player::PlayerTitleKind;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
-use crate::schema::{ApiState, is_away_from_home, request_actor};
+use crate::schema::{cached_artwork_response, local_video_artwork_response, ApiState, is_away_from_home, request_actor};
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -66,6 +64,13 @@ impl PrimaryImageLookup {
 pub(crate) struct UserImageQuery {
     #[serde(default, alias = "userId", alias = "userid")]
     user_id: Option<String>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct ItemImageQuery {
+    #[serde(default, alias = "tag")]
+    tag: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -249,6 +254,7 @@ pub(crate) async fn item_image_handler(
     headers: axum::http::HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((item_id, image_type)): AxumPath<(String, String)>,
+    Query(query): Query<ItemImageQuery>,
 ) -> Response {
     item_image_response(
         &state,
@@ -257,7 +263,9 @@ pub(crate) async fn item_image_handler(
         item_id.as_str(),
         image_type.as_str(),
         None,
+        query.tag.as_deref(),
     )
+    .await
 }
 
 pub(crate) async fn item_image_index_handler(
@@ -265,6 +273,7 @@ pub(crate) async fn item_image_index_handler(
     headers: axum::http::HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((item_id, image_type, image_index)): AxumPath<(String, String, u32)>,
+    Query(query): Query<ItemImageQuery>,
 ) -> Response {
     item_image_response(
         &state,
@@ -273,7 +282,9 @@ pub(crate) async fn item_image_index_handler(
         item_id.as_str(),
         image_type.as_str(),
         Some(image_index),
+        query.tag.as_deref(),
     )
+    .await
 }
 
 pub(crate) async fn set_item_image_handler(
@@ -371,13 +382,14 @@ pub(crate) async fn legacy_item_image_index_handler(
         item_id,
         image_type,
         image_index,
-        _tag,
+        tag,
         _format,
         _max_width,
         _max_height,
         _percent_played,
         _unplayed_count,
     )): AxumPath<(String, String, u32, String, String, u32, u32, String, u32)>,
+    Query(query): Query<ItemImageQuery>,
 ) -> Response {
     item_image_response(
         &state,
@@ -386,16 +398,19 @@ pub(crate) async fn legacy_item_image_index_handler(
         item_id.as_str(),
         image_type.as_str(),
         Some(image_index),
+        query.tag.as_deref().or(Some(tag.as_str())),
     )
+    .await
 }
 
-fn item_image_response(
+async fn item_image_response(
     state: &ApiState,
     headers: &HeaderMap,
     peer_addr: SocketAddr,
     item_id: &str,
     image_type: &str,
     image_index: Option<u32>,
+    tag: Option<&str>,
 ) -> Response {
     if !image_type.eq_ignore_ascii_case("Primary") || image_index.unwrap_or(0) != 0 {
         return StatusCode::NOT_FOUND.into_response();
@@ -406,6 +421,18 @@ fn item_image_response(
     let actor = match request_actor(&state.app, headers, is_away_from_home(peer_addr)) {
         Ok(actor) => actor,
         Err(response) => return response,
+    };
+    // Jellyfin apps ask for pictures without saying who is asking. The tag stands in for
+    // that: only someone who was shown the item knows both its id and its tag.
+    let actor = if actor.is_authenticated() || actor.is_system {
+        actor
+    } else {
+        let actor = state.app.system_actor();
+        match resolve_primary_image_url(state, &actor, item_id) {
+            Ok(Some(url)) if tag == Some(image_tag(&url).as_str()) => actor,
+            Ok(_) => return StatusCode::UNAUTHORIZED.into_response(),
+            Err(response) => return response,
+        }
     };
     match state.app.library_item_primary_image_asset(&actor, item_id) {
         Ok(Some(asset)) => {
@@ -423,10 +450,29 @@ fn item_image_response(
         }
     }
     match resolve_primary_image_url(state, &actor, item_id) {
-        Ok(Some(url)) => Redirect::temporary(&url).into_response(),
+        Ok(Some(url)) => poster_response(state, &actor, &url).await,
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(response) => response,
     }
+}
+
+/// Pictures kept on this server are sent as they are. Their own addresses only answer
+/// approved VOLT clients, so an app sent there would show no picture.
+async fn poster_response(state: &ApiState, actor: &ActorContext, url: &str) -> Response {
+    let path = url.split('?').next().unwrap_or(url);
+    if let Some((key, variant)) = path
+        .strip_prefix("/artwork/cache/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        return cached_artwork_response(state, key, variant).await;
+    }
+    if let Some((kind, id)) = path
+        .strip_prefix("/artwork/local/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        return local_video_artwork_response(state, actor, kind, id).await;
+    }
+    Redirect::temporary(url).into_response()
 }
 
 fn set_item_image_response(
@@ -662,117 +708,17 @@ fn resolve_primary_image(
     item_id: &str,
 ) -> std::result::Result<PrimaryImageLookup, Response> {
     uuid::Uuid::parse_str(item_id).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    let libraries = state.app.player_libraries(actor).map_err(|error| {
-        warn!(%error, "failed to list libraries for jellyfin-compatible item image");
-        StatusCode::FORBIDDEN.into_response()
-    })?;
-
-    for library in libraries {
-        let mut offset = 0_u32;
-        loop {
-            let page =
-                LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                    warn!(%error, "failed to build internal jellyfin-compatible image page");
-                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-                })?;
-            let page_result = match state.app.player_library(actor, &library.slug, page) {
-                Ok(Some(page_result)) => page_result,
-                Ok(None) => break,
-                Err(error) => {
-                    warn!(
-                        %error,
-                        library_id = %library.id,
-                        item_id,
-                        "failed to scan library for jellyfin-compatible item image"
-                    );
-                    return Err(StatusCode::FORBIDDEN.into_response());
-                }
-            };
-            for card in page_result.items {
-                if jellyfin_guid_matches(item_id, &title_id(&card.title_ref)) {
-                    if let Some(poster_url) = card.poster_url {
-                        return Ok(PrimaryImageLookup::found(Some(poster_url)));
-                    }
-                    let url = state
-                        .app
-                        .player_title(actor, &library.slug, &card.title_slug)
-                        .map(|detail| detail.and_then(|detail| detail.poster_url))
-                        .map_err(|error| {
-                            warn!(
-                                %error,
-                                item_id,
-                                "failed to load title for jellyfin-compatible item image"
-                            );
-                            StatusCode::FORBIDDEN.into_response()
-                        })?;
-                    return Ok(PrimaryImageLookup::found(url));
-                }
-                if card.kind != PlayerTitleKind::Series {
-                    continue;
-                }
-                let Some(detail) = state
-                    .app
-                    .player_title(actor, &library.slug, &card.title_slug)
-                    .map_err(|error| {
-                        warn!(
-                            %error,
-                            item_id,
-                            "failed to load series while resolving jellyfin-compatible image"
-                        );
-                        StatusCode::FORBIDDEN.into_response()
-                    })?
-                else {
-                    continue;
-                };
-                for season in detail.seasons {
-                    let Some(season_detail) = state
-                        .app
-                        .player_season(
-                            actor,
-                            &library.slug,
-                            &detail.title_slug,
-                            &season.season_slug,
-                        )
-                        .map_err(|error| {
-                            warn!(
-                                %error,
-                                item_id,
-                                season_id = %season.season_id,
-                                "failed to load season while resolving jellyfin-compatible image"
-                            );
-                            StatusCode::FORBIDDEN.into_response()
-                        })?
-                    else {
-                        continue;
-                    };
-                    if jellyfin_guid_matches(season_detail.season_id, item_id) {
-                        return Ok(PrimaryImageLookup::found(
-                            season_detail
-                                .poster_url
-                                .or_else(|| detail.poster_url.clone()),
-                        ));
-                    }
-                    if season_detail
-                        .episodes
-                        .iter()
-                        .any(|episode| jellyfin_guid_matches(episode.episode_id, item_id))
-                    {
-                        return Ok(PrimaryImageLookup::found(
-                            season_detail
-                                .poster_url
-                                .or_else(|| detail.poster_url.clone()),
-                        ));
-                    }
-                }
-            }
-            if page_result.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-                break;
-            }
-            offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-        }
-    }
-
-    Ok(PrimaryImageLookup::unknown())
+    // Seasons and episodes use their show's poster.
+    let place = state
+        .app
+        .player_item_place(actor, item_id)
+        .map_err(|error| {
+            warn!(%error, item_id, "failed to look up jellyfin-compatible item image");
+            StatusCode::FORBIDDEN.into_response()
+        })?;
+    Ok(place.map_or_else(PrimaryImageLookup::unknown, |place| {
+        PrimaryImageLookup::found(place.card.poster_url)
+    }))
 }
 
 pub(crate) fn image_tag(url: &str) -> String {
@@ -784,25 +730,12 @@ pub(crate) fn image_tag(url: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn title_id(title_ref: &str) -> String {
-    title_ref
-        .split_once(':')
-        .map(|(_, id)| jellyfin_guid_string(id))
-        .unwrap_or_else(|| jellyfin_guid_string(title_ref))
-}
-
-fn jellyfin_guid_string(id: impl std::fmt::Display) -> String {
-    let mut value = id.to_string();
-    value.retain(|ch| ch != '-');
-    value
-}
-
-fn jellyfin_guid_matches(id: impl std::fmt::Display, expected: &str) -> bool {
-    let value = id.to_string();
-    if value.eq_ignore_ascii_case(expected) {
-        return true;
-    }
-
-    let compact: String = value.chars().filter(|ch| *ch != '-').collect();
-    compact.eq_ignore_ascii_case(expected)
+/// Apps only ask for a poster when the item carries a tag for it.
+pub(crate) fn poster_tags(
+    poster_url: Option<&str>,
+) -> std::collections::BTreeMap<String, String> {
+    poster_url
+        .map(|url| ("Primary".to_string(), image_tag(url)))
+        .into_iter()
+        .collect()
 }

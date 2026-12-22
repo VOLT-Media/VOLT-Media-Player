@@ -352,6 +352,34 @@ steps = [
   { kind = "sql", file = "migrations/0048_library_integrity.postgres.sql", engine = "postgres" },
 ]
 
+[[migration]]
+version = 49
+description = "notifications"
+steps = [
+  { kind = "sql", file = "migrations/0049_notifications.sql" },
+]
+
+[[migration]]
+version = 50
+description = "integrations"
+steps = [
+  { kind = "sql", file = "migrations/0050_integrations.sql" },
+]
+
+[[migration]]
+version = 51
+description = "offline downloads"
+steps = [
+  { kind = "sql", file = "migrations/0051_offline_downloads.sql" },
+]
+
+[[migration]]
+version = 52
+description = "playback version choices"
+steps = [
+  { kind = "sql", file = "migrations/0052_playback_version_choices.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

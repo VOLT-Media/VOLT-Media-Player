@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -157,7 +161,7 @@ fn stub_technical_details() -> volt_model::library::MediaSourceTechnicalDetails 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playlist_graphql_actions_emit_events_and_project_state() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         playlist_graphql_actions_emit_events_and_project_state_case(config, expected_engine).await
@@ -165,7 +169,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state() -> Result<()> 
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playlist_items_resolve_playable_summaries() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         playlist_items_resolve_playable_summaries_case(config, expected_engine).await
@@ -327,8 +331,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let create_response = schema
         .execute(
@@ -430,8 +433,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let update_next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let update_next_response = listen(async move { stream.next().await }).await;
 
     let mut update_playlist_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), PLAYLIST_EVENTS_SUBSCRIPTION).variables(
@@ -442,8 +444,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let update_playlist_next = tokio::spawn(async move { update_playlist_stream.next().await });
-    tokio::task::yield_now().await;
+    let update_playlist_next = listen(async move { update_playlist_stream.next().await }).await;
 
     let update_response = schema
         .execute(
@@ -524,8 +525,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut playlist_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), PLAYLIST_EVENTS_SUBSCRIPTION).variables(
@@ -536,8 +536,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let playlist_next = tokio::spawn(async move { playlist_stream.next().await });
-    tokio::task::yield_now().await;
+    let playlist_next = listen(async move { playlist_stream.next().await }).await;
 
     let add_response = schema
         .execute(
@@ -638,8 +637,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let move_playlist_next = tokio::spawn(async move { move_playlist_stream.next().await });
-    tokio::task::yield_now().await;
+    let move_playlist_next = listen(async move { move_playlist_stream.next().await }).await;
 
     let move_response = schema
         .execute(
@@ -706,8 +704,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let share_user_id = volt_model::identity::ids::UserId::new().to_string();
     let share_response = schema
@@ -773,8 +770,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let remove_share_next = tokio::spawn(async move { remove_share_stream.next().await });
-    tokio::task::yield_now().await;
+    let remove_share_next = listen(async move { remove_share_stream.next().await }).await;
 
     let remove_share_response = schema
         .execute(
@@ -834,8 +830,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut remove_item_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), PLAYLIST_EVENTS_SUBSCRIPTION).variables(
@@ -846,8 +841,7 @@ async fn playlist_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let remove_item_next = tokio::spawn(async move { remove_item_stream.next().await });
-    tokio::task::yield_now().await;
+    let remove_item_next = listen(async move { remove_item_stream.next().await }).await;
 
     let remove_response = schema
         .execute(

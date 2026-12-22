@@ -79,7 +79,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn activity_log_should_require_authenticated_admin() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         activity_log_should_require_authenticated_admin_case(config, expected_engine).await
@@ -108,7 +108,7 @@ async fn activity_log_should_require_authenticated_admin_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn activity_log_should_return_jellyfin_query_result_from_volt_audit_log() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         activity_log_should_return_jellyfin_query_result_from_volt_audit_log_case(
@@ -156,7 +156,7 @@ async fn activity_log_should_return_jellyfin_query_result_from_volt_audit_log_ca
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn activity_log_should_support_basic_filters_and_validate_query() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         activity_log_should_support_basic_filters_and_validate_query_case(config, expected_engine)

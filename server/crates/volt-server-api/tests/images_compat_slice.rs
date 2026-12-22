@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 mod support;
 
 use anyhow::{Context, Result};
@@ -174,7 +178,7 @@ fn enriched_episode_metadata() -> ResolvedEpisodeMetadata {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_image_routes_should_redirect_to_primary_poster_url() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_image_routes_case(config, "images-compat", expected_engine).await
@@ -182,7 +186,7 @@ async fn item_image_routes_should_redirect_to_primary_poster_url() -> Result<()>
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_and_named_facet_image_routes_should_report_absent_images() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         user_and_named_facet_image_routes_case(config, "images-absence", expected_engine).await
@@ -1275,8 +1279,7 @@ async fn item_image_routes_case(
             "#
         ),
     )));
-    let native_upload_next = tokio::spawn(async move { native_upload_stream.next().await });
-    tokio::task::yield_now().await;
+    let native_upload_next = listen(async move { native_upload_stream.next().await }).await;
 
     let native_upload_response = router
         .clone()
@@ -1511,8 +1514,7 @@ async fn item_image_routes_case(
             })),
         ),
     ));
-    let graphql_clear_next = tokio::spawn(async move { graphql_clear_stream.next().await });
-    tokio::task::yield_now().await;
+    let graphql_clear_next = listen(async move { graphql_clear_stream.next().await }).await;
 
     let clear_artwork_response = schema
         .execute(
@@ -1607,8 +1609,7 @@ async fn item_image_routes_case(
             "#
         ),
     )));
-    let native_delete_next = tokio::spawn(async move { native_delete_stream.next().await });
-    tokio::task::yield_now().await;
+    let native_delete_next = listen(async move { native_delete_stream.next().await }).await;
 
     let native_delete_response = router
         .clone()
@@ -1732,4 +1733,74 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     url.query_pairs_mut()
         .append_pair("options", &format!("-csearch_path={schema}"));
     Ok(url.to_string())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn posters_should_open_for_apps_that_send_no_token() -> Result<()> {
+    let temp = tempdir()?;
+    let config = test_config(temp.path());
+    let key = "a".repeat(64);
+    let cached = volt_server_core::metadata::artwork_cache::ArtworkCache::root(&config)
+        .join(&key)
+        .join("poster.webp");
+    std::fs::create_dir_all(cached.parent().context("artwork folder")?)?;
+    std::fs::write(&cached, b"poster bytes")?;
+
+    let app = Arc::new(App::new(config)?);
+    let token = owner_access_token(&app, "images-no-token")?;
+    let actor = app.authenticate_access_token(&token, false)?;
+    let library_path = temp.path().join("media");
+    create_media_file(&library_path, "Arrival (2016).mp4", b"arrival bytes")?;
+    let root = app.add_library_root(
+        &actor,
+        volt_server_core::library::commands::AddLibraryRoot {
+            name: "Films".to_string(),
+            path: library_path.display().to_string(),
+            collection_type: None,
+        },
+    )?;
+    app.scan_library_root(&actor, root.id)?;
+    let repository = store_library_repository(&app)?;
+    let candidate = app
+        .library_ingest_candidates(&actor, Some(root.id))?
+        .into_iter()
+        .next()
+        .context("movie candidate after scan")?;
+    repository.apply_probe_success(candidate.media_source.id, &stub_technical_details())?;
+    let mut metadata = enriched_movie_metadata();
+    metadata.poster_url = Some(format!("/artwork/cache/{key}/poster.webp"));
+    repository.resolve_movie_candidate(candidate.id, &metadata)?;
+
+    // A Jellyfin app is not an approved VOLT client, so the router is used as it is.
+    let router = build_router(app.clone()).layer(MockConnectInfo(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        4604,
+    ))));
+    let get = |uri: String, token: Option<&str>| {
+        let mut request = Request::builder().uri(uri);
+        if let Some(token) = token {
+            request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let router = router.clone();
+        async move { anyhow::Ok(router.oneshot(request.body(Body::empty())?).await?) }
+    };
+
+    let listing = get(format!("/Items?ParentId={}", root.id), Some(&token)).await?;
+    assert_eq!(listing.status(), StatusCode::OK);
+    let listing: Value = serde_json::from_slice(&to_bytes(listing.into_body(), 64 * 1024).await?)?;
+    let item = &listing["Items"][0];
+    let id = item["Id"].as_str().context("item id")?;
+    let tag = item["ImageTags"]["Primary"].as_str().context("poster tag")?;
+
+    for (query, token) in [(format!("?tag={tag}"), None), (String::new(), Some(token.as_str()))] {
+        let picture = get(format!("/Items/{id}/Images/Primary{query}"), token).await?;
+        assert_eq!(picture.status(), StatusCode::OK, "{query}");
+        let bytes = to_bytes(picture.into_body(), 64 * 1024).await?;
+        assert_eq!(bytes.as_ref(), b"poster bytes");
+    }
+    for query in ["", "?tag=0000000000000000"] {
+        let picture = get(format!("/Items/{id}/Images/Primary{query}"), None).await?;
+        assert_eq!(picture.status(), StatusCode::UNAUTHORIZED, "{query}");
+    }
+    Ok(())
 }

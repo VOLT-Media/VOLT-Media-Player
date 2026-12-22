@@ -86,7 +86,7 @@ where
     run_postgres_case(case).await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn devices_should_require_authentication() -> Result<()> {
     run_datastore_case(devices_should_require_authentication_case).await
 }
@@ -115,7 +115,7 @@ async fn devices_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn device_options_should_authorize_before_parsing_body() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -171,7 +171,7 @@ async fn device_options_should_authorize_before_parsing_body() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn devices_should_list_info_and_options() -> Result<()> {
     run_datastore_case(devices_should_list_info_and_options_case).await
 }
@@ -241,12 +241,12 @@ async fn devices_should_list_info_and_options_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn device_options_should_update_custom_name() -> Result<()> {
     run_datastore_case(exercise_device_options_write_case).await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn device_delete_should_allow_empty_id_list() -> Result<()> {
     run_datastore_case(device_delete_should_allow_empty_id_list_case).await
 }
@@ -277,7 +277,7 @@ async fn device_delete_should_allow_empty_id_list_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn device_delete_should_accept_repeated_id_query_values() -> Result<()> {
     run_datastore_case(device_delete_should_accept_repeated_id_query_values_case).await
 }

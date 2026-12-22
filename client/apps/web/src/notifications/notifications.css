@@ -1,0 +1,51 @@
+#root .browse-shell .notifications-bell {
+  position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px;
+  border-radius: 50%; color: var(--text); transition: background 140ms;
+}
+#root .browse-shell .notifications-bell:hover { background: #ffffff14; }
+.notifications-bell:focus-visible, .notification :is(a, button):focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
+#root .browse-shell .notifications-bell svg { width: 21px; height: 21px; }
+.notifications-count {
+  position: absolute; top: 1px; inset-inline-end: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: var(--radius-sm);
+  background: var(--primary); color: var(--ink); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center;
+}
+/* A TV menu has its own Notifications entry. */
+[data-device="television"] .browse-shell .notifications-bell { display: none; }
+
+.notifications-page { max-width: 860px; }
+.notifications-page > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
+.notifications-page > header h1 { margin: 0; }
+.notifications-page > header > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.notifications-page ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.notification { display: flex; align-items: center; border-radius: var(--radius-md); background: #ffffff0a; }
+.notification:hover { background: #ffffff14; }
+.notification > a, .notification > .notification-plain {
+  display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; padding: 12px; border: 0; border-radius: var(--radius-md);
+  background: none; color: inherit; font: inherit; text-align: start; text-decoration: none;
+}
+.notification[data-unread] { box-shadow: inset 3px 0 var(--primary); }
+.notification-picture { display: grid; place-items: center; flex: none; width: 48px; height: 72px; overflow: hidden; border-radius: var(--radius-xs); background: #ffffff12; }
+.notification-picture .browse-artwork, .notification-picture img { width: 100%; height: 100%; object-fit: cover; }
+.notification-picture > svg { width: 24px; height: 24px; }
+.notification-text { display: grid; gap: 4px; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.notification:not([data-unread]) .notification-text strong { font-weight: 500; }
+.notification-text > span:not(.sr-only) { color: var(--fog); }
+.notification-text small { color: var(--muted, var(--fog)); }
+.notification-remove {
+  flex: none; width: 44px; height: 44px; margin-inline-end: 8px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted, var(--fog)); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.notification-remove:hover { background: #ffffff1a; color: var(--text); }
+.follow-button svg { width: 18px; height: 18px; }
+.follow-button[aria-pressed="true"] svg { fill: currentColor; }
+.mobile-settings .settings-group > .settings-note { margin: 0; }
+.notification-settings .settings-row select {
+  max-width: min(60%, 320px);
+}
+
+/* Large rows that can be read from the sofa. */
+[data-device="television"] .notifications-page { max-width: calc(1400 * var(--tv-px)); font-size: max(14px, 26 * var(--tv-px)); }
+[data-device="television"] .notifications-page ul { gap: calc(14 * var(--tv-px)); }
+[data-device="television"] .notification-picture { width: calc(80 * var(--tv-px)); height: calc(120 * var(--tv-px)); }
+[data-device="television"] .notification-text small { font-size: max(12px, 20 * var(--tv-px)); }
+[data-device="television"] .notification-remove { width: calc(64 * var(--tv-px)); height: calc(64 * var(--tv-px)); font-size: calc(34 * var(--tv-px)); }

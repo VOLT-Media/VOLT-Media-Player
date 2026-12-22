@@ -8,19 +8,31 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published private(set) var isLoading = false
     @Published private(set) var error: String?
     var openExternalURL: ((URL) -> Void)?
+    /// Clears away what covers the page when an alert leads to it.
+    var uncoverPage: () -> Void = {}
 
     @Published private(set) var webView: WKWebView
     let video = NativeVideo()
+    #if os(iOS)
+    let downloads = DownloadsBridge()
+    #endif
     private let websiteDataStore: WKWebsiteDataStore
     private var server: ServerAddress?
     private var navigation: WKNavigation?
     private var backObservation: NSKeyValueObservation?
+    /// The page of an alert that was pressed before a server was open.
+    private var requestedLink: String?
 
     init(websiteDataStore: WKWebsiteDataStore) {
         self.websiteDataStore = websiteDataStore
         webView = Self.makeWebView(websiteDataStore: websiteDataStore, video: video)
         super.init()
         video.isServerPage = { [weak self] url in self?.server?.contains(url) == true }
+        #if os(iOS)
+        downloads.server = { [weak self] in self?.server }
+        #endif
+        Alerts.shared.isServerPage = { [weak self] url in self?.server?.contains(url) == true }
+        Alerts.shared.open = { [weak self] link in self?.open(link) }
         configureWebView()
     }
 
@@ -30,6 +42,9 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         configuration.userContentController.add(NativeVideo.MessageRelay(video), name: NativeVideo.handlerName)
         configuration.userContentController.addUserScript(WKUserScript(
             source: NativeVideo.bridgeScript(.current), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.add(Alerts.MessageRelay(), name: Alerts.handlerName)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Alerts.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if #available(iOS 17.0, macOS 14.0, *) {
             // The page follows native playback and starts the next episode while out of sight.
             configuration.preferences.inactiveSchedulingPolicy = .none
@@ -45,6 +60,10 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     private func configureWebView() {
         video.attach(to: webView)
+        #if os(iOS)
+        downloads.attach(to: webView)
+        #endif
+        Alerts.shared.webView = webView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -68,7 +87,25 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         self.server = server
         hasServer = true
         canGoBack = false
-        load(URLRequest(url: server.player))
+        Alerts.shared.serverOpened()
+        load(URLRequest(url: requestedLink.flatMap { URL(string: $0, relativeTo: server.player) } ?? server.player))
+        requestedLink = nil
+    }
+
+    /// Opens a page of the server, such as the one an alert is about.
+    func open(_ link: String) {
+        uncoverPage()
+        guard let server, let url = URL(string: link, relativeTo: server.player) else {
+            requestedLink = link
+            return
+        }
+        guard error == nil, !isLoading, let argument = try? String(data: JSONEncoder().encode([link]), encoding: .utf8) else {
+            load(URLRequest(url: url))
+            return
+        }
+        // The page moves there by itself when it can, without loading again.
+        webView.evaluateJavaScript("(link => window.__voltOpenAlert ? window.__voltOpenAlert(link) : location.assign(link))(...\(argument)); null",
+                                   completionHandler: nil)
     }
 
     func reload() {

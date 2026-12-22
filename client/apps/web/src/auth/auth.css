@@ -4,28 +4,31 @@
 .auth-flow-brand svg { width: 18px; height: 27px; }
 .auth-flow-brand span { color: var(--text); }
 .auth-flow .auth-card { width: min(100%, 440px); grid-template-columns: minmax(0, 1fr); }
-.auth-flow .auth-card .secondary-button { min-height: 48px; border-radius: 7px; }
-.auth-flow .auth-card .secondary-button:not(:hover, :active) { color: var(--paper); border-color: var(--steel); }
 
 .auth-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.auth-links > .forgot-password:has(> [aria-expanded="true"]) { flex: 1 1 100%; }
+
+/* Sign-in cards in three parts: what to do, the form or QR code, and other ways in. */
+.auth-split-intro, .auth-split-main { display: grid; gap: 20px; min-width: 0; }
+.auth-split-main > .quick-connect-qr { justify-self: center; }
 .link-button { background: none; border: 0; padding: 4px 0; color: var(--primary); font: inherit; font-size: .85rem; cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
 
-.auth-fact { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 12px 14px; border: 1px solid #263840; border-radius: 10px; background: #060f15; font-size: .85rem; }
+.auth-fact { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: 12px 14px; border: 1px solid var(--steel); border-radius: var(--radius-sm); background: var(--ink); font-size: .85rem; }
 .auth-fact dt { color: var(--muted); }
 .auth-fact dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
 
 .pairing-code { display: flex; justify-content: center; gap: 8px; margin: 4px 0; font-family: var(--font-display); font-size: clamp(1.5rem, 6vw, 2.2rem); font-weight: 700; letter-spacing: .02em; }
-.pairing-code span { display: grid; place-items: center; flex: 0 1 1.35em; min-width: 0; padding: .18em 0; border-radius: 10px; background: #060f15; border: 1px solid #344b56; color: var(--text); }
+.pairing-code span { display: grid; place-items: center; flex: 0 1 1.35em; min-width: 0; padding: .18em 0; border-radius: var(--radius-sm); background: var(--ink); border: 1px solid var(--steel); color: var(--text); }
 .pairing-code span.pairing-code-gap { flex: 0 0 .5em; background: none; border: 0; color: var(--muted); }
-.approval-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px; color: #ccd9e0; font-size: .88rem; line-height: 1.5; }
-.approval-steps code { padding: 2px 6px; border-radius: 5px; background: #060f15; border: 1px solid #263840; font-size: .82rem; }
+.approval-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px; color: var(--fog); font-size: .88rem; line-height: 1.5; }
+.approval-steps code { padding: 2px 6px; border-radius: var(--radius-xs); background: var(--ink); border: 1px solid var(--steel); font-size: .82rem; }
 .approval-status { color: var(--muted); display: flex; align-items: center; gap: 10px; }
 .approval-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 0 rgba(var(--tint-rgb), 0.502); animation: approval-pulse 1.6s ease-out infinite; }
 @keyframes approval-pulse { to { box-shadow: 0 0 0 10px rgba(var(--tint-rgb), 0.0); } }
 
 .password-strength { display: grid; gap: 6px; margin-top: 2px; }
-.password-strength span { height: 4px; border-radius: 4px; background: #1a2a33; position: relative; overflow: hidden; }
+.password-strength span { height: 4px; border-radius: var(--radius-xs); background: var(--steel); position: relative; overflow: hidden; }
 .password-strength span::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; transition: width .2s ease, background .2s ease; }
 .password-strength.score-1 span::after { width: 33%; background: var(--secondary); }
 .password-strength.score-2 span::after { width: 66%; background: #e6bb74; }
@@ -37,15 +40,15 @@
 .account-selector h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.035em; }
 .account-grid { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; }
 .account-tile-wrap { position: relative; }
-.account-tile { width: 164px; display: grid; justify-items: center; gap: 6px; padding: 18px 12px 16px; border-radius: 16px; border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
-.account-tile:hover:not(:disabled), .account-tile:focus-visible { background: var(--bg-panel); border-color: #314850; transform: translateY(-2px); }
+.account-tile { width: 164px; display: grid; justify-items: center; gap: 6px; padding: 18px 12px 16px; border-radius: var(--radius-lg); border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+.account-tile:hover:not(:disabled), .account-tile:focus-visible { background: var(--bg-panel); border-color: var(--steel); transform: translateY(-2px); }
 .account-tile:disabled { cursor: progress; opacity: .7; }
 .account-tile strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
 .account-tile small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .78rem; }
-.account-tile .account-tile-meta { color: #7d8ca1; }
+.account-tile .account-tile-meta { color: var(--fog); }
 .account-tile.current .account-avatar { box-shadow: 0 0 0 3px #060d12, 0 0 0 5px var(--primary); }
 .account-tile.current .account-tile-meta { color: var(--primary); }
-.account-avatar { width: 104px; height: 104px; margin-bottom: 8px; border-radius: 22px; display: grid; place-items: center; overflow: hidden; font-family: var(--font-display); font-size: 2.2rem; font-weight: 700; color: #061317; }
+.account-avatar { width: 104px; height: 104px; margin-bottom: 8px; border-radius: var(--radius-lg); display: grid; place-items: center; overflow: hidden; font-family: var(--font-display); font-size: 2.2rem; font-weight: 700; color: #061317; }
 .account-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .account-avatar.tone-0 { background: linear-gradient(145deg, var(--primary), #3f8e8b); }
 .account-avatar.tone-1 { background: linear-gradient(145deg, #cb7375, #8c5458); }
@@ -54,20 +57,20 @@
 .account-avatar.tone-4 { background: linear-gradient(145deg, #b39ddb, #6f5b98); }
 .account-avatar.tone-5 { background: linear-gradient(145deg, #7fd1a3, #3f8f63); }
 .account-avatar-add { background: var(--bg-panel); border: 1px dashed #45606b; color: var(--muted); font-size: 2.4rem; font-weight: 400; }
-.account-tile-menu-button { position: absolute; top: 14px; right: 18px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid #314850; background: #0d1921e6; color: var(--text); cursor: pointer; opacity: 0; transition: opacity .16s ease; }
+.account-tile-menu-button { position: absolute; top: 14px; right: 18px; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--steel); background: #0d1921e6; color: var(--text); cursor: pointer; opacity: 0; transition: opacity .16s ease; }
 .account-tile-wrap:hover .account-tile-menu-button, .account-tile-menu-button:focus-visible, .account-tile-menu-button[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .account-tile-menu-button { opacity: 1; } }
-.account-tile-menu { position: absolute; z-index: 2; top: 48px; right: 8px; min-width: 200px; display: grid; padding: 6px; border-radius: 12px; border: 1px solid var(--line); background: #101c24; box-shadow: 0 16px 40px #0008; text-align: left; }
-.account-tile-menu button { padding: 10px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
-.account-tile-menu button:hover, .account-tile-menu button:focus-visible { background: #192b35; }
+.account-tile-menu { position: absolute; z-index: 2; top: 48px; right: 8px; min-width: 200px; display: grid; padding: 6px; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--graphite); box-shadow: 0 16px 40px #0008; text-align: left; }
+.account-tile-menu button { padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; font-size: .88rem; text-align: left; cursor: pointer; }
+.account-tile-menu button:hover, .account-tile-menu button:focus-visible { background: var(--steel); }
 .account-selector .error-card { max-width: 440px; }
-.account-selector-done { min-height: 44px; border-radius: 7px; padding: 10px 22px; }
+.account-selector-done { min-height: 44px; border-radius: var(--radius-sm); padding: 10px 22px; }
 
 @media (max-width: 520px) {
   .auth-flow { padding: 32px 16px; }
   .account-grid { gap: 10px; }
   .account-tile { width: 138px; padding: 14px 8px; }
-  .account-avatar { width: 84px; height: 84px; font-size: 1.8rem; border-radius: 18px; }
+  .account-avatar { width: 84px; height: 84px; font-size: 1.8rem; border-radius: var(--radius-lg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .account-tile, .account-tile-menu-button { transition: none; }
@@ -76,52 +79,68 @@
 }
 .browse-profile-username { margin-top: -12px; color: var(--muted); font-size: .8rem; }
 
-/* Quick Connect: TV shows a QR code and a six-digit code side by side. */
-.quick-connect-layout { display: flex; gap: 2rem; align-items: center; flex-wrap: wrap; }
-.quick-connect-qr { width: 14rem; height: 14rem; padding: 0.5rem; background: #fff; border-radius: 0.75rem; flex: none; }
+/* Quick Connect: a QR code beside a six-digit code. */
+.quick-connect-qr { width: 14rem; height: 14rem; padding: 0.5rem; background: #fff; border-radius: var(--radius-md); flex: none; }
 .quick-connect-qr svg { width: 100%; height: 100%; display: block; }
 .quick-connect-qr-loading { background: rgba(255, 255, 255, 0.08); }
 .quick-connect-approve input { font-size: 1.5rem; letter-spacing: 0.3em; text-align: center; }
 .quick-connect-page { max-width: 32rem; }
 
 /* Account settings in the player. */
-.settings-form { display: grid; gap: 14px; justify-items: stretch; margin-bottom: 18px; padding: 18px; border: 1px solid var(--volt-glass-edge, #26333b); border-radius: 18px; background: var(--volt-glass-fill, #141e26); }
-.settings-form h3 { margin: 0; font-size: 1rem; }
+.settings-form { display: grid; gap: 14px; justify-items: stretch; margin-bottom: 18px; padding: 18px; border: 1px solid var(--volt-glass-edge, var(--steel)); border-radius: var(--radius-lg); background: var(--volt-glass-fill, var(--graphite)); }
+.settings-form h3 { margin: 0; }
 .settings-form > label { display: grid; gap: .45rem; }
 .settings-form > button { justify-self: start; }
 .settings-form p { margin: 0; }
 .settings-saved { color: var(--primary); }
 .settings-devices { padding: 0; list-style: none; }
 .settings-devices li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 10px 16px; }
-.settings-devices li + li { border-top: 1px solid #1e2c34; }
+.settings-devices li + li { border-top: 1px solid var(--steel); }
 .settings-devices li > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .settings-devices small { color: var(--muted); }
 .settings-devices button { min-height: 44px; }
 .settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .settings-confirm p { flex: 1 1 100%; }
+.trakt-code { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+.trakt-code > div:last-child { display: grid; flex: 1 1 220px; gap: 12px; line-height: 1.5; }
+.trakt-code strong { font: 600 2rem/1.2 var(--font-mono, monospace); letter-spacing: .06em; }
+.trakt-code a { color: var(--primary); }
+.trakt-options .settings-row > span { color: inherit; line-height: 1.45; }
+.trakt-options .settings-row + .settings-row { border-top: 1px solid var(--steel); }
+.trakt-options small { display: block; margin-top: 4px; }
+.trakt-notice, .trakt-options small { color: var(--fog); }
 .settings-form .settings-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .settings-form .settings-check input { width: 20px; height: 20px; flex: none; }
 .settings-key { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .settings-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
 .settings-profile .settings-profile-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
-.browse-profile-error { color: #ffb4b7; font-size: .82rem; line-height: 1.45; }
-.auth-flow a.primary-button { display: grid; place-items: center; text-decoration: none; text-align: center; }
-.home-empty-note { max-width: 540px; color: #ced8df; line-height: 1.6; }
+.browse-profile-error { color: var(--danger); font-size: .82rem; line-height: 1.45; }
+.home-empty-note { max-width: 540px; color: var(--fog); line-height: 1.6; }
 /* 16px stops iOS from zooming the page when a field is focused. */
 @media (max-width: 700px) { .auth-flow .auth-card input, .settings-form input { font-size: 16px; } }
 
-/* Sign-in cards read from a sofa. */
-[data-device="television"] .auth-flow .auth-card { width: min(100%, 860px); max-width: 860px; padding: clamp(28px, 4vh, 56px); gap: clamp(14px, 2.2vh, 28px); }
-[data-device="television"] .auth-flow .auth-card h1 { font-size: clamp(26px, 2.6vw, 50px); }
-[data-device="television"] .auth-flow .auth-card :is(p, li, label, .auth-fact, input) { font-size: clamp(15px, 1.25vw, 24px); }
-[data-device="television"] .auth-flow .auth-card :is(code, small, .eyebrow) { font-size: clamp(13px, 1vw, 19px); }
-[data-device="television"] .auth-flow .auth-card :is(.primary-button, .secondary-button, .link-button, input, .password-field__control button) { font-size: clamp(15px, 1.25vw, 24px); min-height: clamp(44px, 3.4vw, 66px); }
-[data-device="television"] .auth-flow .password-field__control input { padding-right: 7rem; }
-[data-device="television"] .auth-flow .auth-card .pairing-code { font-size: clamp(30px, 3.4vw, 64px); }
+/* Sign-in cards read from a sofa. Sizes follow the TV boards, drawn 1920 wide. */
+[data-device="television"] .auth-flow .auth-card { width: min(100%, calc(860 * var(--tv-px))); max-width: none; padding: calc(56 * var(--tv-px)); gap: calc(28 * var(--tv-px)); border-radius: calc(18 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card h1 { font-size: calc(56 * var(--tv-px)); line-height: 1.08; text-wrap: balance; }
+[data-device="television"] .auth-flow .auth-card strong { color: var(--text); }
+[data-device="television"] .auth-flow .auth-card :is(p, li, .auth-fact, .error-card, input) { font-size: calc(26 * var(--tv-px)); line-height: 1.45; }
+[data-device="television"] .auth-flow .auth-card :is(code, small, .eyebrow) { font-size: calc(22 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card .password-field__control input { padding-right: calc(130 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card .password-field__control button { inset: calc(8 * var(--tv-px)) calc(8 * var(--tv-px)) calc(8 * var(--tv-px)) auto; min-width: calc(104 * var(--tv-px)); border-radius: var(--radius-pill); font-size: calc(22 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card .pairing-code { margin: 0; gap: calc(10 * var(--tv-px)); font-size: calc(60 * var(--tv-px)); }
+[data-device="television"] .auth-flow-brand { font-size: calc(30 * var(--tv-px)); }
+[data-device="television"] .auth-flow-brand svg { width: calc(28 * var(--tv-px)); height: calc(42 * var(--tv-px)); }
+/* The words and other ways in sit on the left, and the form or QR code on the right. */
+[data-device="television"] .auth-flow .auth-split { width: min(100%, calc(1440 * var(--tv-px))); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: calc(80 * var(--tv-px)); row-gap: calc(28 * var(--tv-px)); }
+[data-device="television"] .auth-split-intro, [data-device="television"] .auth-split-main { gap: calc(20 * var(--tv-px)); }
+[data-device="television"] .auth-split-main { grid-column: 2; grid-row: 1 / 3; align-content: center; }
+[data-device="television"] .auth-split .auth-links { grid-column: 1; grid-row: 2; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: calc(20 * var(--tv-px)); }
+[data-device="television"] .auth-split .pairing-code { justify-content: flex-start; }
+[data-device="television"] .auth-split .auth-links > .forgot-password { flex: none; width: 100%; gap: calc(16 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card .forgot-password__help { gap: calc(12 * var(--tv-px)); padding: calc(18 * var(--tv-px)) calc(24 * var(--tv-px)); }
+[data-device="television"] .auth-flow .auth-card .forgot-password__help :is(p, code) { font-size: calc(22 * var(--tv-px)); line-height: 1.4; }
+[data-device="television"] .quick-connect-qr { width: calc(480 * var(--tv-px)); height: calc(480 * var(--tv-px)); padding: calc(12 * var(--tv-px)); border-radius: calc(18 * var(--tv-px)); }
 [data-device="television"] .home-empty-note { max-width: 900px; font-size: var(--tv-body-size, 24px); }
 [data-device="television"] .settings-note { font-size: 22px; }
-.quick-connect-layout > .stack { flex: 1 1 20rem; min-width: 0; }
-[data-device="television"] .auth-flow .quick-connect-card { width: min(100%, 1240px); max-width: 1240px; }
-[data-device="television"] .quick-connect-qr { width: clamp(180px, 20vw, 380px); height: clamp(180px, 20vw, 380px); }
 [data-device="television"] .settings-profile > a { font-size: 22px; }
 [data-device="television"] .settings-profile small { font-size: 18px; }

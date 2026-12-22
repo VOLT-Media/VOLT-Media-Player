@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -24,7 +28,7 @@ fn test_config(root: &std::path::Path) -> AppConfig {
     config
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn encoding_preferences_are_validated_protected_and_preserved_for_older_clients() -> Result<()> {
     let root = tempdir()?;
     let (app, schema) = test_schema_with_config(test_config(root.path()))?;
@@ -77,7 +81,7 @@ fn audit_action_exists(app: &App, action: &str) -> Result<bool> {
     Ok(entries.iter().any(|entry| entry.action == action))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hardware_acceleration_status_requires_operations_read() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         hardware_acceleration_status_requires_operations_read_case(config, expected_engine).await
@@ -127,7 +131,7 @@ async fn hardware_acceleration_status_requires_operations_read_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hardware_acceleration_mutations_are_audited() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         hardware_acceleration_mutations_are_audited_case(config, expected_engine).await
@@ -284,7 +288,7 @@ async fn hardware_acceleration_mutations_are_audited_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn operations_events_subscription_receives_hardware_acceleration_policy_changes() -> Result<()>
 {
     run_datastore_case(|config, expected_engine| async move {
@@ -313,8 +317,7 @@ async fn operations_events_subscription_receives_hardware_acceleration_policy_ch
             })),
         ),
     ));
-    let next_event = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_event = listen(async move { stream.next().await }).await;
 
     let policy_response = schema
         .execute(

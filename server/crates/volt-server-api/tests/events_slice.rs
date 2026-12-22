@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc};
 
 use anyhow::{Context, Result};
@@ -73,7 +77,7 @@ fn viewer_actor(app: &Arc<App>) -> Result<ActorContext> {
     app.authenticate_access_token(&auth.access_token, false)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn event_history_returns_bounded_events_after_sequence() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         event_history_returns_bounded_events_after_sequence_case(config, expected_engine).await
@@ -200,7 +204,7 @@ async fn event_history_returns_bounded_events_after_sequence_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn shared_event_subscription_documents_receive_live_events() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         shared_event_subscription_documents_receive_live_events_case(config, expected_engine).await
@@ -223,15 +227,14 @@ async fn shared_event_subscription_documents_receive_live_events_case(
         admin_actor,
         ADMIN_EVENTS_SUBSCRIPTION,
     )));
-    let admin_next = tokio::spawn(async move { admin_stream.next().await });
+    let admin_next = listen(async move { admin_stream.next().await }).await;
 
     let mut invalidation_stream = Box::pin(schema.clone().execute_stream(graphql_request(
         &app,
         viewer_actor,
         CLIENT_INVALIDATIONS_SUBSCRIPTION,
     )));
-    let invalidation_next = tokio::spawn(async move { invalidation_stream.next().await });
-    tokio::task::yield_now().await;
+    let invalidation_next = listen(async move { invalidation_stream.next().await }).await;
 
     let published = app.event_bus().publish(
         EventTopic::new("library.root_added"),
@@ -279,7 +282,7 @@ async fn shared_event_subscription_documents_receive_live_events_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn client_invalidation_history_is_available_to_regular_users_without_raw_events() -> Result<()>
 {
     run_datastore_case(|config, expected_engine| async move {

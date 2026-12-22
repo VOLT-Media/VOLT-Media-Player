@@ -1,8 +1,15 @@
-import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { t } from "@volt/web-foundation";
+import { ButtonHTMLAttributes, FormEvent, ReactNode, useEffect, useState } from "react";
 import { ForgotPasswordHelp, PasswordField, TwoStepHelp } from "@volt/web-ui";
 
 import { BrowserTransportAdapter } from "../runtime/adapters";
+import { isTelevision } from "../device";
 import { PASSWORD_MIN_LENGTH, passwordProblem, passwordStrength, validateNewAccount } from "./session";
+
+/** A quieter way to go on. On a TV it is a full button, because a bare link is hard to spot with a remote. */
+export function OtherWayButton(props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "className">) {
+  return <button {...props} type="button" className={isTelevision(navigator.userAgent) ? "secondary-button" : "link-button"} />;
+}
 
 export function AuthCard({
   eyebrow,
@@ -11,7 +18,7 @@ export function AuthCard({
   children,
   wide = false,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   body?: ReactNode;
   children?: ReactNode;
@@ -19,7 +26,7 @@ export function AuthCard({
 }) {
   return (
     <section className={`auth-card${wide ? " auth-card-wide" : ""}`} aria-labelledby="auth-flow-title">
-      <span className="eyebrow">{eyebrow}</span>
+      {eyebrow ? <span className="eyebrow">{eyebrow}</span> : null}
       <h1 id="auth-flow-title">{title}</h1>
       {body ? <p>{body}</p> : null}
       {children}
@@ -67,8 +74,8 @@ export function SignInForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!username.trim()) return setLocalError("Username is required.");
-    if (!password) return setLocalError("Password is required.");
+    if (!username.trim()) return setLocalError(t("Username is required."));
+    if (!password) return setLocalError(t("Password is required."));
     setLocalError(null);
     if(changeRequired) {
       const problem = passwordProblem(newPassword, confirmation);
@@ -80,11 +87,11 @@ export function SignInForm({
         if(!result.data?.completeRequiredPasswordChange) {
           const error=result.errors?.[0];
           if(/TWO_FACTOR/.test(error?.extensions?.code ?? "")) setFactorRequired(true);
-          throw new Error(error?.message || "The new password could not be saved.");
+          throw new Error(error?.message || t("The new password could not be saved."));
         }
         setPassword(newPassword);setNewPassword("");setConfirmation("");setChangeRequired(false);setFactor("");setChanged(true);
         if(!factorRequired && !factor) await onSubmit(username.trim(),newPassword,pin || undefined);
-      } catch(reason) {setLocalError(reason instanceof Error ? reason.message : "The new password could not be saved.");}
+      } catch(reason) {setLocalError(reason instanceof Error ? reason.message : t("The new password could not be saved."));}
       finally {setChanging(false);}
       return;
     }
@@ -92,57 +99,54 @@ export function SignInForm({
   };
 
   return (
-    <form className="auth-card" onSubmit={(event) => void submit(event)} aria-labelledby="auth-flow-title">
-      <span className="eyebrow">Volt</span>
-      <h1 id="auth-flow-title">{prefilled ? `Welcome back` : "Sign in"}</h1>
-      <p>{notice ?? "Use the same Volt username and password on every device connected to this server."}</p>
-      <label>
-        Username
-        <input
-          value={username}
-          autoComplete="username"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus={!prefilled}
-          onChange={(event) => setUsername(event.target.value)}
+    <form className="auth-card auth-split" onSubmit={(event) => void submit(event)} aria-labelledby="auth-flow-title">
+      <div className="auth-split-intro">
+        <h1 id="auth-flow-title">{prefilled ? t("Welcome back") : t("Sign in")}</h1>
+        <p>{notice ?? t("Use the same username and password as on your other devices.")}</p>
+      </div>
+      <div className="auth-split-main">
+        <label>
+          {t("Username")}
+          <input
+            value={username}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus={!prefilled}
+            onChange={(event) => setUsername(event.target.value)}
+          />
+        </label>
+        <PasswordField
+          label={changeRequired ? t("Current password") : t("Password")}
+          value={password}
+          autoComplete="current-password"
+          autoFocus={prefilled}
+          onChange={(event) => setPassword(event.target.value)}
         />
-      </label>
-      <PasswordField
-        label={changeRequired ? "Current password" : "Password"}
-        value={password}
-        autoComplete="current-password"
-        autoFocus={prefilled}
-        onChange={(event) => setPassword(event.target.value)}
-      />
-      {changeRequired ? (
-        <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword} onConfirmation={setConfirmation} />
-      ) : null}
-      {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
-      {factorRequired && <label>Authenticator or recovery code<input autoFocus autoComplete="one-time-code" required maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)} /></label>}
-      {factorRequired ? <TwoStepHelp /> : null}
-      {pinRequired ? <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label> : null}
-      {localError ?? error ? <div className="error-card" role="alert">{localError ?? error}</div> : null}
-      <button className="primary-button" disabled={busy || changing} type="submit">
-        {changing ? "Saving…" : changeRequired ? "Change password" : busy ? "Signing in…" : "Sign in"}
-      </button>
+        {changeRequired ? (
+          <NewPasswordFields password={newPassword} confirmation={confirmation} onPassword={setNewPassword} onConfirmation={setConfirmation} />
+        ) : null}
+        {changed && <p role="status">{t("Password updated. Use a fresh verification code to sign in.")}</p>}
+        {factorRequired && <label>{t("Authenticator or recovery code")}<input autoFocus autoComplete="one-time-code" required maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)} /></label>}
+        {factorRequired ? <TwoStepHelp Button={OtherWayButton} /> : null}
+        {pinRequired ? <label>{t("Account PIN")}<input autoFocus type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label> : null}
+        {localError ?? error ? <div className="error-card" role="alert">{localError ?? error}</div> : null}
+        <button className="primary-button" disabled={busy || changing} type="submit">
+          {changing ? t("Saving…") : changeRequired ? t("Change password") : busy ? t("Signing in…") : t("Sign in")}
+        </button>
+      </div>
       <div className="auth-links">
         {onBack ? (
-          <button type="button" className="link-button" onClick={onBack}>
-            Back to accounts
-          </button>
+          <OtherWayButton onClick={onBack}>{t("Back to accounts")}</OtherWayButton>
         ) : null}
         {accountCreationAllowed ? (
-          <button type="button" className="link-button" onClick={onCreateAccount}>
-            Create account
-          </button>
+          <OtherWayButton onClick={onCreateAccount}>{t("Create account")}</OtherWayButton>
         ) : null}
         {onQuickConnect ? (
-          <button type="button" className="link-button" onClick={onQuickConnect}>
-            Use a code from your phone instead
-          </button>
+          <OtherWayButton onClick={onQuickConnect}>{t("Use your phone instead")}</OtherWayButton>
         ) : null}
+        {changeRequired ? null : <ForgotPasswordHelp Button={OtherWayButton} />}
       </div>
-      {changeRequired ? null : <ForgotPasswordHelp />}
     </form>
   );
 }
@@ -153,8 +157,8 @@ export function NewPasswordFields({
   confirmation,
   onPassword,
   onConfirmation,
-  label = "New password",
-  confirmLabel = "Confirm new password",
+  label = t("New password"),
+  confirmLabel = t("Confirm new password"),
 }: {
   password: string;
   confirmation: string;
@@ -175,7 +179,7 @@ export function NewPasswordFields({
         hint={
           <div className={`password-strength score-${password ? strength.score : 0}`}>
             <span aria-hidden="true" />
-            <small>{password ? strength.label : `At least ${PASSWORD_MIN_LENGTH} characters`}</small>
+            <small>{password ? strength.label : t("At least {count} characters", { count: PASSWORD_MIN_LENGTH })}</small>
           </div>
         }
       />
@@ -200,7 +204,7 @@ export function NewAccountForm({
   busyLabel,
   busy,
   error,
-  backLabel = "Back",
+  backLabel = t("Back"),
   onBack,
   onSubmit,
 }: {
@@ -235,16 +239,16 @@ export function NewAccountForm({
       <h1 id="auth-flow-title">{title}</h1>
       <p>{body}</p>
       <label>
-        Display name
+        {t("Display name")}
         <input value={displayName} autoComplete="name" autoFocus maxLength={64} onChange={(event) => setDisplayName(event.target.value)} />
       </label>
       <label>
-        Username
+        {t("Username")}
         <input value={username} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={64} onChange={(event) => setUsername(event.target.value)} />
       </label>
       <NewPasswordFields
-        label="Password"
-        confirmLabel="Confirm password"
+        label={t("Password")}
+        confirmLabel={t("Confirm password")}
         password={password}
         confirmation={confirmPassword}
         onPassword={setPassword}
@@ -256,9 +260,7 @@ export function NewAccountForm({
       </button>
       {onBack ? (
         <div className="auth-links">
-          <button type="button" className="link-button" onClick={onBack}>
-            {backLabel}
-          </button>
+          <OtherWayButton onClick={onBack}>{backLabel}</OtherWayButton>
         </div>
       ) : null}
     </form>

@@ -381,7 +381,7 @@ async fn insert_display_preferences_audit_tx(
     .await
 }
 
-async fn insert_user_item_data_event_tx(
+pub(crate) async fn insert_user_item_data_event_tx(
     tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
     action_context: &ActionContext,
     user_id: UserId,

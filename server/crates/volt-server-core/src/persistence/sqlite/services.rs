@@ -77,7 +77,8 @@ impl SqliteServices {
             .await
             .with_context(|| {
                 format!(
-                    "cannot open SQLite database at {}",
+                    "VOLT cannot open its database at {}. Check that the folder exists and that the \
+                     account VOLT runs as may write to it (in Docker, that is user 10001)",
                     redact_url(&database_url)
                 )
             })?;

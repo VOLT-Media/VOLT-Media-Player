@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 mod support;
 
 use std::{future::Future, sync::Arc};
@@ -838,7 +842,7 @@ fn seed_hls_ready_session(
     Ok((stream_lease_id, work_dir))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn active_playback_sessions_query_should_return_recoverable_delivery() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         active_playback_sessions_query_case(config, &root, expected_engine).await
@@ -1083,8 +1087,7 @@ async fn active_playback_sessions_query_case(
             })),
         ),
     ));
-    let playback_event_next = tokio::spawn(async move { playback_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let playback_event_next = listen(async move { playback_event_stream.next().await }).await;
 
     let mutation = format!(
         r#"
@@ -1437,7 +1440,7 @@ async fn active_playback_sessions_query_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playback_bookmark_mutation_updates_query_and_subscription() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         playback_bookmark_mutation_updates_query_and_subscription_case(
@@ -1508,8 +1511,7 @@ async fn playback_bookmark_mutation_updates_query_and_subscription_case(
             })),
         ),
     ));
-    let next_bookmark_event = tokio::spawn(async move { bookmark_stream.next().await });
-    tokio::task::yield_now().await;
+    let next_bookmark_event = listen(async move { bookmark_stream.next().await }).await;
 
     let set_response = schema
         .execute(graphql_request(
@@ -1713,8 +1715,7 @@ async fn playback_bookmark_mutation_updates_query_and_subscription_case(
             })),
         ),
     ));
-    let next_cleared_event = tokio::spawn(async move { cleared_stream.next().await });
-    tokio::task::yield_now().await;
+    let next_cleared_event = listen(async move { cleared_stream.next().await }).await;
 
     let clear_response = schema
         .execute(graphql_request(
@@ -1793,7 +1794,7 @@ async fn playback_bookmark_mutation_updates_query_and_subscription_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playback_events_subscription_receives_started_sessions() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         playback_events_subscription_receives_started_sessions_case(config, &root, expected_engine)
@@ -1802,7 +1803,7 @@ async fn playback_events_subscription_receives_started_sessions() -> Result<()> 
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn end_playback_marks_completed_items_played() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         end_playback_marks_completed_items_played_case(config, &root, expected_engine).await
@@ -1810,7 +1811,7 @@ async fn end_playback_marks_completed_items_played() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn administrators_can_stop_a_stream_and_see_it_in_the_statistics() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         administrators_can_stop_a_stream_case(config, &root, expected_engine).await
@@ -1958,8 +1959,7 @@ async fn end_playback_marks_completed_items_played_case(
             "#
         ),
     )));
-    let next_user_item_event = tokio::spawn(async move { user_item_stream.next().await });
-    tokio::task::yield_now().await;
+    let next_user_item_event = listen(async move { user_item_stream.next().await }).await;
 
     let end_response = schema
         .execute(graphql_request(
@@ -2105,8 +2105,7 @@ async fn playback_events_subscription_receives_started_sessions_case(
             })),
         ),
     ));
-    let next_event = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_event = listen(async move { stream.next().await }).await;
 
     let playback_profile = serde_json::json!({
         "browserFamily": "Chromium",
@@ -2345,7 +2344,7 @@ where
     result
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bitrate_test_route_should_return_default_probe_bytes_for_authenticated_user() -> Result<()>
 {
     run_datastore_case(|config, _root, expected_engine| async move {
@@ -2400,7 +2399,7 @@ async fn bitrate_test_route_should_return_default_probe_bytes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bitrate_test_route_should_honor_requested_probe_size() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         bitrate_test_route_should_honor_requested_probe_size_case(config, expected_engine).await
@@ -2446,7 +2445,7 @@ async fn bitrate_test_route_should_honor_requested_probe_size_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bitrate_test_route_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         bitrate_test_route_should_require_authentication_case(config, expected_engine).await
@@ -2481,7 +2480,7 @@ async fn bitrate_test_route_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bitrate_test_route_should_accept_jellyfin_token_forms() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         bitrate_test_route_should_accept_jellyfin_token_forms_case(config, expected_engine).await
@@ -2544,7 +2543,7 @@ async fn bitrate_test_route_should_accept_jellyfin_token_forms_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bitrate_test_route_should_reject_out_of_bounds_sizes() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         bitrate_test_route_should_reject_out_of_bounds_sizes_case(config, expected_engine).await
@@ -2587,7 +2586,7 @@ async fn bitrate_test_route_should_reject_out_of_bounds_sizes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hls_routes_should_serve_master_manifest_variant_and_segments() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         hls_routes_should_serve_master_manifest_variant_and_segments_case(
@@ -2640,6 +2639,20 @@ async fn hls_routes_should_serve_master_manifest_variant_and_segments_case(
         "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",DEFAULT=YES,FORCED=NO,AUTOSELECT=YES,URI=\"subtitles/2/subtitles.m3u8?SegmentLength=30\",LANGUAGE=\"eng\""
     ));
     assert!(master_text.contains("SUBTITLES=\"subs\""));
+    assert!(!master_text.contains("CLOSED-CAPTIONS"));
+
+    let without_subtitles = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/media/leases/{lease_id}/master.m3u8?subtitles=off"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    let without_subtitles = to_bytes(without_subtitles.into_body(), usize::MAX).await?;
+    let without_subtitles = String::from_utf8(without_subtitles.to_vec())?;
+    assert!(!without_subtitles.contains("SUBTITLES"));
+    assert!(without_subtitles.contains("CLOSED-CAPTIONS=NONE"));
 
     let master_head = router
         .clone()

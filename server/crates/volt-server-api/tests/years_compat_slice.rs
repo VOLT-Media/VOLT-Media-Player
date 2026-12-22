@@ -146,7 +146,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn years_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         years_should_require_authentication_case(config, expected_engine).await
@@ -168,7 +168,7 @@ async fn years_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn years_should_return_catalog_production_years() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         years_catalog_case(config, &root, "years-owner", expected_engine).await
@@ -176,7 +176,7 @@ async fn years_should_return_catalog_production_years() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn years_should_validate_query_values() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         years_should_validate_query_values_case(config, expected_engine).await

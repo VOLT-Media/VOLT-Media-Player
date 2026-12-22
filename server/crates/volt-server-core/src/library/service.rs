@@ -6,8 +6,10 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use volt_model::common::time::TimestampMs;
 use volt_model::identity::ids::{EpisodeId, LibraryId, MediaSourceId, MovieId};
+use volt_model::player::{PlayerMediaAudio, PlayerMediaInfo, PlayerMediaSubtitle};
 use volt_model::library::{
-    IngestCandidateSummary, LibraryItemKind, MediaSourceSummary, MetadataExternalRef,
+    IngestCandidateSummary, LibraryItemKind, MediaSourceSummary,
+    MediaSourceTechnicalDetails, MetadataExternalRef, resolution_label,
 };
 
 use crate::audit::model::{ActionCommit, ActionContext, AuditActorRef};
@@ -27,7 +29,7 @@ use crate::library::model::{
     SeriesConnection, SeriesDetail,
 };
 use crate::library::probe::ffprobe::FfprobeMediaSourceProber;
-use crate::library::probe::port::MediaSourceProber;
+use crate::library::probe::port::{MediaSourceProber, MediaToolMissing};
 use crate::library::record::IngestCandidateWithSourceRecord;
 use crate::library::repository::LibraryRepository;
 use crate::library::scanner::filesystem::LocalFilesystemScanner;
@@ -578,20 +580,24 @@ where
         })
     }
 
+    pub fn has_pending_probe_sources(&self) -> Result<bool> {
+        Ok(!self.repository.list_pending_probe_sources(1)?.is_empty())
+    }
+
     pub fn probe_pending_sources(&self, limit: u32) -> Result<MediaProbeReport> {
         let limit = limit.max(1);
         let pending_sources = self.repository.list_pending_probe_sources(limit)?;
-        let mut report = MediaProbeReport {
-            attempted_sources: 0,
-            succeeded_sources: 0,
-            failed_sources: 0,
-            last_probed_source_id: None,
-        };
+        let mut report = MediaProbeReport::default();
 
         let results = map_concurrently(&pending_sources, PROBES_AT_ONCE, |source| {
             self.prober.probe(&source.path)
         });
         for (source, result) in pending_sources.into_iter().zip(results) {
+            if matches!(&result, Err(error) if error.is::<MediaToolMissing>()) {
+                // The file may be fine: it keeps waiting until the tool is installed.
+                report.tool_missing = true;
+                continue;
+            }
             report.attempted_sources += 1;
             report.last_probed_source_id = Some(source.id);
             match result {
@@ -1228,6 +1234,72 @@ fn series_summary_from_record(
         poster_url: record.poster_url,
         metadata_complete: record.metadata_complete,
     }
+}
+
+/// What a title lists under "Media information" for one file.
+pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
+    PlayerMediaInfo {
+        width: details.width,
+        height: details.height,
+        video_codec: details.video_codec.clone(),
+        video_bit_depth: details.video_bit_depth,
+        frame_rate: details.frame_rate,
+        bitrate_bps: details.bitrate_bps,
+        audio: details
+            .audio_tracks
+            .iter()
+            .map(|track| PlayerMediaAudio {
+                language: track.language.clone(),
+                codec: track.codec.clone(),
+                profile: track.profile.clone(),
+                channels: track.channels,
+                title: track.title.clone(),
+            })
+            .collect(),
+        subtitles: details
+            .subtitle_tracks
+            .iter()
+            .map(|track| PlayerMediaSubtitle {
+                language: track.language.clone(),
+                title: track.title.clone(),
+                is_forced: track.is_forced,
+                is_sdh: track.is_sdh,
+            })
+            .collect(),
+    }
+}
+
+/// The badges for a file: its resolution, HDR, Dolby Vision and Dolby Atmos.
+pub(crate) fn media_features(details: &MediaSourceTechnicalDetails) -> Vec<String> {
+    let mut features = Vec::new();
+    if let Some(width) = details.width {
+        features.push(resolution_label(width).into());
+    }
+    if details
+        .video_dovi_profile
+        .is_some_and(|profile| profile > 0)
+    {
+        features.push("Dolby Vision".into());
+    }
+    if details
+        .video_color_transfer
+        .as_deref()
+        .is_some_and(|transfer| matches!(transfer, "smpte2084" | "arib-std-b67"))
+        || details
+            .video_dovi_profile
+            .is_some_and(|profile| profile > 0)
+    {
+        features.push("HDR".into());
+    }
+    if details.audio_tracks.iter().any(|track| {
+        track.profile.as_deref().is_some_and(|profile| {
+            let profile = profile.to_ascii_lowercase();
+            profile.contains("atmos") || profile.contains("joc")
+        })
+    }) {
+        features.push("Dolby Atmos".into());
+    }
+    features
 }
 
 pub(crate) fn media_source_summary_from_record(

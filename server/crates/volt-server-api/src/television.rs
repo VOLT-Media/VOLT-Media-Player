@@ -113,6 +113,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "recommendations"
                 | "recommendationTarget"
                 | "playbackCapabilities"
+                | "playableVersions"
                 | "playbackBookmark"
                 | "playbackBookmarkForPlayable"
                 | "playbackDecision"
@@ -141,6 +142,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "signIn"
                 | "signInBrowser"
                 | "signInBrowserWithQuickConnect"
+                | "signInWithQuickConnect"
                 | "refreshSession"
                 | "refreshBrowserSession"
                 | "signOut"
@@ -157,8 +159,10 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "stopLiveTv"
                 | "scheduleLiveTvRecording"
                 | "cancelLiveTvRecording"
+                | "deleteLiveTvRecording"
                 | "startPlayback"
                 | "startPlaybackForPlayable"
+                | "setPlayableVersion"
                 | "setPlaybackBookmarkPosition"
                 | "setPlaybackBookmarkPositionForPlayable"
                 | "seekPlaybackSession"
@@ -313,12 +317,15 @@ mod tests {
             "query { liveTvRecordings }",
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",
+            "mutation { deleteLiveTvRecording(id: \"1\") }",
             "query { titleCredits(itemId: \"1\") { position } }",
             "query { searchPeople(query: \"al\") { id } }",
             "query { playerLibraryIndex(slug: \"films\") { titleRef } }",
             "query { playerLibraryTitles(slug: \"films\", titleRefs: []) { titleRef } }",
             "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,
+            playback::PLAYABLE_VERSIONS_QUERY,
+            playback::SET_PLAYABLE_VERSION_MUTATION,
             playback::PLAYBACK_DECISION_FOR_PLAYABLE_QUERY,
             playback::ACTIVE_PLAYBACK_SESSIONS_FOR_PLAYABLE_QUERY,
             playback::START_PLAYBACK_FOR_PLAYABLE_MUTATION,
@@ -347,6 +354,40 @@ mod tests {
                     )),
                 "Player request blocked on TV: {query}"
             );
+        }
+    }
+    /// The Apple TV app is written in Swift, so nothing but this ties its requests to the schema.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn apple_tv_requests_are_valid() {
+        let source = include_str!("../../../../client/apps/tv/appletv/VoltTV/Core/Queries.swift");
+        let queries = source.split("\"\"\"").skip(1).step_by(2).collect::<Vec<_>>();
+        assert!(queries.len() > 20, "the app's requests were not found");
+        let directory = tempfile::tempdir().unwrap();
+        let config = volt_server_core::config::AppConfig {
+            database_path: directory.path().join("volt.sqlite3"),
+            search_data_dir: directory.path().join("search"),
+            ..Default::default()
+        };
+        let app = Arc::new(volt_server_core::app::App::new(config).unwrap());
+        let schema = crate::schema::build_schema(app);
+        for query in queries {
+            let document = async_graphql::parser::parse_query(query).unwrap();
+            assert!(
+                document.operations.iter().all(|(_, operation)| player_selection(
+                    &document,
+                    &operation.node.selection_set.node,
+                    operation.node.ty,
+                    &mut HashSet::new(),
+                )),
+                "Apple TV request blocked: {query}"
+            );
+            // An operation nobody asked for is checked against the schema but never run.
+            let probe = format!("{query}\nquery Probe {{ __typename }}");
+            let errors = schema
+                .execute(async_graphql::Request::new(probe).operation_name("Probe"))
+                .await
+                .errors;
+            assert!(errors.is_empty(), "{errors:?} in {query}");
         }
     }
     #[test]

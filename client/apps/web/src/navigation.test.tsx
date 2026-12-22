@@ -121,7 +121,7 @@ describe("browse navigation", () => {
     expect(play).toHaveFocus();
   });
 
-  it("returns from title tabs to the originating action across wrapped action lines", () => {
+  it("reaches every wrapped action line and returns from the tabs to the action it left", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
     render(<MemoryRouter><BrowseNavigationSupport/><section className="title-preview title-page">
       <div className="preview-actions"><button className="primary-button">Resume</button><button>From beginning</button>
@@ -131,11 +131,32 @@ describe("browse navigation", () => {
     const [resume,beginning,trailer,list,related,details] = screen.getAllByRole("button");
     place(resume,124,0); place(beginning,244,0); place(trailer,124,70); place(list,244,70);
     place(related,0,150); place(details,126,150);
-    resume.focus(); fireEvent.keyDown(resume,{key:"ArrowDown"}); expect(details).toHaveFocus();
-    fireEvent.keyDown(details,{key:"ArrowUp"}); expect(resume).toHaveFocus();
+    resume.focus(); fireEvent.keyDown(resume,{key:"ArrowDown"}); expect(trailer).toHaveFocus();
+    fireEvent.keyDown(trailer,{key:"ArrowUp"}); expect(resume).toHaveFocus();
+    beginning.focus(); fireEvent.keyDown(beginning,{key:"ArrowDown"}); expect(list).toHaveFocus();
+    trailer.focus(); fireEvent.keyDown(trailer,{key:"ArrowDown"}); expect(details).toHaveFocus();
+    fireEvent.keyDown(details,{key:"ArrowUp"}); expect(trailer).toHaveFocus();
     list.focus(); fireEvent.keyDown(list,{key:"ArrowDown"}); expect(details).toHaveFocus();
     fireEvent.keyDown(details,{key:"ArrowUp"}); expect(list).toHaveFocus();
     related.focus(); fireEvent.keyDown(related,{key:"ArrowUp"}); expect(resume).toHaveFocus();
+  });
+
+  it("stops at the version in use between a film's actions and its tabs", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    render(<MemoryRouter><BrowseNavigationSupport/><section className="title-preview title-page">
+      <div className="preview-actions"><button className="primary-button">Play</button><button>My List</button></div>
+      <div className="version-list"><button aria-pressed="false">Automatic</button><button aria-pressed="true">4K</button><button aria-pressed="false">720p</button></div>
+      <div className="preview-tabs"><button>Related</button><button>Details</button></div>
+    </section></MemoryRouter>);
+    const [play,list,automatic,chosen,wrapped,related] = screen.getAllByRole("button");
+    place(play,124,0); place(list,244,0); place(automatic,0,80); place(chosen,130,80); place(wrapped,0,150);
+    place(related,0,230); place(screen.getByText("Details"),126,230);
+    list.focus(); fireEvent.keyDown(list,{key:"ArrowDown"}); expect(chosen).toHaveFocus();
+    fireEvent.keyDown(chosen,{key:"ArrowLeft"}); expect(automatic).toHaveFocus();
+    fireEvent.keyDown(automatic,{key:"ArrowDown"}); expect(wrapped).toHaveFocus();
+    fireEvent.keyDown(wrapped,{key:"ArrowDown"}); expect(related).toHaveFocus();
+    fireEvent.keyDown(related,{key:"ArrowUp"}); expect(chosen).toHaveFocus();
+    fireEvent.keyDown(chosen,{key:"ArrowUp"}); expect(list).toHaveFocus();
   });
 
   it("keeps vertical library navigation in its column beside the alphabet index", () => {

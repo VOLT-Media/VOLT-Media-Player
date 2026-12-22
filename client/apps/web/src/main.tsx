@@ -9,6 +9,7 @@ import "./styles.css";
 import "./mobile.css";
 import "./desktop-tv.css";
 
+import { initializeLanguage } from "@volt/web-foundation";
 import { initializeAppearance } from "@volt/web-ui";
 import "../../../packages/web-ui/src/glass.css";
 import "../../../packages/web-ui/src/typography.css";
@@ -16,6 +17,7 @@ import "../../../packages/web-ui/src/product.css";
 import "./home-layout.css";
 import "./secondary-pages.css";
 import "./tv-browse.css";
+import "../../../packages/web-ui/src/controls.css";
 
 initializeAppearance();
 initializeTelevisionApp();
@@ -28,9 +30,9 @@ if (!root) {
   throw new Error("Volt web root element was not found");
 }
 
-createRoot(root).render(
+void initializeLanguage().then(() => createRoot(root).render(
   <StrictMode>
     <App />
   </StrictMode>,
-);
+));
 

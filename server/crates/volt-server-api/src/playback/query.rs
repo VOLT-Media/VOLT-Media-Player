@@ -9,8 +9,8 @@ use crate::playback::subscription::{
 };
 use crate::playback::types::{
     ActivePlaybackSessionType, PlaybackBookmarkEventHistoryInputType, PlaybackBookmarkEventType,
-    PlaybackBookmarkType, PlaybackCapabilityType, PlaybackDecisionForPlayableInputType,
-    PlaybackDecisionInputType, PlaybackDecisionType, PlaybackEventHistoryInputType,
+    PlayableVersionType, PlaybackBookmarkType, PlaybackCapabilityType, PlaybackDecisionForPlayableInputType,
+    PlaybackDecisionInputType, PlaybackDecisionType, PlaybackEventHistoryInputType, PlaybackProfileInputType,
     PlaybackSessionEventType, PlaybackSessionType,
 };
 
@@ -72,7 +72,7 @@ impl PlaybackQuery {
         let actor = request_actor(ctx);
         let decision = api
             .app
-            .playback_decision(actor, &input.into())
+            .playback_decision(actor, &input.try_into()?)
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(decision.into())
     }
@@ -92,7 +92,7 @@ impl PlaybackQuery {
             return Ok(None);
         };
         let playable_ref = playable.playable_ref;
-        let decision_input = input.into_decision_input(playable.media_id);
+        let decision_input = input.into_decision_input(playable.media_id)?;
         let decision = api
             .app
             .playback_decision(actor, &decision_input)
@@ -100,6 +100,22 @@ impl PlaybackQuery {
         let mut decision = PlaybackDecisionType::from(decision);
         decision.playable_ref = Some(playable_ref);
         Ok(Some(decision))
+    }
+
+    /// The files of a movie or episode this viewer can choose from.
+    async fn playable_versions(
+        &self,
+        ctx: &Context<'_>,
+        playable_ref: String,
+        playback_profile: PlaybackProfileInputType,
+    ) -> async_graphql::Result<Vec<PlayableVersionType>> {
+        let api = app_context(ctx);
+        let actor = request_actor(ctx);
+        let versions = api
+            .app
+            .playable_versions(actor, &playable_ref, &playback_profile.into())
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(versions.into_iter().map(Into::into).collect())
     }
 
     async fn active_playback_sessions(

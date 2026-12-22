@@ -56,6 +56,23 @@ impl App {
             id,
         )
     }
+    pub fn delete_live_tv_recording(&self, actor: &ActorContext, id: &str) -> Result<bool> {
+        anyhow::ensure!(
+            self.live_access(actor)?,
+            "Live TV playback access is required"
+        );
+        let owner = actor
+            .user_id()
+            .context("Sign in to delete recordings")?
+            .to_string();
+        live_tv::dvr::delete(
+            &self.configuration,
+            &owner,
+            self.ensure_live_admin(actor).is_ok(),
+            id,
+        )?;
+        Ok(true)
+    }
     pub fn schedule_live_tv_recording(
         &self,
         actor: &ActorContext,
@@ -138,8 +155,13 @@ impl App {
         url: String,
         guide_url: Option<String>,
         device_guide: bool,
+        simultaneous: i32,
     ) -> Result<Value> {
         self.ensure_live_admin(actor)?;
+        // Tuner hardware reports its own number; channel lists cannot.
+        if !(1..=16).contains(&simultaneous) {
+            bail!("Choose between 1 and 16 streams at the same time");
+        }
         if !self.live_settings()?.enabled {
             bail!("Enable Live TV before adding a tuner");
         }
@@ -171,11 +193,11 @@ impl App {
         let source = Source {
             id: uuid::Uuid::now_v7().to_string(),
             name: name.trim().into(),
-            kind,
             url: address,
             guide_url,
             device_guide,
-            tuner_count: 1,
+            tuner_count: if kind == "m3u" { simultaneous as usize } else { 1 },
+            kind,
             channels: vec![],
             programs: vec![],
             refreshed_at: 0,
@@ -372,6 +394,22 @@ impl App {
         if !actor.transcoding_allowed {
             bail!("Your account needs video conversion access to watch Live TV");
         }
+        if let Some(recording) = id.strip_prefix(live_tv::stream::RECORDING_PREFIX) {
+            let owner = actor
+                .user_id()
+                .context("Sign in to view recordings")?
+                .to_string();
+            let (file, title) = live_tv::dvr::playable(
+                &self.configuration,
+                &owner,
+                self.ensure_live_admin(actor).is_ok(),
+                recording,
+            )?;
+            let stream = live_tv::stream::start_recording(&self.config, actor, id, file)?;
+            return Ok(
+                json!({"id":stream.id,"streamUrl":format!("/media/live-tv/{}/index.m3u8",stream.id),"channelName":title}),
+            );
+        }
         // Tuner lineups can change independently of programme-guide downloads.
         // Refresh stale addresses before opening a channel on every platform.
         if !id.starts_with("kodi:") {
@@ -444,7 +482,11 @@ impl App {
             bail!("Live TV access changed");
         }
         let settings = self.live_settings()?;
-        if !settings.enabled || !settings.sources.iter().any(|s| s.id == stream.source) {
+        if !stream
+            .channel
+            .starts_with(live_tv::stream::RECORDING_PREFIX)
+            && (!settings.enabled || !settings.sources.iter().any(|s| s.id == stream.source))
+        {
             live_tv::stream::stop(id);
             bail!("Live TV was turned off or the tuner removed");
         }

@@ -123,10 +123,21 @@ fn bound_compilation(compilation: &mut StreamWorkerCompilation, end_ms: u64, dur
     }
     // Existing -copyts preserves subtitle timing and A/V alignment. -to is an
     // absolute output timestamp; -t here would encode past the requested slice.
-    let output = args.pop().context("missing HLS output")?;
-    args.extend([OsString::from("-to"), OsString::from(format!("{:.3}", end_ms as f64 / 1000.0)), output]);
-    compilation.debug_args = args.clone();
+    compilation.insert_output_args(["-to", &format!("{:.3}", end_ms as f64 / 1000.0)]);
     Ok(())
+}
+
+/// -to compares decode times, so a copied film with B-frames also gets the first
+/// pictures of the next fragment. Leave those out, or they would be shown twice.
+fn trim_copied_end(compilation: &mut StreamWorkerCompilation, end_ms: u64, codec: Option<&str>) {
+    let hevc = codec.is_some_and(|codec| matches!(codec.to_ascii_lowercase().as_str(), "hevc" | "h265"));
+    // Pictures shown just before an HEVC keyframe often need it to decode, and the next
+    // fragment cannot show them, so keep that keyframe here.
+    let first_dropped = if hevc { end_ms as f64 + 1.5 } else { end_ms as f64 - 1.5 } / 1000.0;
+    // Without -copytb a filtered copy has its times rounded to the average frame rate.
+    compilation.insert_output_args([
+        "-copytb", "1", "-bsf:v", &format!("noise=drop=gte(pts*tb\\,{first_dropped:.4})"),
+    ]);
 }
 
 struct WorkerReservation {
@@ -220,6 +231,14 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
             };
             let mut compiled = self.transcode.compile_hls_worker_with_derived_requirements(&plan)?;
             bound_compilation(&mut compiled.compilation, end, end - start)?;
+            let mut fallback = None;
+            if plan.method == PlaybackMethod::HlsRemux {
+                compiled.compilation.start_on_keyframe(start);
+                // FFmpeg before 5.0 cannot trim the end; the fragment still plays without that.
+                fallback = Some(compiled.compilation.clone().process);
+                trim_copied_end(&mut compiled.compilation, end,
+                    plan.source_video.as_ref().and_then(|video| video.codec.as_deref()));
+            }
             let mut process = ManagedProcess::spawn(compiled.compilation.process)?;
             let deadline = Instant::now() + self.startup_timeout;
             loop {
@@ -230,7 +249,11 @@ impl<R: LibraryRepository + Clone + 'static> PlaybackService<R> {
                     }
                     _ = sleep(Duration::from_millis(100)) => {
                         if let Some(status) = process.try_wait().await? {
-                            if !status.success() { bail!("native HLS encoder exited with {status}"); }
+                            if !status.success() {
+                                let Some(untrimmed) = fallback.take() else { bail!("native HLS encoder exited with {status}") };
+                                process = ManagedProcess::spawn(untrimmed)?;
+                                continue;
+                            }
                             break;
                         }
                         if Instant::now() >= deadline { bail!("native HLS fragment preparation timed out"); }
@@ -282,6 +305,66 @@ mod tests {
         assert_eq!(index.boundaries_ms, vec![0, 8300, 18100, 22900]);
         assert!(index.manifest().contains("#EXT-X-TARGETDURATION:10"));
         assert!(index.manifest().contains("#EXTINF:4.800,"));
+    }
+
+    fn media_tool(name: &str, args: &[&str]) -> String {
+        let output = std::process::Command::new(name).args(args).output().unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    fn packet_times(path: &Path, stream: &str) -> Vec<f64> {
+        let mut times: Vec<f64> = media_tool("ffprobe", &["-v", "error", "-select_streams", stream, "-show_entries",
+            "packet=pts_time", "-of", "csv=p=0", path.to_str().unwrap()])
+            .lines().filter_map(|line| line.trim_end_matches(',').parse().ok()).collect();
+        times.sort_by(f64::total_cmp);
+        times
+    }
+
+    /// Matroska with B-frames: FFmpeg's own seek lands on an earlier keyframe.
+    #[test]
+    fn copied_fragments_hold_exactly_their_part_of_the_film() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("film.mkv");
+        media_tool("ffmpeg", &["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24000/1001:d=30",
+            "-f", "lavfi", "-i", "sine=r=48000:d=30", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-bf", "3", "-g", "96", "-sc_threshold", "0", "-c:a", "aac", source.to_str().unwrap()]);
+        let ffmpeg = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|directory| directory.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX)))
+            .find(|path| path.is_file()).unwrap();
+        let config = AppConfig { media_ffmpeg_path: Some(ffmpeg), ..AppConfig::default() };
+        let service = TranscodeService::new(&config);
+        // Every keyframe is 96 frames, 4.004 s, after the last.
+        let (start, end) = (8_008, 16_016);
+        for audio in [HlsOutputAudioMode::Copy, HlsOutputAudioMode::Aac] {
+            let work_dir = temp.path().join(format!("{audio:?}"));
+            fs::create_dir_all(&work_dir).unwrap();
+            let plan = HlsWorkerPlan {
+                method: PlaybackMethod::HlsRemux, source_path: source.clone(), work_dir: work_dir.clone(), start_position_ms: start,
+                source_video: None, output_video_codec: HlsOutputVideoCodec::H264, target_video_ref_frames: None,
+                target_video_level: None, target_video_width: None, target_video_height: None, target_video_bitrate_bps: None,
+                output_audio_mode: audio, target_audio_bitrate_bps: None, target_audio_sample_rate_hz: None,
+                target_audio_channels: None, tone_map_hdr_to_sdr: false, selected_audio_track_index: None,
+                selected_subtitle_track: None, transcode_execution_path: None,
+            };
+            let mut compilation = service.compile_hls_worker(&plan).unwrap();
+            bound_compilation(&mut compilation, end, end - start).unwrap();
+            compilation.start_on_keyframe(start);
+            trim_copied_end(&mut compilation, end, Some("h264"));
+            let output = std::process::Command::new("ffmpeg").args(&compilation.process.args).current_dir(&work_dir).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(!work_dir.join("segment_00001.m4s").exists(), "one fragment, not two");
+            let joined = work_dir.join("joined.mp4");
+            fs::write(&joined, [fs::read(work_dir.join(INIT_SEGMENT_NAME)).unwrap(),
+                fs::read(work_dir.join("segment_00000.m4s")).unwrap()].concat()).unwrap();
+
+            let video = packet_times(&joined, "v:0");
+            assert_eq!(video.len(), 192, "{audio:?}");
+            assert!((video[0] - 8.008).abs() < 0.002, "{audio:?} starts at {}", video[0]);
+            assert!(video[191] < 16.016 - 0.04, "{audio:?} ends at {}", video[191]);
+            let sound = packet_times(&joined, "a:0");
+            assert!((sound[0] - 8.008).abs() < 0.05, "{audio:?} sound starts at {}", sound[0]);
+        }
     }
 
     #[test]

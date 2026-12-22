@@ -748,40 +748,14 @@ fn season_exists(
     actor: &ActorContext,
     season_id: SeasonId,
 ) -> std::result::Result<bool, Response> {
-    let mut offset = 0_u32;
-    loop {
-        let page =
-            LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                warn!(%error, "failed to build series page for jellyfin-compatible season lookup");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            })?;
-        let series_page = state.app.series_list(actor, page).map_err(|error| {
-            warn!(%error, "failed to list series for jellyfin-compatible season lookup");
+    let place = state
+        .app
+        .player_item_place(actor, &season_id.to_string())
+        .map_err(|error| {
+            warn!(%error, %season_id, "failed to look up jellyfin-compatible season");
             StatusCode::FORBIDDEN.into_response()
         })?;
-        for series in &series_page.nodes {
-            let Some(detail) = state.app.series_detail(actor, series.id).map_err(|error| {
-                warn!(
-                    %error,
-                    series_id = %series.id,
-                    "failed to load series detail for jellyfin-compatible season lookup"
-                );
-                StatusCode::FORBIDDEN.into_response()
-            })?
-            else {
-                continue;
-            };
-            if detail.seasons.iter().any(|season| season.id == season_id) {
-                return Ok(true);
-            }
-        }
-        if series_page.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-            break;
-        }
-        offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-    }
-
-    Ok(false)
+    Ok(place.is_some_and(|place| place.season_id == Some(season_id) && place.episode_id.is_none()))
 }
 
 pub(crate) fn external_id_infos(kind: LookupItemKind) -> Vec<ExternalIdInfoResponse> {

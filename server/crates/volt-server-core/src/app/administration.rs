@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
+use volt_model::identity::user::UserAccount;
 use volt_model::playback::PLAYBACK_ENDED_TOPIC;
 use volt_model::playback::session::{PlaybackEnded, PlaybackSession};
 
@@ -57,10 +58,15 @@ impl App {
         let Some(user) = self.identity.find_user(user_id)? else {
             bail!("That account no longer exists.");
         };
-        if user.profile.role == volt_model::identity::access::Role::Admin {
+        self.account_library_access(&user)
+    }
+
+    /// The libraries of an account the caller may already see.
+    pub fn account_library_access(&self, account: &UserAccount) -> Result<UserLibraryAccess> {
+        if account.profile.role == volt_model::identity::access::Role::Admin {
             return Ok(UserLibraryAccess::All);
         }
-        self.identity.library_access(user_id)
+        self.identity.library_access(account.profile.id)
     }
 
     /// Confirms every id names a library on this server.

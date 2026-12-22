@@ -21,6 +21,9 @@ function leavesField(field: HTMLElement, key: string) {
 /** Pages laid out in columns whose rows rarely line up, each listed from left to right. */
 const columnLayouts = [[".settings-sections", ".settings-content"], [".studio-nav", ".music-catalog", ".studio-queue"]];
 
+/** The groups of controls on a title page, from top to bottom. */
+const titleGroups = [".preview-actions", ".version-list", ".preview-tabs"];
+
 /** Up and Down stay in a column; Left and Right cross to the next one even when nothing there is level. */
 function columnTarget(current: HTMLElement, items: HTMLElement[], key: string) {
   for (const layout of columnLayouts) {
@@ -337,18 +340,25 @@ export function BrowseNavigationSupport() {
         ? directionalTarget(current, candidates.filter(item => nav.contains(item)), event.key)
         : undefined;
       const title = current.closest(".title-preview");
-      const adjacentRow = title && (event.key === "ArrowDown" && current.closest(".preview-actions") ? ".preview-tabs" :
-        event.key === "ArrowUp" && current.closest(".preview-tabs") ? ".preview-actions" : null);
+      const vertical = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       let rowTarget: HTMLElement | undefined;
-      if (title && adjacentRow) {
-        const rowItems = content.filter(item => item.closest(adjacentRow) && title.contains(item));
-        const origin = titleActionOrigins.get(title);
-        if (adjacentRow === ".preview-actions") {
-          rowTarget = origin && rowItems.includes(origin) ? origin : rowItems.find(item => item.matches(".primary-button"));
-          titleActionOrigins.delete(title);
+      const group = title && vertical ? titleGroups.findIndex(selector => current.closest(selector)) : -1;
+      if (title && group >= 0) {
+        const inGroup = (selector: string) => content.filter(item => item.closest(selector) && title.contains(item));
+        // Actions and versions can wrap onto a second line, so finish the group first.
+        rowTarget = directionalTarget(current, inGroup(titleGroups[group]), event.key);
+        for (let index = group + vertical; !rowTarget && index >= 0 && index < titleGroups.length; index += vertical) {
+          const rowItems = inGroup(titleGroups[index]);
+          if (titleGroups[index] === ".preview-actions") {
+            const origin = titleActionOrigins.get(title);
+            rowTarget = origin && rowItems.includes(origin) ? origin : rowItems.find(item => item.matches(".primary-button"));
+            titleActionOrigins.delete(title);
+          } else if (titleGroups[index] === ".version-list") {
+            rowTarget = rowItems.find(item => item.getAttribute("aria-pressed") === "true");
+          }
+          rowTarget ??= directionalTarget(current, rowItems, event.key);
         }
-        rowTarget ??= directionalTarget(current, rowItems, event.key);
-        if (rowTarget && adjacentRow === ".preview-tabs") titleActionOrigins.set(title, current);
+        if (rowTarget && current.closest(".preview-actions") && !rowTarget.closest(".preview-actions")) titleActionOrigins.set(title, current);
       }
       // The page itself holds focus while it loads, or when it has no main control.
       const holding = current.id === "browse-content" && event.key !== "ArrowLeft";

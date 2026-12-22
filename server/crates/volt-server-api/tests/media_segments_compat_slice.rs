@@ -81,7 +81,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn media_segments_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         media_segments_should_require_authentication_case(config, expected_engine).await
@@ -109,7 +109,7 @@ async fn media_segments_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn media_segments_should_validate_item_and_segment_types() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         media_segments_should_validate_item_and_segment_types_case(config, expected_engine).await
@@ -150,7 +150,7 @@ async fn media_segments_should_validate_item_and_segment_types_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn media_segments_should_return_empty_query_result_for_existing_item() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         existing_item_case(config, &root, "media-segments-owner", expected_engine).await
@@ -254,7 +254,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn media_segments_should_return_detected_segments_in_ticks() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         use volt_server_core::media_segments::detect::{DetectedSegment, SegmentType};

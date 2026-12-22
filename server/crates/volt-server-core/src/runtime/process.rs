@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 #[derive(Debug, Clone)]
 pub struct ManagedProcessSpec {
@@ -134,7 +134,10 @@ where
 {
     let mut lines = BufReader::new(reader).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        if is_stderr {
+        if label == "search.meili" && !line.to_ascii_lowercase().contains("error") {
+            // The search engine writes its banner and everything else to stderr.
+            debug!("{label} {stream_name}: {line}");
+        } else if is_stderr {
             warn!("{label} {stream_name}: {line}");
         } else {
             info!("{label} {stream_name}: {line}");

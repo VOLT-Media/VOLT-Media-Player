@@ -577,6 +577,22 @@ pub struct MediaSourceTechnicalDetails {
     pub chapters: Vec<MediaChapter>,
 }
 
+/// How sharp a picture is: 3 for 4K, 2 for 1080p, 1 for 720p, else 0. It goes by width,
+/// because widescreen films have fewer lines.
+pub fn resolution_tier(width: u32) -> u8 {
+    match width {
+        3800.. => 3,
+        1900.. => 2,
+        1200.. => 1,
+        _ => 0,
+    }
+}
+
+/// The badge for a resolution: "4K", "1080p", "720p" or "SD".
+pub fn resolution_label(width: u32) -> &'static str {
+    ["SD", "720p", "1080p", "4K"][usize::from(resolution_tier(width))]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaSourceSummary {
     pub id: MediaSourceId,

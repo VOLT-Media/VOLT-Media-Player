@@ -32,9 +32,16 @@ impl ServerSecretStore {
     }
 
     pub async fn ensure_secret(&self, secret_name: &str) -> Result<String> {
+        self.ensure_secret_with(secret_name, generate_server_secret())
+            .await
+    }
+
+    /// The stored secret, or `fresh` once it has been stored as the secret.
+    pub async fn ensure_secret_with(&self, secret_name: &str, fresh: String) -> Result<String> {
         let secret_name = secret_name.to_string();
         SqlRuntime::run_in_transaction(&self.datastore, "ensure_server_secret", move |tx| {
             let secret_name = secret_name.clone();
+            let secret_value = fresh.clone();
             Box::pin(async move {
                 if let Some(row) = SqlRuntime::fetch_optional(
                     SqlExec::Tx(tx),
@@ -48,7 +55,6 @@ impl ServerSecretStore {
                     return row.text("secret_value");
                 }
 
-                let secret_value = generate_server_secret();
                 let updated_at_ms = i64::try_from(TimestampMs::now().0)
                     .context("secret updated_at_ms does not fit in SQL integer")?;
                 let inserted = SqlRuntime::execute(

@@ -10,8 +10,10 @@ pub mod collections;
 pub mod config;
 pub mod configuration;
 pub mod devices;
+pub mod downloads;
 pub mod event_bus;
 pub mod identity;
+pub mod integrations;
 pub mod jobs;
 pub mod library;
 pub mod media_runtime;
@@ -31,6 +33,7 @@ pub mod runtime;
 pub mod rate_limit;
 pub mod safe_fs;
 pub mod search;
+pub mod server_events;
 pub mod transcode;
 
 pub use app::{App, BrandingSplashscreenAsset, BrandingSplashscreenError};

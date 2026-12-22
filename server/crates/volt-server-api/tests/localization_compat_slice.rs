@@ -74,7 +74,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn localization_options_should_allow_first_time_setup_without_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         localization_options_should_allow_first_time_setup_without_authentication_case(
@@ -105,7 +105,7 @@ async fn localization_options_should_allow_first_time_setup_without_authenticati
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn localization_routes_should_require_authentication_after_setup() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         localization_routes_should_require_authentication_after_setup_case(config, expected_engine)
@@ -130,7 +130,7 @@ async fn localization_routes_should_require_authentication_after_setup_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn localization_routes_should_return_jellyfin_shaped_read_models() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         localization_routes_should_return_jellyfin_shaped_read_models_case(config, expected_engine)
