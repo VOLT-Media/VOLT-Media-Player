@@ -145,7 +145,7 @@ pub(crate) async fn create_playlist_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    let (body, body_provided) =
+    let (body, _body_provided) =
         match optional_json_body::<CreatePlaylistRequest>(&body, "create playlist") {
             Ok(body) => body,
             Err(response) => return response,
@@ -169,7 +169,8 @@ pub(crate) async fn create_playlist_handler(
         name: query.name.or(body.name),
         owner_user_id,
         media_type: query.media_type.or(body.media_type),
-        open_access: query.is_public.or(body.is_public).unwrap_or(body_provided),
+        // Playlists are private unless the caller explicitly asks to share them.
+        open_access: query.is_public.or(body.is_public).unwrap_or(false),
         item_ids,
         shares,
     };

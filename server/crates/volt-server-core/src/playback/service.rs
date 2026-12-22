@@ -236,9 +236,10 @@ where
         &self,
         actor: &ActorContext,
         input: &PlaybackDecisionInput,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
     ) -> Result<PlaybackDecision> {
         let item = self.resolve_item(&input.media_id)?;
-        self.playback_decision_for_item(actor, input, item)
+        self.playback_decision_for_item(actor, input, item, source_allowed)
     }
 
     pub(crate) fn playback_decision_for_item(
@@ -246,6 +247,7 @@ where
         actor: &ActorContext,
         input: &PlaybackDecisionInput,
         item: ResolvedPlaybackItem,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
     ) -> Result<PlaybackDecision> {
         self.cleanup_stale_state()?;
         self.cleanup_decisions();
@@ -262,6 +264,7 @@ where
         let selected = self.select_source(
             actor,
             &item,
+            source_allowed,
             &input.playback_profile,
             input.selected_audio_track_index,
             input.selected_subtitle_track_index,
@@ -1159,6 +1162,7 @@ where
         &self,
         actor: &ActorContext,
         item: &ResolvedPlaybackItem,
+        source_allowed: &dyn Fn(&MediaSourceRecord) -> bool,
         playback_profile: &PlaybackProfile,
         selected_audio_track_index: Option<u32>,
         selected_subtitle_track_index: Option<u32>,
@@ -1167,6 +1171,7 @@ where
         for source in &item.media_sources {
             if source.availability != MediaSourceAvailability::Available
                 || source.probe_status != MediaSourceProbeStatus::Ready
+                || !source_allowed(source)
             {
                 continue;
             }

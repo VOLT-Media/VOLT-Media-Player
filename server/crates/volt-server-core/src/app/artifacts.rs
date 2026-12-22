@@ -175,6 +175,7 @@ impl App {
             self.authz
                 .can_browse_library(actor, source.library_root_id)
                 .map_err(|error| anyhow!(error.to_string()))?;
+            self.ensure_source_age(actor, source.id)?;
             return Ok(Some(source));
         }
         Ok(None)
@@ -194,6 +195,8 @@ impl App {
         self.authz
             .can_browse_library(actor, source.library_root_id)
             .map_err(|error| anyhow!(error.to_string()))?;
+        // Trickplay tiles and subtitles are frames and text from the title itself.
+        self.ensure_source_age(actor, source.id)?;
         Ok(Some(source))
     }
 }

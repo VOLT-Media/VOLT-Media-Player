@@ -153,7 +153,7 @@ impl ArtifactService {
             upload.is_forced,
             upload.is_sdh,
         )?;
-        fs::write(&sidecar_path, &upload.bytes)?;
+        crate::safe_fs::create_new_no_follow(&sidecar_path, &upload.bytes)?;
 
         let stream_index = match next_external_subtitle_stream_index(
             &self.load_records_for_source(upload.media_source_id)?,
@@ -878,13 +878,15 @@ fn unique_upload_subtitle_path(
         base_name.push_str(".sdh");
     }
 
+    // `symlink_metadata` also sees dangling symlinks, which `exists()` reports as vacant.
+    let vacant = |path: &Path| fs::symlink_metadata(path).is_err();
     let first = parent.join(format!("{base_name}.{format}"));
-    if !first.exists() {
+    if vacant(&first) {
         return Ok(first);
     }
     for counter in 0..10_000 {
         let candidate = parent.join(format!("{base_name}.{counter}.{format}"));
-        if !candidate.exists() {
+        if vacant(&candidate) {
             return Ok(candidate);
         }
     }
@@ -997,7 +999,8 @@ fn discover_external_sidecars(source_path: &Path) -> Result<Vec<DiscoveredSideca
         };
         for entry in read_dir.flatten() {
             let path = entry.path();
-            if !path.is_file() {
+            // Never pick up a symlinked sidecar: it could point at any server file.
+            if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
                 continue;
             }
             let Some(extension) = path
@@ -1102,6 +1105,9 @@ fn normalize_subtitle_sidecar(source_path: &Path, output_path: &Path) -> Result<
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    if fs::symlink_metadata(source_path)?.file_type().is_symlink() {
+        bail!("subtitle sidecar is a symbolic link");
+    }
     let contents = fs::read_to_string(source_path)?;
     let normalized = match extension.as_str() {
         "vtt" => ensure_webvtt_header(&contents),

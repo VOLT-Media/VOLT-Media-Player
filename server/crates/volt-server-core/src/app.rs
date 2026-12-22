@@ -185,6 +185,7 @@ fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) 
 
 #[derive(Debug)]
 pub struct App {
+    abuse_limits: crate::rate_limit::AbuseLimits,
     config: AppConfig,
     datastore: DatastoreAssembly,
     event_bus: Arc<EventBus>,
@@ -384,6 +385,7 @@ impl App {
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
         let app = Self {
+            abuse_limits: Default::default(),
             recommendations,
             audit,
             retention,
@@ -604,6 +606,19 @@ impl App {
         self.library_for_actor(actor)?.series(&root_ids, page)
     }
 
+    /// The series a season belongs to, looked up directly by the season's id. The
+    /// caller still has to authorize the series.
+    pub fn season_series_id(
+        &self,
+        season_id: volt_model::identity::ids::SeasonId,
+    ) -> Result<Option<volt_model::identity::ids::SeriesId>> {
+        Ok(self
+            .library
+            .repository()
+            .get_season(season_id)?
+            .map(|season| season.series_id))
+    }
+
     pub fn series_detail(
         &self,
         actor: &ActorContext,
@@ -698,7 +713,7 @@ impl App {
         user_id: UserId,
         preferences: DisplayPreferences,
     ) -> Result<DisplayPreferences> {
-        self.ensure_display_preferences_user_access(actor, user_id)?;
+        self.ensure_display_preferences_write_access(actor, user_id)?;
         let commit = self.personalization.save_display_preferences_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -947,6 +962,21 @@ impl App {
         )?;
         self.publish_action_commit(&commit)?;
         Ok(Some(commit.value))
+    }
+
+    /// Saving another account's preferences needs user-management authority;
+    /// reading them only needs read access.
+    fn ensure_display_preferences_write_access(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> Result<()> {
+        if actor.is_system || actor.user_id() == Some(user_id) {
+            return Ok(());
+        }
+        self.authz
+            .can_manage_users(actor)
+            .map_err(|error| anyhow!(error.to_string()))
     }
 
     fn ensure_display_preferences_user_access(
@@ -2716,6 +2746,11 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        // Raw events carry every user's private playlists, collections and shares,
+        // so the unfiltered history is for administrators only.
+        if !actor.is_admin() && !actor.is_system {
+            return Err(anyhow!("event history requires an administrator"));
+        }
         if limit == 0 {
             return Err(anyhow!("event history limit must be positive"));
         }

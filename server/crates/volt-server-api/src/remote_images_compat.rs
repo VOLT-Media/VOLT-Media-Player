@@ -7,7 +7,6 @@ use axum::response::{IntoResponse, Response};
 use tracing::warn;
 use volt_model::identity::ids::{LibraryId, MovieId, SeasonId, SeriesId};
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
 use crate::images_compat::resolve_primary_image_url;
 use crate::schema::{ApiState, is_remote_request, request_actor};
@@ -278,40 +277,24 @@ fn season_exists(
     actor: &ActorContext,
     season_id: SeasonId,
 ) -> std::result::Result<bool, Response> {
-    let mut offset = 0_u32;
-    loop {
-        let page =
-            LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                warn!(%error, "failed to build series page for jellyfin-compatible remote image lookup");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            })?;
-        let series_page = state.app.series_list(actor, page).map_err(|error| {
-            warn!(%error, "failed to list series for jellyfin-compatible remote image lookup");
-            StatusCode::FORBIDDEN.into_response()
-        })?;
-        for series in &series_page.nodes {
-            let Some(detail) = state.app.series_detail(actor, series.id).map_err(|error| {
-                warn!(
-                    %error,
-                    series_id = %series.id,
-                    "failed to load series detail for jellyfin-compatible remote image lookup"
-                );
-                StatusCode::FORBIDDEN.into_response()
-            })?
-            else {
-                continue;
-            };
-            if detail.seasons.iter().any(|season| season.id == season_id) {
-                return Ok(true);
-            }
-        }
-        if series_page.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-            break;
-        }
-        offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-    }
-
-    Ok(false)
+    // Look the season up by id, then authorize its series; never walk every series
+    // to reject an unknown id.
+    let series_id = state.app.season_series_id(season_id).map_err(|error| {
+        warn!(%error, "failed to load season for jellyfin-compatible remote image lookup");
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    })?;
+    let Some(series_id) = series_id else {
+        return Ok(false);
+    };
+    let detail = state.app.series_detail(actor, series_id).map_err(|error| {
+        warn!(
+            %error,
+            %series_id,
+            "failed to load series detail for jellyfin-compatible remote image lookup"
+        );
+        StatusCode::FORBIDDEN.into_response()
+    })?;
+    Ok(detail.is_some_and(|detail| detail.seasons.iter().any(|season| season.id == season_id)))
 }
 
 fn authenticated_actor(

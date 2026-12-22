@@ -87,6 +87,7 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     const tracks = ids.flatMap(id => tracksById.get(id) ?? []);
     if (tracks.length) playAlbum(tracks, 0);
   }
+  function stopMusic() { setQueue([]); setIndex(-1); setExpanded(false); setPlaying(false); }
   function advance() {
     if (index + 1 < queue.length) setIndex(index + 1);
     else if (repeat === "all") { setIndex(0); if (queue.length === 1) { audio.current!.currentTime = 0; void audio.current!.play().catch(() => {}); } }
@@ -135,6 +136,11 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     {albums.slice(0,3).map(item => <div key={item.id}><MusicArtwork album={item}/><Link to="/player/music" onClick={() => chooseAlbum(item)}><strong>{item.title}</strong><small>{item.artist}</small></Link>
       {item.tracks.length > 0 && <button aria-label={`Play album ${item.title}`} onClick={() => { setSelected(item.id); playAlbum(item.tracks,0); }}>▶</button>}</div>)}</section>,homeSlot) : null;
   const playingAlbum = track ? albumByTrack.get(track.id) : undefined;
+  useMusicMediaSession(audio, track, playingAlbum, index + ":" + track?.id, {
+    onPrevious: index > 0 ? () => setIndex(i => Math.max(0, i - 1)) : undefined,
+    onNext: index + 1 < queue.length ? () => setIndex(i => Math.min(queue.length - 1, i + 1)) : undefined,
+    onStop: stopMusic,
+  });
   const allAlbums = albums ?? [];
   const list = section === "Liked songs" ? saved.likes : saved.playlists[activePlaylist] ?? [];
   const rows = section === "Songs" ? [...tracksById.values()]
@@ -266,7 +272,7 @@ export function MusicPage({ auth, visible = true, audioRef }: {
       onShuffle={shuffleUpcoming} canShuffle={queue.length-index>2} repeat={repeat}
       onRepeat={() => setRepeat(repeat === "off" ? "all" : repeat === "all" ? "one" : "off")}
       liked={!!track && saved.likes.includes(track.id)} onLike={() => track && like(track.id)}
-      onQueue={() => { setQueueOpen(value => !value); }} onStop={() => {setQueue([]);setIndex(-1);setExpanded(false);setPlaying(false);}}
+      onQueue={() => { setQueueOpen(value => !value); }} onStop={stopMusic}
       onError={setError}/>
   </section>;
 }

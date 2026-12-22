@@ -337,13 +337,22 @@ internal sealed class PlayerWindow : Form
         view.Settings.AreHostObjectsAllowed = false;
         view.Settings.IsWebMessageEnabled = false;
         view.Settings.AreDevToolsEnabled = false;
+        // The window only ever shows the VOLT server. Anything else opens in the
+        // system browser, where the address bar shows where the user really is.
         view.NavigationStarting += (_, navigation) =>
         {
             if (control == browser && !replaceBrowserOnRetry
                 && Uri.TryCreate(navigation.Uri, UriKind.Absolute, out var target)
                 && target.Scheme is "http" or "https")
             {
-                activeNavigation = navigation.NavigationId;
+                if (IsServerOrigin(target))
+                {
+                    activeNavigation = navigation.NavigationId;
+                    return;
+                }
+                navigation.Cancel = true;
+                if (navigation.IsUserInitiated)
+                    OpenInSystemBrowser(target);
                 return;
             }
 
@@ -416,6 +425,27 @@ internal sealed class PlayerWindow : Form
             SetFullscreen(false);
             ShowStatus("The embedded player closed unexpectedly.\nChoose Retry to reconnect.");
         };
+    }
+
+    private bool IsServerOrigin(Uri target) =>
+        playerUrl is not null
+        && string.Equals(target.Scheme, playerUrl.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(target.IdnHost, playerUrl.IdnHost, StringComparison.OrdinalIgnoreCase)
+        && target.Port == playerUrl.Port;
+
+    private static void OpenInSystemBrowser(Uri target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target.AbsoluteUri)
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // No default browser is registered; leave the player where it is.
+        }
     }
 
     private void ShowStatus(string message)
