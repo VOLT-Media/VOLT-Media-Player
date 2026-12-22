@@ -110,6 +110,7 @@ use crate::operations::runtime::OperationsRuntime;
 use crate::operations::service::OperationsService;
 use crate::persistence::assembly::DatastoreAssembly;
 use crate::persistence::migrations::MigrationMode;
+use crate::persistence::sql::blocking::wait_for_sql;
 use crate::personalization::model::{
     DisplayPreferences, PersonalizedItemKind, PersonalizedItemRef, UserItemData,
 };
@@ -489,28 +490,8 @@ impl App {
     }
 
     pub fn installation_id(&self) -> Result<String> {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            let store = self.datastore.server_secret_store();
-            let thread = std::thread::Builder::new().name("volt-installation-id".to_string());
-            return thread
-                .spawn(move || {
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()?
-                        .block_on(store.ensure_installation_id())
-                })?
-                .join()
-                .map_err(|_| anyhow!("installation id thread panicked"))?;
-        }
-
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(
-                self.datastore
-                    .server_secret_store()
-                    .ensure_installation_id(),
-            )
+        let store = self.datastore.server_secret_store();
+        wait_for_sql(async move { store.ensure_installation_id().await })
     }
 
     pub fn datastore(&self) -> &DatastoreAssembly {
