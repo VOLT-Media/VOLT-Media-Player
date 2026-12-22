@@ -24,6 +24,7 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
     { to: "/admin/users", label: "Manage users", allowed: people },
     { to: "/admin/clients", label: "Devices", allowed: people },
     { to: "/admin/library", label: "Libraries", allowed: canManageLibrary(auth) },
+    { to: "/admin/titles", label: "Titles & artwork", allowed: canManageLibrary(auth) },
     { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: monitoring },
     { to: "/admin/tv-guide", label: "Live TV & DVR", allowed: isAdmin(auth) },
     { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin(auth) },

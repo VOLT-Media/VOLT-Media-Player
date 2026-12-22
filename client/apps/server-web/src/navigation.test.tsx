@@ -17,7 +17,7 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log",
+      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Titles & artwork", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log",
     ]);
     expect(screen.getByRole("link", { name: "Manage users" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");
@@ -35,7 +35,7 @@ describe("server navigation", () => {
   it("retains entitlement restrictions and does not show empty groups", () => {
     render(<MemoryRouter><AdminNavigation auth={auth("user", ["library_admin"])} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation");
-    expect(within(nav).getAllByRole("link")).toHaveLength(2);
+    expect(within(nav).getAllByRole("link")).toHaveLength(3);
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
     expect(screen.queryByText("People & access")).not.toBeInTheDocument();
     expect(screen.queryByText("Maintenance")).not.toBeInTheDocument();

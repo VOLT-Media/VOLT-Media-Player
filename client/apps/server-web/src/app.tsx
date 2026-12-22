@@ -30,6 +30,7 @@ import { LibraryPage } from "./routes/library-page";
 import { StreamingAnalytics } from "./routes/streaming-analytics";
 import { OperationsPage } from "./routes/operations-page";
 import { SignInPage } from "./routes/sign-in-page";
+import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { ScanStatusPopup } from "./scan-status-popup";
 import { SessionProvider, useSession } from "./session";
@@ -97,6 +98,7 @@ function ProtectedShell({
             <Route path="/admin/tv-guide" element={<TvGuidePage auth={auth} />} />
             <Route path="/admin/kodi" element={isAdmin(auth) ? <TvGuidePage auth={auth} addonsOnly /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Active viewers and playback sessions on this server."><StreamingAnalytics watchingOnly /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_TITLES_ROUTE} element={canManageLibrary(auth) ? <TitlesPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
             <Route
