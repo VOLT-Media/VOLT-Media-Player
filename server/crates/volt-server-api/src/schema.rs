@@ -84,6 +84,7 @@ use crate::playlists::mutation::PlaylistsMutation;
 use crate::playlists::query::PlaylistsQuery;
 use crate::playlists::subscription::PlaylistsSubscription;
 use crate::search::query::SearchQuery;
+use crate::titles::{mutation::TitlesMutation, query::TitlesQuery};
 
 const DEFAULT_HLS_SUBTITLE_SEGMENT_LENGTH_SECS: u64 = 30;
 const HLS_SEGMENT_READY_WAIT: Duration = Duration::from_secs(2);
@@ -171,6 +172,7 @@ pub struct QueryRoot(
     CollectionsQuery,
     PlaylistsQuery,
     crate::remote_access::RemoteAccessQuery,
+    TitlesQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -194,6 +196,7 @@ pub struct MutationRoot(
     ArtifactsMutation,
     OperationsMutation,
     crate::remote_access::RemoteAccessMutation,
+    TitlesMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -287,6 +290,18 @@ pub fn build_router(app: Arc<App>) -> Router {
         .route(
             "/artwork/channel/{source_id}",
             get(channel_avatar_handler),
+        )
+        .route(
+            "/artwork/person/{person_id}",
+            get(crate::titles::routes::person_photo),
+        )
+        .route(
+            "/artwork/title/{item_id}/{slot}",
+            axum::routing::post(crate::titles::routes::upload_title_artwork).layer(
+                axum::extract::DefaultBodyLimit::max(
+                    crate::titles::routes::MAX_ARTWORK_UPLOAD_BYTES,
+                ),
+            ),
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
         .route(

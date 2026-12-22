@@ -11,6 +11,7 @@ use crate::library::model::{
     LibraryRoot, LibraryWalkProgress, LibraryWalkSummary, ScannedMediaFile,
 };
 use crate::library::scanner::port::{LibraryScanSink, LibraryScanner};
+use crate::metadata::filename::is_extra;
 use crate::library::scanner::walk::{FilesystemWalker, should_skip_sample_file};
 
 const SAMPLE_BYTES: usize = 64 * 1024;
@@ -50,7 +51,10 @@ impl LibraryScanner for LocalFilesystemScanner {
                         }
                     }
                     progress.files_examined += 1;
-                    if !looks_like_video(&path) || should_skip_sample_file(&path) {
+                    let extra = path
+                        .strip_prefix(&root_path)
+                        .is_ok_and(|relative| is_extra(&relative.to_string_lossy()));
+                    if !looks_like_video(&path) || should_skip_sample_file(&path) || extra {
                         scanner_items_ignored += 1;
                         progress.items_ignored =
                             walker_summary.items_ignored + scanner_items_ignored;
