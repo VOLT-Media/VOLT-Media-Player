@@ -8,7 +8,7 @@ import { AuthCard, NewAccountForm, SignInForm } from "./forms";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
-  ADMIN_LIBRARY_ROUTE,
+  ADMIN_SETUP_ROUTE,
   PLAYER_ROOT_ROUTE,
   browserDeviceId,
 } from "@volt/web-foundation";
@@ -463,12 +463,12 @@ export function AuthFlow({
           eyebrow="All set"
           title={`Welcome, ${auth.viewer?.profile.display_name ?? "owner"}`}
           body={television
-            ? "Your server is ready. Add your first library from a phone or computer, and it will show up here."
-            : "Your server is ready. Next, tell Volt where your films, shows and music are kept."}
+            ? "Your account is ready. Finish setting up from a phone or computer, and your films and shows will appear here."
+            : "Your account is ready. Next, add your films, shows and music, and connect your TV or phone. Setup takes you through it one step at a time."}
         >
           {television
             ? <ServerFact label="Server settings" value={`${window.location.host}/admin`} />
-            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>Add your first library</a>}
+            : <a className="primary-button" href={ADMIN_SETUP_ROUTE}>Set up your server</a>}
           <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
             {television ? "Start using Volt" : "I'll do this later"}
           </button>

@@ -9,6 +9,7 @@ import {
   ADMIN_HARDWARE_ACCELERATION_ROUTE,
   ADMIN_LIBRARY_ROUTE,
   ADMIN_OPERATIONS_ROUTE,
+  ADMIN_SETUP_ROUTE,
   ADMIN_SIGN_IN_ROUTE,
   ADMIN_USERS_ROUTE,
   type AuthSnapshot,
@@ -38,6 +39,7 @@ import { SignInPage } from "./routes/sign-in-page";
 import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { SettingsPage } from "./routes/settings-page";
+import { SetupPage } from "./routes/setup-page";
 import { ADMIN_TRAKT_ROUTE, TraktPage } from "./routes/trakt-page";
 import { ADMIN_WEBHOOKS_ROUTE, WebhooksPage } from "./routes/webhooks-page";
 import { StatisticsPage } from "./routes/statistics-page";
@@ -105,6 +107,8 @@ function ProtectedShell({
   if (!defaultRoute) {
     return <main className="admin-access-message"><FullPageMessage title="Server settings" body="An administrator account is needed to manage this server." /><a className="secondary-button" href="/player/">Back to Volt</a></main>;
   }
+
+  if (location.pathname.replace(/\/$/, "") === ADMIN_SETUP_ROUTE && isAdmin(auth)) return <SetupPage auth={auth} />;
 
   return (
     <div className="app-shell">

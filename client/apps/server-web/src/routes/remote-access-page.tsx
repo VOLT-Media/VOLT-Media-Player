@@ -34,7 +34,7 @@ export type RemoteAccess = {
 };
 
 const OWNER_QUERY = "query RemoteAccessOwner { viewer { isOwner } }";
-const STATUS_QUERY = "query RemoteAccess { remoteAccess }";
+export const REMOTE_ACCESS_QUERY = "query RemoteAccess { remoteAccess }";
 const CONFIGURE = "mutation ConfigureRemoteAccess($input: RemoteAccessInput!) { configureRemoteAccess(input: $input) }";
 const TEST = "mutation TestRemoteAccess { testRemoteAccess }";
 
@@ -61,10 +61,15 @@ const CHECKS = {
 } as const;
 
 export function RemoteAccessPage() {
+  return <PageSection title="Remote access" description="Watch when you’re away from home. This is optional, and VOLT works at home without it."><RemoteAccessContent /></PageSection>;
+}
+
+/** The whole page below its heading. The guided setup shows it as one of its steps. */
+export function RemoteAccessContent() {
   const [owner] = useQuery<{ viewer: { isOwner: boolean } | null }>({ query: OWNER_QUERY });
   const isOwner = owner.data?.viewer?.isOwner === true;
   const [result, refresh] = useQuery<{ remoteAccess: RemoteAccess }>({
-    query: STATUS_QUERY, pause: !isOwner, requestPolicy: "network-only",
+    query: REMOTE_ACCESS_QUERY, pause: !isOwner, requestPolicy: "network-only",
   });
   useHandleGraphqlError(owner.error, result.error);
   const status = result.data?.remoteAccess;
@@ -75,17 +80,16 @@ export function RemoteAccessPage() {
     return () => window.clearInterval(timer);
   }, [isOwner, working, refresh]);
 
-  let content;
   if (owner.data && !isOwner) {
-    content = <EmptyCatalogState title="Only the server owner can change this" body="Remote access decides who can reach this home from the internet, so it isn’t shared with other administrators." />;
-  } else if (status) {
-    content = <RemoteAccessSetup status={status} onChange={() => refresh({ requestPolicy: "network-only" })} />;
-  } else if (owner.error || result.error) {
-    content = <EmptyCatalogState title="Remote access settings couldn’t be loaded" body="Check the connection to the server and reload this page." />;
-  } else {
-    content = <AdminSkeleton label="Loading remote access…" />;
+    return <EmptyCatalogState title="Only the server owner can change this" body="Remote access decides who can reach this home from the internet, so it isn’t shared with other administrators." />;
   }
-  return <PageSection title="Remote access" description="Watch when you’re away from home. This is optional, and VOLT works at home without it.">{content}</PageSection>;
+  if (status) {
+    return <RemoteAccessSetup status={status} onChange={() => refresh({ requestPolicy: "network-only" })} />;
+  }
+  if (owner.error || result.error) {
+    return <EmptyCatalogState title="Remote access settings couldn’t be loaded" body="Check the connection to the server and reload this page." />;
+  }
+  return <AdminSkeleton label="Loading remote access…" />;
 }
 
 export function RemoteAccessSetup({ status, onChange }: { status: RemoteAccess; onChange: () => void }) {

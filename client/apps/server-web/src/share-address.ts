@@ -38,7 +38,12 @@ export function shareAddressProblem(address: string): string | null {
   return null;
 }
 
+/** Just the server part of an address that `shareAddressProblem` accepts. */
+export function shareAddressOrigin(address: string): string {
+  return parse(address)!.origin;
+}
+
 /** The secret goes in the fragment, which browsers keep out of requests and server logs. */
 export function accountLinkUrl(address: string, token: string): string {
-  return `${parse(address)!.origin}/player/join#${token}`;
+  return `${shareAddressOrigin(address)}/player/join#${token}`;
 }

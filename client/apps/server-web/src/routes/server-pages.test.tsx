@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { AuthSnapshot } from "@volt/web-foundation";
 
 const mocks = vi.hoisted(() => ({ data: {} as Record<string, unknown>, run: vi.fn(), refresh: vi.fn() }));
@@ -116,7 +116,41 @@ describe("dashboard summary", () => {
   };
   const owner = { id: "1", displayName: "Alex", role: "ADMIN", disabled: false, libraryAccess: { allLibraries: true, libraryIds: [] } };
 
-  it("walks a new server through its first library", () => {
+  const guide = (state: object) => { mocks.data.SetupGuide = { setupGuide: { started: true, finished: false, visited: [], homeNetworkHost: null, ...state } }; };
+  const summary = (state?: object) => {
+    mocks.data = { DashboardPeople: { users: [owner], clients: [] }, DashboardLibraries: { libraryRootPipelineSummaries: [] } };
+    guide(state ?? {});
+  };
+  const pages = (entry: string | { pathname: string; state: unknown } = "/admin/operations") => render(<MemoryRouter initialEntries={[entry]}><Routes>
+    <Route path="/admin/operations" element={<DashboardSummary auth={admin} />} /><Route path="/admin/setup" element={<p>Setup is open</p>} /></Routes></MemoryRouter>);
+
+  it("opens the guided setup once on a new server", () => {
+    summary({ started: false });
+    pages();
+    expect(screen.getByText("Setup is open")).toBeVisible();
+    cleanup();
+    // Leaving it must work even if the server couldn't save that it was opened.
+    pages({ pathname: "/admin/operations", state: { fromSetup: true } });
+    expect(screen.getByRole("link", { name: "Continue setup" })).toHaveAttribute("href", "/admin/setup");
+  });
+
+  it("offers an unfinished setup until it is dismissed", async () => {
+    summary({ visited: ["NAME", "LIBRARIES"] });
+    pages();
+    expect(screen.getByText("You’ve been through 2 of 6 steps.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Don’t show this again" }));
+    expect(mocks.run).toHaveBeenCalledWith(expect.stringContaining("updateSetupGuide"), { finished: true }, []);
+  });
+
+  it("leaves servers that already have libraries alone", () => {
+    summary({ started: false });
+    mocks.data.DashboardLibraries = { libraryRootPipelineSummaries: [{ root: { id: "l" }, ingestCounts: { total: 9, unavailable: 0 }, metadataCounts: { failed: 0 }, probeCounts: { failed: 0 } }] };
+    pages();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Shortcuts" })).toBeVisible();
+  });
+
+  it("still points a finished setup without libraries to the first one", () => {
     show([], [owner]);
     expect(screen.getByRole("link", { name: "Add a library" })).toHaveAttribute("href", "/admin/library?add=1");
     expect(screen.queryByRole("navigation", { name: "Shortcuts" })).not.toBeInTheDocument();
