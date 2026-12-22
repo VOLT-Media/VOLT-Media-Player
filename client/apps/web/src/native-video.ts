@@ -28,6 +28,10 @@ type NativeState = {
   videoHeight?: number;
   code?: number;
   message?: string;
+  /** A broadcast: only the part between these two positions can be watched. */
+  live?: boolean;
+  seekStartMs?: number;
+  seekEndMs?: number;
 };
 
 declare global {
@@ -52,6 +56,8 @@ export function nativePlaybackProfile(): PlaybackProfile | null {
   }
 }
 
+/** Asks the app to start where the broadcast is now. Apps from before this start at its oldest part. */
+const LIVE_EDGE = -1;
 const shimmed = new WeakSet<HTMLVideoElement>();
 let pendingAudioOrdinal = -1;
 
@@ -65,7 +71,8 @@ function setActive(active: boolean) {
   else delete document.documentElement.dataset.nativeVideo;
 }
 
-export function attachNativeVideo(video: HTMLVideoElement): boolean {
+/** With `live`, playback joins the broadcast instead of its oldest part, and has no end. */
+export function attachNativeVideo(video: HTMLVideoElement, live = false): boolean {
   const bridge = nativeVideoBridge();
   if (!bridge) return false;
   if (shimmed.has(video)) return true;
@@ -84,6 +91,7 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
   let width = 0;
   let height = 0;
   let seeking = false;
+  let liveRange: { start: number; end: number } | null = null;
   // Like a real <video>, a time set before the source loads is where playback starts.
   let pendingStartMs: number | null = null;
 
@@ -91,6 +99,7 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
   const reset = () => {
     positionMs = 0; durationMs = Number.NaN; bufferedMs = 0; paused = true; ended = false;
     readyState = 0; error = null; width = 0; height = 0; seeking = false;
+    liveRange = null;
   };
   const stop = () => {
     if (!src) return;
@@ -111,6 +120,8 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     if (state.ready) readyState = Math.max(readyState, 4);
     if (state.videoWidth) width = state.videoWidth;
     if (state.videoHeight) height = state.videoHeight;
+    if (live) liveRange = state.live && typeof state.seekStartMs === "number" && typeof state.seekEndMs === "number"
+      ? { start: state.seekStartMs, end: state.seekEndMs } : null;
     switch (state.type) {
       case "loadedmetadata":
         readyState = 4;
@@ -143,14 +154,14 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
       if (!value) { stop(); return; }
       const next = new URL(value, window.location.href).href;
       // Reassigning the same file keeps the place instead of restarting the film.
-      const startMs = src && next === src ? positionMs : (pendingStartMs ?? 0);
+      const startMs = live ? LIVE_EDGE : src && next === src ? positionMs : (pendingStartMs ?? 0);
       pendingStartMs = null;
       if (src) bridge.stop();
       reset();
       src = next;
-      positionMs = startMs;
+      positionMs = Math.max(0, startMs);
       setActive(true);
-      bridge.load(src, startMs, pendingAudioOrdinal);
+      bridge.load(src, startMs, live ? -1 : pendingAudioOrdinal);
       if (rate !== 1) bridge.setRate(rate);
       fire("loadstart");
     },
@@ -168,7 +179,7 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
       fire("seeking");
     },
   });
-  define("duration", { get: () => durationMs / 1000 });
+  define("duration", { get: () => liveRange ? Infinity : durationMs / 1000 });
   define("paused", { get: () => paused });
   define("ended", { get: () => ended });
   define("seeking", { get: () => seeking });
@@ -181,7 +192,9 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     get: () => ({ length: src ? 1 : 0, start: () => 0, end: () => bufferedMs / 1000 }),
   });
   define("seekable", {
-    get: () => ({ length: src && Number.isFinite(durationMs) ? 1 : 0, start: () => 0, end: () => durationMs / 1000 }),
+    get: () => liveRange
+      ? { length: 1, start: () => liveRange!.start / 1000, end: () => liveRange!.end / 1000 }
+      : { length: src && Number.isFinite(durationMs) ? 1 : 0, start: () => 0, end: () => durationMs / 1000 },
   });
   define("playbackRate", {
     get: () => rate,
