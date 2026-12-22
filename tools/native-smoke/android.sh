@@ -99,8 +99,15 @@ if [[ $flavor == mobile ]]; then
   grep -q "New episode of Smoke" "$out/$flavor-alert.txt" || { echo "::error::the alert was not shown"; exit 1; }
   adb shell cmd statusbar expand-notifications; sleep 3
   adb exec-out screencap -p > "$out/$flavor-alert.png"
-  adb shell uiautomator dump /sdcard/shade.xml > /dev/null
-  spot=$(adb shell cat /sdcard/shade.xml | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ')
+  # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
+  spot=
+  for attempt in {1..6}; do
+    adb shell cmd media_session dispatch pause; sleep 1
+    adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
+    spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
+    [[ -n $spot ]] && break
+  done
+  [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; exit 1; }
   read -r left top right bottom <<< "$spot"
   adb shell input tap $(((left + right) / 2)) $(((top + bottom) / 2))
   expect 20 "alert-opened /player/open/series:1"
