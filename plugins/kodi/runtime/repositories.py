@@ -3,6 +3,7 @@
 import gzip
 from contextlib import contextmanager
 import hashlib
+from html.parser import HTMLParser
 import importlib.util
 import io
 import json
@@ -103,6 +104,96 @@ def repository_manifest(raw):
     return ident, addon.get("name", ident), addon.get("version", ""), feeds
 
 
+class _Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = dict(attrs).get("href")
+            if href and len(self.links) < 4096:
+                self.links.append(href)
+
+
+def repository_from_zip(data):
+    """Return the one repository manifest held by a Kodi repository ZIP."""
+    with ZipFile(io.BytesIO(data)) as package:
+        names = [
+            item
+            for item in package.infolist()
+            if re.fullmatch(r"repository\.[\w.-]+/addon\.xml", item.filename)
+            and item.file_size <= 131072
+        ]
+        if len(names) != 1:
+            raise ValueError("Choose a ZIP containing one Kodi repository")
+        return package.read(names[0]).decode("utf8")
+
+
+def repository_from_link(url, fetch=None):
+    """Resolve a link a person pasted into a repository manifest.
+
+    A link can name a repository ZIP, a source page or directory listing that
+    links one, the repository's addon.xml, or a feed's addons.xml index.
+    """
+    fetch = fetch or download
+    https(url)
+    for _ in range(3):
+        data = fetch(url, 16 << 20)
+        if data.startswith(b"PK"):
+            return repository_from_zip(data)
+        if data.startswith(b"\x1f\x8b"):
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
+                data = stream.read((24 << 20) + 1)
+        head = data[:512].lstrip().lower()
+        if head.startswith((b"<?xml", b"<addon")) and b"<html" not in head:
+            root = xml(data)
+            if root.tag == "addon":
+                return ET.tostring(root, encoding="unicode")
+            if root.tag == "addons":
+                repos = [
+                    a
+                    for a in root.findall("addon")
+                    if a.get("id", "").startswith("repository.")
+                    and a.find("extension[@point='xbmc.addon.repository']") is not None
+                ]
+                if len(repos) == 1:
+                    return ET.tostring(repos[0], encoding="unicode")
+                # A bare feed: describe it as a repository of its own.
+                base = url.rsplit("/", 1)[0] + "/"
+                name = urlsplit(url).hostname
+                ident = "repository.link-" + hashlib.sha256(url.encode()).hexdigest()[:12]
+                manifest = ET.Element("addon", id=ident, name=name, version="1")
+                extension = ET.SubElement(
+                    manifest, "extension", point="xbmc.addon.repository"
+                )
+                ET.SubElement(extension, "info").text = url
+                ET.SubElement(extension, "datadir").text = base
+                return ET.tostring(manifest, encoding="unicode")
+            raise ValueError("That link is not a Kodi repository")
+        parser = _Links()
+        parser.feed(data.decode("utf8", "replace"))
+        found = {}
+        for href in parser.links:
+            link = urljoin(url, href)
+            path = urlsplit(link).path
+            match = re.search(r"/(repository\.[\w.-]+?)-([\w.+-]+)\.zip$", path, re.I)
+            if match and urlsplit(link).scheme == "https":
+                ident, v = match.groups()
+                if ident not in found or version(v) > version(found[ident][0]):
+                    found[ident] = (v, link)
+        if len(found) > 1:
+            raise ValueError(
+                "That page links several repositories. Paste the link to the one you want."
+            )
+        if not found:
+            raise ValueError(
+                "No Kodi repository was found at that link. Paste the repository ZIP link."
+            )
+        url = next(iter(found.values()))[1]
+    raise ValueError("Too many links to follow")
+
+
 def video_addon(metadata):
     extension = metadata.find("extension[@point='xbmc.python.pluginsource']")
     return extension is not None and "video" in extension.findtext("provides", "").split()
@@ -124,6 +215,9 @@ class Repositories:
                 CREATE TABLE IF NOT EXISTS catalogue (repo TEXT,id TEXT,version TEXT,manifest TEXT,url TEXT,PRIMARY KEY(repo,id));
                 CREATE TABLE IF NOT EXISTS installed (id TEXT PRIMARY KEY,name TEXT,version TEXT,kind TEXT,path TEXT,visible INTEGER);
             """)
+            columns = {r[1] for r in db.execute("PRAGMA table_info(installed)")}
+            if "home" not in columns:
+                db.execute("ALTER TABLE installed ADD COLUMN home INTEGER NOT NULL DEFAULT 1")
             db.execute(
                 "INSERT OR IGNORE INTO repos VALUES(?,?,?,?,1)",
                 (
@@ -152,41 +246,67 @@ class Repositories:
                 )
             }
 
+    def home(self):
+        """Published add-ons whose menus appear as rows on the Volt home screen."""
+        with self.db() as db:
+            return [
+                (i, clean_label(n))
+                for i, n in db.execute(
+                    "SELECT id,name FROM installed WHERE visible=1 AND home=1 AND kind='video' ORDER BY name COLLATE NOCASE"
+                )
+            ]
+
     def installed(self):
         with self.db() as db:
             return dict(db.execute("SELECT id,path FROM installed"))
 
     def state(self, message=""):
         with self.db() as db:
+            counts = {}
             repos = [
-                dict(id=i, name=clean_label(n), version=v, enabled=bool(e))
+                dict(id=i, name=clean_label(n), version=v, enabled=bool(e),
+                     builtin=i == LIBRARIES)
                 for i, n, v, e in db.execute(
                     "SELECT id,name,version,enabled FROM repos ORDER BY name"
                 )
             ]
+            names = {r["id"]: r["name"] for r in repos}
             videos = {}
-            for ident, v, manifest in db.execute(
-                "SELECT c.id,c.version,c.manifest FROM catalogue c JOIN repos r ON r.id=c.repo WHERE r.enabled=1"
+            for repo, ident, v, manifest in db.execute(
+                "SELECT c.repo,c.id,c.version,c.manifest FROM catalogue c JOIN repos r ON r.id=c.repo WHERE r.enabled=1"
             ):
                 addon = ET.fromstring(manifest)
                 if video_addon(addon):
+                    counts[repo] = counts.get(repo, 0) + 1
+                    known = videos.get(ident)
+                    if known and version(known["version"]) >= version(v):
+                        continue
                     videos[ident] = dict(
                         id=ident,
                         name=clean_label(addon.get("name", ident)),
                         version=v,
+                        repository=names.get(repo, repo),
                         installed=False,
                         visible=False,
+                        home=False,
+                        update=False,
                     )
-            for ident, n, v, shown in db.execute(
-                "SELECT id,name,version,visible FROM installed WHERE kind='video'"
+            for ident, n, v, shown, home in db.execute(
+                "SELECT id,name,version,visible,home FROM installed WHERE kind='video'"
             ):
+                latest = videos.get(ident)
                 videos[ident] = dict(
                     id=ident,
                     name=clean_label(n),
                     version=v,
+                    repository=latest["repository"] if latest else "",
                     installed=True,
                     visible=bool(shown),
+                    home=bool(home),
+                    update=bool(latest and version(latest["version"]) > version(v)),
                 )
+            for repo in repos:
+                repo["addons"] = counts.get(repo["id"], 0)
         return dict(
             repositories=repos,
             videos=sorted(videos.values(), key=lambda v: v["name"].casefold()),
@@ -251,11 +371,15 @@ class Repositories:
                 errors.append(urlsplit(index).hostname)
         return errors
 
-    def install(self, ident):
+    def install(self, ident, upgrade=False):
         if not ID.fullmatch(ident):
             raise ValueError("Invalid add-on ID")
         with self.db() as db, tempfile.TemporaryDirectory(dir=self.packages) as stage:
             installed = dict(db.execute("SELECT id,version FROM installed"))
+            if upgrade:
+                if ident not in installed:
+                    raise ValueError("Install the add-on first")
+                installed.pop(ident)
             pending, visiting = {}, set()
 
             def prepare(key, minimum=""):
@@ -327,19 +451,21 @@ class Repositories:
                 dest = self.packages / (
                     key + "-" + hashlib.sha256(archive).hexdigest()[:16]
                 )
-                pending[key] = (key, addon.get("name", key), v, kind, str(dest), 0)
+                # A requested video add-on is published straight away; people
+                # can hide it again from the same card.
+                pending[key] = (key, addon.get("name", key), v, kind, str(dest), int(key == ident), 1)
 
             prepare(ident)
-            if ident not in installed and (
+            if (upgrade and ident not in pending) or (ident not in installed and (
                 ident not in pending or pending[ident][3] != "video"
-            ):
+            )):
                 raise ValueError("Choose a video add-on")
             for key, row in pending.items():
                 dest = Path(row[4])
                 if not dest.exists():
                     (Path(stage) / key).rename(dest)
                 db.execute(
-                    "INSERT INTO installed VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,path=excluded.path",
+                    "INSERT INTO installed(id,name,version,kind,path,visible,home) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,path=excluded.path,name=excluded.name",
                     row,
                 )
 
@@ -350,14 +476,8 @@ class Repositories:
             message = ""
             with self.db() as db:
                 if action == "add":
-                    i, n, v, feeds = repository_manifest(value)
-                    if db.execute("SELECT 1 FROM repos WHERE id=?", (i,)).fetchone():
-                        raise ValueError("Repository already registered")
-                    db.execute(
-                        "INSERT INTO repos VALUES(?,?,?,?,1)",
-                        (i, n, v, json.dumps(feeds)),
-                    )
-                    message = "Repository added. Refresh its catalogue to see available add-ons."
+                    self._add(db, value)
+                    message = "Repository added. Loading its add-ons…"
                 elif action in ("enable", "disable"):
                     if not db.execute(
                         "UPDATE repos SET enabled=? WHERE id=?",
@@ -390,9 +510,16 @@ class Repositories:
                     )
                 elif action == "install":
                     self.install(value)
-                    message = (
-                        "Installed. Select Show to clients to publish this add-on."
-                    )
+                    message = "Installed. It now appears on the Volt home screen."
+                elif action == "update":
+                    self.install(value, upgrade=True)
+                    message = "Add-on updated."
+                elif action in ("home-on", "home-off"):
+                    if not db.execute(
+                        "UPDATE installed SET home=? WHERE id=? AND kind='video'",
+                        (int(action == "home-on"), value),
+                    ).rowcount:
+                        raise ValueError("Install the video add-on first")
                 elif action in ("show", "hide"):
                     if not db.execute(
                         "UPDATE installed SET visible=? WHERE id=? AND kind='video'",
@@ -402,3 +529,34 @@ class Repositories:
                 else:
                     raise ValueError("Unknown repository action")
             return self.state(message)
+
+    @staticmethod
+    def _add(db, value):
+        if value.startswith("https://"):
+            value = repository_from_link(value)
+        i, n, v, feeds = repository_manifest(value)
+        if db.execute("SELECT 1 FROM repos WHERE id=?", (i,)).fetchone():
+            raise ValueError("That repository is already added")
+        db.execute("INSERT INTO repos VALUES(?,?,?,?,1)", (i, n, v, json.dumps(feeds)))
+        return i
+
+    def add(self, value):
+        """Register a repository from a pasted link or a manifest; return its ID."""
+        with self.lock, self.db() as db:
+            return self._add(db, value)
+
+    def refresh_one(self, ident):
+        """Load one repository's catalogue, as right after it is added."""
+        with self.lock:
+            with self.db() as db:
+                row = db.execute(
+                    "SELECT feeds FROM repos WHERE id=? AND enabled=1", (ident,)
+                ).fetchone()
+            if not row:
+                return "Repository added."
+            failures = self.refresh(ident, json.loads(row[0]))
+            return (
+                "Repository added. Its add-ons are listed below."
+                if not failures
+                else "Repository added, but its add-ons could not be loaded yet. Select Check for updates to retry."
+            )
