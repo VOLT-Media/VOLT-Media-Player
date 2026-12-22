@@ -1,8 +1,11 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, anyhow};
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 use volt_model::identity::access::Role;
 
+use crate::audit::activity;
 use crate::audit::model::{
     ActionContext, AuditActorRef, AuditEntry, AuditInsertRow, AuditLogFilter, AuditLogPage,
     AuditResourceRef, MAX_AUDIT_LOG_LIMIT,
@@ -42,7 +45,8 @@ impl AuditStore {
         page: AuditLogPage,
     ) -> Result<(Vec<AuditEntry>, u64)> {
         page.validate()?;
-        let (where_sql, args) = audit_filter_sql(&filter)?;
+        let username = self.involved_username(&filter).await?;
+        let (where_sql, args) = audit_filter_sql(&filter, username.as_deref())?;
 
         let count_sql = format!("SELECT COUNT(*) AS total_count FROM audit_log {where_sql}");
         let total_count = SqlRuntime::fetch_optional(self.datastore.read_exec(), &count_sql, &args)
@@ -114,7 +118,8 @@ impl AuditStore {
         let mut args = vec![SqlArg::I64(
             i64::try_from(after_sequence).context("after_sequence does not fit in SQL integer")?,
         )];
-        push_audit_filter_clauses(&filter, &mut clauses, &mut args)?;
+        let username = self.involved_username(&filter).await?;
+        push_audit_filter_clauses(&filter, username.as_deref(), &mut clauses, &mut args)?;
         args.push(SqlArg::I64(i64::from(limit)));
 
         let rows = SqlRuntime::fetch_all(
@@ -152,12 +157,34 @@ impl AuditStore {
         .await?;
         rows.iter().map(audit_entry_from_row).collect()
     }
+
+    /// Names for the people, libraries, titles and devices the entries mention, by id.
+    pub async fn names(&self, entries: Vec<AuditEntry>) -> Result<HashMap<String, String>> {
+        activity::load_names(&self.datastore, &entries).await
+    }
+
+    async fn involved_username(&self, filter: &AuditLogFilter) -> Result<Option<String>> {
+        let Some(user_id) = filter.involves_user_id else {
+            return Ok(None);
+        };
+        SqlRuntime::fetch_optional(
+            self.datastore.read_exec(),
+            "SELECT username FROM users WHERE user_id = {}",
+            &[SqlArg::Text(user_id.to_string())],
+        )
+        .await?
+        .map(|row| row.text("username"))
+        .transpose()
+    }
 }
 
-fn audit_filter_sql(filter: &AuditLogFilter) -> Result<(String, Vec<SqlArg>)> {
+fn audit_filter_sql(
+    filter: &AuditLogFilter,
+    involved_username: Option<&str>,
+) -> Result<(String, Vec<SqlArg>)> {
     let mut clauses = Vec::new();
     let mut args = Vec::new();
-    push_audit_filter_clauses(filter, &mut clauses, &mut args)?;
+    push_audit_filter_clauses(filter, involved_username, &mut clauses, &mut args)?;
 
     let where_sql = if clauses.is_empty() {
         String::new()
@@ -170,6 +197,7 @@ fn audit_filter_sql(filter: &AuditLogFilter) -> Result<(String, Vec<SqlArg>)> {
 
 fn push_audit_filter_clauses(
     filter: &AuditLogFilter,
+    involved_username: Option<&str>,
     clauses: &mut Vec<String>,
     args: &mut Vec<SqlArg>,
 ) -> Result<()> {
@@ -200,6 +228,15 @@ fn push_audit_filter_clauses(
     if let Some(value) = filter.actor_user_id {
         clauses.push("actor_user_id = {}".to_string());
         args.push(SqlArg::Text(value.to_string()));
+    }
+    if let Some(value) = filter.involves_user_id {
+        activity::push_involves_clause(&value.to_string(), involved_username, clauses, args)?;
+    }
+    if let Some(value) = filter.kind {
+        clauses.push(activity::kind_clause(value));
+    }
+    if filter.hide_routine {
+        clauses.push(activity::not_routine_clause());
     }
     if let Some(value) = &filter.resource_kind {
         clauses.push("resource_kind = {}".to_string());

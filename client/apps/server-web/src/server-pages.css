@@ -202,3 +202,20 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 @media(max-width:720px) {
   #root .app-shell .admin-stream-list .stream-card:has(.stream-stop) { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Activity log */
+.activity-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 20px; }
+.activity-filters > label:not(.choice-row) { display:grid; flex:0 1 240px; gap:6px; font-size:13px; }
+.activity-days { display:grid; gap:24px; }
+.activity-days h2 { margin:0 0 10px; font-size:16px; }
+.activity-entries { margin:0; padding:0; border:1px solid var(--steel); border-radius:12px; background:var(--graphite); list-style:none; }
+.activity-entry { display:grid; grid-template-columns:76px minmax(0,1fr); gap:12px; padding:12px 18px; }
+.activity-entry + .activity-entry { border-top:1px solid var(--steel); }
+.activity-entry time { color:var(--fog); font-size:13px; line-height:1.6; font-variant-numeric:tabular-nums; }
+.activity-entry p { margin:0; line-height:1.5; overflow-wrap:anywhere; }
+.activity-entry p .status-chip { margin-left:6px; }
+.activity-entry summary { width:fit-content; padding:4px 0; color:var(--fog); font-size:12px; cursor:pointer; }
+@media(max-width:600px) {
+  .activity-entry { grid-template-columns:minmax(0,1fr); gap:2px; padding:12px 14px; }
+  .activity-filters > label:not(.choice-row) { flex:1 1 140px; }
+}

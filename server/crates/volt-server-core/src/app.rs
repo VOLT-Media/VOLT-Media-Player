@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -2872,6 +2872,18 @@ impl App {
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
         self.audit.list(&filter, page)
+    }
+
+    /// Names for the ids that audit entries mention, for showing them as sentences.
+    pub fn audit_log_names(
+        &self,
+        actor: &ActorContext,
+        entries: &[crate::audit::model::AuditEntry],
+    ) -> Result<HashMap<String, String>> {
+        self.authz
+            .can_read_operations(actor)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        self.audit.names(entries)
     }
 
     pub fn audit_log_history(

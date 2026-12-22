@@ -78,6 +78,7 @@ pub fn run(app: &App, args: AuditArgs) -> Result<()> {
                         .correlation_id
                         .map(|value| Uuid::parse_str(&value))
                         .transpose()?,
+                    ..AuditLogFilter::default()
                 },
                 AuditLogPage::new(args.limit, 0)?,
             )?;

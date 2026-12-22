@@ -107,6 +107,31 @@ function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
+/** How many minutes a time zone is ahead of UTC right now. */
+function minutesAhead(timezone: string, now: Date): number {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric",
+  }).formatToParts(now).map(({ type, value }) => [type, Number(value)]));
+  const clock = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+  return Math.round((clock - Math.floor(now.getTime() / 60_000) * 60_000) / 60_000);
+}
+
+/** The same schedule on the admin's own clock. The day moves too when the time crosses midnight. */
+export function inTimezone(settings: Settings, timezone: string, now = new Date()): Settings {
+  if (settings.timezone === timezone) return settings;
+  let shift: number;
+  try {
+    shift = minutesAhead(timezone, now) - minutesAhead(settings.timezone, now);
+  } catch {
+    return settings; // This browser doesn't know the saved time zone.
+  }
+  const total = settings.hour * 60 + settings.minute + shift;
+  const days = Math.floor(total / 1440);
+  const minutes = total - days * 1440;
+  const weekday = WEEKDAYS[(WEEKDAYS.indexOf(settings.weekday) + days + 7) % 7];
+  return { ...settings, timezone, weekday, hour: Math.floor(minutes / 60), minute: minutes % 60 };
+}
+
 export function BackupsPage() {
   const client = useSessionClient();
   const { auth } = useSession();
@@ -318,9 +343,8 @@ function ScheduleForm({ data, accessToken, saving, onSave }: {
   saving: boolean;
   onSave: (settings: Settings) => void;
 }) {
-  const [draft, setDraft] = useState(data.settings);
+  const [draft, setDraft] = useState(() => inTimezone(data.settings, browserTimezone()));
   const [browsing, setBrowsing] = useState(false);
-  const [local] = useState(browserTimezone);
   const change = (next: Partial<Settings>) => setDraft((current) => ({ ...current, ...next }));
   const on = draft.frequency !== "OFF";
   const time = `${String(draft.hour).padStart(2, "0")}:${String(draft.minute).padStart(2, "0")}`;
@@ -350,8 +374,7 @@ function ScheduleForm({ data, accessToken, saving, onSave }: {
             onChange={(event) => change({ keep: event.target.valueAsNumber || 0 })} /></label>
         </>}
       </div>
-      {on && <p className="field-help">The time is in {draft.timezone.replaceAll("_", " ")}. Only automatic backups are cleared away; the ones you make or upload stay.
-        {draft.timezone !== local && <> <button type="button" className="text-button" onClick={() => change({ timezone: local })}>Use {local.replaceAll("_", " ")} time</button></>}</p>}
+      {on && <p className="field-help">The time is in {draft.timezone === browserTimezone() ? "your time zone, " : ""}{draft.timezone.replaceAll("_", " ")}. Only automatic backups are cleared away; the ones you make or upload stay.</p>}
       <label className="toggle-row">
         <input type="checkbox" role="switch" checked={draft.includeArtwork} onChange={(event) => change({ includeArtwork: event.target.checked })} />
         <span><strong>Include artwork</strong><span className="muted-copy">Makes the file larger. Without it, posters are missing after a move to a new computer. Pictures people upload are always included.</span></span>

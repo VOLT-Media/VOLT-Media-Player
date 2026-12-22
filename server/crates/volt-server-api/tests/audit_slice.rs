@@ -9,7 +9,7 @@ use volt_model::library::{MediaAudioTrack, MediaSourceTechnicalDetails};
 use volt_server_api::build_schema;
 use volt_server_api::context::{RequestAction, RequestActor};
 use volt_server_core::audit::model::{AuditLogFilter, AuditLogPage};
-use volt_server_core::identity::model::{DeviceRegistration, SignInCommand};
+use volt_server_core::identity::model::{DeviceRegistration, RefreshSessionCommand, SignInCommand};
 use volt_server_core::library::commands::AddLibraryRoot;
 use volt_server_core::persistence::datastore::DatastoreEngine;
 use volt_server_core::{App, AppConfig};
@@ -661,6 +661,124 @@ async fn start_playback_mutation_writes_an_audit_row_case(
     assert!(response.errors.is_empty());
 
     assert!(audit_action_exists(&app, "start_playback")?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn activity_filters_hide_renewals_and_name_people() -> Result<()> {
+    run_datastore_case(
+        "volt_api_audit_activity",
+        "activity filters",
+        |config, _database_path, expected_engine| async move {
+            activity_filters_hide_renewals_and_name_people_case(config, expected_engine).await
+        },
+    )
+    .await
+}
+
+async fn activity_filters_hide_renewals_and_name_people_case(
+    config: AppConfig,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let (app, schema) = test_schema_with_config(config)?;
+    assert_eq!(app.datastore().engine(), expected_engine);
+    app.bootstrap_owner("owner", "Olive", "secret-password")?;
+    let sign_in = |username: &str, password: &str| {
+        app.sign_in(SignInCommand {
+            username: username.to_string(),
+            password: password.to_string(),
+            device: DeviceRegistration {
+                client_device_id: format!("tv-{username}"),
+                name: "Living room TV".to_string(),
+                platform: "web".to_string(),
+            },
+            request_is_remote: false,
+        })
+    };
+    let owner = sign_in("owner", "secret-password")?;
+    let actor = app.authenticate_access_token(&owner.access_token, false)?;
+    let run = async |query: String| -> Result<serde_json::Value> {
+        let response = schema
+            .execute(request_with_actor(&app, &query, actor.clone()))
+            .await;
+        assert!(response.errors.is_empty(), "{:?}", response.errors);
+        Ok(response.data.into_json()?)
+    };
+    let mut ids = Vec::new();
+    for (username, name) in [("sam_1", "Sam"), ("samx1", "Robin")] {
+        let created = run(format!(
+            r#"mutation {{ createUser(input: {{ username: "{username}", displayName: "{name}", password: "secret-password" }}) {{ id }} }}"#
+        ))
+        .await?;
+        ids.push(created["createUser"]["id"].as_str().unwrap().to_string());
+    }
+    let sam = sign_in("sam_1", "secret-password")?;
+    app.refresh_session(RefreshSessionCommand {
+        refresh_token: sam.refresh_token,
+        request_is_remote: false,
+    })?;
+    assert!(sign_in("SAM_1", "wrong-password").is_err());
+    assert!(sign_in("samx1", "wrong-password").is_err());
+
+    let list = async |filter: String| -> Result<Vec<serde_json::Value>> {
+        let data = run(format!(
+            "query {{ auditLog(filter: {{ {filter} }}, page: {{ limit: 100 }}) {{ totalCount nodes {{
+                action actorName deviceName resourceName }} }} }}"
+        ))
+        .await?;
+        let nodes = data["auditLog"]["nodes"].as_array().unwrap().clone();
+        assert_eq!(data["auditLog"]["totalCount"], nodes.len());
+        Ok(nodes)
+    };
+    let actions = |nodes: &[serde_json::Value]| {
+        nodes
+            .iter()
+            .map(|node| node["action"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let everything = list(String::new()).await?;
+    assert!(actions(&everything).contains(&"refresh_session".to_string()));
+    let shown = list("hideRoutine: true".to_string()).await?;
+    assert!(!actions(&shown).contains(&"refresh_session".to_string()));
+
+    // Every entry has exactly one kind.
+    let mut by_kind = 0;
+    for kind in ["SIGN_INS", "PEOPLE", "LIBRARIES", "WATCHING", "SERVER"] {
+        by_kind += list(format!("kind: {kind}")).await?.len();
+    }
+    assert_eq!(by_kind, everything.len());
+
+    // Sam's page holds what Sam did, what was done to Sam and Sam's failed sign-in only.
+    let about_sam = list(format!(
+        r#"involvesUserId: "{}", hideRoutine: true"#,
+        ids[0]
+    ))
+    .await?;
+    assert_eq!(
+        actions(&about_sam),
+        [
+            "sign_in_failed",
+            "sign_in",
+            "set_user_library_access",
+            "create_user"
+        ]
+    );
+    assert_eq!(about_sam[1]["actorName"], "Sam");
+    assert_eq!(about_sam[1]["deviceName"], "Living room TV");
+    assert_eq!(about_sam[3]["actorName"], "Olive");
+    assert_eq!(about_sam[3]["resourceName"], "Sam");
+
+    // Removed people keep their name.
+    run(format!(
+        r#"mutation {{ deleteUser(userId: "{}") }}"#,
+        ids[0]
+    ))
+    .await?;
+    let removed = list("kind: PEOPLE".to_string()).await?;
+    let deletion = &removed[0];
+    assert_eq!(deletion["action"], "delete_user");
+    assert_eq!(deletion["resourceName"], "Sam");
     Ok(())
 }
 
