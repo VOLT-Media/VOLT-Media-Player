@@ -307,6 +307,8 @@ pub enum AccountValidationError {
     UsernameTaken,
     #[error("password must be at least 8 characters")]
     PasswordTooShort,
+    #[error("That password is easy to guess. Choose a less common one.")]
+    PasswordTooCommon,
     #[error("account creation is not allowed on this server")]
     AccountCreationDisabled,
 }
@@ -317,6 +319,7 @@ impl AccountValidationError {
             Self::InvalidUsername => "INVALID_USERNAME",
             Self::UsernameTaken => "USERNAME_TAKEN",
             Self::PasswordTooShort => "PASSWORD_TOO_SHORT",
+            Self::PasswordTooCommon => "PASSWORD_TOO_COMMON",
             Self::AccountCreationDisabled => "ACCOUNT_CREATION_DISABLED",
         }
     }

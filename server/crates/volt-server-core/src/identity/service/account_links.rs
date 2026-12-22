@@ -243,9 +243,7 @@ impl IdentityService {
 
     /// Checks an invitation's account details before anything is written.
     pub(crate) fn validate_invited_account(&self, command: &AcceptInviteCommand) -> Result<()> {
-        if command.password.chars().count() < MIN_SELF_SERVICE_PASSWORD_CHARS {
-            return Err(AccountValidationError::PasswordTooShort.into());
-        }
+        check_new_password(command.password.trim(), &command.username)?;
         self.available_username(&command.username).map(|_| ())
     }
 
@@ -340,6 +338,12 @@ impl IdentityService {
         Ok(commit)
     }
 
+    pub(crate) fn validate_password_reset(&self, token: &str, new_password: &str) -> Result<()> {
+        let user_id = self.reset_link_user(&link_token_hash(token))?;
+        let user = self.required_user(user_id)?.user;
+        Ok(check_new_password(new_password.trim(), &user.username)?)
+    }
+
     /// Sets a new password through a reset link and ends every session the account
     /// had. Changing the password removes the link, so it works once.
     pub(crate) fn reset_password_with_link(
@@ -350,12 +354,10 @@ impl IdentityService {
         new_password: &str,
     ) -> Result<ActionCommit<UserProfile>> {
         let new_password = normalize_non_empty(new_password, "new password")?;
-        if new_password.chars().count() < MIN_SELF_SERVICE_PASSWORD_CHARS {
-            return Err(AccountValidationError::PasswordTooShort.into());
-        }
         let token_hash = link_token_hash(token);
         let user_id = self.reset_link_user(&token_hash)?;
         let user = self.required_user(user_id)?.user;
+        check_new_password(&new_password, &user.username)?;
         let password_hash = hash_secret(&new_password)?;
         let store = self.store.clone();
         let action_context = action_context.clone();

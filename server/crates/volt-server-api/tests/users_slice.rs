@@ -1865,6 +1865,60 @@ async fn user_password_update_case(
         .ok_or_else(|| anyhow!("missing viewer access token after password change"))?
         .to_string();
 
+    let own_change = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/Users/{viewer_id}/Password"))
+                .header(CONTENT_TYPE, "application/json")
+                .header(AUTHORIZATION, format!("Bearer {viewer_token}"))
+                .body(Body::from(serde_json::to_vec(&json!({
+                    "currentPw": "viewer-new-password",
+                    "newPw": "viewer-own-password"
+                }))?))?,
+        )
+        .await?;
+    assert_eq!(own_change.status(), StatusCode::NO_CONTENT);
+    let (_, viewer_auth) = authenticate_by_name(
+        router.clone(),
+        "password-viewer",
+        "viewer-own-password",
+        "viewer-new",
+    )
+    .await?;
+    let viewer_token = viewer_auth["AccessToken"]
+        .as_str()
+        .ok_or_else(|| anyhow!("missing viewer access token after their own change"))?
+        .to_string();
+
+    // A password that is too easy is the sender's to fix, whoever it is for.
+    let viewer_password = format!("/Users/{viewer_id}/Password");
+    for (uri, token, body) in [
+        (
+            "/Users/Password",
+            &viewer_token,
+            json!({ "currentPw": "viewer-own-password", "newPw": "password1" }),
+        ),
+        (&viewer_password, &owner_token, json!({ "newPw": "Password-Viewer" })),
+        ("/Users/New", &owner_token, json!({ "Name": "sam", "Password": "12345678" })),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(uri)
+                    .header(CONTENT_TYPE, "application/json")
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::from(serde_json::to_vec(&body)?))?,
+            )
+            .await?;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        let message = to_bytes(response.into_body(), 64 * 1024).await?;
+        assert!(message.starts_with(b"That password is easy to guess."), "{uri}");
+    }
+
     let forbidden_response = router
         .clone()
         .oneshot(

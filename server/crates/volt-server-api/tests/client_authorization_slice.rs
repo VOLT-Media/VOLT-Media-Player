@@ -766,6 +766,10 @@ async fn create_account_follows_the_owner_policy() -> Result<()> {
             .await?
             .json()?;
         assert_eq!(error_code(&short), Some("PASSWORD_TOO_SHORT"));
+        let common = graphql(&local, create, input("guest2", "Password1"), &client)
+            .await?
+            .json()?;
+        assert_eq!(error_code(&common), Some("PASSWORD_TOO_COMMON"));
         let blank = graphql(&local, create, input("   ", "long-password"), &client)
             .await?
             .json()?;

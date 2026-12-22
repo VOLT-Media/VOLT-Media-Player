@@ -47,6 +47,7 @@ pub mod media_segments_compat;
 pub mod movies_compat;
 mod notifications;
 pub mod operations;
+mod page_security;
 pub mod personalization;
 pub mod playback;
 pub mod playlists;

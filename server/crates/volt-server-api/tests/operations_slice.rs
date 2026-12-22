@@ -847,6 +847,84 @@ async fn root_should_serve_built_web_assets_with_spa_fallback_case(
     Ok(())
 }
 
+#[tokio::test]
+async fn pages_limit_scripts_and_framing_and_the_playground_stays_on_the_server_computer() -> Result<()> {
+    let temp = tempdir()?;
+    let web = temp.path().join("web");
+    std::fs::create_dir_all(web.join("player"))?;
+    std::fs::create_dir_all(web.join("admin"))?;
+    let page = "<!doctype html><script type=\"module\" src=\"/player/app.js\"></script>";
+    std::fs::write(web.join("player/index.html"), page)?;
+    std::fs::write(web.join("admin/index.html"), page)?;
+    std::fs::write(web.join("player/tv.html"), "<!doctype html><script>start()</script>")?;
+    std::fs::write(web.join("player/logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")?;
+    let mut config = test_config(temp.path());
+    config.web_asset_dir = Some(web);
+    let app = Arc::new(App::new(config)?);
+    let from = |peer: [u8; 4]| {
+        build_router(app.clone()).layer(MockConnectInfo(std::net::SocketAddr::from((peer, 4600))))
+    };
+    let home = from([192, 168, 1, 50]);
+    let ask = async |path: &str, user_agent: &str| -> Result<axum::http::HeaderMap> {
+        let request = Request::builder().uri(path).header("user-agent", user_agent).body(Body::empty())?;
+        let response = home.clone().oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff", "{path}");
+        assert_eq!(response.headers()["referrer-policy"], "same-origin", "{path}");
+        Ok(response.headers().clone())
+    };
+    const TV: &str = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) Chrome/76.0.3809.146 TV Safari/537.36";
+    // `printf 'start()' | openssl dgst -sha256 -binary | base64`
+    const START: &str = "'sha256-DIm7WJS6ZKDYe5qFLPy+h4JFI9Bol5QmYC57mt3Fb00='";
+    for (path, user_agent, scripts) in [
+        ("/player/", "", "'self' 'wasm-unsafe-eval'".to_string()),
+        ("/player/movies/arrival", "", "'self' 'wasm-unsafe-eval'".to_string()),
+        ("/player/index.html", "", "'self' 'wasm-unsafe-eval'".to_string()),
+        ("/admin/users", "", "'self' 'wasm-unsafe-eval'".to_string()),
+        ("/player/", TV, format!("'self' 'wasm-unsafe-eval' 'unsafe-eval' {START}")),
+        ("/player/tv.html", "", format!("'self' 'wasm-unsafe-eval' 'unsafe-eval' {START}")),
+    ] {
+        let headers = ask(path, user_agent).await?;
+        let policy = headers["content-security-policy"].to_str()?;
+        assert!(policy.contains(&format!("; script-src {scripts}; ")), "{path}: {policy}");
+        assert!(policy.starts_with("default-src 'self'; "), "{path}: {policy}");
+        assert!(policy.ends_with("; frame-ancestors 'self'"), "{path}: {policy}");
+        assert_eq!(headers["x-frame-options"], "SAMEORIGIN", "{path}");
+        assert_eq!(headers["cache-control"], "no-store", "{path}");
+    }
+    let json = ask("/api/volt/handshake", "").await?;
+    assert_eq!(json["content-type"], "application/json");
+    assert!(!json.contains_key("content-security-policy"));
+    let picture = ask("/player/logo.svg", "").await?;
+    assert_eq!(picture["content-type"], "image/svg+xml");
+    assert_eq!(picture["content-security-policy"], "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+
+    let playground = |router: axum::Router, forwarded: Option<&'static str>| {
+        let mut request = Request::builder().uri("/playground");
+        if let Some(address) = forwarded {
+            request = request.header("x-forwarded-for", address);
+        }
+        router.oneshot(request.body(Body::empty()).unwrap())
+    };
+    let local = playground(from([127, 0, 0, 1]), None).await?;
+    assert_eq!(local.status(), StatusCode::OK);
+    assert_eq!(local.headers()["content-security-policy"], "frame-ancestors 'self'");
+    assert_eq!(local.headers()["x-frame-options"], "SAMEORIGIN");
+    for (peer, forwarded) in [
+        ([192, 168, 1, 50], None),
+        ([203, 0, 113, 9], None),
+        ([127, 0, 0, 1], Some("192.168.1.50")),
+        ([127, 0, 0, 1], Some("203.0.113.9")),
+        ([127, 0, 0, 1], Some("127.0.0.1")),
+        ([203, 0, 113, 9], Some("127.0.0.1")),
+    ] {
+        let refused = playground(from(peer), forwarded).await?;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{peer:?} {forwarded:?}");
+        assert!(to_bytes(refused.into_body(), usize::MAX).await?.is_empty());
+    }
+    Ok(())
+}
+
 fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> {
     let mut url = url::Url::parse(raw_url).context("parse postgres URL")?;
     url.query_pairs_mut()
