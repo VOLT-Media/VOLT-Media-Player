@@ -87,7 +87,6 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "authProviders"
                 | "ownerBootstrapStatus"
                 | "playerLibraries"
-                | "games"
                 | "playerHome"
                 | "playerLibrary"
                 | "playerSearch"
