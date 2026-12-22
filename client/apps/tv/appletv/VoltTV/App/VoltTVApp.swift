@@ -9,7 +9,6 @@ struct VoltTVApp: App {
             RootView()
                 .environment(model)
                 .preferredColorScheme(.dark)
-                .tint(Theme.accent)
                 .task { await model.open() }
         }
     }

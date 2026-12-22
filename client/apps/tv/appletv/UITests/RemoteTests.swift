@@ -49,8 +49,10 @@ final class RemoteTests: XCTestCase {
         press(.down, until: button("Sign out"))
         screenshot("settings")
         remote.press(.select)
-        XCTAssertTrue(app.staticTexts["Sign out of this Apple TV?"].waitForExistence(timeout: 5))
-        press(.up, until: app.buttons.matching(identifier: "Sign out").element(boundBy: app.buttons.matching(identifier: "Sign out").count - 1))
+        XCTAssertTrue(button("Cancel").waitForExistence(timeout: 5), "signing out did not ask first")
+        sleep(1)
+        screenshot("sign-out")
+        remote.press(.right)
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["quickConnectCode"].waitForExistence(timeout: 10))
         open(reset: false)
@@ -145,13 +147,19 @@ final class RemoteTests: XCTestCase {
         screenshot("episodes")
         remote.press(.select)
         let first = try session(where: { !$0.paused })
-        let skip = app.descendants(matching: .any)["Skip intro"].firstMatch
-        let offered = skip.waitForExistence(timeout: 10)
+        // The system's player keeps this button out of a test's sight, so press it and see where the episode goes.
+        // It is offered from 4 to 20 seconds in.
+        sleep(8)
         screenshot("intro")
-        XCTAssertTrue(offered, "no Skip intro among: \(app.debugDescription.replacingOccurrences(of: "\n", with: " | "))")
+        let before = try XCTUnwrap(sessions().first { $0.ref == first.ref })
+        XCTAssertLessThan(before.position, 15_000)
         remote.press(.select)
-        let skipped = try session(where: { $0.position >= 20_000 }, timeout: 30)
-        XCTAssertEqual(skipped.ref, first.ref)
+        sleep(1)
+        // Pausing tells the server the place at once, well before the intro would have ended by itself.
+        remote.press(.playPause)
+        let skipped = try session(where: { $0.paused && $0.ref == first.ref }, timeout: 5)
+        XCTAssertGreaterThanOrEqual(skipped.position, 20_000, "the intro was not skipped")
+        remote.press(.playPause)
         XCTAssertTrue(app.buttons["playNext"].waitForExistence(timeout: 40))
         screenshot("up-next")
         // Nobody presses anything, and the next one starts.
