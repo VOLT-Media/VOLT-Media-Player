@@ -112,8 +112,20 @@ echo "== The page's process is killed for memory: the app stays and recovers"
 adb root > /dev/null 2>&1 || true; adb wait-for-device; adb reverse tcp:7199 tcp:7199
 renderer=$(adb shell ps -A | tr -d '\r' | awk '/sandboxed_process/ {print $2}')
 if [[ -n "$renderer" ]] && adb shell kill -9 $renderer; then
-  sleep 4; alive "the page's process was killed"
+  # The app notices when Android tells it, which takes longer on a busy emulator.
+  shown=
+  for attempt in {1..15}; do
+    sleep 1; alive "the page's process was killed"
+    adb shell uiautomator dump /sdcard/recovery.xml > /dev/null 2>&1 || true
+    adb shell cat /sdcard/recovery.xml 2> /dev/null | grep -q "Choose Connect to reopen it" && { shown=1; break; }
+  done
   adb exec-out screencap -p > "$out/$flavor-recovery.png"
+  if [[ -z $shown ]]; then
+    echo "::error::$flavor: the app did not offer to reopen the page after its process was killed"
+    adb shell cat /sdcard/recovery.xml | grep -o 'text="[^"]\+"' || true
+    adb logcat -d | grep -iE "render|sandboxed|$package" | tail -40 || true
+    exit 1
+  fi
   adb shell input keyevent KEYCODE_ENTER
   expect 60 "page cookie=yes" 2
 else echo "::warning::$flavor: could not kill the page's process on this image"; fi
