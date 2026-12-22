@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use sysinfo::Disks;
 use tracing::warn;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 const SYSTEM_PING_SERVER_NAME: &str = "Volt";
 const SYSTEM_PRODUCT_NAME: &str = "Volt";
@@ -171,7 +171,7 @@ pub(crate) async fn info_handler(
     let show_paths = if startup_allowed {
         !is_remote_request(peer_addr)
     } else {
-        let request_is_remote = is_remote_request(peer_addr);
+        let request_is_remote = is_away_from_home(peer_addr);
         let actor = match request_actor(&state.app, &headers, request_is_remote) {
             Ok(actor) => actor,
             Err(response) => return response,
@@ -305,7 +305,7 @@ pub(crate) async fn storage_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
 ) -> Response {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = match request_actor(&state.app, &headers, request_is_remote) {
         Ok(actor) => actor,
         Err(response) => return response,
@@ -355,7 +355,7 @@ fn require_admin(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> Result<(), Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() {
         return Err(StatusCode::UNAUTHORIZED.into_response());

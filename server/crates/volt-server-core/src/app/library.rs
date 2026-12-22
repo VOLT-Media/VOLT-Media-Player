@@ -704,6 +704,15 @@ impl App {
         Ok(())
     }
 
+    /// Deletes the picture file an app uploaded, once another picture replaces it.
+    pub(super) fn remove_uploaded_primary_image(&self, item_id: &str) -> Result<()> {
+        let directory = self.item_primary_image_dir(item_id);
+        if directory.exists() {
+            remove_existing_primary_image_files(&directory, Path::new(""))?;
+        }
+        Ok(())
+    }
+
     fn item_primary_image_dir(&self, item_id: &str) -> PathBuf {
         let item_dir = uuid::Uuid::parse_str(item_id)
             .map(|id| id.to_string())

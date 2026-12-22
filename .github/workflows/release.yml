@@ -184,6 +184,7 @@ jobs:
         env:
           VOLT_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          VOLT_TMDB_API_KEY: ${{ secrets.VOLT_TMDB_API_KEY }}
         run: cargo build --release --locked --package volt
       # Sign in after the long build, because the login is short-lived.
       - name: Sign in to Azure
@@ -264,6 +265,7 @@ jobs:
         env:
           VOLT_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          VOLT_TMDB_API_KEY: ${{ secrets.VOLT_TMDB_API_KEY }}
         run: |
           cargo build --release --locked --package volt --target aarch64-apple-darwin
           cargo build --release --locked --package volt --target x86_64-apple-darwin
@@ -417,8 +419,10 @@ jobs:
           build-args: VOLT_RELEASE_VERSION=${{ needs.version.outputs.version }}
           load: true
           tags: volt:smoke
-          # Only pass the secret when it is set; an empty one is rejected as invalid.
-          secrets: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+          # Only pass the secrets that are set; an empty one is rejected as invalid.
+          secrets: |
+            ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+            ${{ secrets.VOLT_TMDB_API_KEY != '' && format('tmdb_key={0}', secrets.VOLT_TMDB_API_KEY) || '' }}
           cache-from: type=gha,scope=docker-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
       - name: Smoke test the image
@@ -448,8 +452,10 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           build-args: VOLT_RELEASE_VERSION=${{ needs.version.outputs.version }}
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
-          # Only pass the secret when it is set; an empty one is rejected as invalid.
-          secrets: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+          # Only pass the secrets that are set; an empty one is rejected as invalid.
+          secrets: |
+            ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+            ${{ secrets.VOLT_TMDB_API_KEY != '' && format('tmdb_key={0}', secrets.VOLT_TMDB_API_KEY) || '' }}
           cache-from: type=gha,scope=docker-${{ matrix.arch }}
       - name: Record digest
         if: needs.version.outputs.push_image == 'true'

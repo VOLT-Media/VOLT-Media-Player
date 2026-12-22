@@ -50,6 +50,7 @@ mod decision;
 mod hls;
 mod hls_worker;
 mod native_vod;
+mod receiver;
 
 pub use access::{
     DirectLeaseAccess, HlsLeaseAccess, HlsSubtitleRendition, LeaseAccessError, SubtitleLeaseAccess,
@@ -74,6 +75,8 @@ use hls::{
     hls_tone_map_hdr_to_sdr_from_decision_json as hls_tone_map_hdr_to_sdr,
 };
 use hls_worker::{ActiveWorkerHandle, WorkerCommand};
+pub use receiver::CHROMECAST_FAMILY;
+use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;
 const VARIANT_PLAYLIST_NAME: &str = "variant.m3u8";
@@ -143,6 +146,8 @@ struct CachedDecision {
     output_video_codec: HlsOutputVideoCodec,
     tone_map_hdr_to_sdr: bool,
     native_vod: bool,
+    /// Where the stream is played besides this client (see `receiver`).
+    receiver: ReceiverAccess,
     expires_at_ms: u64,
 }
 
@@ -310,6 +315,7 @@ where
                     selected.recommended_method,
                     PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
                 ),
+            receiver: ReceiverAccess::for_profile(&input.playback_profile),
             expires_at_ms: now_ms + Duration::from_secs(DECISION_TTL_SECS).as_millis() as u64,
         };
         self.state
@@ -418,7 +424,11 @@ where
             bail!("selected playback decision is unsupported");
         }
         self.ensure_stream_not_stopped(&decision)?;
-        self.preempt_device_sessions(decision.user_id, decision.device_id)?;
+        // A cast plays on another screen, so it neither replaces nor is replaced by
+        // what this device is playing itself.
+        if !decision.receiver.is_cast() {
+            self.preempt_device_sessions(decision.user_id, decision.device_id)?;
+        }
 
         let bookmark = self.bookmark_for_identity(decision.user_id, &decision)?;
         let start_position_ms = input.start_position_ms.unwrap_or_else(|| {
@@ -594,6 +604,7 @@ where
             self.prepare_native_vod(&decision, &lease)?;
             decision_value["native_vod"] = serde_json::Value::Bool(true);
         }
+        decision.receiver.record(&mut decision_value);
         let decision_json = serde_json::to_string(&decision_value)?;
         self.store.start_playback(StartPlaybackWrite {
             session: PlaybackSessionWrite {
@@ -646,19 +657,19 @@ where
                 .map(to_public_session)
                 .ok_or_else(|| anyhow!("playback session disappeared"))?,
             lease: to_public_lease(lease.clone()),
-            delivery: native_vod::delivery(
+            delivery: decision.receiver.delivery(native_vod::delivery(
                 decision.recommended_method,
                 &lease.stream_lease_id,
                 decision.native_vod,
-            ),
+            )),
             audio_tracks: decision.audio_tracks.clone(),
             audio_track_switch_policy: audio_track_switch_policy_for_method(
                 decision.recommended_method,
             ),
-            subtitle_tracks: subtitle_tracks_with_delivery(
+            subtitle_tracks: decision.receiver.subtitle_tracks(subtitle_tracks_with_delivery(
                 &lease.stream_lease_id,
                 &decision.subtitle_tracks,
-            ),
+            )),
             client_start_offset_ms: hls_positions.client_start_offset_ms,
             seek_alignment: hls_positions.seek_alignment,
             bookmark_position_ms: bookmark.and_then(|bookmark| {
@@ -763,6 +774,7 @@ where
         }
 
         let native_vod = native_vod::is_native_vod(&session.decision_json);
+        let receiver = ReceiverAccess::from_decision_json(&session.decision_json);
         if session.selected_method == PlaybackMethod::DirectFile || native_vod {
             let now_ms = TimestampMs::now().0;
             self.store.record_direct_seek(DirectSeekWrite {
@@ -786,11 +798,11 @@ where
                     requested_position_ms: input.position_ms,
                     ..lease.clone()
                 }),
-                delivery: native_vod::delivery(
+                delivery: receiver.delivery(native_vod::delivery(
                     session.selected_method,
                     &lease.stream_lease_id,
                     native_vod,
-                ),
+                )),
                 audio_tracks: track_options.audio_tracks,
                 audio_track_switch_policy: audio_track_switch_policy_for_method(
                     PlaybackMethod::DirectFile,
@@ -895,7 +907,7 @@ where
         Ok(PlaybackSeekPayload {
             session: to_public_session(refreshed),
             lease: to_public_lease(new_lease),
-            delivery: delivery_urls(session.selected_method, &active_lease_id),
+            delivery: receiver.delivery(delivery_urls(session.selected_method, &active_lease_id)),
             audio_tracks: track_options.audio_tracks,
             audio_track_switch_policy: audio_track_switch_policy_for_method(
                 session.selected_method,
@@ -1407,7 +1419,9 @@ where
         let now_ms = TimestampMs::now().0;
         let sessions = self
             .store
-            .preempt_device_sessions(user_id, device_id, now_ms)?;
+            .preempt_device_sessions(user_id, device_id, now_ms, |row| {
+                !ReceiverAccess::from_decision_json(&row.decision_json).is_cast()
+            })?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -1518,10 +1532,15 @@ where
         let track_options = self.track_options_for_session(&session, &lease.stream_lease_id)?;
         let selected_method = session.selected_method;
         let native_vod = native_vod::is_native_vod(&session.decision_json);
+        let receiver = ReceiverAccess::from_decision_json(&session.decision_json);
         Ok(ActivePlaybackSession {
             session: to_public_session(session),
             lease: to_public_lease(lease.clone()),
-            delivery: native_vod::delivery(selected_method, &lease.stream_lease_id, native_vod),
+            delivery: receiver.delivery(native_vod::delivery(
+                selected_method,
+                &lease.stream_lease_id,
+                native_vod,
+            )),
             audio_tracks: track_options.audio_tracks,
             audio_track_switch_policy: audio_track_switch_policy_for_method(selected_method),
             subtitle_tracks: track_options.subtitle_tracks,
@@ -1664,12 +1683,13 @@ where
         lease_id: &StreamLeaseId,
     ) -> Result<SessionTrackOptions> {
         let (source, details) = self.source_and_details_for_session(session)?;
-        let subtitle_tracks = subtitle_tracks_with_delivery(
-            lease_id,
-            &self
-                .artifacts
-                .subtitle_tracks_for_source(&source, &details)?,
-        );
+        let subtitle_tracks = ReceiverAccess::from_decision_json(&session.decision_json)
+            .subtitle_tracks(subtitle_tracks_with_delivery(
+                lease_id,
+                &self
+                    .artifacts
+                    .subtitle_tracks_for_source(&source, &details)?,
+            ));
         let audio_tracks = details
             .audio_tracks
             .into_iter()
@@ -1864,7 +1884,9 @@ fn subtitle_tracks_with_delivery(
         .iter()
         .cloned()
         .map(|mut track| {
-            track.delivery_url = if track.status == PlaybackSubtitleTrackStatus::Ready
+            // A pending track has an address too: the first request for it starts the
+            // extraction, and answers 503 until the text is there.
+            track.delivery_url = if track.status != PlaybackSubtitleTrackStatus::Unavailable
                 && !track.requires_transcode
             {
                 Some(format!(

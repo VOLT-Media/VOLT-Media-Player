@@ -31,12 +31,15 @@ export type SyncPlayState = {
 
 const EMPTY: SyncPlayState = { groupId: null, groupName: null, participants: [], groupState: "Idle", queue: [], playingIndex: -1, queueRevision: 0, notice: null };
 
-type Message = { MessageType?: string; Data?: Record<string, unknown> };
+export type SocketMessage = { MessageType?: string; Data?: Record<string, unknown> };
+type Message = SocketMessage;
 
 class SyncPlayClient {
   private state: SyncPlayState = EMPTY;
   private listeners = new Set<() => void>();
   private commandListeners = new Set<(command: SyncPlayCommand) => void>();
+  private messageListeners = new Set<(message: SocketMessage) => void>();
+  private openListeners = new Set<() => void>();
   private socket: WebSocket | null = null;
   private token: string | null = null;
   private reconnectTimer: number | undefined;
@@ -46,6 +49,15 @@ class SyncPlayClient {
   snapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   onCommand(listener: (command: SyncPlayCommand) => void) { this.commandListeners.add(listener); return () => { this.commandListeners.delete(listener); }; }
+
+  // The socket also carries remote control; see ./remote.
+  onMessage(listener: (message: SocketMessage) => void) { this.messageListeners.add(listener); return () => { this.messageListeners.delete(listener); }; }
+  onOpen(listener: () => void) { this.openListeners.add(listener); return () => { this.openListeners.delete(listener); }; }
+  /** Dropped while disconnected: `onOpen` listeners send the current state again. */
+  send(message: SocketMessage) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+  accessToken = () => this.token;
 
   private set(next: Partial<SyncPlayState>) {
     this.state = { ...this.state, ...next };
@@ -62,6 +74,7 @@ class SyncPlayClient {
     const socket = new WebSocket(url);
     this.socket = socket;
     let keepAlive: number | undefined;
+    socket.onopen = () => this.openListeners.forEach(listener => listener());
     socket.onmessage = event => {
       let message: Message;
       try { message = JSON.parse(String(event.data)) as Message; } catch { return; }
@@ -140,6 +153,8 @@ class SyncPlayClient {
         playlistItemId: String(data.PlaylistItemId ?? ""),
       };
       this.commandListeners.forEach(listener => listener(command));
+    } else {
+      this.messageListeners.forEach(listener => listener(message));
     }
   }
 

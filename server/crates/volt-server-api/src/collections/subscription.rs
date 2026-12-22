@@ -4,8 +4,8 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tracing::warn;
 use volt_model::collections::{
-    COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC, CollectionCreated,
-    CollectionItemsUpdated,
+    COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC, COLLECTION_UPDATED_TOPIC,
+    CollectionCreated, CollectionItemsUpdated, CollectionUpdated,
 };
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{CollectionId, UserId};
@@ -134,6 +134,14 @@ pub(crate) fn collection_event_from_envelope(
             let payload = serde_json::from_value::<CollectionCreated>(event.payload).ok()?;
             (
                 CollectionEventKindType::Created,
+                payload.collection_id,
+                payload.owner_user_id,
+            )
+        }
+        COLLECTION_UPDATED_TOPIC => {
+            let payload = serde_json::from_value::<CollectionUpdated>(event.payload).ok()?;
+            (
+                CollectionEventKindType::Updated,
                 payload.collection_id,
                 payload.owner_user_id,
             )

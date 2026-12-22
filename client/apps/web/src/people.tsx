@@ -57,7 +57,7 @@ export function CastShelf({ credits }: { credits: TitleCredit[] }) {
 /** Rows for a title's details list, such as "Director". */
 export function CrewFacts({ credits }: { credits: TitleCredit[] }) {
   return <>{KEY_JOBS.map(job => {
-    const people = [...new Map(credits.filter(credit => credit.kind === "CREW" && credit.job === job).map(credit => [credit.person.id, credit.person])).values()];
+    const people = [...new Map(credits.filter(credit => credit.kind === "CREW" && credit.job?.split(", ").includes(job)).map(credit => [credit.person.id, credit.person])).values()];
     return people.length ? <div className="crew-fact" key={job}><dt>{job}</dt><dd>{people.map(person =>
       <Link key={person.id} to={personRoute(person.id)}>{person.name}</Link>)}</dd></div> : null;
   })}</>;

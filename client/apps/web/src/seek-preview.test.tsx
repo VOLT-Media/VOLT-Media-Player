@@ -1,23 +1,9 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { chapterSkipAction, SeekThumbnail } from "./seek-preview";
+import { SeekThumbnail } from "./seek-preview";
 import type { VoltRuntimeLike } from "./runtime/module";
 
 afterEach(() => vi.unstubAllGlobals());
-
-it("offers skip actions only inside an explicitly named chapter with a known end", () => {
-  const chapters = [
-    { title: "Recap", startPositionMs: 0, endPositionMs: 5000 },
-    { title: "Intro", startPositionMs: 5000, endPositionMs: 9000 },
-    { title: "Chapter 1", startPositionMs: 9000, endPositionMs: 15000 },
-    { title: "Credits", startPositionMs: 15000, endPositionMs: null },
-  ];
-  expect(chapterSkipAction(chapters, 0)).toEqual({ label: "Skip recap", endMs: 5000 });
-  expect(chapterSkipAction(chapters, 5000)).toEqual({ label: "Skip intro", endMs: 9000 });
-  expect(chapterSkipAction(chapters, 9000)).toBeNull();
-  expect(chapterSkipAction(chapters, 18000)).toBeNull();
-  expect(chapterSkipAction([{title:"End Credits",startPositionMs:0,endPositionMs:12500}], 4000)?.endMs).toBe(12500);
-});
 
 it("loads artwork lazily, reuses a sprite and cancels an obsolete tile request", async () => {
   const tiles = { status:"READY", thumbnailWidthPx:320, thumbnailHeightPx:180, tileColumns:2, tileRows:2,

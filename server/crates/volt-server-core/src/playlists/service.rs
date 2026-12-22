@@ -2,9 +2,10 @@ use anyhow::{Result, bail};
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{PlaylistId, PlaylistItemId, UserId};
 use volt_model::playlists::{
-    PLAYLIST_CREATED_TOPIC, PLAYLIST_ITEMS_UPDATED_TOPIC, PLAYLIST_SHARING_UPDATED_TOPIC,
-    PLAYLIST_UPDATED_TOPIC, PlaylistCreated, PlaylistItemSnapshot, PlaylistItemsUpdated,
-    PlaylistShareSnapshot, PlaylistSharingUpdated, PlaylistUpdated,
+    PLAYLIST_CREATED_TOPIC, PLAYLIST_DELETED_TOPIC, PLAYLIST_ITEMS_UPDATED_TOPIC,
+    PLAYLIST_SHARING_UPDATED_TOPIC, PLAYLIST_UPDATED_TOPIC, PlaylistCreated, PlaylistDeleted,
+    PlaylistItemSnapshot, PlaylistItemsUpdated, PlaylistShareSnapshot, PlaylistSharingUpdated,
+    PlaylistUpdated,
 };
 
 use crate::audit::model::{
@@ -135,6 +136,37 @@ impl PlaylistService {
                         action_context.origin,
                         audit_actor,
                         "update_playlist",
+                        &playlist,
+                    )
+                    .await?;
+                    Ok(ActionCommit::new(playlist, event))
+                })
+            })
+    }
+
+    pub fn delete_with_action(
+        &self,
+        action_context: &ActionContext,
+        audit_actor: AuditActorRef,
+        playlist_id: PlaylistId,
+    ) -> Result<ActionCommit<Playlist>> {
+        let action_context = action_context.clone();
+        let store = self.store.clone();
+        self.store
+            .run_in_transaction("delete_playlist_with_action", move |tx| {
+                let action_context = action_context.clone();
+                let audit_actor = audit_actor.clone();
+                let store = store.clone();
+                Box::pin(async move {
+                    let playlist = store.delete_in(tx, playlist_id).await?;
+                    let event =
+                        insert_playlist_deleted_event_tx(tx, &action_context, &playlist).await?;
+                    insert_playlist_audit_tx(
+                        tx,
+                        &event,
+                        action_context.origin,
+                        audit_actor,
+                        "delete_playlist",
                         &playlist,
                     )
                     .await?;
@@ -448,6 +480,24 @@ async fn insert_playlist_updated_event_tx(
             items: playlist_item_snapshots(&playlist.items),
             shares: playlist_share_snapshots(&playlist.shares),
             updated_at: playlist.updated_at,
+        })?,
+    )
+    .await
+}
+
+async fn insert_playlist_deleted_event_tx(
+    tx: &mut crate::persistence::sql::runtime::SqlTx<'_>,
+    action_context: &ActionContext,
+    playlist: &Playlist,
+) -> Result<EventEnvelope> {
+    insert_event_log_row_tx(
+        tx,
+        PLAYLIST_DELETED_TOPIC.to_string(),
+        Some(action_context.correlation_id),
+        serde_json::to_value(PlaylistDeleted {
+            playlist_id: playlist.id,
+            name: playlist.name.clone(),
+            owner_user_id: playlist.owner_user_id,
         })?,
     )
     .await

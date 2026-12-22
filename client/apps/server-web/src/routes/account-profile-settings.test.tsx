@@ -31,6 +31,17 @@ it("validates and confirms a PIN, then clears its inputs after saving", async ()
   expect(await screen.findByRole("status")).toHaveTextContent("saved");
   expect(screen.getByLabelText("Account PIN (optional)")).toHaveValue("");
 });
+it("still says it saved once the refreshed account shows the new PIN", async () => {
+  const user = userEvent.setup();
+  const view = render(<AccountProfileSettings userId="kid" profile={{ageGroup:"ADULT",pinEnabled:false}} admin={false} editable />);
+  await user.type(screen.getByLabelText("Account PIN (optional)"),"2468");
+  await user.type(screen.getByLabelText("Confirm PIN"),"2468");
+  await user.click(screen.getByRole("button",{name:"Save account settings"}));
+  view.rerender(<AccountProfileSettings userId="kid" profile={{ageGroup:"ADULT",pinEnabled:true}} admin={false} editable />);
+  expect(await screen.findByRole("status")).toHaveTextContent("saved");
+  view.rerender(<AccountProfileSettings userId="other" profile={{ageGroup:"ADULT",pinEnabled:true}} admin={false} editable />);
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
 it("removes a PIN only when explicitly selected and keeps admins Adult", async () => {
   const user=userEvent.setup();render(<AccountProfileSettings userId="admin" profile={{ageGroup:"ADULT",pinEnabled:true}} admin editable />);
   expect(screen.getByLabelText("Age group")).toBeDisabled();

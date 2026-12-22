@@ -34,7 +34,9 @@ pub enum UsersCommand {
     SetPolicy(SetPolicyArgs),
     SetPassword(SetPasswordArgs),
     /// Recover a forgotten profile PIN locally, without changing its viewing limits.
-    ClearPin(ShowUserArgs),
+    ClearPin(FindUserArgs),
+    /// Turn off two-step verification for someone who lost their authenticator and recovery codes.
+    ClearTwoStep(FindUserArgs),
     GrantGlobal(GrantGlobalArgs),
     GrantScoped(GrantScopedArgs),
     RevokeSession(RevokeSessionArgs),
@@ -107,10 +109,46 @@ pub struct SetPolicyArgs {
     pub max_active_sessions: String,
 }
 
+/// Names one account, by id or by username.
+#[derive(Debug, Clone, Args)]
+pub struct FindUserArgs {
+    #[arg(
+        long,
+        required_unless_present = "username",
+        conflicts_with = "username"
+    )]
+    pub user_id: Option<String>,
+    /// Finds the account by username instead of its id.
+    #[arg(long)]
+    pub username: Option<String>,
+}
+
+impl FindUserArgs {
+    fn find(&self, app: &App) -> Result<UserId> {
+        let username = match (&self.user_id, &self.username) {
+            (Some(user_id), _) => return Ok(UserId::from_str(user_id)?),
+            (None, Some(username)) => username.trim(),
+            (None, None) => bail!("pass --username or --user-id"),
+        };
+        let users = app.users(&app.system_actor())?;
+        // An older database can hold names that differ only in case, so an exact match wins.
+        let user = users
+            .iter()
+            .find(|user| user.profile.username == username)
+            .or_else(|| {
+                users
+                    .iter()
+                    .find(|user| user.profile.username.eq_ignore_ascii_case(username))
+            })
+            .ok_or_else(|| anyhow::anyhow!("no user is named '{username}'"))?;
+        Ok(user.profile.id)
+    }
+}
+
 #[derive(Debug, Clone, Args)]
 pub struct SetPasswordArgs {
-    #[arg(long)]
-    pub user_id: String,
+    #[command(flatten)]
+    pub user: FindUserArgs,
     #[arg(long, default_value_t = false)]
     pub password_stdin: bool,
 }
@@ -240,17 +278,23 @@ pub fn run(app: &App, args: UsersArgs) -> Result<()> {
         }
         UsersCommand::SetPassword(args) => {
             ensure_password_stdin(args.password_stdin)?;
+            let user_id = args.user.find(app)?;
             let password = read_password_from_stdin()?;
-            app.set_user_password_with_action(
-                &action_context,
-                &system_actor,
-                UserId::from_str(&args.user_id)?,
-                &password,
-            )?;
+            app.set_user_password_with_action(&action_context, &system_actor, user_id, &password)?;
             println!("ok");
         }
+        UsersCommand::ClearTwoStep(args) => {
+            let user_id = args.find(app)?;
+            if app.recover_authenticator_with_action(&action_context, &system_actor, user_id)? {
+                println!(
+                    "Two-step verification is off. Sign in with your password and set it up again."
+                );
+            } else {
+                println!("Two-step verification was not on for this account.");
+            }
+        }
         UsersCommand::ClearPin(args) => {
-            let user_id = UserId::from_str(&args.user_id)?;
+            let user_id = args.find(app)?;
             let settings = app.account_profile_settings(&system_actor, user_id)?;
             app.set_account_profile_with_action(
                 &action_context,

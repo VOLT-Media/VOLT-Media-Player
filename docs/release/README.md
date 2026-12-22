@@ -29,6 +29,7 @@ Add these under **Settings → Secrets and variables → Actions**.
 | `ANDROID_KEYSTORE_BASE64` | Release-signed Android packages (`base64 -w0 volt.jks`) | Tagged releases fail. Pull requests use a throwaway key. |
 | `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | The keystore above | |
 | `VOLT_SMG_REGISTRATION_SECRET` | Lets fresh servers enroll with SMG metadata | Servers build without it, and fresh databases can't enroll. |
+| `VOLT_TMDB_API_KEY` | Posters, details and cast from TMDB when SMG has no match | Each server owner has to enter their own free TMDB key under **Titles & artwork**. |
 | `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` | Developer ID signing of the macOS app and server | The app is ad-hoc signed. Users right-click it and select **Open** the first time. |
 | `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` | Notarizing the DMG (also needs the certificate) | The DMG is not notarized. |
 

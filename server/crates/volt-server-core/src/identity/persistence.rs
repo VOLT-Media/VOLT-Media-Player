@@ -60,6 +60,10 @@ impl IdentityStore {
         Self { datastore }
     }
 
+    pub(crate) fn datastore(&self) -> StoreDatastore {
+        self.datastore.clone()
+    }
+
     pub(crate) fn with_transaction<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,
@@ -100,7 +104,28 @@ impl IdentityStore {
         })
     }
 
+    /// Finds an account by username. Phone keyboards capitalise the first letter,
+    /// so when nothing matches exactly, a single account that differs only in
+    /// letter case is accepted.
     pub fn find_user_by_username(
+        &self,
+        username: &str,
+    ) -> Result<Option<(StoredUser, PasswordCredentialRecord)>> {
+        if let Some(found) = self.find_user_by_exact_username(username)? {
+            return Ok(Some(found));
+        }
+        let folded = username.to_lowercase();
+        let mut matches = self
+            .list_users()?
+            .into_iter()
+            .filter(|stored| stored.user.username.to_lowercase() == folded);
+        match (matches.next(), matches.next()) {
+            (Some(only), None) => self.find_user_by_exact_username(&only.user.username),
+            _ => Ok(None),
+        }
+    }
+
+    fn find_user_by_exact_username(
         &self,
         username: &str,
     ) -> Result<Option<(StoredUser, PasswordCredentialRecord)>> {
@@ -1059,6 +1084,13 @@ async fn update_password_tx(
             timestamp_arg(TimestampMs::now())?,
             SqlArg::Text(user_id.to_string()),
         ],
+    )
+    .await?;
+    // A new password, however it was set, retires every outstanding reset link.
+    SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "DELETE FROM account_links WHERE user_id = {}",
+        &[SqlArg::Text(user_id.to_string())],
     )
     .await?;
     Ok(())

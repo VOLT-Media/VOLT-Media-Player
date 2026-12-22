@@ -35,6 +35,7 @@ import { ADMIN_REMOTE_ACCESS_ROUTE, RemoteAccessPage } from "./routes/remote-acc
 import { StreamingAnalytics } from "./routes/streaming-analytics";
 import { OperationsPage } from "./routes/operations-page";
 import { SignInPage } from "./routes/sign-in-page";
+import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { SettingsPage } from "./routes/settings-page";
 import { StatisticsPage } from "./routes/statistics-page";
@@ -121,6 +122,7 @@ function ProtectedShell({
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Everything playing on this server right now."><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_TITLES_ROUTE} element={canManageLibrary(auth) ? <TitlesPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_ABOUT_ROUTE} element={canReadOperations(auth) ? <AboutPage canManage={isAdmin(auth)} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
@@ -191,9 +193,13 @@ function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: Connect
   const { signOutBrowser } = useSession();
   const [identity, refreshIdentity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
   useReexecuteOnInvalidation(["operations"], refreshIdentity);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [updates] = useUpdateStatus(!canReadOperations(auth));
-  return <AdminNavigation auth={auth} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection}
-    onSignOut={() => void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
-      if (!signedOut) window.alert("Couldn't reach the server to sign out. Check the connection and try again.");
-    })} />;
+  return <AdminNavigation auth={auth} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection} signOutError={signOutError}
+    onSignOut={() => {
+      setSignOutError(null);
+      void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
+        if (!signedOut) setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
+      });
+    }} />;
 }

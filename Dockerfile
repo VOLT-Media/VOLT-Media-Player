@@ -4,9 +4,10 @@
 #   docker build -t volt .
 #   docker run -p 7070:7070 -v volt-data:/data -v /path/to/media:/media:ro volt
 #
-# The optional SMG registration secret is passed as a BuildKit secret so it never
-# lands in an image layer:
-#   docker build --secret id=smg_secret,env=VOLT_SMG_REGISTRATION_SECRET .
+# The optional SMG registration secret and TMDB key are passed as BuildKit secrets so
+# they never land in an image layer:
+#   docker build --secret id=smg_secret,env=VOLT_SMG_REGISTRATION_SECRET \
+#     --secret id=tmdb_key,env=VOLT_TMDB_API_KEY .
 
 ARG DEBIAN_RELEASE=trixie
 
@@ -47,6 +48,7 @@ ARG VOLT_RELEASE_VERSION=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=volt-server-target \
     --mount=type=secret,id=smg_secret,env=VOLT_SMG_REGISTRATION_SECRET \
+    --mount=type=secret,id=tmdb_key,env=VOLT_TMDB_API_KEY \
     VOLT_RELEASE_VERSION="$VOLT_RELEASE_VERSION" cargo build --release --locked --package volt \
  && install -D -m 0755 target/release/volt /out/volt
 

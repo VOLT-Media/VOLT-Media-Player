@@ -519,6 +519,7 @@ impl PlaybackStore {
         user_id: UserId,
         device_id: DeviceId,
         now_ms: u64,
+        replaceable: fn(&PlaybackSessionRow) -> bool,
     ) -> Result<Vec<PlaybackSessionRow>> {
         let datastore = self.datastore.clone();
         wait_for_sql(async move {
@@ -527,9 +528,10 @@ impl PlaybackStore {
                 "preempt_device_sessions",
                 move |transaction| {
                     Box::pin(async move {
-                        let sessions =
+                        let mut sessions =
                             load_active_sessions_for_device_tx(transaction, user_id, device_id)
                                 .await?;
+                        sessions.retain(replaceable);
                         for session in &sessions {
                             mark_session_ended_tx(transaction, session.playback_session_id, now_ms)
                                 .await?;

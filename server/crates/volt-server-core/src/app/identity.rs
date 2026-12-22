@@ -226,6 +226,75 @@ impl App {
         Ok(true)
     }
 
+    /// Whether `actor` may tell the app behind `session` what to play or show.
+    pub fn can_control_session(&self, actor: &ActorContext, session: &SessionSummary) -> bool {
+        self.authz
+            .can_control_session(actor, session.id, session.user_id)
+            .is_ok()
+    }
+
+    /// Ends the session behind a browser's saved refresh token. The token proves the
+    /// browser holds that session, so an account locked with a PIN can be signed out
+    /// here without unlocking it. Returns false when there is nothing left to end.
+    pub fn sign_out_saved_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+        refresh_token: &str,
+    ) -> Result<bool> {
+        let Some(session) = self
+            .identity
+            .session_for_refresh_token(refresh_token)?
+            .filter(|session| session.user_id == user_id)
+        else {
+            return Ok(false);
+        };
+        let commit = self.identity.sign_out_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            session,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(true)
+    }
+
+    /// Turns two-step verification off for someone who lost both their authenticator
+    /// and their recovery codes. Only for the command line on the server computer.
+    pub fn recover_authenticator_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> Result<bool> {
+        if !actor.is_system {
+            bail!("Two-step verification can only be recovered on the server computer.");
+        }
+        if !self.identity.remove_authenticator(user_id)? {
+            return Ok(false);
+        }
+        let event = self.audit.record_event(
+            action_context,
+            "identity.authenticator_recovered",
+            &json!({ "userId": user_id }),
+            AuditInsertRow {
+                category: AuditCategory::Security,
+                action: "recover_authenticator".into(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "user".into(),
+                    id: user_id.to_string(),
+                }),
+                target: None,
+                summary_json: json!({}),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(true)
+    }
+
     pub fn viewer(&self, actor: &ActorContext) -> Option<UserAccount> {
         actor.user_account()
     }
@@ -337,6 +406,18 @@ impl App {
             .join(user_id.to_string())
     }
 
+    /// People look after their own account; anyone else's needs user management.
+    fn can_manage_account(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> crate::authz::model::AuthorizationResult<()> {
+        if actor.user_id() == Some(user_id) {
+            return self.authz.ensure_authenticated(actor);
+        }
+        self.authz.can_manage_users(actor)
+    }
+
     pub fn set_user_display_name(
         &self,
         actor: &ActorContext,
@@ -358,7 +439,7 @@ impl App {
             action_context,
             actor,
             "set_user_display_name",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.set_user_display_name_with_action(
             action_context,
@@ -668,7 +749,7 @@ impl App {
         Ok(self.identity.count_enabled_admin_users()? <= 1)
     }
 
-    fn admin_guard_denied(
+    pub(super) fn admin_guard_denied(
         &self,
         action_context: &ActionContext,
         actor: &ActorContext,
@@ -786,7 +867,20 @@ impl App {
     }
 
     pub fn complete_required_password_change(&self, username: &str, current: &str, new: &str, factor: Option<String>, remote: bool) -> Result<bool> {
-        self.identity.complete_required_password_change(username, current, new, factor, remote)?;
+        // This checks a password without signing in, so it shares sign-in's limit on
+        // wrong guesses.
+        let limits = &self.abuse_limits;
+        let username_key = username.trim().to_lowercase();
+        if limits.sign_in_failures.is_limited(&username_key) {
+            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        }
+        self.identity
+            .complete_required_password_change(username, current, new, factor, remote)
+            .inspect_err(|error| {
+                if error.downcast_ref::<IdentityAuthError>().is_some() {
+                    limits.sign_in_failures.allow(&username_key);
+                }
+            })?;
         Ok(true)
     }
 
@@ -797,14 +891,7 @@ impl App {
             "set_user_password",
             self.authz.can_manage_users(actor),
         )?;
-        if actor
-            .user_id()
-            .is_some_and(|actor_user_id| actor_user_id == user_id)
-        {
-            return Err(anyhow!(
-                "use changeMyPassword for the current user password flow"
-            ));
-        }
+        self.ensure_password_resettable(action_context, actor, "set_user_password", user_id)?;
         let commit = self.identity.reset_password_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -867,7 +954,7 @@ impl App {
             action_context,
             actor,
             "revoke_user_sessions",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.revoke_user_sessions_with_action(
             action_context,
@@ -1028,6 +1115,26 @@ impl App {
         self.authz
             .can_view_device(actor, device_id)
             .map_err(|error| anyhow!(error.to_string()))?;
+        Ok(self
+            .devices
+            .list_devices()?
+            .into_iter()
+            .find(|device| device.id == device_id))
+    }
+
+    /// The device behind a session. People can always name the devices they are
+    /// signed in on, even ones they may not control.
+    pub fn session_device(
+        &self,
+        actor: &ActorContext,
+        session_user_id: UserId,
+        device_id: DeviceId,
+    ) -> Result<Option<DeviceProfile>> {
+        if actor.user_id() != Some(session_user_id)
+            && self.authz.can_view_device(actor, device_id).is_err()
+        {
+            return Ok(None);
+        }
         Ok(self
             .devices
             .list_devices()?

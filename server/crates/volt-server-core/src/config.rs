@@ -7,6 +7,8 @@ use volt_model::media_runtime::MediaHardwareAcceleration;
 use crate::persistence::datastore::{DatastoreConfig, resolve_datastore_config_with_default};
 use crate::persistence::migrations::MigrationMode;
 
+const DEFAULT_SMG_BASE_URL: &str = "https://smg.scryer.media";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaProbeBackendConfig {
     FfprobeProcess,
@@ -56,6 +58,9 @@ pub struct AppConfig {
     pub smg_base_url: Option<String>,
     pub smg_timeout_secs: u64,
     pub smg_default_language: String,
+    /// Where TMDB is reached, when not directly (a mirror or a test server).
+    pub tmdb_base_url: Option<String>,
+    pub tmdb_image_base_url: Option<String>,
     pub media_tools_bundle_dir: PathBuf,
     pub media_fixture_dir: PathBuf,
     pub media_tools_path_fallback_enabled: bool,
@@ -167,11 +172,13 @@ impl Default for AppConfig {
             metrics_export_enabled: env_bool("VOLT_METRICS_EXPORT_ENABLED", false),
             metrics_export_bearer_token: std::env::var("VOLT_METRICS_EXPORT_BEARER_TOKEN").ok(),
             jobs_max_concurrent_runs: env_u32("VOLT_JOBS_MAX_CONCURRENT_RUNS", 2),
-            smg_base_url: std::env::var("VOLT_SMG_BASE_URL")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty()),
+            smg_base_url: smg_base_url(
+                std::env::var("VOLT_SMG_BASE_URL").ok(),
+                crate::metadata::smg::can_enroll(),
+            ),
             smg_timeout_secs: env_u64("VOLT_SMG_TIMEOUT_SECS", 30),
+            tmdb_base_url: env_optional_string("VOLT_TMDB_BASE_URL"),
+            tmdb_image_base_url: env_optional_string("VOLT_TMDB_IMAGE_BASE_URL"),
             smg_default_language: std::env::var("VOLT_SMG_DEFAULT_LANGUAGE")
                 .ok()
                 .map(|value| value.trim().to_string())
@@ -252,6 +259,17 @@ impl Default for AppConfig {
                 20 * 1024 * 1024 * 1024,
             ),
         }
+    }
+}
+
+/// The metadata service to use. A release build carries what it needs to enroll, so it
+/// uses the public service unless the setting names another one. An empty value or `off`
+/// turns the service off.
+fn smg_base_url(setting: Option<String>, can_enroll: bool) -> Option<String> {
+    match setting {
+        Some(value) => Some(value.trim().to_string())
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("off")),
+        None => can_enroll.then(|| DEFAULT_SMG_BASE_URL.to_string()),
     }
 }
 
@@ -457,4 +475,22 @@ fn warn_invalid_env(name: &str, value: &str, expected: &str) {
         expected,
         "ignoring invalid environment override and falling back to the default"
     );
+}
+
+#[cfg(test)]
+mod metadata_service_tests {
+    use super::*;
+
+    #[test]
+    fn release_builds_use_the_public_metadata_service_unless_told_otherwise() {
+        let public = Some(DEFAULT_SMG_BASE_URL.to_string());
+        assert_eq!(smg_base_url(None, true), public);
+        assert_eq!(smg_base_url(None, false), None);
+        assert_eq!(smg_base_url(Some(String::new()), true), None);
+        assert_eq!(smg_base_url(Some(" Off ".into()), true), None);
+        assert_eq!(
+            smg_base_url(Some("https://smg.example/".into()), false).as_deref(),
+            Some("https://smg.example/")
+        );
+    }
 }

@@ -331,7 +331,7 @@ impl App {
         }
     }
 
-    fn publish_client_commit<T>(&self, commit: &ClientCommit<T>) -> Result<()> {
+    pub(super) fn publish_client_commit<T>(&self, commit: &ClientCommit<T>) -> Result<()> {
         for event in &commit.events {
             self.event_bus.publish_committed(event.clone())?;
         }

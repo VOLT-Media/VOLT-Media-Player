@@ -12,7 +12,9 @@ use subtle::ConstantTimeEq;
 pub enum FactorError {
     #[error("Enter an authenticator or recovery code.")]
     Required,
-    #[error("That authenticator or recovery code is invalid or has already been used.")]
+    #[error(
+        "That code isn't right, or it was already used. Wait for your authenticator app to show a new one, or use a recovery code."
+    )]
     Invalid,
     #[error("Too many verification attempts. Try again in five minutes.")]
     RateLimited,
@@ -160,9 +162,15 @@ pub(crate) async fn verify(
     if locked > now {
         return Ok(Err(FactorError::RateLimited));
     }
-    let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else {
+    // Authenticator apps show "123 456", and recovery codes are often copied by hand.
+    let code: String = code
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    if code.is_empty() {
         return Ok(Err(FactorError::Required));
-    };
+    }
     let last = row.i64("last_step")?;
     let mut digests: Vec<String> = serde_json::from_str(&row.text("recovery_digests")?)?;
     let mut accepted = None;
@@ -174,8 +182,9 @@ pub(crate) async fn verify(
             }
         }
     } else if !matches!(purpose, Purpose::Confirm(_)) && code.len() <= 32 {
-        let normalized = code.replace('-', "").to_ascii_uppercase();
-        let digest = blake3::hash(normalized.as_bytes()).to_hex().to_string();
+        let digest = blake3::hash(code.to_ascii_uppercase().as_bytes())
+            .to_hex()
+            .to_string();
         if let Some(i) = digests
             .iter()
             .position(|stored| bool::from(stored.as_bytes().ct_eq(digest.as_bytes())))
@@ -220,6 +229,21 @@ impl IdentityService {
                 )
                 .await?;
                 Ok(row.map(|r| r.i64("enabled")).transpose()?.unwrap_or(0) != 0)
+            })
+        })
+    }
+    /// Removes an account's authenticator without a code. Returns whether it had one.
+    pub(crate) fn remove_authenticator(&self, user: UserId) -> Result<bool> {
+        self.store.with_transaction(move |tx| {
+            Box::pin(async move {
+                lock_user(tx, user).await?;
+                let removed = tx
+                    .execute(
+                        "DELETE FROM account_authenticator WHERE user_id={}",
+                        &[SqlArg::Text(user.to_string())],
+                    )
+                    .await?;
+                Ok(removed > 0)
             })
         })
     }

@@ -9,6 +9,7 @@ use crate::projection::playable::PlayerPlayableSnapshot;
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CollectionEventKindSnapshot {
     Created,
+    Updated,
     ItemsUpdated,
 }
 

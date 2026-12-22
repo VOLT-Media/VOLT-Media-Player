@@ -11,7 +11,7 @@ use volt_server_core::remote_access::model::{
 };
 
 use crate::context::{app_context, request_action, request_actor};
-use crate::schema::{ApiState, is_https_request};
+use crate::schema::{ApiState, forwarded_client_ip, is_https_request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
 #[graphql(name = "RemoteAccessMode")]
@@ -112,7 +112,6 @@ fn to_graphql_error(error: impl std::fmt::Display) -> async_graphql::Error {
 /// Answers the server's own test request, and only while that test runs.
 pub(crate) async fn probe_handler(
     State(state): State<ApiState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(code): Path<String>,
 ) -> Response {
@@ -121,12 +120,18 @@ pub(crate) async fn probe_handler(
     }
     (
         [(CACHE_CONTROL, "no-store")],
-        axum::Json(ProbeReply {
-            looks_local: peer.ip().is_loopback(),
-            https: is_https_request(&headers),
-        }),
+        axum::Json(probe_reply(&headers)),
     )
         .into_response()
+}
+
+/// Judges the headers, not the peer address: a proxy can be on another device at home,
+/// and a visit to the home's own address can truly come from inside it.
+fn probe_reply(headers: &HeaderMap) -> ProbeReply {
+    ProbeReply {
+        visitor_hidden: forwarded_client_ip(headers).is_none(),
+        https: is_https_request(headers),
+    }
 }
 
 /// Runs after proxied peers are resolved, so it sees the visitor and not the proxy.
@@ -142,4 +147,33 @@ pub(crate) async fn note_visit(
             .note_visit(peer.ip(), is_https_request(request.headers()));
     }
     next.run(request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(headers: &[(&'static str, &'static str)]) -> ProbeReply {
+        probe_reply(
+            &headers
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        axum::http::HeaderName::from_static(name),
+                        axum::http::HeaderValue::from_static(value),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_proxy_that_hides_visitors_is_noticed_wherever_it_runs() {
+        assert!(reply(&[]).visitor_hidden);
+        assert!(reply(&[("x-forwarded-proto", "https")]).visitor_hidden);
+        assert!(!reply(&[("x-forwarded-for", "8.8.4.4")]).visitor_hidden);
+        // The server visits its own address, so the proxy may well report a home address.
+        assert!(!reply(&[("x-forwarded-for", "192.168.1.20")]).visitor_hidden);
+        assert!(!reply(&[("x-real-ip", "8.8.4.4")]).visitor_hidden);
+    }
 }

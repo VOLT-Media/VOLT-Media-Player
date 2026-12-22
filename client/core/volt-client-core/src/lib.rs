@@ -17,6 +17,7 @@ pub mod playback;
 pub mod playlists;
 pub mod projection;
 pub mod runtime;
+pub mod saved_lists;
 pub mod search;
 pub mod subscriptions;
 pub mod transport;

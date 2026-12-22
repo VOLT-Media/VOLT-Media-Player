@@ -178,7 +178,10 @@ export type VoltRuntimeLike = {
   loadPlayerLibraries(): Promise<unknown>;
   loadPlayerHome(): Promise<unknown>;
   loadPlayerSearch(query: string, page?: unknown, favoritesOnly?: boolean): Promise<unknown>;
-  loadCollections(ownerUserId?: string): Promise<unknown>;
+  loadSavedLists?(): Promise<import("../saved-lists").SavedLists>;
+  loadSavedList?(kind: "collection" | "playlist", id: string): Promise<{ collection?: import("../saved-lists").SavedList | null; playlist?: import("../saved-lists").SavedList | null }>;
+  /** Runs one collection or playlist mutation, such as `addCollectionItems`, by name. */
+  changeSavedList?(operation: string, input: unknown): Promise<unknown>;
   loadDiscoveryCatalog(kind: string, offset: number): Promise<unknown>;
   loadDiscoveryHome(kind?: string): Promise<unknown>;
   loadDiscoveryCategories?(kind?: string): Promise<unknown>;
@@ -228,7 +231,7 @@ export type VoltRuntimeLike = {
     playableRef: string,
     personalRating?: number | null,
   ): Promise<{ setUserItemRatingForPlayable: UserItemData }>;
-  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string): Promise<unknown>;
+  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string, trackPreferences?: TrackPreferences): Promise<unknown>;
   togglePause(): void;
   beginScrub(positionMs: number): void;
   updateScrub(positionMs: number): void;
@@ -242,7 +245,10 @@ export type VoltRuntimeLike = {
   recoverPlaybackLease(leaseId: string, positionMs: number): Promise<unknown>;
   setAutoplayNextEnabled(enabled: boolean): Promise<unknown>;
   dismissNextUpForCurrentPlayable(): void;
-  playNextPlayable(): Promise<unknown>;
+  /** Follow a playlist: what plays after this title, or null for nothing. */
+  setQueuedNext(playableRef: string, entry: PlayerNextUpEntry | null): void;
+  clearQueuedNext(): void;
+  playNextPlayable(trackPreferences?: TrackPreferences): Promise<unknown>;
   setAudioTrack(trackIndex?: number | null): Promise<unknown>;
   setSubtitleTrack(trackIndex?: number | null): Promise<unknown>;
   showChrome(): void;
@@ -307,6 +313,13 @@ export type VoltRuntimeLike = {
   dispose(): void;
 };
 
+/** Languages to start a title with. Codes may be two or three letters. */
+export type TrackPreferences = {
+  audioLanguage: string | null;
+  subtitleLanguage: string | null;
+  subtitleMode: "off" | "always" | "foreign";
+};
+
 export function normalizeFromWasm<T>(value: unknown): T {
   return normalizeFromUnknown<T>(value);
 }
@@ -322,7 +335,7 @@ export function invalidatesBrowse(event: RuntimeEvent): boolean {
 /** Calls that rotate the browser refresh cookie. */
 const SESSION_REFRESH_METHODS = new Set(["refreshBrowserSession", "maybeRestoreBrowserSession"]);
 /** Calls that must not trigger a renewal first: auth itself, and synchronous player bridges. */
-const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp)/;
+const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp|setQueuedNext|clearQueuedNext)/;
 /** Renew this long before the access token expires, so a request never races the expiry. */
 export const SESSION_RENEW_MARGIN_MS = 5 * 60_000;
 
@@ -354,6 +367,11 @@ export async function renewExpiringSession(runtime: VoltRuntimeLike, auth: AuthS
     // The call that follows reports the real failure (and signs out if it must).
     console.warn("Volt could not renew the browser session", error);
   }
+}
+
+function isEmptyNavigation(value: unknown): boolean {
+  const counts = (value as { discoveryNavigation?: Record<string, number> } | null)?.discoveryNavigation;
+  return !!counts && Object.values(counts).every(count => count === 0);
 }
 
 export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
@@ -454,7 +472,9 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
         const normalized = invocation.then((resolved) => {
           if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
           const value = normalizeFromWasm(resolved);
-          if (cacheKey && epoch === cacheEpoch && !disposed) {
+          // An empty menu only means a new library is still being counted, so ask again next time.
+          const uncounted = name === "loadDiscoveryNavigation" && isEmptyNavigation(value);
+          if (cacheKey && epoch === cacheEpoch && !disposed && !uncounted) {
             if (browseCache.size >= 80) browseCache.delete(browseCache.keys().next().value!);
             browseCache.set(cacheKey, { value, expires: Date.now() + 30_000 });
           }

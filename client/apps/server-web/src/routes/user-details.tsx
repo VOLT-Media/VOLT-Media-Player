@@ -8,6 +8,7 @@ import { Panel, StatusChip, formatTimestamp } from "../ui";
 import { AccountProfileSettings, type AccountProfile } from "./account-profile-settings";
 import { ALL_LIBRARIES, LibraryAccessFields, sameAccess, useLibraryChoices, type LibraryAccess } from "./library-access-fields";
 import { ConfirmAction } from "./my-account-page";
+import { ResetLinkButton } from "./user-invites";
 
 export type UserPolicy = {
   remoteAccessAllowed: boolean;
@@ -176,6 +177,7 @@ function SignInPanel({ user, sessions, currentSessionId, sessionsLoaded, revoke 
       {error && <p className="error-card" role="alert">{error}</p>}
       <p role="status">{notice}</p>
     </form>}
+    {!user.isOwner && !user.disabled && <ResetLinkButton userId={user.id} displayName={user.displayName} />}
     <h3>Signed-in devices</h3>
     {!sessionsLoaded ? <p role="status">Loading…</p> : !sessions.length ? <p className="muted-copy">Not signed in anywhere.</p> :
       <ul className="account-device-list">{sessions.map(session => {
