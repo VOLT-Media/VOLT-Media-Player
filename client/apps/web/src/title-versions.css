@@ -22,5 +22,6 @@
 }
 
 [data-device="television"] .version-option { min-width: calc(260 * var(--tv-px)); max-width: calc(520 * var(--tv-px)); padding: calc(16 * var(--tv-px)) calc(22 * var(--tv-px)); }
+[data-device="television"] .title-versions h3 { font-size: calc(1.15 * var(--tv-body-size)); }
 [data-device="television"] .version-option :is(strong, small) { font-size: var(--tv-body-size); }
 @media (prefers-reduced-motion: reduce) { .version-option { transition: none; } }

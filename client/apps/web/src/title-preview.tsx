@@ -87,14 +87,14 @@ export function TitleIdentity({ title, logoUrl }: { title: string; logoUrl?: str
   return logoUrl && logoUrl !== failed ? <><img className="title-logo" src={logoUrl} alt="" onError={() => setFailed(logoUrl)} /><span className="sr-only">{title}</span></> : <>{title}</>;
 }
 
-export function TitleFacts({ detail, fallback, showFormats = true, formats = detail?.mediaFeatures }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> & Partial<Pick<PlayerTitleCard, "kind">>; showFormats?: boolean; formats?: string[] }) {
+export function TitleFacts({ detail, fallback, showFormats = true, formats = detail?.mediaFeatures, durationMs }: { detail: RichTitle | null; fallback: Pick<PlayerTitleCard, "subtitle" | "runtimeMs"> & Partial<Pick<PlayerTitleCard, "kind">>; showFormats?: boolean; formats?: string[]; durationMs?: number | null }) {
   const metadata = detail?.metadata;
   const subtitle = detail?.subtitle ?? fallback.subtitle;
   const subtitleIsYear = /^\d{4}$/.test(subtitle ?? "");
   const year = metadata?.year ?? (subtitleIsYear ? subtitle : null);
   const channel = (detail?.kind ?? fallback.kind) === "MOVIE" && !subtitleIsYear ? subtitle : null;
   const rating = metadata?.combinedRating;
-  const runtime = detail?.runtimeMs ?? fallback.runtimeMs;
+  const runtime = durationMs ?? detail?.runtimeMs ?? fallback.runtimeMs;
   const providers = metadata?.ratings ?? [];
   const features = ["4K", "1080p", "720p", "SD", "HDR", "Dolby Atmos", "Dolby Vision"].filter(feature => formats?.includes(feature));
   return <div className="preview-facts" aria-label="Title information">
@@ -275,7 +275,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       {fullPage && title.posterUrl && <div className="detail-cover"><BrowseArtwork url={title.posterUrl} title={title.title} eager /></div>}
       <div className="preview-copy">
         <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
-        <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} formats={formats} />
+        <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} formats={formats} durationMs={versions.selected?.durationMs} />
         <p className="preview-summary">{title.summary ?? "Open this title to explore what’s available in your library."}</p>
         <div className="preview-actions">
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
