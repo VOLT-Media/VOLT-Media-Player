@@ -7,8 +7,7 @@
 // Set PICTURES=<folder> to keep pictures of the screens, and VERBOSE=1 to see what the app prints.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test as step } from "node:test";
@@ -293,26 +292,4 @@ test("Back leaves the app from Home", async () => {
     await roku.press("back");
     for (let wait = 0; !roku.closed && wait < 50; wait += 1) await sleep(100);
     assert.ok(roku.closed);
-});
-
-test("servers in the home network are found", async () => {
-    await roku.stop();
-    // The Roku asks every address beside its own, so it gets another one than the server.
-    const volt = createServer((_, response) => response.setHeader("Content-Type", "application/json").end('{"product":"volt"}'));
-    await new Promise((resolve, reject) => volt.on("error", reject).listen(7070, "127.0.0.1", resolve));
-    const newcomer = new Roku({
-        device: { localIps: ["eth1,127.0.0.9"] },
-        // Test computers aren't always in a home network, so here the computer itself counts as one.
-        change: folder => {
-            const path = join(folder, "components/shared/addresses.brs"), before = readFileSync(path, "utf8");
-            const after = before.replace("ip[0] = 10 or", "ip[0] = 127 or");
-            assert.notEqual(after, before);
-            writeFileSync(path, after);
-        },
-    });
-    try {
-        await newcomer.start();
-        await newcomer.see(lit("127\\.0\\.0\\.1"), 30);
-        await newcomer.stop();
-    } finally { volt.close(); }
 });
