@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  PLAYER_HOME_ROUTE, PLAYER_SIGN_IN_ROUTE, audioTrackLabel, playerWatchRoute, subtitleTrackLabel,
+  PLAYER_HOME_ROUTE, PLAYER_SIGN_IN_ROUTE, audioTrackLabel, playerWatchRoute, subtitleTrackLabel, t,
 } from "@volt/web-foundation";
 import { browserClientDevice } from "../auth/session";
 import { isTelevision } from "../device";
@@ -40,10 +40,10 @@ function deviceKind() {
 
 function deviceName(kind: string) {
   const agent = navigator.userAgent;
-  if (kind === "tv") return "VOLT on TV";
+  if (kind === "tv") return t("VOLT on TV");
   if (/iPhone/.test(agent)) return "iPhone";
   if (/iPad|Macintosh/.test(agent) && kind === "phone") return "iPad";
-  if (/Android/.test(agent)) return "Android phone";
+  if (/Android/.test(agent)) return t("Android phone");
   return browserClientDevice().name.replace(/^Volt/, "VOLT");
 }
 

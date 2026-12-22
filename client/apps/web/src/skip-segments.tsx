@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useEffect, useRef, useState } from "react";
 import type { PlayerChapter } from "./runtime/module";
 
@@ -67,10 +68,10 @@ export function activeSkippableSegment(segments: MediaSegment[], positionMs: num
 }
 
 const LABELS: Record<MediaSegment["type"], string> = {
-  Intro: "Skip intro", Outro: "Skip credits", Recap: "Skip recap", Preview: "Skip preview", Commercial: "Skip ad", Unknown: "Skip",
+  Intro: msg("Skip intro"), Outro: msg("Skip credits"), Recap: msg("Skip recap"), Preview: msg("Skip preview"), Commercial: msg("Skip ad"), Unknown: msg("Skip"),
 };
 
-export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, nextLabel = "Next episode", onSeek, onPlayNext, autoFocus = false }: {
+export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, nextLabel = t("Next episode"), onSeek, onPlayNext, autoFocus = false }: {
   segments: MediaSegment[];
   positionMs: number;
   durationMs: number | null;
@@ -90,7 +91,7 @@ export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, n
   if (!segment) return null;
   // Credits that run to the end: go straight to the next episode when there is one.
   const runsToEnd = durationMs !== null && segment.endMs >= durationMs - 2_000;
-  const label = segment.type === "Outro" && runsToEnd && hasNext ? nextLabel : LABELS[segment.type];
+  const label = segment.type === "Outro" && runsToEnd && hasNext ? nextLabel : t(LABELS[segment.type]);
   return (
     <button
       ref={button}

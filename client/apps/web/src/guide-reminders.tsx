@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { LiveChannel, LiveProgram } from "./live-tv";
@@ -34,8 +35,8 @@ export function RemindButton({profile,channel,program}:{profile:string;channel:L
       const existing=read(profile).filter(r=>!matches(r,channel.id,program.startsAt));
       store(profile,saved ? existing : [...existing,{channelId:channel.id,channelName:channel.name,program}]);
       setError("");
-    } catch {setError("This browser could not save the reminder.");}
-  }}>{saved ? "Remove reminder" : "Remind me"}</button><small className="reminder-help">{error || "Volt shows reminders while this player is open."}</small></>;
+    } catch {setError(t("This browser could not save the reminder."));}
+  }}>{saved ? t("Remove reminder") : t("Remind me")}</button><small className="reminder-help">{error || t("Volt shows reminders while this player is open.")}</small></>;
 }
 
 export function GuideReminderAlerts({profile}:{profile:string}) {
@@ -50,7 +51,7 @@ export function GuideReminderAlerts({profile}:{profile:string}) {
   if (!due.length) return null;
   const first = due[0];
   const dismiss=()=>{try {store(profile,read(profile).filter(r=>!matches(r,first.channelId,first.program.startsAt)));} catch {setDue(due.slice(1));}};
-  return <aside className="guide-reminder-alert" role="status"><span className="eyebrow">Live TV reminder</span>
-    <strong>{first.program.title}</strong><small>Now on {first.channelName}</small>
-    <div><Link to={"/player/live-tv?channel="+encodeURIComponent(first.channelId)} onClick={dismiss}>Open channel</Link><button onClick={dismiss}>Dismiss</button></div></aside>;
+  return <aside className="guide-reminder-alert" role="status"><span className="eyebrow">{t("Live TV reminder")}</span>
+    <strong>{first.program.title}</strong><small>{t("Now on {channelName}", { channelName: first.channelName })}</small>
+    <div><Link to={"/player/live-tv?channel="+encodeURIComponent(first.channelId)} onClick={dismiss}>{t("Open channel")}</Link><button onClick={dismiss}>{t("Dismiss")}</button></div></aside>;
 }

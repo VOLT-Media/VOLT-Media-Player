@@ -1,4 +1,4 @@
-import { locale } from "@volt/web-foundation";
+import { locale, msg, t } from "@volt/web-foundation";
 import type { PlaybackAudioTrackOption, PlaybackSubtitleTrackOption, PlayerMediaInfo } from "@volt/web-foundation";
 
 const ISO_639_2: Record<string, string> = {
@@ -34,18 +34,18 @@ export function audioLabel(track: PlaybackAudioTrackOption, index: number): Trac
   const language = languageName(track.language);
   const layout = channelLayout(track.channels);
   const title = track.title && track.title.toLowerCase() !== language?.toLowerCase() ? track.title : "";
-  return { name: language ?? track.title ?? `Track ${index + 1}`, detail: join([language && title, layout, track.codec?.toUpperCase()]) };
+  return { name: language ?? track.title ?? t("Track {number}", { number: index + 1 }), detail: join([language && title, layout, track.codec?.toUpperCase()]) };
 }
 
 export function subtitleLabel(track: PlaybackSubtitleTrackOption, index: number): TrackLabel {
   const language = languageName(track.language);
   const title = language && track.title && track.title.toLowerCase() !== language.toLowerCase() ? track.title : "";
   return {
-    name: language ?? track.title ?? `Subtitles ${index + 1}`,
+    name: language ?? track.title ?? t("Subtitles {number}", { number: index + 1 }),
     detail: join([
-      track.isForced && "Foreign dialogue only", track.isSdh && "For the deaf and hard of hearing", title,
-      track.status === "UNAVAILABLE" && "Unavailable",
-      track.status !== "UNAVAILABLE" && track.requiresTranscode && "Converts the video",
+      track.isForced && t("Foreign dialogue only"), track.isSdh && t("For the deaf and hard of hearing"), title,
+      track.status === "UNAVAILABLE" && t("Unavailable"),
+      track.status !== "UNAVAILABLE" && track.requiresTranscode && t("Converts the video"),
     ]),
   };
 }
@@ -70,7 +70,7 @@ export const videoCodecName = (codec: string | null | undefined) =>
 
 function channelLayout(channels: number | null | undefined): string {
   if (!channels) return "";
-  return channels > 6 ? "7.1 surround" : channels > 2 ? "5.1 surround" : channels === 2 ? "Stereo" : "Mono";
+  return channels > 6 ? t("7.1 surround") : channels > 2 ? t("5.1 surround") : channels === 2 ? t("Stereo") : t("Mono");
 }
 
 /** The rows under "Media information", best known facts only. */
@@ -87,36 +87,37 @@ export function mediaInfoRows(info: PlayerMediaInfo): { label: string; values: s
     const codec = track.codec?.toLowerCase() ?? "";
     const format = /atmos|joc/i.test(profile) ? "Dolby Atmos" : codec === "dts" && /^dts/i.test(profile) ? profile
       : AUDIO_CODECS[codec] ?? (codec.startsWith("pcm") ? "PCM" : codec.toUpperCase());
-    return join([languageName(track.language) ?? track.title ?? `Track ${index + 1}`, format, channelLayout(track.channels)]);
+    return join([languageName(track.language) ?? track.title ?? t("Track {number}", { number: index + 1 }), format, channelLayout(track.channels)]);
   });
   const subtitles = info.subtitles.map((track, index) => {
-    const name = languageName(track.language) ?? track.title ?? `Subtitles ${index + 1}`;
-    const kind = [track.isForced && "forced", track.isSdh && "SDH"].filter(Boolean).join(", ");
+    const name = languageName(track.language) ?? track.title ?? t("Subtitles {number}", { number: index + 1 });
+    const kind = [track.isForced && t("forced"), track.isSdh && "SDH"].filter(Boolean).join(", ");
     return kind ? `${name} (${kind})` : name;
   });
   return [
-    { label: "Video", values: video ? [video] : [] },
-    { label: "Audio", values: [...new Set(audio)] },
-    { label: "Subtitles", values: subtitles.length ? [[...new Set(subtitles)].join(", ")] : [] },
+    { label: t("Video"), values: video ? [video] : [] },
+    { label: t("Audio"), values: [...new Set(audio)] },
+    { label: t("Subtitles"), values: subtitles.length ? [[...new Set(subtitles)].join(", ")] : [] },
   ].filter(row => row.values.length > 0);
 }
 
 /** Plain words for a failure; the original text stays available under details. */
 export function plainPlaybackError(message: string): string {
-  if (/as many videos/i.test(message)) return "Your server is already sending as many videos as it can. Try again when someone finishes.";
-  if (/server stopped sending/i.test(message)) return "Your server stopped sending this video. Check that VOLT is still running.";
-  if (/no playable media source|has no sources/i.test(message)) return "This file isn't on your server right now. It may have been moved, or its drive may be disconnected.";
-  if (/did not include playableForWatch/i.test(message)) return "This title isn't in your library.";
-  if (/network|fetch|connect|timeout|timed out|too long|offline|socket|unreachable|interrupted/i.test(message)) return "The connection to your server dropped.";
-  if (/codec|decode|unsupported|format|could not open|MEDIA_ERR|mediaError/i.test(message)) return "This device couldn't play this file's format.";
-  if (/permission|forbidden|401|403|unauthori[sz]ed|not allowed/i.test(message)) return "Your account can't play this right now.";
-  if (/not found|404|missing/i.test(message)) return "The file couldn't be found on your server.";
-  return "Something went wrong during playback.";
+  if (/as many videos/i.test(message)) return t("Your server is already sending as many videos as it can. Try again when someone finishes.");
+  if (/server stopped sending/i.test(message)) return t("Your server stopped sending this video. Check that VOLT is still running.");
+  if (/no playable media source|has no sources/i.test(message)) return t("This file isn't on your server right now. It may have been moved, or its drive may be disconnected.");
+  if (/did not include playableForWatch/i.test(message)) return t("This title isn't in your library.");
+  if (/network|fetch|connect|timeout|timed out|too long|offline|socket|unreachable|interrupted/i.test(message)) return t("The connection to your server dropped.");
+  if (/codec|decode|unsupported|format|could not open|MEDIA_ERR|mediaError/i.test(message)) return t("This device couldn't play this file's format.");
+  if (/permission|forbidden|401|403|unauthori[sz]ed|not allowed/i.test(message)) return t("Your account can't play this right now.");
+  if (/not found|404|missing/i.test(message)) return t("The file couldn't be found on your server.");
+  return t("Something went wrong during playback.");
 }
 
 export function formatOffset(offsetMs: number): string {
-  if (offsetMs === 0) return "In sync";
-  return `${(Math.abs(offsetMs) / 1000).toFixed(1)} s ${offsetMs > 0 ? "later" : "earlier"}`;
+  if (offsetMs === 0) return t("In sync");
+  const seconds = (Math.abs(offsetMs) / 1000).toFixed(1);
+  return offsetMs > 0 ? t("{seconds} s later", { seconds }) : t("{seconds} s earlier", { seconds });
 }
 
 export function formatPlaybackClock(positionMs: number): string {

@@ -1,3 +1,5 @@
+import { episodeWords } from "./server-words";
+import { t, plural } from "@volt/web-foundation";
 import { useId, useRef } from "react";
 import type { PlayerSeasonSummary } from "./runtime/module";
 import { BrowseArtwork, ShelfRail } from "./browse";
@@ -10,11 +12,11 @@ export function SeasonPicker({ seasons, selectedSlug, posterUrl, onSelect, panel
 }) {
   const id = useId();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  return <ShelfRail label="Seasons" className="season-picker" role="tablist">
+  return <ShelfRail label={t("Seasons")} className="season-picker" role="tablist">
     {seasons.map((season, index) => <button key={season.seasonSlug} type="button"
       ref={node => { if (node) buttons.current.set(season.seasonSlug, node); else buttons.current.delete(season.seasonSlug); }}
       className="season-poster" role="tab" id={`${id}-${season.seasonSlug}`}
-      aria-label={`${season.title}, ${season.episodeCount} ${season.episodeCount === 1 ? "episode" : "episodes"}`}
+      aria-label={`${episodeWords(season.title)}, ${plural(season.episodeCount, "{count} episode", "{count} episodes")}`}
       aria-selected={selectedSlug === season.seasonSlug} aria-controls={panelId}
       tabIndex={selectedSlug === season.seasonSlug || (!selectedSlug && index === 0) ? 0 : -1}
       onClick={() => onSelect(season.seasonSlug)}
@@ -29,16 +31,16 @@ export function SeasonPicker({ seasons, selectedSlug, posterUrl, onSelect, panel
         buttons.current.get(seasons[next].seasonSlug)?.focus({ preventScroll: true });
       }}>
       <span className="season-poster-image"><BrowseArtwork url={posterUrl} title={season.title} />
-        <span className="season-number" aria-hidden="true">{season.seasonNumber === 0 ? "Specials" : season.seasonNumber}</span>
+        <span className="season-number" aria-hidden="true">{season.seasonNumber === 0 ? t("Specials") : season.seasonNumber}</span>
       </span>
-      <strong>{season.title}</strong><small>{season.episodeCount} {season.episodeCount === 1 ? "episode" : "episodes"}</small>
+      <strong>{episodeWords(season.title)}</strong><small>{plural(season.episodeCount, "{count} episode", "{count} episodes")}</small>
     </button>)}
   </ShelfRail>;
 }
 
 export function EpisodeSkeleton() {
-  return <div className="episode-skeleton" role="status" aria-label="Loading episodes">
-    <span className="sr-only">Loading episodes</span>
+  return <div className="episode-skeleton" role="status" aria-label={t("Loading episodes")}>
+    <span className="sr-only">{t("Loading episodes")}</span>
     {[0, 1, 2, 3].map(index => <div className="episode-skeleton-card" aria-hidden="true" key={index}><div /><span /><small /></div>)}
   </div>;
 }

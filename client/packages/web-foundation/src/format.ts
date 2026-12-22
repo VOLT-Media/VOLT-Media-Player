@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import type {
   MediaSource,
   PlaybackAudioTrackOption,
@@ -34,7 +35,7 @@ export function subtitleTrackOptionLabel(track: PlaybackSubtitleTrackOption): st
 }
 
 export function subtitleTrackLabel(track: PlaybackSubtitleTrackOption): string {
-  return track.title ?? track.language?.toUpperCase() ?? `Subtitle ${track.streamIndex}`;
+  return track.title ?? track.language?.toUpperCase() ?? t("Subtitles {number}", { number: track.streamIndex });
 }
 
 export function subtitleTrackLanguage(language: string | null): string {
@@ -99,9 +100,9 @@ export function formatRuntime(runtimeMs: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   if (hours === 0) {
-    return `${totalMinutes} min`;
+    return t("{minutes} min", { minutes: totalMinutes });
   }
-  return `${hours}h ${minutes}m`;
+  return t("{hours}h {minutes}m", { hours, minutes });
 }
 
 export function formatResolution(technical: MediaSource["technicalDetails"]): string {

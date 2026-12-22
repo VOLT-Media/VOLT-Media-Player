@@ -1,6 +1,6 @@
 import { useBrowseState } from "./browse-history";
 import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { resolveBrowserEndpoint, type LibraryExternalVideo, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
+import { resolveBrowserEndpoint, type LibraryExternalVideo, type PlayerLibraryPage, type PlayerTitleCard, t, plural } from "@volt/web-foundation";
 import { BrowseArtwork } from "./browse";
 import { InfiniteLoader } from "./library-extras";
 import {
@@ -29,7 +29,7 @@ function useLibraryIndex(runtime: VoltRuntimeLike, slug: string, revision: numbe
         const answer = await new BrowserTransportAdapter(resolveBrowserEndpoint()).execute({
           query: INDEX_QUERY, variables: { slug }, access_token: runtime.authSnapshot().access_token,
         }) as { data?: { playerLibraryIndex?: LibraryIndexEntry[] | null }; errors?: unknown[] };
-        if (!answer.data || answer.errors?.length) throw new Error("The library could not be read.");
+        if (!answer.data || answer.errors?.length) throw new Error(t("The library could not be read."));
         if (active) { setIndex(answer.data.playerLibraryIndex ?? []); setFailed(false); }
       } catch { if (active) setFailed(true); }
     })();
@@ -73,11 +73,11 @@ function useTitleCards(runtime: VoltRuntimeLike, slug: string, refs: string[], l
 
 export function LibraryVideoLinks({ videos }: { videos: LibraryExternalVideo[] }) {
   return <section className="youtube-library" aria-labelledby="youtube-library-title">
-    <h2 id="youtube-library-title">YouTube videos</h2>
+    <h2 id="youtube-library-title">{t("YouTube videos")}</h2>
     <ul className="library-video-grid">
       {videos.map((video) => <li key={video.id}>
         <a className="browse-title" href={video.url} target="_blank" rel="noreferrer"
-          aria-label={`${video.title} (opens on YouTube)`}>
+          aria-label={t("{title} (opens on YouTube)", { title: video.title })}>
           <BrowseArtwork url={video.thumbnailUrl} title={video.title} />
           <div className="browse-caption">
             <strong>{video.title}</strong>
@@ -138,24 +138,24 @@ export function LibraryBrowser({ page, runtime, revision, scope, onPlay, onFilte
   const landscape = library.collectionType === "youtube";
   const sorts = [...(dated || landscape ? UPLOAD_SORTS : FILM_SORTS), ...TITLE_SORTS];
   return <><SubscriptionsRow subscriptions={subscriptionsFrom(known, cardAuthor)} selected={lookup.author} onSelect={author => look({ author })} />
-  <div className="spec-filters library-filters" aria-label="Library filters" role="group">
-    <button aria-pressed={!filtering} onClick={() => { choose(DEFAULT_VIEW); setLookup(DEFAULT_LOOKUP); }}>All</button>
-    <button aria-pressed={view.unwatched} onClick={() => choose({ unwatched: !view.unwatched })}>Unwatched</button>
-    <Choice label="Sort" value={view.sort} onChange={sort => choose({ sort })}><option value="">Library order</option>
-      {sorts.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</Choice>
-    {authors.length > 0 && <Choice label="Author" value={lookup.author} onChange={author => look({ author })}><option value="">Any</option>{options(authors, lookup.author)}</Choice>}
-    {(genres.length > 0 || view.genre) && <Choice label="Genre" value={view.genre} onChange={genre => choose({ genre })}><option value="">Any</option>{options(genres, view.genre)}</Choice>}
-    {!landscape && (years.length > 0 || view.year) && <Choice label="Year" value={view.year} onChange={year => choose({ year })}><option value="">Any</option>{options([...decades, ...years], view.year)}</Choice>}
-    {rated && <Choice label="Rating" value={view.rating} onChange={rating => choose({ rating })}><option value="">Any</option>{RATINGS.map(value => <option key={value} value={value}>{value} and up</option>)}</Choice>}
-    {(resolutions.length > 0 || view.resolution) && <Choice label="Resolution" value={view.resolution} onChange={resolution => choose({ resolution })}><option value="">Any</option>{options(resolutions, view.resolution)}</Choice>}
-    {dated && <Choice label="Uploaded" value={lookup.uploaded} onChange={uploaded => look({ uploaded })}><option value="">Any time</option><option value="week">Past week</option><option value="month">Past month</option><option value="year">Past year</option>{uploadYears.map(year => <option key={year}>{year}</option>)}</Choice>}
-    <Choice label="Jump to" className="library-jump" value={lookup.letter} onChange={letter => look({ letter })}><option value="">Any letter</option>{[...LETTERS, ..."0123456789"].map(letter => <option key={letter}>{letter}</option>)}</Choice>
+  <div className="spec-filters library-filters" aria-label={t("Library filters")} role="group">
+    <button aria-pressed={!filtering} onClick={() => { choose(DEFAULT_VIEW); setLookup(DEFAULT_LOOKUP); }}>{t("All")}</button>
+    <button aria-pressed={view.unwatched} onClick={() => choose({ unwatched: !view.unwatched })}>{t("Unwatched")}</button>
+    <Choice label={t("Sort")} value={view.sort} onChange={sort => choose({ sort })}><option value="">{t("Library order")}</option>
+      {sorts.map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}</Choice>
+    {authors.length > 0 && <Choice label={t("Author")} value={lookup.author} onChange={author => look({ author })}><option value="">{t("Any")}</option>{options(authors, lookup.author)}</Choice>}
+    {(genres.length > 0 || view.genre) && <Choice label={t("Genre")} value={view.genre} onChange={genre => choose({ genre })}><option value="">{t("Any")}</option>{options(genres, view.genre)}</Choice>}
+    {!landscape && (years.length > 0 || view.year) && <Choice label={t("Year")} value={view.year} onChange={year => choose({ year })}><option value="">{t("Any")}</option>{options([...decades, ...years], view.year)}</Choice>}
+    {rated && <Choice label={t("Rating")} value={view.rating} onChange={rating => choose({ rating })}><option value="">{t("Any")}</option>{RATINGS.map(value => <option key={value} value={value}>{t("{rating} and up", { rating: value })}</option>)}</Choice>}
+    {(resolutions.length > 0 || view.resolution) && <Choice label={t("Resolution")} value={view.resolution} onChange={resolution => choose({ resolution })}><option value="">{t("Any")}</option>{options(resolutions, view.resolution)}</Choice>}
+    {dated && <Choice label={t("Uploaded")} value={lookup.uploaded} onChange={uploaded => look({ uploaded })}><option value="">{t("Any time")}</option><option value="week">{t("Past week")}</option><option value="month">{t("Past month")}</option><option value="year">{t("Past year")}</option>{uploadYears.map(year => <option key={year}>{year}</option>)}</Choice>}
+    <Choice label={t("Jump to")} className="library-jump" value={lookup.letter} onChange={letter => look({ letter })}><option value="">{t("Any letter")}</option>{[...LETTERS, ..."0123456789"].map(letter => <option key={letter}>{letter}</option>)}</Choice>
   </div>
-  {failed && <p role="alert">Sorting and filters could not load. <button className="text-button" onClick={retry}>Try again</button></p>}
-  {arranged && !found && <p role="status">Sorting your library…</p>}
-  {found && <p role="status">{found.length} matching {found.length === 1 ? "title" : "titles"}</p>}
+  {failed && <p role="alert">{t("Sorting and filters could not load.")} <button className="text-button" onClick={retry}>{t("Try again")}</button></p>}
+  {arranged && !found && <p role="status">{t("Sorting your library…")}</p>}
+  {found && <p role="status">{plural(found.length, "{count} matching title", "{count} matching titles")}</p>}
   <div className="library-catalog-grid"><ExpandableTitles title={library.name} items={arranged ? titles.cards : page.items} librarySlug={library.slug} runtime={runtime} onPlay={onPlay} grid portrait={!landscape} video={landscape} />
-    <nav className="library-alphabet" aria-label="Titles by initial letter">{LETTERS.map(letter => <button key={letter} aria-pressed={lookup.letter === letter} onClick={() => look({ letter: lookup.letter === letter ? "" : letter })}>{letter}</button>)}</nav></div>
+    <nav className="library-alphabet" aria-label={t("Titles by initial letter")}>{LETTERS.map(letter => <button key={letter} aria-pressed={lookup.letter === letter} onClick={() => look({ letter: lookup.letter === letter ? "" : letter })}>{letter}</button>)}</nav></div>
   {found && <InfiniteLoader hasMore={titles.loading || found.length > limit} loading={titles.loading && !titles.failed} failed={titles.failed}
     onLoadMore={() => titles.failed ? titles.retry() : setLimit(count => count + BATCH)} scope={scope} />}</>;
 }

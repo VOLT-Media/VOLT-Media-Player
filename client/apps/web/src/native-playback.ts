@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 /** Native Safari HLS does not expose hls.js's manifest retry hooks. Wait for
  * Volt's first playable playlist before handing it to the media element. */
 export async function waitForNativePlaylist(url: string, signal: AbortSignal): Promise<void> {
@@ -53,6 +54,6 @@ export async function toggleVideoFullscreen(stage: HTMLElement | null, video: We
   } else if (video?.webkitEnterFullscreen) {
     video.webkitEnterFullscreen();
   } else {
-    throw new Error("Fullscreen isn't available in this browser window.");
+    throw new Error(t("Fullscreen isn't available in this browser window."));
   }
 }

@@ -6,7 +6,7 @@ import { isTelevision } from "./device";
 import { BrowseSkeleton } from "./loading";
 import { usePageTitle } from "./page-title";
 import type { VoltRuntimeLike } from "./runtime/module";
-import { PLAYER_HOME_ROUTE, playerTitleRoute, plural } from "@volt/web-foundation";
+import { PLAYER_HOME_ROUTE, playerTitleRoute, plural, t, msg } from "@volt/web-foundation";
 import "./people.css";
 
 export type TitleCredit = {
@@ -28,7 +28,7 @@ export const personRoute = (id: string) => `/player/person/${encodeURIComponent(
 
 const CAST_LIMIT = 24;
 /** The crew people look for, in the order a title lists them. */
-const KEY_JOBS = ["Creator", "Director", "Writer", "Screenplay"];
+const KEY_JOBS = [msg("Creator"), msg("Director"), msg("Writer"), msg("Screenplay")];
 
 /** Everyone credited on a title. Empty until it loads, and for servers or titles without cast data. */
 export function useTitleCredits(runtime: VoltRuntimeLike, titleRef: string, enabled: boolean): TitleCredit[] {
@@ -49,7 +49,7 @@ export function CastShelf({ credits }: { credits: TitleCredit[] }) {
   // Someone who plays two parts is listed once, with both.
   const people = [...new Map(cast.map(credit => [credit.person.id, credit.person])).values()].slice(0, CAST_LIMIT);
   if (!people.length) return null;
-  return <div className="cast-shelf"><BrowseShelf title="Cast">{people.map(person =>
+  return <div className="cast-shelf"><BrowseShelf title={t("Cast")}>{people.map(person =>
     <PersonCard key={person.id} person={person} note={cast.filter(credit => credit.person.id === person.id).map(credit => credit.character).filter(Boolean).join(" / ")} />)}</BrowseShelf></div>;
 }
 
@@ -73,7 +73,7 @@ export async function findPeople(runtime: VoltRuntimeLike, query: string, limit:
 /** People whose name matches a search. */
 export function PeopleResults({ people }: { people: PersonMatch[] }) {
   if (!people.length) return null;
-  return <div className="cast-shelf people-results"><BrowseShelf title="People">{people.map(person =>
+  return <div className="cast-shelf people-results"><BrowseShelf title={t("People")}>{people.map(person =>
     <PersonCard key={person.id} person={person} note={titleCountLabel(person.titleCount)} />)}</BrowseShelf></div>;
 }
 
@@ -81,7 +81,7 @@ export function PeopleResults({ people }: { people: PersonMatch[] }) {
 export function CrewFacts({ credits }: { credits: TitleCredit[] }) {
   return <>{KEY_JOBS.map(job => {
     const people = [...new Map(credits.filter(credit => credit.kind === "CREW" && credit.job?.split(", ").includes(job)).map(credit => [credit.person.id, credit.person])).values()];
-    return people.length ? <div className="crew-fact" key={job}><dt>{job}</dt><dd>{people.map(person =>
+    return people.length ? <div className="crew-fact" key={job}><dt>{t(job)}</dt><dd>{people.map(person =>
       <Link key={person.id} to={personRoute(person.id)}>{person.name}</Link>)}</dd></div> : null;
   })}</>;
 }
@@ -112,26 +112,26 @@ export function PersonPage({ runtime, revision }: { runtime: VoltRuntimeLike; re
   return <section className="person-page">
     <BackLink className="back-link" to={PLAYER_HOME_ROUTE} onClick={event => {
       if ((window.history.state?.idx ?? 0) > 0) { event.preventDefault(); navigate(-1); }
-    }}>← Back</BackLink>
-    {failed && !person ? <div className="error-card" role="alert">This person couldn’t load. <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
-      : !loaded ? <BrowseSkeleton label="Loading person" rows={1} />
-      : !person ? <div className="person-missing"><h1>Person not found</h1><p>They are no longer credited on anything in your library.</p></div>
+    }}>{`← ${t("Back")}`}</BackLink>
+    {failed && !person ? <div className="error-card" role="alert">{t("This person couldn’t load.")} <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div>
+      : !loaded ? <BrowseSkeleton label={t("Loading person")} rows={1} />
+      : !person ? <div className="person-missing"><h1>{t("Person not found")}</h1><p>{t("They are no longer credited on anything in your library.")}</p></div>
       : <>
         <header className="person-header">
           <div className="person-photo"><BrowseArtwork url={person.photoUrl} title={person.name} eager /></div>
           <div><h1>{person.name}</h1>
-            {born || died || person.birthplace ? <p className="person-facts">{[born && `Born ${born}`, died && `Died ${died}`, person.birthplace].filter(Boolean).join(" · ")}</p> : null}
+            {born || died || person.birthplace ? <p className="person-facts">{[born && t("Born {date}", { date: born }), died && t("Died {date}", { date: died }), person.birthplace].filter(Boolean).join(" · ")}</p> : null}
             {biography ? <p className={`person-biography${long && !expanded ? " is-short" : ""}`}>{biography}</p> : null}
-            {long ? <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? "Show less" : "Read more"}</button> : null}
+            {long ? <button type="button" className="text-button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t("Show less") : t("Read more")}</button> : null}
           </div>
         </header>
-        <section aria-label={`In your library with ${person.name}`}><h2>In your library</h2>
+        <section aria-label={t("In your library with {name}", { name: person.name })}><h2>{t("In your library")}</h2>
           {person.titles.length ? <div className="person-titles">{person.titles.map((title, index) =>
             <Link className="browse-title" key={`${title.itemKind}:${title.itemId}`} to={playerTitleRoute(title.librarySlug, title.titleSlug)}
               data-browse-item={`${title.itemKind.toLowerCase()}:${title.itemId}`} data-tv-primary={television && index === 0 || undefined}>
               <BrowseArtwork url={title.posterUrl} title={title.title} />
               <div className="browse-caption"><strong>{title.title}</strong><span>{[title.year, title.character ?? title.job].filter(Boolean).join(" · ")}</span></div>
-            </Link>)}</div> : <p>Nothing here that you can watch.</p>}
+            </Link>)}</div> : <p>{t("Nothing here that you can watch.")}</p>}
         </section>
       </>}
   </section>;
