@@ -25,6 +25,28 @@ final class PlayerSurface: PlatformView {
     }
     required init?(coder: NSCoder) { fatalError("PlayerSurface is created in code") }
     #endif
+
+    private var routePicker: AVRoutePickerView?
+
+    /// The system's list of AirPlay screens only opens from its own button, so press that one
+    /// for the page. It sits unseen where the list should point.
+    func showRoutePicker(for player: AVPlayer) {
+        let picker = routePicker ?? AVRoutePickerView()
+        if routePicker == nil {
+            routePicker = picker
+            addSubview(picker)
+        }
+        picker.frame = CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+        #if os(iOS)
+        picker.alpha = 0.02
+        picker.prioritizesVideoDevices = true
+        picker.subviews.lazy.compactMap { $0 as? UIButton }.first?.sendActions(for: .touchUpInside)
+        #else
+        picker.alphaValue = 0.02
+        picker.player = player
+        picker.subviews.lazy.compactMap { $0 as? NSButton }.first?.performClick(nil)
+        #endif
+    }
 }
 
 /// A native AVPlayer that the shared web player drives through a JavaScript bridge, the
@@ -50,6 +72,8 @@ final class NativeVideo: NSObject, ObservableObject {
     private let player = AVPlayer()
     private let nowPlaying = NowPlaying()
     private var pictureInPicture: AVPictureInPictureController?
+    /// Looking for AirPlay screens costs power, so it only runs while a title is open.
+    private let routes = AVRouteDetector()
     private var generation = 0
     private var loading: Task<Void, Never>?
     private var itemObservers: Set<AnyCancellable> = []
@@ -65,12 +89,20 @@ final class NativeVideo: NSObject, ObservableObject {
         super.init()
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
         player.appliesMediaSelectionCriteriaAutomatically = false
+        player.allowsExternalPlayback = true
         surface.playerLayer.player = player
         surface.playerLayer.videoGravity = .resizeAspect
         surface.playerLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
         nowPlaying.perform = { [weak self] command in self?.perform(command) }
         player.publisher(for: \.timeControlStatus).dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] status in MainActor.assumeIsolated { self?.timeControlChanged(status) } }
+            .store(in: &observers)
+        player.publisher(for: \.isExternalPlaybackActive).dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.airPlayChanged() } }
+            .store(in: &observers)
+        NotificationCenter.default.publisher(for: .AVRouteDetectorMultipleRoutesDetectedDidChange, object: routes)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.airPlayChanged() } }
             .store(in: &observers)
         observeSystem()
     }
@@ -80,7 +112,7 @@ final class NativeVideo: NSObject, ObservableObject {
     static func features(pictureInPicture: Bool) -> [String: Any] {
         // WebKit publishes the page's own audio itself, so pageMedia stays off.
         ["mediaSession": true, "pageMedia": false, "fullscreen": true,
-         "pictureInPicture": pictureInPicture, "volume": true]
+         "pictureInPicture": pictureInPicture, "volume": true, "airPlay": true]
     }
 
     static func bridgeScript(_ capabilities: NativeProfile.Capabilities) -> String {
@@ -91,7 +123,7 @@ final class NativeVideo: NSObject, ObservableObject {
           const post = (...message) => window.webkit.messageHandlers.\(handlerName).postMessage(message);
           const bridge = { profile: () => \(profile), features: () => \(provided) };
           for (const name of ["load", "play", "pause", "seek", "setRate", "stop", "setMediaSession",
-            "setFullscreen", "setPictureInPicture", "setVolume"]) bridge[name] = (...values) => post(name, ...values);
+            "setFullscreen", "setPictureInPicture", "setVolume", "showAirPlayPicker"]) bridge[name] = (...values) => post(name, ...values);
           Object.defineProperty(window, "VoltNativeVideo", { value: Object.freeze(bridge) });
         })();
         """
@@ -137,6 +169,7 @@ final class NativeVideo: NSObject, ObservableObject {
         case "setVolume":
             if let level = number(0) { player.volume = Float(min(1, max(0, level))) }
             player.isMuted = flag(1)
+        case "showAirPlayPicker": if isActive { surface.showRoutePicker(for: player) }
         default: break
         }
     }
@@ -153,6 +186,7 @@ final class NativeVideo: NSObject, ObservableObject {
         isActive = true
         setPageTransparent(true)
         activateAudio()
+        routes.isRouteDetectionEnabled = true
         preparePictureInPicture()
         loading = Task { [weak self] in
             guard let self, let store = self.webView?.configuration.websiteDataStore.httpCookieStore else { return }
@@ -212,6 +246,7 @@ final class NativeVideo: NSObject, ObservableObject {
         ready = true
         emit("loadedmetadata")
         emit("canplay")
+        airPlayChanged()
         if wantsPlay { startPlayer() }
         publishState()
     }
@@ -272,6 +307,7 @@ final class NativeVideo: NSObject, ObservableObject {
         if pictureInPicture?.isPictureInPictureActive == true { pictureInPicture?.stopPictureInPicture() }
         reset()
         isActive = false
+        routes.isRouteDetectionEnabled = false
         setPageTransparent(false)
         #if os(iOS)
         if UIApplication.shared.applicationState == .background { return waitForNextTitle() }
@@ -412,6 +448,14 @@ final class NativeVideo: NSObject, ObservableObject {
 
     fileprivate func pictureInPictureChanged(_ active: Bool) {
         send("__voltNativeHost", ["type": "pictureinpicture", "active": active])
+    }
+
+    // MARK: AirPlay
+
+    private func airPlayChanged() {
+        guard isActive else { return }
+        send("__voltNativeHost", ["type": "airplay", "available": routes.multipleRoutesDetected,
+                                  "active": player.isExternalPlaybackActive])
     }
 
     // MARK: System

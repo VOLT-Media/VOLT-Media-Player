@@ -8,7 +8,7 @@ function fakeBridge(features: NativeHostFeatures) {
   return {
     features: vi.fn(() => JSON.stringify(features)),
     setMediaSession: vi.fn<(value: string) => void>(),
-    setFullscreen: vi.fn(), setPictureInPicture: vi.fn(), setVolume: vi.fn(),
+    setFullscreen: vi.fn(), setPictureInPicture: vi.fn(), setVolume: vi.fn(), showAirPlayPicker: vi.fn(),
   };
 }
 type FakeBridge = ReturnType<typeof fakeBridge>;
@@ -40,6 +40,9 @@ describe("native host", () => {
     for (const name of ["mediaSession"]) delete (navigator as unknown as Record<string, unknown>)[name];
     for (const name of ["fullscreenElement", "fullscreenEnabled", "exitFullscreen", "pictureInPictureEnabled", "pictureInPictureElement", "exitPictureInPicture"]) {
       delete (document as unknown as Record<string, unknown>)[name];
+    }
+    for (const name of ["webkitShowPlaybackTargetPicker", "webkitCurrentPlaybackTargetIsWireless"]) {
+      delete (HTMLVideoElement.prototype as unknown as Record<string, unknown>)[name];
     }
     Element.prototype.requestFullscreen = requestFullscreen;
     HTMLVideoElement.prototype.requestPictureInPicture = requestPictureInPicture;
@@ -158,6 +161,25 @@ describe("native host", () => {
     window.__voltNativeHost!({ type: "pictureinpicture", active: false });
     expect(document.pictureInPictureElement).toBeNull();
     expect(left).toHaveBeenCalledOnce();
+  });
+
+  it("opens the app's AirPlay list and reports where the film plays", async () => {
+    const bridge = install({ airPlay: true });
+    const video = startPlayer() as HTMLVideoElement & {
+      webkitShowPlaybackTargetPicker(): void; webkitCurrentPlaybackTargetIsWireless: boolean;
+    };
+    const seen: unknown[] = [];
+    video.addEventListener("webkitplaybacktargetavailabilitychanged", event => seen.push((event as Event & { availability: string }).availability));
+    video.addEventListener("webkitcurrentplaybacktargetiswirelesschanged", () => seen.push(video.webkitCurrentPlaybackTargetIsWireless));
+    video.webkitShowPlaybackTargetPicker();
+    expect(bridge.showAirPlayPicker).toHaveBeenCalledOnce();
+    window.__voltNativeHost!({ type: "airplay", available: true, active: false });
+    window.__voltNativeHost!({ type: "airplay", available: true, active: true });
+    window.__voltNativeHost!({ type: "airplay", available: false, active: false });
+    expect(seen).toEqual(["available", "available", true, "not-available", false]);
+    // The page's own videos keep the browser's behaviour.
+    document.createElement("video").dispatchEvent(new Event("loadstart"));
+    expect((document.createElement("video") as typeof video).webkitCurrentPlaybackTargetIsWireless).toBe(false);
   });
 
   it("applies the page's volume to the native player", async () => {

@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import MediaPlayer
 import WebKit
 import XCTest
@@ -65,6 +66,18 @@ final class NativePlayerTests: XCTestCase {
         XCTAssertTrue(video.isActive)
         video.receive("stop", [])
         XCTAssertFalse(video.isActive)
+    }
+
+    func testAirPlayListOpensFromTheSystemButton() {
+        let surface = PlayerSurface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        surface.showRoutePicker(for: AVPlayer())
+        let picker = surface.subviews.first { $0 is AVRoutePickerView }
+        XCTAssertNotNil(picker)
+        #if os(iOS)
+        XCTAssertTrue(picker?.subviews.contains { $0 is UIButton } == true)
+        #else
+        XCTAssertTrue(picker?.subviews.contains { $0 is NSButton } == true)
+        #endif
     }
 
     /// The page reads the bridge while it starts, so it has to be there first and answer at once.
