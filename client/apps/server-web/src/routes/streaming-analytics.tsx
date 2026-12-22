@@ -87,8 +87,8 @@ export function StreamingAnalytics({ children, systemUploadPoints = [], hours = 
   const viewers = result.data.viewerOverview;
   return <div className="streaming-analytics">
     {result.error && <p className="error-card" role="status">Updates are temporarily unavailable. Showing the last received activity.</p>}
-    <div className="summary-strip overview-summary"><StatTile label="Watching now" value={viewers.reduce((sum, viewer) => sum + viewer.activeStreams, 0)} hint="Active streams" /><StatTile label="People" value={viewers.length} hint="Accounts on this server" />
-      <StatTile label="Titles played" value={viewers.reduce((sum, viewer) => sum + viewer.movies + viewer.tv + viewer.anime, 0)} hint="Distinct movies & episodes per user" /><StatTile label="Playback sessions" value={viewers.reduce((sum, viewer) => sum + viewer.plays, 0)} hint="Across all retained history" /><StatTile label="Bandwidth" value={latest ? rate(Number(latest.localBytesPerSec) + Number(latest.remoteBytesPerSec)) : "—"} hint={latest ? "Latest measured upload" : "Waiting for upload data"} /></div>
+    <div className="summary-strip overview-summary"><StatTile label="Watching now" value={viewers.reduce((sum, viewer) => sum + viewer.activeStreams, 0)} hint={active.length ? "Streams playing" : "Nothing playing"} /><StatTile label="People" value={viewers.length} hint="Accounts on this server" />
+      <StatTile label="Plays" value={viewers.reduce((sum, viewer) => sum + viewer.plays, 0)} hint="In all saved history" /><StatTile label="Bandwidth" value={latest ? rate(Number(latest.localBytesPerSec) + Number(latest.remoteBytesPerSec)) : "—"} hint={latest ? "Sent to viewers in the last minute" : "Waiting for upload data"} /></div>
     <ActiveStreams active={active} canStop={canStop} onStopped={() => retry({ requestPolicy: "network-only" })} />
     <div className="admin-monitor-grid"><UploadGraph points={result.data.uploadHistory} systemPoints={systemUploadPoints} />{children}</div>
   </div>;
