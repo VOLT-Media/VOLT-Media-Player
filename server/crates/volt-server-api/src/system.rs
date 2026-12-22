@@ -208,7 +208,11 @@ pub(crate) async fn info_handler(
         can_self_restart: true,
         can_launch_web_browser: false,
         program_data_path,
-        web_path: config.web_asset_dir.as_deref().map(path_to_string).filter(|_| show_paths),
+        web_path: config
+            .web_asset_dir
+            .as_deref()
+            .map(path_to_string)
+            .filter(|_| show_paths),
         items_by_name_path: None,
         cache_path: show_paths.then(|| path_to_string(&config.search_data_dir)),
         log_path: None,

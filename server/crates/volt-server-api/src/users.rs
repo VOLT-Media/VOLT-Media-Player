@@ -10,12 +10,13 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use tracing::warn;
 use volt_model::identity::access::{AssignableRole, Role};
-use volt_model::identity::ids::UserId;
+use volt_model::identity::ids::{LibraryId, UserId};
 use volt_model::identity::policy::UserPolicy;
 use volt_model::identity::session::SessionAuthenticationPayload;
 use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
 use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
+use volt_server_core::identity::service::library_access::UserLibraryAccess;
 
 use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
@@ -114,6 +115,10 @@ pub(crate) struct UpdateUserPolicyRequest {
     max_active_sessions: Option<u32>,
     #[serde(alias = "enablePublicSharing")]
     enable_public_sharing: Option<bool>,
+    #[serde(alias = "enableAllFolders")]
+    enable_all_folders: Option<bool>,
+    #[serde(alias = "enabledFolders")]
+    enabled_folders: Option<Vec<LibraryId>>,
     #[serde(alias = "authenticationProviderId")]
     authentication_provider_id: Option<String>,
     #[serde(alias = "passwordResetProviderId")]
@@ -202,7 +207,7 @@ struct JellyfinUserPolicyResponse {
     enable_all_devices: bool,
     enabled_channels: Vec<&'static str>,
     enable_all_channels: bool,
-    enabled_folders: Vec<&'static str>,
+    enabled_folders: Vec<String>,
     enable_all_folders: bool,
     invalid_login_attempt_count: u32,
     login_attempts_before_lockout: i32,
@@ -365,6 +370,7 @@ fn authenticate_username_response(
     };
 
     let response = authentication_result(
+        &state,
         auth,
         server_id,
         remote_end_point,
@@ -429,6 +435,7 @@ pub(crate) fn approved_device_authentication_response(
         }
     };
     let response = authentication_result(
+        &state,
         auth,
         server_id,
         peer_addr.ip().to_string(),
@@ -499,7 +506,7 @@ pub(crate) async fn users_handler(
 
     (
         StatusCode::OK,
-        Json(jellyfin_users(users, &server_id, &query)),
+        Json(jellyfin_users(&state, users, &server_id, &query)),
     )
         .into_response()
 }
@@ -650,7 +657,7 @@ pub(crate) async fn create_user_by_name_handler(
         Err(response) => return response,
     };
 
-    (StatusCode::OK, Json(jellyfin_user(&user, &server_id))).into_response()
+    (StatusCode::OK, Json(jellyfin_user(&state, &user, &server_id))).into_response()
 }
 
 pub(crate) async fn update_password_handler(
@@ -765,6 +772,29 @@ pub(crate) async fn update_user_policy_handler(
         }
     }
 
+    // Administrators always have every library.
+    let access = match (request.enable_all_folders, &request.enabled_folders) {
+        _ if user.profile.role == Role::Admin => None,
+        (Some(true), _) => Some(UserLibraryAccess::All),
+        (Some(false), Some(folders)) => Some(UserLibraryAccess::selected(folders.iter().copied())),
+        _ => None,
+    };
+    if let Some(access) = access
+        && state.app.account_library_access(&user).ok().as_ref() != Some(&access)
+    {
+        let action = state
+            .app
+            .http_action_context(is_remote_request(peer_addr));
+        if let Err(error) =
+            state
+                .app
+                .set_user_library_access_with_action(&action, &actor, user_id, access)
+        {
+            warn!(%error, %user_id, "failed to update jellyfin-compatible library access");
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    }
+
     let policy = jellyfin_user_policy_update(&user, &request);
     if policy != user.policy {
         if let Err(error) = state.app.set_user_policy(&actor, user_id, policy) {
@@ -796,7 +826,7 @@ pub(crate) async fn public_users_handler(State(state): State<ApiState>) -> Respo
 
     (
         StatusCode::OK,
-        Json(jellyfin_users(users, &server_id, &query)),
+        Json(jellyfin_users(&state, users, &server_id, &query)),
     )
         .into_response()
 }
@@ -818,7 +848,7 @@ pub(crate) async fn current_user_handler(
         Err(response) => return response,
     };
 
-    (StatusCode::OK, Json(jellyfin_user(&viewer, &server_id))).into_response()
+    (StatusCode::OK, Json(jellyfin_user(&state, &viewer, &server_id))).into_response()
 }
 
 pub(crate) async fn delete_user_handler(
@@ -873,10 +903,11 @@ pub(crate) async fn user_by_id_handler(
         Err(response) => return response,
     };
 
-    (StatusCode::OK, Json(jellyfin_user(&user, &server_id))).into_response()
+    (StatusCode::OK, Json(jellyfin_user(&state, &user, &server_id))).into_response()
 }
 
 fn authentication_result(
+    state: &ApiState,
     auth: SessionAuthenticationPayload,
     server_id: String,
     remote_end_point: String,
@@ -886,7 +917,7 @@ fn authentication_result(
     client_device_id: String,
 ) -> AuthenticationResultResponse {
     AuthenticationResultResponse {
-        user: jellyfin_user(&auth.viewer, &server_id),
+        user: jellyfin_user(state, &auth.viewer, &server_id),
         session_info: jellyfin_session_info(
             &auth,
             &server_id,
@@ -901,7 +932,7 @@ fn authentication_result(
     }
 }
 
-fn jellyfin_user(viewer: &UserAccount, server_id: &str) -> JellyfinUserResponse {
+fn jellyfin_user(state: &ApiState, viewer: &UserAccount, server_id: &str) -> JellyfinUserResponse {
     JellyfinUserResponse {
         name: viewer.profile.username.clone(),
         server_id: server_id.to_string(),
@@ -915,7 +946,7 @@ fn jellyfin_user(viewer: &UserAccount, server_id: &str) -> JellyfinUserResponse 
         last_login_date: None,
         last_activity_date: None,
         configuration: jellyfin_user_configuration(),
-        policy: jellyfin_user_policy(viewer),
+        policy: jellyfin_user_policy(state, viewer),
         primary_image_aspect_ratio: None,
     }
 }
@@ -948,6 +979,7 @@ fn jellyfin_user_configuration() -> serde_json::Value {
 }
 
 fn jellyfin_users(
+    state: &ApiState,
     users: Vec<UserAccount>,
     server_id: &str,
     query: &UsersQuery,
@@ -963,14 +995,21 @@ fn jellyfin_users(
                 .is_disabled
                 .is_none_or(|is_disabled| user.profile.disabled == is_disabled)
         })
-        .map(|user| jellyfin_user(&user, server_id))
+        .map(|user| jellyfin_user(state, &user, server_id))
         .collect::<Vec<_>>();
     users.sort_by(|left, right| left.name.cmp(&right.name));
     users
 }
 
-fn jellyfin_user_policy(viewer: &UserAccount) -> JellyfinUserPolicyResponse {
+fn jellyfin_user_policy(state: &ApiState, viewer: &UserAccount) -> JellyfinUserPolicyResponse {
     let is_administrator = viewer.profile.role == Role::Admin;
+    let access = state
+        .app
+        .account_library_access(viewer)
+        .unwrap_or_else(|error| {
+            warn!(%error, "failed to read library access for a jellyfin-compatible user");
+            UserLibraryAccess::selected([])
+        });
 
     JellyfinUserPolicyResponse {
         is_administrator,
@@ -1005,8 +1044,12 @@ fn jellyfin_user_policy(viewer: &UserAccount) -> JellyfinUserPolicyResponse {
         enable_all_devices: true,
         enabled_channels: Vec::new(),
         enable_all_channels: true,
-        enabled_folders: Vec::new(),
-        enable_all_folders: true,
+        enabled_folders: access
+            .library_ids()
+            .into_iter()
+            .map(jellyfin_guid_string)
+            .collect(),
+        enable_all_folders: access.is_all(),
         invalid_login_attempt_count: 0,
         login_attempts_before_lockout: -1,
         max_active_sessions: viewer.policy.max_active_sessions.unwrap_or_default(),

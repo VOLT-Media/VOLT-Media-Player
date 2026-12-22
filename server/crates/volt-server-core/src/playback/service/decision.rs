@@ -172,9 +172,8 @@ pub(super) fn decision_for_source(
         candidates.push(PlaybackMethod::HlsRemux);
     }
 
-    let transcode_ok = hls_transcode_available
-        && playback_profile.supports_hls_fmp4
-        && actor.transcoding_allowed;
+    let transcode_ok =
+        hls_transcode_available && playback_profile.supports_hls_fmp4 && actor.transcoding_allowed;
     if transcode_ok {
         candidates.push(PlaybackMethod::HlsTranscode);
     }
@@ -286,12 +285,7 @@ pub(super) fn decision_for_source(
             target_audio_bitrate_bps: target_audio.and_then(|audio| audio.bitrate_bps),
             target_audio_sample_rate_hz: target_audio.and_then(|audio| audio.sample_rate_hz),
             target_audio_channels: target_audio.and_then(|audio| audio.channels),
-            audio_mode: if copy_audio {
-                "copy"
-            } else {
-                "aac"
-            }
-            .to_string(),
+            audio_mode: if copy_audio { "copy" } else { "aac" }.to_string(),
         }),
         PlaybackMethod::DirectFile | PlaybackMethod::Unsupported => None,
     };
@@ -506,13 +500,12 @@ fn copy_video_supports_source(
     // The advertised H.264 profiles are 8-bit; HEVC Main 10 is a different capability.
     if codec == "h264"
         && (!matches!(details.video_bit_depth, None | Some(8))
-            || normalize_text(details.video_profile.as_deref())
-                .is_some_and(|value| {
-                    !matches!(
-                        canonical_codec_profile("h264", &value),
-                        "baseline" | "main" | "high"
-                    )
-                }))
+            || normalize_text(details.video_profile.as_deref()).is_some_and(|value| {
+                !matches!(
+                    canonical_codec_profile("h264", &value),
+                    "baseline" | "main" | "high"
+                )
+            }))
     {
         return false;
     }
@@ -805,8 +798,10 @@ pub(super) fn prefer_playable_audio_track<'a>(
 }
 
 fn client_selects_file_audio(playback_profile: &PlaybackProfile) -> bool {
-    matches!(playback_profile.browser_family.as_str(), "volt_mpv" | "volt_exoplayer")
-        && playback_profile.supports_native_audio_tracks == Some(true)
+    matches!(
+        playback_profile.browser_family.as_str(),
+        "volt_mpv" | "volt_exoplayer"
+    ) && playback_profile.supports_native_audio_tracks == Some(true)
 }
 
 pub(super) fn choose_playback_subtitle_track<'a>(
@@ -1254,18 +1249,61 @@ mod tests {
     fn browsers_direct_play_the_names_ffprobe_reports() {
         let browser = ["mp4", "webm"];
         let h264 = ["baseline", "main", "high"];
-        assert!(direct_plays("Film.mp4", "mov", "h264", "High", &browser, &h264));
-        assert!(direct_plays("Film.M4V", "mov,mp4,m4a,3gp", "h264", "Main", &browser, &h264));
-        assert!(direct_plays("Clip.mp4", "mov", "h264", "Constrained Baseline", &browser, &h264));
-        assert!(direct_plays("Clip.webm", "matroska", "vp9", "Profile 0", &browser, &["profile0"]));
+        assert!(direct_plays(
+            "Film.mp4", "mov", "h264", "High", &browser, &h264
+        ));
+        assert!(direct_plays(
+            "Film.M4V",
+            "mov,mp4,m4a,3gp",
+            "h264",
+            "Main",
+            &browser,
+            &h264
+        ));
+        assert!(direct_plays(
+            "Clip.mp4",
+            "mov",
+            "h264",
+            "Constrained Baseline",
+            &browser,
+            &h264
+        ));
+        assert!(direct_plays(
+            "Clip.webm",
+            "matroska",
+            "vp9",
+            "Profile 0",
+            &browser,
+            &["profile0"]
+        ));
 
         // A QuickTime or Matroska file still needs a client that lists it.
-        assert!(!direct_plays("Clip.mov", "mov", "h264", "High", &browser, &h264));
-        assert!(!direct_plays("Film.mkv", "matroska", "h264", "High", &browser, &h264));
-        assert!(direct_plays("Film.mkv", "matroska", "h264", "High", &["mkv"], &h264));
+        assert!(!direct_plays(
+            "Clip.mov", "mov", "h264", "High", &browser, &h264
+        ));
+        assert!(!direct_plays(
+            "Film.mkv", "matroska", "h264", "High", &browser, &h264
+        ));
+        assert!(direct_plays(
+            "Film.mkv",
+            "matroska",
+            "h264",
+            "High",
+            &["mkv"],
+            &h264
+        ));
         // Different capabilities stay different.
-        assert!(!direct_plays("Film.mp4", "mov", "h264", "High 10", &browser, &h264));
-        assert!(!direct_plays("Clip.webm", "matroska", "vp9", "Profile 2", &browser, &["profile0"]));
+        assert!(!direct_plays(
+            "Film.mp4", "mov", "h264", "High 10", &browser, &h264
+        ));
+        assert!(!direct_plays(
+            "Clip.webm",
+            "matroska",
+            "vp9",
+            "Profile 2",
+            &browser,
+            &["profile0"]
+        ));
     }
 
     #[test]
@@ -1997,8 +2035,9 @@ mod tests {
     fn exoplayer_direct_plays_bluray_dolby_vision_7_remux() {
         let mut profile = playback_profile(&["h264", "hevc", "av1", "vp9"]);
         profile.browser_family = "volt_exoplayer".into();
-        profile.supported_direct_play_containers =
-            ["mkv", "matroska", "webm", "mp4", "m4v", "mov"].map(String::from).to_vec();
+        profile.supported_direct_play_containers = ["mkv", "matroska", "webm", "mp4", "m4v", "mov"]
+            .map(String::from)
+            .to_vec();
         profile.supported_video_codecs[1].profiles = vec!["main".into(), "main10".into()];
         profile.supported_audio_codecs = ["aac", "ac3", "eac3", "dts", "truehd"]
             .map(|codec| PlaybackAudioCodecSupport {
@@ -2014,7 +2053,12 @@ mod tests {
         profile.supports_hdr = true;
         profile.supports_dolby_vision = true;
         profile.supported_dolby_vision_profiles = [5, 8, 10]
-            .map(|profile| volt_model::playback::model::PlaybackDolbyVisionSupport { profile, max_level: 9 })
+            .map(
+                |profile| volt_model::playback::model::PlaybackDolbyVisionSupport {
+                    profile,
+                    max_level: 9,
+                },
+            )
             .to_vec();
         profile.max_width = Some(3840);
         profile.max_height = Some(2160);
@@ -2033,7 +2077,17 @@ mod tests {
         details.audio_tracks[0].channels = Some(8);
         details.audio_tracks[0].bitrate_bps = None;
         details.audio_tracks[0].bit_depth = Some(0);
-        assert!(is_direct_file_compatible(&source_record(), &details, &profile, None, false, u64::MAX));
-        assert_eq!(dolby_decision(&details, &profile).0, PlaybackMethod::DirectFile);
+        assert!(is_direct_file_compatible(
+            &source_record(),
+            &details,
+            &profile,
+            None,
+            false,
+            u64::MAX
+        ));
+        assert_eq!(
+            dolby_decision(&details, &profile).0,
+            PlaybackMethod::DirectFile
+        );
     }
 }

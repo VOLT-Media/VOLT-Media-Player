@@ -57,7 +57,8 @@ impl TranscodeService {
     }
 
     pub fn compile_hls_worker(&self, plan: &HlsWorkerPlan) -> Result<StreamWorkerCompilation> {
-        self.backend.compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)
+        self.backend
+            .compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)
     }
 
     pub fn compile_hls_worker_with_derived_requirements(
@@ -82,7 +83,10 @@ impl TranscodeService {
     ) -> Result<CompiledHlsWorkerPlan> {
         if plan.method != volt_model::playback::model::PlaybackMethod::HlsTranscode {
             return Ok(CompiledHlsWorkerPlan {
-                compilation: self.backend.compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)?,
+                compilation: self.backend.compile_hls_worker_with_profile(
+                    plan,
+                    self.hardware.policy_settings().encoding_profile,
+                )?,
                 execution_path: TranscodeExecutionPath::software(),
                 selection_reason: HardwareAccelerationSelectionReason::PolicySoftwareOnly,
                 fallback_path: None,
@@ -92,7 +96,10 @@ impl TranscodeService {
         let selection = self.select_execution_plan(requirements)?;
         let mut selected_plan = plan.clone();
         selected_plan.transcode_execution_path = Some(selection.primary_path.clone());
-        let compilation = self.backend.compile_hls_worker_with_profile(&selected_plan, self.hardware.policy_settings().encoding_profile)?;
+        let compilation = self.backend.compile_hls_worker_with_profile(
+            &selected_plan,
+            self.hardware.policy_settings().encoding_profile,
+        )?;
         Ok(CompiledHlsWorkerPlan {
             compilation,
             execution_path: selection.primary_path,
@@ -108,7 +115,10 @@ impl TranscodeService {
     ) -> Result<StreamWorkerCompilation> {
         let mut selected_plan = plan.clone();
         selected_plan.transcode_execution_path = Some(execution_path);
-        self.backend.compile_hls_worker_with_profile(&selected_plan, self.hardware.policy_settings().encoding_profile)
+        self.backend.compile_hls_worker_with_profile(
+            &selected_plan,
+            self.hardware.policy_settings().encoding_profile,
+        )
     }
 
     pub fn hardware_acceleration(&self) -> HardwareAccelerationService {
@@ -1361,8 +1371,16 @@ mod tests {
             transcode_execution_path: None,
         })?;
         let args = args_as_strings(&spec);
-        let subtitle_artifact_path = subtitle_artifact_path.display().to_string().replace('\\', "\\\\").replace(':', "\\:");
-        let fonts_dir = fonts_dir.display().to_string().replace('\\', "\\\\").replace(':', "\\:");
+        let subtitle_artifact_path = subtitle_artifact_path
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace(':', "\\:");
+        let fonts_dir = fonts_dir
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace(':', "\\:");
 
         assert!(args.windows(2).any(|pair| pair
             == [

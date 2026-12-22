@@ -451,19 +451,6 @@ fn update_user_data_response(
             return StatusCode::FORBIDDEN.into_response();
         }
     };
-    if let Some(playback_position_ticks) = payload.playback_position_ticks {
-        let position_ms = jellyfin_ticks_to_ms(playback_position_ticks);
-        if let Err(response) = set_playback_position_ms_for_item_ref(
-            state,
-            action,
-            actor,
-            &item_ref,
-            position_ms,
-            item_id,
-        ) {
-            return response;
-        }
-    }
     if let Some(is_favorite) = payload.is_favorite {
         data = match state.app.set_user_item_favorite_with_action(
             action,
@@ -504,6 +491,20 @@ fn update_user_data_response(
                 return StatusCode::FORBIDDEN.into_response();
             }
         };
+    }
+    // Last: marking something watched or not clears its position.
+    if let Some(playback_position_ticks) = payload.playback_position_ticks {
+        let position_ms = jellyfin_ticks_to_ms(playback_position_ticks);
+        if let Err(response) = set_playback_position_ms_for_item_ref(
+            state,
+            action,
+            actor,
+            &item_ref,
+            position_ms,
+            item_id,
+        ) {
+            return response;
+        }
     }
     user_item_data_ok_response(state, actor, &item_ref, data)
 }

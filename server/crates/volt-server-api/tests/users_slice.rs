@@ -1448,6 +1448,38 @@ async fn user_policy_update_case(
     );
     assert_default_jellyfin_policy_fields(&user["Policy"]);
 
+    // Library access is shown as it is, and an admin app can change it.
+    for all in [false, true] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(format!("/Users/{user_id}/Policy"))
+                    .header(CONTENT_TYPE, "application/json")
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::from(serde_json::to_vec(&json!({
+                        "EnableAllFolders": all,
+                        "EnabledFolders": [],
+                        "AuthenticationProviderId": JELLYFIN_DEFAULT_AUTH_PROVIDER_ID,
+                        "PasswordResetProviderId": JELLYFIN_DEFAULT_PASSWORD_RESET_PROVIDER_ID
+                    }))?))?,
+            )
+            .await?;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/Users/{user_id}"))
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        let user: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
+        assert_eq!(user["Policy"]["EnableAllFolders"], all);
+    }
+
     let promote_response = router
         .clone()
         .oneshot(
