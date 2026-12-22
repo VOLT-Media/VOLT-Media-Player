@@ -2639,6 +2639,20 @@ async fn hls_routes_should_serve_master_manifest_variant_and_segments_case(
         "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",DEFAULT=YES,FORCED=NO,AUTOSELECT=YES,URI=\"subtitles/2/subtitles.m3u8?SegmentLength=30\",LANGUAGE=\"eng\""
     ));
     assert!(master_text.contains("SUBTITLES=\"subs\""));
+    assert!(!master_text.contains("CLOSED-CAPTIONS"));
+
+    let without_subtitles = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/media/leases/{lease_id}/master.m3u8?subtitles=off"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    let without_subtitles = to_bytes(without_subtitles.into_body(), usize::MAX).await?;
+    let without_subtitles = String::from_utf8(without_subtitles.to_vec())?;
+    assert!(!without_subtitles.contains("SUBTITLES"));
+    assert!(without_subtitles.contains("CLOSED-CAPTIONS=NONE"));
 
     let master_head = router
         .clone()

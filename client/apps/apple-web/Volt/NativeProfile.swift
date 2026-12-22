@@ -12,7 +12,7 @@ enum NativeProfile {
         var pictureInPicture: Bool
 
         static var current: Capabilities {
-            #if os(iOS)
+            #if os(iOS) || os(tvOS)
             let dolbyVision = AVPlayer.eligibleForHDRPlayback && AVPlayer.availableHDRModes.contains(.dolbyVision)
             #else
             // macOS does not say. Files with an HDR10 base layer still play in HDR.

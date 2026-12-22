@@ -161,26 +161,19 @@ impl IdentityMutation {
         secret: String,
         device: crate::identity::types::DeviceRegistrationInput,
     ) -> async_graphql::Result<BrowserSessionPayloadType> {
-        let registry = ctx.data_unchecked::<std::sync::Arc<crate::quick_connect_compat::QuickConnectRegistry>>();
-        let user_id = registry
-            .take_approved_user(secret.trim())
-            .ok_or_else(|| async_graphql::Error::new("This sign-in code is not approved yet or has expired."))?;
-        let api = app_context(ctx);
-        let payload = api
-            .app
-            .sign_in_approved_device(
-                request_action(ctx),
-                user_id,
-                DeviceRegistration {
-                    client_device_id: registered_client_device_id(ctx, device.client_device_id),
-                    name: device.name,
-                    platform: device.platform,
-                },
-                request_actor(ctx).request_is_remote,
-            )
-            .map_err(to_graphql_error)?;
+        let payload = quick_connect_session(ctx, &secret, device)?;
         push_browser_session_cookies(ctx, &payload, None);
         Ok(BrowserSessionPayloadType::from(payload))
+    }
+
+    /// The same exchange for native apps, which keep their own refresh token.
+    async fn sign_in_with_quick_connect(
+        &self,
+        ctx: &Context<'_>,
+        secret: String,
+        device: crate::identity::types::DeviceRegistrationInput,
+    ) -> async_graphql::Result<SessionAuthenticationPayloadType> {
+        quick_connect_session(ctx, &secret, device).map(SessionAuthenticationPayloadType::from)
     }
 
     async fn bootstrap_owner_browser(
@@ -646,6 +639,31 @@ async fn bootstrap_owner_session(
                 },
                 request_is_remote: request_actor(ctx).request_is_remote,
             },
+        )
+        .map_err(to_graphql_error)
+}
+
+/// Turns an approved Quick Connect request into a session. A secret works once.
+fn quick_connect_session(
+    ctx: &Context<'_>,
+    secret: &str,
+    device: crate::identity::types::DeviceRegistrationInput,
+) -> async_graphql::Result<SessionAuthenticationPayload> {
+    let registry = ctx.data_unchecked::<std::sync::Arc<crate::quick_connect_compat::QuickConnectRegistry>>();
+    let user_id = registry
+        .take_approved_user(secret.trim())
+        .ok_or_else(|| async_graphql::Error::new("This sign-in code is not approved yet or has expired."))?;
+    let api = app_context(ctx);
+    api.app
+        .sign_in_approved_device(
+            request_action(ctx),
+            user_id,
+            DeviceRegistration {
+                client_device_id: registered_client_device_id(ctx, device.client_device_id),
+                name: device.name,
+                platform: device.platform,
+            },
+            request_actor(ctx).request_is_remote,
         )
         .map_err(to_graphql_error)
 }

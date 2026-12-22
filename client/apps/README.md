@@ -1,6 +1,6 @@
 # Volt clients
 
-The native players load the connected server's `/player/` bundle. Changes to the React interface ship with the server. Sign in again on first launch to establish a session in the new host. The Android, iPhone, iPad and Mac apps play movies and episodes in a native player beneath the page; elsewhere, and for live TV, decoding and fullscreen depend on the host's web engine.
+The native players load the connected server's `/player/` bundle, except on Apple TV, which has screens of its own. Changes to the React interface ship with the server. Sign in again on first launch to establish a session in the new host. The Android, iPhone, iPad and Mac apps play movies and episodes in a native player beneath the page; elsewhere, and for live TV, decoding and fullscreen depend on the host's web engine.
 
 The page drives a native player through `window.VoltNativeVideo` (`web/src/native-video.ts`). Phones and Apple devices also report features there, and `web/src/native-host.ts` then routes `navigator.mediaSession`, fullscreen, picture in picture and volume to the app. Page code should use those standard APIs and needs no checks for the host.
 
@@ -15,6 +15,7 @@ The Android phone, iPhone and iPad apps also keep titles on the device. The page
 | LG TV | webOS web app | [LG instructions](webos/README.md) |
 | VIDAA (Hisense) TV | Hosted web app | [VIDAA instructions](vidaa/README.md) |
 | macOS and iOS | WKWebView with AVPlayer | [Apple instructions](apple-web/README.md) |
+| Apple TV | Native SwiftUI screens with AVPlayer, as Apple TV has no web view | [Apple TV instructions](tv/appletv/README.md) |
 | Linux desktop | GTK 3 and WebKitGTK 4.1 | With Python 3, PyGObject, and both GI typelibs installed, run `python3 client/apps/linux-web/volt.py`. Press Ctrl+L to change servers. |
 
 The administrator interface lives in `server-web/` and is served at `/admin/`.
