@@ -56,6 +56,7 @@ impl App {
             "save_configuration_override",
             self.authz.can_manage_configuration(actor),
         )?;
+        anyhow::ensure!(section_key != crate::backups::SETTINGS_SECTION, "Use the backup settings to change backups");
         anyhow::ensure!(section_key != "volt-live-tv-recordings", "Use the DVR recording operations to manage recordings");
         self.configuration.save_override(section_key, value)
     }

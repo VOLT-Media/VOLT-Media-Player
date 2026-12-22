@@ -1,14 +1,15 @@
-use anyhow::{Context, Result};
+//! Jellyfin's backup routes, answered from the same backups as the admin app.
+
 use axum::Json;
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use chrono::{SecondsFormat, Utc};
-use std::fs;
+use chrono::{SecondsFormat, TimeZone, Utc};
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tracing::warn;
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::backups::model::BackupEntry;
 
 use crate::schema::{ApiState, is_remote_request, request_actor};
 
@@ -18,28 +19,13 @@ pub(crate) struct BackupManifestQuery {
     path: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+/// Jellyfin also offers trickplay and subtitles. VOLT makes those again after a
+/// restore, and always includes the database, so only `Metadata` is a choice here.
+#[derive(Debug, Default, serde::Deserialize)]
 #[serde(default, rename_all = "PascalCase")]
 pub(crate) struct BackupOptionsRequest {
     #[serde(alias = "metadata")]
     metadata: bool,
-    #[serde(alias = "trickplay")]
-    trickplay: bool,
-    #[serde(alias = "subtitles")]
-    subtitles: bool,
-    #[serde(alias = "database")]
-    database: bool,
-}
-
-impl Default for BackupOptionsRequest {
-    fn default() -> Self {
-        Self {
-            metadata: false,
-            trickplay: false,
-            subtitles: false,
-            database: true,
-        }
-    }
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -48,7 +34,7 @@ pub(crate) struct BackupRestoreRequest {
     archive_file_name: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct BackupManifestResponse {
     server_version: String,
@@ -58,7 +44,7 @@ struct BackupManifestResponse {
     options: BackupOptionsResponse,
 }
 
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct BackupOptionsResponse {
     metadata: bool,
@@ -72,17 +58,23 @@ pub(crate) async fn backups_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
 ) -> Response {
-    if let Err(response) = elevated_actor(&state, &headers, peer_addr) {
-        return response;
-    }
-
-    match backup_manifests(&state) {
-        Ok(backups) => (StatusCode::OK, Json(backups)).into_response(),
-        Err(error) => {
-            warn!(%error, "failed to list jellyfin-compatible backups");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+    let actor = match elevated_actor(&state, &headers, peer_addr) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let app = state.app.clone();
+    respond(
+        move || {
+            Ok(app
+                .backups(&actor)?
+                .iter()
+                .rev()
+                .filter_map(manifest_response)
+                .collect::<Vec<_>>())
+        },
+        "list backups",
+    )
+    .await
 }
 
 pub(crate) async fn create_backup_handler(
@@ -91,18 +83,21 @@ pub(crate) async fn create_backup_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     body: Option<Json<BackupOptionsRequest>>,
 ) -> Response {
-    if let Err(response) = elevated_actor(&state, &headers, peer_addr) {
-        return response;
-    }
-
-    let options = body.map(|Json(options)| options).unwrap_or_default();
-    match create_backup_manifest(&state, options) {
-        Ok(manifest) => (StatusCode::OK, Json(manifest)).into_response(),
-        Err(error) => {
-            warn!(%error, "failed to create jellyfin-compatible backup manifest");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+    let actor = match elevated_actor(&state, &headers, peer_addr) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let include_artwork = body.map(|Json(options)| options.metadata);
+    let app = state.app.clone();
+    let action = app.http_action_context(is_remote_request(peer_addr));
+    respond(
+        move || {
+            let backup = app.create_backup_with_action(&action, &actor, include_artwork)?;
+            Ok(manifest_response(&backup))
+        },
+        "create a backup",
+    )
+    .await
 }
 
 pub(crate) async fn backup_manifest_handler(
@@ -111,154 +106,116 @@ pub(crate) async fn backup_manifest_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     Query(query): Query<BackupManifestQuery>,
 ) -> Response {
-    if let Err(response) = elevated_actor(&state, &headers, peer_addr) {
-        return response;
-    }
-    let Some(path) = query
-        .path
-        .as_deref()
-        .map(str::trim)
-        .filter(|path| !path.is_empty())
-    else {
+    let actor = match elevated_actor(&state, &headers, peer_addr) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Some(file_name) = requested_file_name(query.path) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-
-    match backup_manifest_for_path(&state, path) {
-        Ok(Some(manifest)) => (StatusCode::OK, Json(manifest)).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            warn!(%error, path, "failed to read jellyfin-compatible backup manifest");
-            StatusCode::NO_CONTENT.into_response()
-        }
+    let app = state.app.clone();
+    match tokio::task::spawn_blocking(move || app.backup(&actor, &file_name)).await {
+        Ok(Ok(Some(backup))) => match manifest_response(&backup) {
+            Some(manifest) => (StatusCode::OK, Json(manifest)).into_response(),
+            // Jellyfin's answer for an archive it cannot read.
+            None => StatusCode::NO_CONTENT.into_response(),
+        },
+        Ok(Ok(None)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => failure(&error, "read a backup"),
+        Err(error) => failure(&error.into(), "read a backup"),
     }
 }
 
+/// Restores a backup and restarts the server.
+///
+/// Jellyfin's request has no room for the owner's password, which VOLT asks for before a
+/// restore, so a signed-in person is sent to the admin app. An API key, which only the
+/// owner can make, is enough on its own.
 pub(crate) async fn restore_backup_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     body: Option<Json<BackupRestoreRequest>>,
 ) -> Response {
-    if let Err(response) = elevated_actor(&state, &headers, peer_addr) {
-        return response;
-    }
-
-    let Some(Json(request)) = body else {
+    let actor = match elevated_actor(&state, &headers, peer_addr) {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Some(file_name) = body.and_then(|Json(request)| requested_file_name(request.archive_file_name))
+    else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Some(archive_file_name) = normalized_owned(request.archive_file_name) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match sanitized_backup_path(&state, &archive_file_name) {
-        Some(path) if path.exists() => StatusCode::NO_CONTENT.into_response(),
-        Some(_) => StatusCode::NOT_FOUND.into_response(),
-        None => StatusCode::BAD_REQUEST.into_response(),
+    if !actor.is_system {
+        return (
+            StatusCode::FORBIDDEN,
+            "Restore this backup from Backups in the VOLT server admin.",
+        )
+            .into_response();
+    }
+    let app = state.app.clone();
+    let action = app.http_action_context(is_remote_request(peer_addr));
+    let restored = tokio::task::spawn_blocking(move || {
+        if app.backup(&actor, &file_name)?.is_none() {
+            return Ok(false);
+        }
+        app.restore_backup_with_action(&action, &actor, &file_name, None, None)?;
+        Ok(true)
+    })
+    .await;
+    match restored {
+        Ok(Ok(true)) => {
+            crate::backups::restart_soon(state.app);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(Ok(false)) => StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => failure(&error, "restore a backup"),
+        Err(error) => failure(&error.into(), "restore a backup"),
     }
 }
 
-fn create_backup_manifest(
-    state: &ApiState,
-    options: BackupOptionsRequest,
-) -> Result<BackupManifestResponse> {
-    let backup_dir = backup_dir(state);
-    fs::create_dir_all(&backup_dir)
-        .with_context(|| format!("create backup directory {}", backup_dir.display()))?;
-    let now = Utc::now();
-    let file_name = format!("volt-backup-{}.json", now.timestamp_millis());
-    let path = backup_dir.join(file_name);
-    let manifest = backup_manifest_response(
-        options,
-        path.to_string_lossy().into_owned(),
-        now.to_rfc3339_opts(SecondsFormat::Millis, true),
-    );
-    let manifest_json =
-        serde_json::to_vec_pretty(&manifest).context("serialize backup manifest")?;
-    fs::write(&path, manifest_json)
-        .with_context(|| format!("write backup manifest {}", path.display()))?;
-    Ok(manifest)
-}
-
-fn backup_manifests(state: &ApiState) -> Result<Vec<BackupManifestResponse>> {
-    let backup_dir = backup_dir(state);
-    if !backup_dir.exists() {
-        return Ok(Vec::new());
+async fn respond<T: serde::Serialize + Send + 'static>(
+    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    purpose: &'static str,
+) -> Response {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(value)) => (StatusCode::OK, Json(value)).into_response(),
+        Ok(Err(error)) => failure(&error, purpose),
+        Err(error) => failure(&error.into(), purpose),
     }
-
-    let mut manifests = fs::read_dir(&backup_dir)
-        .with_context(|| format!("read backup directory {}", backup_dir.display()))?
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let path = entry.path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
-                return None;
-            }
-            backup_manifest_from_file(&path).ok()
-        })
-        .collect::<Vec<_>>();
-    manifests.sort_by(|left, right| left.date_created.cmp(&right.date_created));
-    Ok(manifests)
 }
 
-fn backup_manifest_for_path(
-    state: &ApiState,
-    path: &str,
-) -> Result<Option<BackupManifestResponse>> {
-    let Some(path) = sanitized_backup_path(state, path) else {
-        return Ok(None);
-    };
-    if !path.exists() {
-        return Ok(None);
-    }
-    backup_manifest_from_file(&path).map(Some)
+fn failure(error: &anyhow::Error, purpose: &str) -> Response {
+    let message = format!("{error:#}");
+    warn!(error = message, "could not {purpose}");
+    (StatusCode::INTERNAL_SERVER_ERROR, message).into_response()
 }
 
-fn backup_manifest_from_file(path: &Path) -> Result<BackupManifestResponse> {
-    let contents =
-        fs::read(path).with_context(|| format!("read backup manifest {}", path.display()))?;
-    serde_json::from_slice(&contents)
-        .with_context(|| format!("parse backup manifest {}", path.display()))
-}
-
-fn backup_manifest_response(
-    options: BackupOptionsRequest,
-    path: String,
-    date_created: String,
-) -> BackupManifestResponse {
-    BackupManifestResponse {
-        server_version: env!("CARGO_PKG_VERSION").to_string(),
+fn manifest_response(backup: &BackupEntry) -> Option<BackupManifestResponse> {
+    let manifest = backup.manifest.as_ref()?;
+    Some(BackupManifestResponse {
+        server_version: manifest.server_version.clone(),
         backup_engine_version: "1.0.0".to_string(),
-        date_created,
-        path,
+        date_created: Utc
+            .timestamp_millis_opt(manifest.created_at_ms as i64)
+            .single()?
+            .to_rfc3339_opts(SecondsFormat::Millis, true),
+        path: backup.path.to_string_lossy().into_owned(),
         options: BackupOptionsResponse {
-            metadata: options.metadata,
-            trickplay: options.trickplay,
-            subtitles: options.subtitles,
-            database: options.database,
+            metadata: manifest.includes_artwork,
+            trickplay: false,
+            subtitles: false,
+            database: true,
         },
-    }
+    })
 }
 
-fn sanitized_backup_path(state: &ApiState, path: &str) -> Option<PathBuf> {
-    let file_name = Path::new(path)
+/// Jellyfin clients send back the full path from the list. Only its last part is used,
+/// so a request can never reach outside the backup folder.
+fn requested_file_name(value: Option<String>) -> Option<String> {
+    Path::new(value?.trim())
         .file_name()
-        .filter(|file_name| !file_name.is_empty())?;
-    Some(backup_dir(state).join(file_name))
-}
-
-fn backup_dir(state: &ApiState) -> PathBuf {
-    let config = state.app.config();
-    config
-        .database_path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| config.database_path.as_path())
-        .join("backups")
-}
-
-fn normalized_owned(value: Option<String>) -> Option<String> {
-    value
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
 }
 
 fn elevated_actor(

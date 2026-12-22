@@ -114,10 +114,14 @@ async fn backup_read_routes_case(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<()> {
+    if expected_engine == DatastoreEngine::Postgres {
+        return postgres_backups_are_refused(config).await;
+    }
     let app = Arc::new(App::new(config)?);
     assert_eq!(app.datastore().engine(), expected_engine);
     let owner_token = owner_access_token(&app)?;
     let viewer_token = viewer_access_token(&app)?;
+    let api_key = app.create_api_key(&app.system_actor(), "Backup test")?.access_token;
     let router = build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
         [127, 0, 0, 1],
         4607,
@@ -227,7 +231,7 @@ async fn backup_read_routes_case(
         created
             .pointer("/Options/Trickplay")
             .and_then(Value::as_bool),
-        Some(true)
+        Some(false)
     );
     assert_eq!(
         created
@@ -274,13 +278,13 @@ async fn backup_read_routes_case(
         camel_created
             .pointer("/Options/Subtitles")
             .and_then(Value::as_bool),
-        Some(true)
+        Some(false)
     );
     assert_eq!(
         camel_created
             .pointer("/Options/Database")
             .and_then(Value::as_bool),
-        Some(false)
+        Some(true)
     );
 
     let backups_after_create = router
@@ -331,13 +335,27 @@ async fn backup_read_routes_case(
 
     let restore_created_body =
         serde_json::to_vec(&serde_json::json!({ "ArchiveFileName": created_path }))?;
-    let restore_created_archive = router
+    // Jellyfin's request has no password in it, so a signed-in owner is turned away.
+    let restore_without_password = router
         .clone()
         .oneshot(
             Request::builder()
                 .method(Method::POST)
                 .uri("/Backup/Restore")
                 .header(AUTHORIZATION, format!("Bearer {owner_token}"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(restore_created_body.clone()))?,
+        )
+        .await?;
+    assert_eq!(restore_without_password.status(), StatusCode::FORBIDDEN);
+
+    let restore_created_archive = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/Backup/Restore")
+                .header(AUTHORIZATION, format!("Bearer {api_key}"))
                 .header(CONTENT_TYPE, "application/json")
                 .body(Body::from(restore_created_body))?,
         )
@@ -375,7 +393,7 @@ async fn backup_read_routes_case(
             Request::builder()
                 .method(Method::POST)
                 .uri("/Backup/Restore")
-                .header(AUTHORIZATION, format!("Bearer {owner_token}"))
+                .header(AUTHORIZATION, format!("Bearer {api_key}"))
                 .header(CONTENT_TYPE, "application/json")
                 .body(Body::from(r#"{"ArchiveFileName":"missing.zip"}"#))?,
         )
@@ -393,6 +411,30 @@ async fn backup_read_routes_case(
         .await?;
     assert_eq!(missing_manifest.status(), StatusCode::NOT_FOUND);
 
+    Ok(())
+}
+
+/// VOLT cannot copy a PostgreSQL database itself, and must say so instead of
+/// reporting a backup that does not exist.
+async fn postgres_backups_are_refused(config: AppConfig) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    let owner_token = owner_access_token(&app)?;
+    let router = build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        4607,
+    ))));
+    let created = router
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/Backup/Create")
+                .header(AUTHORIZATION, format!("Bearer {owner_token}"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(created.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = to_bytes(created.into_body(), 64 * 1024).await?;
+    assert!(String::from_utf8_lossy(&body).contains("pg_dump"));
     Ok(())
 }
 
