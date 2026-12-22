@@ -5,6 +5,7 @@
 .auth-flow-brand span { color: var(--text); }
 .auth-flow .auth-card { width: min(100%, 440px); grid-template-columns: minmax(0, 1fr); }
 .auth-flow .auth-card .secondary-button { min-height: 48px; border-radius: 7px; }
+.auth-flow .auth-card .secondary-button:not(:hover, :active) { color: var(--paper); border-color: var(--steel); }
 
 .auth-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .link-button { background: none; border: 0; padding: 4px 0; color: var(--primary); font: inherit; font-size: .85rem; cursor: pointer; }
