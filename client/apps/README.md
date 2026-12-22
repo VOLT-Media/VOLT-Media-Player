@@ -1,16 +1,18 @@
 # Volt clients
 
-The native players load the connected server's `/player/` bundle. Changes to the React interface ship with the server. Sign in again on first launch to establish a session in the new host. Media decoding, fullscreen, remote control, and background playback depend on the host's web engine.
+The native players load the connected server's `/player/` bundle. Changes to the React interface ship with the server. Sign in again on first launch to establish a session in the new host. The Android, iPhone, iPad and Mac apps play movies and episodes in a native player beneath the page; elsewhere, and for live TV, decoding and fullscreen depend on the host's web engine.
+
+The page drives a native player through `window.VoltNativeVideo` (`web/src/native-video.ts`). Phones and Apple devices also report features there, and `web/src/native-host.ts` then routes `navigator.mediaSession`, fullscreen, picture in picture and volume to the app. Page code should use those standard APIs and needs no checks for the host.
 
 | Target | Host | Build or launch |
 | --- | --- | --- |
 | Browser | Web player and Rust WASM binding | [Web instructions](web/README.md) |
 | Windows | WebView2 embedded in the Volt Windows app | [Windows instructions](windows-web/README.md) |
-| Android phone and TV | Android System WebView | From the repository root, run `./tools/package-platforms.ps1 -Target AndroidMobile,AndroidTV` |
+| Android phone and TV | Android System WebView with ExoPlayer | From the repository root, run `./tools/package-platforms.ps1 -Target AndroidMobile,AndroidTV` |
 | Samsung TV | Tizen web app | [Samsung instructions](tizen/README.md) |
 | LG TV | webOS web app | [LG instructions](webos/README.md) |
 | VIDAA (Hisense) TV | Hosted web app | [VIDAA instructions](vidaa/README.md) |
-| macOS and iOS | WKWebView | [Apple instructions](apple-web/README.md) |
+| macOS and iOS | WKWebView with AVPlayer | [Apple instructions](apple-web/README.md) |
 | Linux desktop | GTK 3 and WebKitGTK 4.1 | With Python 3, PyGObject, and both GI typelibs installed, run `python3 client/apps/linux-web/volt.py`. Press Ctrl+L to change servers. |
 
 The administrator interface lives in `server-web/` and is served at `/admin/`.

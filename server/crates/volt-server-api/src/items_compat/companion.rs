@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, Path as AxumPath, Query, State};
+use axum::extract::{ConnectInfo, Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
@@ -42,7 +42,7 @@ pub(crate) async fn intros_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
@@ -79,7 +79,7 @@ pub(crate) async fn local_trailers_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
@@ -116,7 +116,7 @@ pub(crate) async fn special_features_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
@@ -153,7 +153,7 @@ pub(crate) async fn theme_songs_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
@@ -170,7 +170,7 @@ pub(crate) async fn theme_videos_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
@@ -187,7 +187,7 @@ pub(crate) async fn theme_media_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     empty_item_companion_response(
         state,
