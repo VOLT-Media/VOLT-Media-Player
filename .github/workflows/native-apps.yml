@@ -40,9 +40,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build and lint
+      - name: Build
         working-directory: client/apps/android-web
-        run: ./gradlew --no-daemon assemble${{ matrix.task }}Debug lint${{ matrix.task }}Debug
+        run: ./gradlew assemble${{ matrix.task }}Debug
       - name: Allow the emulator to use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -57,6 +57,13 @@ jobs:
           profile: ${{ matrix.profile }}
           disable-animations: true
           script: bash tools/native-smoke/android.sh ${{ matrix.flavor }} client/apps/android-web/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk "$RUNNER_TEMP/smoke"
+      - name: Lint
+        if: always()
+        working-directory: client/apps/android-web
+        run: |
+          ./gradlew lint${{ matrix.task }}Debug || failed=1
+          cat build/reports/lint-results-*.txt
+          exit ${failed:-0}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
