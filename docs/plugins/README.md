@@ -10,7 +10,28 @@ and no clock, only what it asks VOLT for. It never runs code in anybody's browse
 its pages and VOLT draws them, so they look like the rest of VOLT and work on a phone and with a
 TV remote.
 
-Kodi add-ons are something else. They bring channels and videos and have their own page.
+Kodi add-ons are something else. They bring channels and videos, are written in Python, and have
+[their own page](../../plugins/kodi/README.md).
+
+## Installing one
+
+Only the server's owner can do this.
+
+1. In server admin, open **Plugins** and choose the zip.
+2. Read what the plugin may do, and confirm.
+3. A plugin can be turned off and on again. Removing it also deletes everything it remembers.
+
+To update a plugin, install the newer zip. It keeps its data, and VOLT shows which permissions are
+new.
+
+| A plugin can | A plugin can't |
+| --- | --- |
+| Add pages to the player and server admin | Run code in a browser |
+| Remember things on the server | Read or change files, or VOLT's database |
+| Do what its permissions allow, such as looking up titles or sending notifications | Do anything the owner wasn't shown before installing |
+| Contact other services through VOLT, if it has that permission | Open network connections itself |
+
+A server can have up to 50 plugins. None come with VOLT.
 
 ## The zip
 
@@ -196,8 +217,9 @@ It cannot take the server down with it.
 
 ## In Rust
 
-Build for `wasm32-unknown-unknown` with `crate-type = ["cdylib"]`. The requests plugin is a
-complete example with tests that need no server.
+Build for `wasm32-unknown-unknown` with `crate-type = ["cdylib"]`. There is no
+example plugin in this repository yet. `shared/crates/volt-test-support/src/plugin.rs` holds the
+small plugin that VOLT's own tests use.
 
 The types live in `server/crates/volt-plugin-api`, and VOLT's side in
 `server/crates/volt-server-core/src/plugins`.
