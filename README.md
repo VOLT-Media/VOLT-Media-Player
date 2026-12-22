@@ -22,7 +22,7 @@ VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Ser
 
 VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publisher" or "Windows protected your PC". If you downloaded VOLT from this repository's **Releases** page, select **More info**, then **Run anyway**.
 
-VOLT reads and converts media with FFmpeg. If server settings says that FFmpeg is missing, follow the steps shown there: until then, new files stay out of your libraries.
+VOLT reads and converts media with FFmpeg, which is included in the downloads. If server settings says that FFmpeg is missing, follow the steps shown there: until then, new files stay out of your libraries.
 
 ## Run the server with Docker
 

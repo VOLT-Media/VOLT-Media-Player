@@ -2,7 +2,7 @@
 //! and web apps, where its source is, and its full licence text.
 //!
 //! Rust crates come from `cargo metadata`, web packages from the npm lockfiles, and
-//! everything else (Meilisearch, fonts) from packaging/licenses/components.json.
+//! everything else (Meilisearch, FFmpeg, fonts) from packaging/licenses/components.json.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -327,6 +327,24 @@ mod tests {
                 && component.version == version
                 && component.source.ends_with(version)
         }));
+    }
+
+    #[test]
+    fn ffmpeg_is_listed_at_its_pinned_versions() {
+        let root = root();
+        let pins: Value =
+            serde_json::from_str(&read(&root.join("tools/media-tools/pin.json")).unwrap()).unwrap();
+        let components = bundled_components(&root).unwrap();
+        for (platform, pin) in pins.as_object().unwrap() {
+            assert!(
+                components.iter().any(|component| {
+                    component.name.starts_with("FFmpeg")
+                        && component.version == text(&pin["version"])
+                        && component.source == text(&pin["source"])
+                }),
+                "{platform}"
+            );
+        }
     }
 
     #[test]
