@@ -50,6 +50,18 @@ adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$f
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
+# A new emulator is busy with itself for a while. Whatever hangs then, even the home screen, gets an
+# "isn't responding" window over the app, or is the app itself. So nothing opens before it is calm,
+# and what hung until then is ended without that window.
+adb shell settings put global hide_error_dialogs 1
+calm=0
+for attempt in {1..30}; do
+  read -r total idle <<< "$(adb shell top -b -n 2 -d 2 | grep -oE '[0-9]+%(cpu|idle)' | tail -2 | tr -dc '0-9\n' | paste -sd' ')" || true
+  if (( ${idle:-0} * 2 > ${total:-0} )); then calm=$((calm + 1)); else calm=0; fi
+  [[ $calm == 2 ]] && break
+done
+[[ $calm == 2 ]] || echo "::warning::$flavor: the emulator is still busy (${idle:-?} of ${total:-?} idle)"
+adb shell settings put global hide_error_dialogs 0
 # Android 13 and later ask before an app may show notifications.
 [[ $flavor == mobile ]] && { adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true; }
 adb logcat -c
@@ -63,7 +75,7 @@ for attempt in 1 2 3 4 5; do
   adb shell input text "http://127.0.0.1:7199"; sleep 1
   adb shell uiautomator dump /sdcard/setup.xml > /dev/null 2>&1 || true
   adb shell cat /sdcard/setup.xml 2> /dev/null | grep -q 'text="http://127.0.0.1:7199"' && break
-  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; exit 1; }
+  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; adb shell cat /sdcard/setup.xml; exit 1; }
   echo "typed text did not match, trying again"
   adb shell input keyevent KEYCODE_MOVE_END; adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' {1..40})
 done
@@ -139,13 +151,14 @@ if [[ $flavor == mobile ]]; then
   adb exec-out screencap -p > "$out/$flavor-alert.png"
   # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
   spot=
-  for attempt in {1..6}; do
-    press pause; sleep 1
+  for attempt in {1..10}; do
+    # Something else on a busy emulator can close the list of alerts again.
+    press pause; adb shell cmd statusbar expand-notifications; sleep 1
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
   done
-  [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; exit 1; }
+  [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; adb shell cat /sdcard/shade.xml | grep -oE '(text|package)="[^"]+"' | uniq || true; exit 1; }
   read -r left top right bottom <<< "$spot"
   adb shell input tap $(((left + right) / 2)) $(((top + bottom) / 2))
   expect 20 "alert-opened /player/open/series:1"

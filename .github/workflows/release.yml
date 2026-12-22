@@ -26,6 +26,8 @@ on:
       - packaging/**
       - xtask/src/licenses.rs
       - tools/fetch-meilisearch.py
+      - tools/fetch-media-tools.py
+      - tools/media-tools/**
       - tools/package-platforms.ps1
       - tools/package-tests/**
       - client/apps/server-tray/**
@@ -259,23 +261,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"
-      - name: Install WiX, Inno Setup and FFmpeg
+      - name: Install WiX and Inno Setup
         shell: pwsh
         run: |
           dotnet tool install --global wix --version $env:WIX_VERSION
           wix extension add --global "WixToolset.UI.wixext/$env:WIX_VERSION"
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-          choco install ffmpeg -y --no-progress
-          # Only the server's own folder should provide FFmpeg in these tests.
-          Remove-Item "$env:ChocolateyInstall\bin\ffmpeg.exe", "$env:ChocolateyInstall\bin\ffprobe.exe"
       - name: Install, start, upgrade and remove
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
           NUMERIC: ${{ needs.version.outputs.numeric }}
         run: |
-          ./tools/package-tests/windows.ps1 -Packages dist/packages -Version $env:VERSION -Numeric $env:NUMERIC `
-            -MediaTools "$env:ChocolateyInstall\lib\ffmpeg\tools\ffmpeg\bin" -OutputDirectory dist/test
+          ./tools/package-tests/windows.ps1 -Packages dist/packages -Version $env:VERSION -Numeric $env:NUMERIC -OutputDirectory dist/test
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -340,9 +338,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: packaging/macos/build-macos.sh "$VERSION" "${{ needs.version.outputs.android_code }}" dist/macos
       - name: Install, start, upgrade and remove
-        run: |
-          brew install --quiet ffmpeg
-          tools/package-tests/macos.sh dist/macos "$RUNNER_TEMP/package-test"
+        run: tools/package-tests/macos.sh dist/macos "$RUNNER_TEMP/package-test"
       - uses: actions/upload-artifact@v7
         with:
           name: packages-macos

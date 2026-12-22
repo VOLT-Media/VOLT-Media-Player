@@ -15,40 +15,36 @@
 .library-alphabet button {background:none;color:var(--muted);font:500 .7rem var(--font-mono,monospace);width:28px;min-height:22px;padding:2px;border:0;}
 .library-alphabet button:is(:hover,:focus-visible,[aria-pressed=true]) {color:var(--primary);}
 .search-top {margin-block:22px;}
-.search-top > a {display:flex;gap:18px;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--panel,#16181f);padding:12px;max-width:560px;}
-.search-top .browse-artwork {flex:none;width:80px;aspect-ratio:2/3;overflow:hidden;border-radius:6px;}
+.search-top > a {display:flex;gap:18px;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel,var(--graphite));padding:12px;max-width:560px;}
+.search-top .browse-artwork {flex:none;width:80px;aspect-ratio:2/3;overflow:hidden;border-radius:var(--radius-xs);}
 .search-top > a > span {min-width:0;display:grid;gap:6px;}
 [data-device="television"] .search-top > .tv-browse-card {width:min(100%,var(--shelf-card));}
 [data-device="television"] .search-top .tv-browse-card .browse-artwork {width:100%;aspect-ratio:16/9;}
 [data-device="television"] button.episode-art {width:100%;padding:0;border:0;background:transparent;}
 .search-top strong {font-size:1.2rem;}
 .search-top p,.episode-summary {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0;}
-.search-top h2,.home-albums h2,.detail-formats h3 {font-size:1.1rem;}
 .detail-cover {display:none;}
-.detail-formats {border:1px solid var(--line);background:var(--panel,#16181f);border-radius:9px;padding:18px;align-self:start;}
+.detail-formats {border:1px solid var(--line);background:var(--panel,var(--graphite));border-radius:var(--radius-sm);padding:18px;align-self:start;}
 .detail-formats h3 {margin-block:0 12px;}
 .detail-formats ul {list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px;}
-.detail-formats li,.stream-quality button {border:1px solid var(--line);border-radius:6px;padding:5px 9px;}
+.detail-formats li {border:1px solid var(--line);border-radius:var(--radius-xs);padding:5px 9px;}
 .detail-formats dl {display:grid;gap:12px;margin:14px 0 0;}
-.detail-formats dt {color:var(--muted,#aab4bf);font-size:.85rem;}
+.detail-formats dt {color:var(--muted,var(--fog));font-size:.85rem;}
 .detail-formats dd {margin:2px 0 0;overflow-wrap:anywhere;}
-.detail-formats small {display:block;margin-top:12px;color:var(--muted,#aab4bf);}
+.detail-formats small {display:block;margin-top:12px;color:var(--muted,var(--fog));}
 .full-title-page .season-episode-status .preview-related-rail {display:grid;grid-template-columns:1fr;grid-auto-flow:row;gap:4px;overflow:visible;}
 .full-title-page .season-episode-status .shelf-arrow {display:none;}
 .full-title-page .episode-preview {width:100%;display:grid;grid-template-columns:clamp(88px,14vw,148px) minmax(0,1fr);gap:15px;align-items:center;text-align:left;padding:6px;margin:0;}
-.full-title-page .episode-preview[aria-current=true] {background:var(--panel,#16181f);box-shadow:inset 3px 0 var(--primary);}
+.full-title-page .episode-preview[aria-current=true] {background:var(--panel,var(--graphite));box-shadow:inset 3px 0 var(--primary);}
 .full-title-page .episode-preview .browse-artwork {aspect-ratio:16/9;width:100%;height:auto;}
 .full-title-page .episode-preview > span {display:grid;gap:5px;}
 .full-title-page .episode-summary {font-size:.84rem;line-height:1.38;}
 .settings-sections {display:flex;gap:5px;flex-wrap:wrap;margin-bottom:20px;}
-.settings-sections button,.stream-quality button {color:var(--text);background:transparent;padding:8px 13px;min-height:40px;}
-.settings-sections button[aria-pressed=true],.stream-quality button[aria-pressed=true] {background:var(--primary);color:#0b0c12;}
 .settings-content > * {scroll-margin-top:90px;}
 .stream-quality {border:0;border-top:1px solid var(--line);padding:16px;margin:0;}
 .stream-quality div {display:flex;gap:4px;flex-wrap:wrap;}
-.stream-quality legend {padding:0 6px;font-size:.87rem;}
 .guide-selection:has(.guide-station) {display:grid;grid-template-columns:minmax(120px,30%) minmax(0,1fr);gap:24px;align-items:center;}
-.guide-station {min-height:140px;display:grid;place-items:center;color:var(--primary);background:var(--panel,#16181f);border:1px solid var(--line);border-radius:8px;font:800 2.8rem var(--font-display,sans-serif);}
+.guide-station {min-height:140px;display:grid;place-items:center;color:var(--primary);background:var(--panel,var(--graphite));border:1px solid var(--line);border-radius:var(--radius-sm);font:800 2.8rem var(--font-display,sans-serif);}
 .guide-selection > div > button {margin:4px;}
 .home-albums {margin-top:22px;}
 .home-albums > div {display:grid;grid-template-columns:48px minmax(0,1fr) 44px;gap:10px;align-items:center;margin-block:8px;}
@@ -63,7 +59,7 @@
  .settings-content > [data-selected=false] {display:none;}
  .full-title-page .preview-hero:has(.detail-cover) {display:grid;grid-template-columns:minmax(138px,19%) minmax(0,1fr);align-content:end;align-items:end;column-gap:28px;padding:clamp(22px,3vw,44px);}
  .full-title-page .detail-cover {display:block;position:relative;z-index:1;grid-column:1;align-self:end;width:100%;max-width:220px;}
- .full-title-page .detail-cover .browse-artwork {position:relative;inset:auto;width:100%;height:auto;aspect-ratio:2/3;overflow:hidden;border-radius:6px;}
+ .full-title-page .detail-cover .browse-artwork {position:relative;inset:auto;width:100%;height:auto;aspect-ratio:2/3;overflow:hidden;border-radius:var(--radius-xs);}
  .full-title-page .preview-hero:has(.detail-cover) .preview-copy {grid-column:2;position:relative;inset:auto;padding:0;max-width:72ch;}
  .full-title-page .preview-body:has(.detail-formats) {display:grid;grid-template-columns:minmax(0,1fr) minmax(195px,25%);gap:20px;}
  .full-title-page .preview-body > .detail-formats {grid-column:2;grid-row:1;}
@@ -74,15 +70,12 @@
  .library-catalog-grid {grid-template-columns:minmax(0,1fr);}
  .library-catalog-grid > .mobile-poster-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;}
  .library-alphabet {display:none;}
- .library-heading h1 {font-size:1.65rem;}
  .settings-sections {display:none;}
  .guide-selection:has(.guide-station) {display:block;}
  .guide-station {display:none;}
  .full-title-page .episode-summary {-webkit-line-clamp:1;}
 }
 @media(max-width:700px){.phone-library-titles .mobile-poster-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;margin-block:14px;}}
-.settings-sections button {border:0;border-radius:6px;color:var(--muted);}
-.settings-sections button:hover {background:var(--panel,#16181f);color:var(--text);}
 @media(min-width:850px) {
  #root [data-device="standard"] .browse-shell.is-title .title-page .preview-hero {
    min-height:clamp(320px,39vh,445px);padding:58px var(--browse-gutter) 22px;
@@ -95,17 +88,23 @@
 
 /* Library filters: one compact row of pills. Dropdowns show their label and current value inline. */
 #root .library-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 22px; }
-#root .library-filters > button { display:inline-flex; align-items:center; height:36px; min-height:36px; padding:0 14px; border:1px solid #ffffff1f; border-radius:999px; background:#ffffff0d; color:var(--paper); font:600 13px var(--font-body); cursor:pointer; transition:background 140ms,border-color 140ms; }
+#root .library-filters > button { display:inline-flex; align-items:center; height:36px; min-height:36px; padding:0 14px; border:1px solid #ffffff1f; border-radius:var(--radius-pill); background:#ffffff0d; color:var(--paper); font:600 13px var(--font-body); cursor:pointer; transition:background 140ms,border-color 140ms; }
 #root .library-filters > button:hover { background:#ffffff1f; }
 #root .library-filters > button[aria-pressed="true"] { background:var(--paper); border-color:var(--paper); color:var(--ink); }
-#root .library-filters > label { position:relative; display:inline-flex; flex-wrap:nowrap; align-items:center; gap:6px; height:36px; margin:0; padding:0 32px 0 14px; border:1px solid #ffffff1f; border-radius:999px; background:#ffffff0d; color:var(--muted); font:500 13px var(--font-body); white-space:nowrap; cursor:pointer; transition:background 140ms,border-color 140ms; }
+#root .library-filters > label { position:relative; display:inline-flex; flex-wrap:nowrap; align-items:center; gap:6px; height:36px; margin:0; padding:0 32px 0 14px; border:1px solid #ffffff1f; border-radius:var(--radius-pill); background:#ffffff0d; color:var(--muted); font:500 13px var(--font-body); white-space:nowrap; cursor:pointer; transition:background 140ms,border-color 140ms; }
 #root .library-filters > label:hover { background:#ffffff1f; }
 #root .library-filters > label:focus-within { border-color:var(--primary); }
 #root .library-filters > label::after { content:""; position:absolute; right:14px; top:50%; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:translateY(-70%) rotate(45deg); pointer-events:none; }
 #root .library-filters select { appearance:none; -webkit-appearance:none; field-sizing:content; width:auto; max-width:220px; height:34px; min-height:0; margin:0; padding:0; border:0; border-radius:0; background:transparent; color:var(--paper); font:600 13px var(--font-body); text-overflow:ellipsis; cursor:pointer; }
 #root .library-filters select:focus { outline:none; background:transparent; }
-#root .library-filters select option { background:#14161c; color:var(--paper); }
+#root .library-filters select option { background:var(--graphite); color:var(--paper); }
 #root .library-filters label > span { pointer-events:none; }
+#root [data-device="television"] .library-filters > :is(button, label) { height:calc(60 * var(--tv-px)); min-height:0; padding-left:calc(26 * var(--tv-px)); font-size:max(13px, 22 * var(--tv-px)); }
+#root [data-device="television"] .library-filters > button { padding-right:calc(26 * var(--tv-px)); }
+#root [data-device="television"] .library-filters > button:focus { background:var(--paper); color:var(--ink); }
+#root [data-device="television"] .library-filters select { height:calc(56 * var(--tv-px)); font-size:max(13px, 22 * var(--tv-px)); }
+#root [data-device="television"] .library-filters > label:focus-within { outline:var(--focus-ring); outline-offset:var(--focus-gap); }
+#root [data-device="television"] .library-alphabet button { font-size:max(11px, 17 * var(--tv-px)); }
 /* The A–Z rail beside the grid already jumps by letter on wider screens. */
 @media (min-width:701px) { #root .library-filters > .library-jump { display:none; } }
 

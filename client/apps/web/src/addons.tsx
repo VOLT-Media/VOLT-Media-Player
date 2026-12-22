@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BrowseArtwork, BrowseShelf } from "./browse";
@@ -21,7 +22,7 @@ export function addonRows(source: string, entries: KodiEntry[]): AddonRow[] {
   const rows = new Map<string, AddonRow>();
   for (const entry of entries) {
     if (!entry.groupId) continue;
-    const row = rows.get(entry.groupId) ?? { source, id: entry.groupId, name: entry.group ?? "Add-on", items: [] };
+    const row = rows.get(entry.groupId) ?? { source, id: entry.groupId, name: entry.group ?? t("Add-on"), items: [] };
     // An add-on that asks a question first only offers its own page.
     if (entry.id !== entry.groupId) row.items.push(entry);
     rows.set(entry.groupId, row);
@@ -62,9 +63,9 @@ export function AddonHomeShelves({ runtime }: { runtime: VoltRuntimeLike }) {
   if (!rows.length) return null;
   return <div className="addon-home-rows">
     {rows.map(row => <BrowseShelf key={`${row.source}:${row.id}`} title={row.name}
-      action={<Link className="addon-open-link" to={addonRoute(row.source, row.id, row.name)}>Open {row.name}</Link>}>
+      action={<Link className="addon-open-link" to={addonRoute(row.source, row.id, row.name)}>{t("Open {name}", { name: row.name })}</Link>}>
       {row.items.length ? row.items.map(item => <AddonCard key={item.id} source={row.source} entry={item} />)
-        : <AddonCard source={row.source} entry={{ id: row.id, name: `Open ${row.name}`, folder: true }} />}
+        : <AddonCard source={row.source} entry={{ id: row.id, name: t("Open {name}", { name: row.name }), folder: true }} />}
     </BrowseShelf>)}
   </div>;
 }
@@ -72,9 +73,9 @@ export function AddonHomeShelves({ runtime }: { runtime: VoltRuntimeLike }) {
 function AddonCard({ source, entry, grid = false }: { source: string; entry: KodiEntry; grid?: boolean }) {
   return <Link className={`browse-title addon-card${grid ? " addon-card-grid" : ""}`}
     to={addonRoute(source, entry.id, entry.name, !entry.folder)}
-    aria-label={entry.folder ? `Open ${entry.name}` : `Play ${entry.name}`}>
+    aria-label={entry.folder ? t("Open {name}", { name: entry.name }) : t("Play {name}", { name: entry.name })}>
     <BrowseArtwork title={entry.name} />
-    <span className="addon-kind" aria-hidden="true">{entry.folder ? "Folder" : "Play"}</span>
+    <span className="addon-kind" aria-hidden="true">{entry.folder ? t("Folder") : t("Play")}</span>
     <div className="browse-caption"><strong>{entry.name}</strong></div>
   </Link>;
 }
@@ -96,23 +97,24 @@ export function AddonRoute({ runtime, onPlaying }: { runtime: VoltRuntimeLike; o
 function AddonFolder({ runtime, source, folder, name }: { runtime: VoltRuntimeLike; source: string; folder: string; name: string }) {
   const [entries, setEntries] = useState<KodiEntry[] | null>(null);
   const [error, setError] = useState("");
+  const [noAddons, setNoAddons] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
     async function load(attempt: number) {
       try {
-        if (!runtime.kodiMenu) throw Error("Update this player to open add-ons.");
+        if (!runtime.kodiMenu) throw Error(t("Update this player to open add-ons."));
         let id = source;
         if (!id) {
           const sources = (await runtime.loadLiveTv?.(false))?.liveTv.kodiSources ?? [];
-          if (!sources.length) throw Error("Your server has no add-ons yet. An administrator can add them in Server settings.");
+          if (!sources.length) { if (active) setNoAddons(true); return; }
           id = sources[0].id;
         }
         const { kodiMenu } = await runtime.kodiMenu(id, folder);
         if (active) { setEntries(kodiMenu); setError(""); }
       } catch (e) {
-        const message = e instanceof Error ? e.message : "This add-on page could not open.";
+        const message = e instanceof Error ? e.message : t("This add-on page could not open.");
         // The server opens one add-on page at a time; wait briefly and try again.
         if (active && /another plug-in directory/i.test(message) && attempt < 8)
           timer = window.setTimeout(() => void load(attempt + 1), 1200);
@@ -120,15 +122,18 @@ function AddonFolder({ runtime, source, folder, name }: { runtime: VoltRuntimeLi
       }
     }
     setEntries(null);
+    setNoAddons(false);
     void load(0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [runtime, source, folder, retry]);
   return <section className="addon-page" aria-labelledby="addon-heading">
     <h1 id="addon-heading">{name}</h1>
-    {error ? <div className="error-card" role="alert">{error}
-      <button className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
-      : !entries ? <BrowseSkeleton label={`Opening ${name}`} />
-      : entries.length === 0 ? <p>This page is empty.</p>
+    {noAddons ? <div className="empty-note"><h2>{t("No add-ons yet")}</h2>
+      <p>{t("An administrator can add them in Server settings.")}</p></div>
+      : error ? <div className="error-card" role="alert">{error}
+      <button className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div>
+      : !entries ? <BrowseSkeleton label={t("Opening {name}", { name })} />
+      : entries.length === 0 ? <p>{t("This page is empty.")}</p>
       : <div className="catalog-grid addon-grid">{entries.map(entry =>
         <AddonCard key={entry.id} source={source} entry={entry} grid />)}</div>}
   </section>;

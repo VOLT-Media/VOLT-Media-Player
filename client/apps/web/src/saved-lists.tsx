@@ -1,7 +1,8 @@
+import { episodeWords } from "./server-words";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { playerTitleRoute } from "@volt/web-foundation";
+import { playerTitleRoute, t, plural, msg } from "@volt/web-foundation";
 import { BackLink } from "./browse-history";
 import { BrowseArtwork } from "./browse";
 import { isTelevision, isTelevisionBackKey } from "./device";
@@ -29,8 +30,26 @@ export const savedListRoute = (kind: SavedListKind, id: string) =>
   `${COLLECTIONS_ROUTE}/${kind === "playlist" ? "playlist/" : ""}${encodeURIComponent(id)}`;
 
 const NAME_LIMIT = 128;
-const capitalised = (text: string) => text[0].toUpperCase() + text.slice(1);
-const countLabel = (count: number) => `${count} ${count === 1 ? "title" : "titles"}`;
+/** Whole sentences for each kind, because the words around them change with it in other languages. */
+const WORDS = {
+  collection: {
+    one: msg("Collection"), many: msg("Collections"), name: msg("Collection name"), create: msg("New collection"),
+    loading: msg("Loading collection"), notLoaded: msg("This collection couldn’t load."), missing: msg("Collection not found"),
+    notSaved: msg("That change couldn’t be saved, so the collection is as it was. Try again."),
+    empty: msg("Open a movie or show and choose Add to."),
+    rename: msg("Rename collection"), remove: msg("Delete collection"),
+    removeNote: msg("The collection goes away for good. Everything in it stays in your library."),
+  },
+  playlist: {
+    one: msg("Playlist"), many: msg("Playlists"), name: msg("Playlist name"), create: msg("New playlist"),
+    loading: msg("Loading playlist"), notLoaded: msg("This playlist couldn’t load."), missing: msg("Playlist not found"),
+    notSaved: msg("That change couldn’t be saved, so the playlist is as it was. Try again."),
+    empty: msg("Open a movie or episode and choose Add to."),
+    rename: msg("Rename playlist"), remove: msg("Delete playlist"),
+    removeNote: msg("The playlist goes away for good. Everything in it stays in your library."),
+  },
+} satisfies Record<SavedListKind, Record<string, string>>;
+const countLabel = (count: number) => plural(count, "{count} title", "{count} titles");
 /** Jellyfin apps save bare ids where Volt saves `movie:<id>`; both mean the same title. */
 const bareId = (itemId: string) => itemId.slice(itemId.indexOf(":") + 1);
 /** The ids under which a list already holds a title. */
@@ -96,12 +115,12 @@ function NameForm({ kind, initial = "", action, onSubmit, onCancel }: {
     try { await onSubmit(name.trim()); } catch { setFailed(true); setSaving(false); }
   }
   return <form className="saved-name-form" onSubmit={event => void submit(event)}>
-    <label htmlFor={id}>{capitalised(kind)} name</label>
+    <label htmlFor={id}>{t(WORDS[kind].name)}</label>
     <input ref={field} id={id} type="text" value={name} maxLength={NAME_LIMIT} autoComplete="off" enterKeyHint="done" onChange={event => setName(event.target.value)} />
-    {failed ? <p role="alert" className="saved-error">That couldn’t be saved. Try again.</p> : null}
+    {failed ? <p role="alert" className="saved-error">{t("That couldn’t be saved. Try again.")}</p> : null}
     <div className="saved-dialog-actions">
       <button type="submit" className="primary-button" disabled={!name.trim()} aria-busy={saving}>{action}</button>
-      <button type="button" className="secondary-button" onClick={onCancel}>Cancel</button>
+      <button type="button" className="secondary-button" onClick={onCancel}>{t("Cancel")}</button>
     </div>
   </form>;
 }
@@ -114,9 +133,9 @@ export function AddToButton({ runtime, itemRef, title, compact = false }: {
   if (!runtime.loadSavedLists || !runtime.changeSavedList) return null;
   return <>
     <button type="button" className={compact ? "watched-toggle add-to-toggle" : "secondary-button add-to-button"} aria-haspopup="dialog"
-      aria-label={compact ? `Add ${title} to a playlist` : `Add ${title} to a collection or playlist`} title={compact ? "Add to playlist" : undefined}
+      aria-label={compact ? t("Add {title} to a playlist", { title }) : t("Add {title} to a collection or playlist", { title })} title={compact ? t("Add to playlist") : undefined}
       onClick={() => setOpen(true)}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h6M17 13v8M13 17h8" /></svg>{compact ? null : "Add to…"}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h6M17 13v8M13 17h8" /></svg>{compact ? null : t("Add to…")}
     </button>
     {open ? <AddToDialog runtime={runtime} itemRef={itemRef} title={title} onClose={() => setOpen(false)} /> : null}
   </>;
@@ -153,27 +172,27 @@ function AddToDialog({ runtime, itemRef, title, onClose }: { runtime: VoltRuntim
     } catch { update(kind, list.id, list.itemIds); setFailed("save"); }
     finally { setSaving(null); }
   }
-  return <SavedDialog label={`Add ${title} to`} onClose={onClose}>
-    <h2>Add to</h2><p className="saved-dialog-title">{title}</p>
-    {naming ? <NameForm kind={naming} action="Create and add" onCancel={() => setNaming(null)} onSubmit={async name => {
+  return <SavedDialog label={t("Add {title} to", { title })} onClose={onClose}>
+    <h2>{t("Add to")}</h2><p className="saved-dialog-title">{title}</p>
+    {naming ? <NameForm kind={naming} action={t("Create and add")} onCancel={() => setNaming(null)} onSubmit={async name => {
       const made = await change(runtime, changes.create(naming, name, [itemRef]));
       setLists(current => current && ({ ...current, [`${naming}s`]: [{ ...made, titles: [], updatedAtMs: Date.now() }, ...current[`${naming}s`]] }));
       setNaming(null);
     }} /> : <div ref={body} className="saved-choices">
-      {failed === "load" ? <div role="alert"><p>Your lists couldn’t load.</p><button type="button" className="secondary-button" data-autofocus onClick={() => void load()}>Try again</button></div> :
-        !lists ? <p role="status">Loading your lists…</p> :
-        kinds.map(kind => <section key={kind} aria-label={`${capitalised(kind)}s`}>
-          <h3>{capitalised(kind)}s</h3>
+      {failed === "load" ? <div role="alert"><p>{t("Your lists couldn’t load.")}</p><button type="button" className="secondary-button" data-autofocus onClick={() => void load()}>{t("Try again")}</button></div> :
+        !lists ? <p role="status">{t("Loading your lists…")}</p> :
+        kinds.map(kind => <section key={kind} aria-label={t(WORDS[kind].many)}>
+          <h3>{t(WORDS[kind].many)}</h3>
           {lists[`${kind}s`].map(list => {
             const held = savedIds(list, itemRef).length > 0;
             return <button type="button" role="checkbox" aria-checked={held} aria-busy={saving === list.id} className="saved-choice" key={list.id} onClick={() => void toggle(kind, list)}>
               <span className="saved-tick" aria-hidden="true">{held ? "✓" : ""}</span><span>{list.name}</span><small>{countLabel(list.itemIds.length)}</small>
             </button>;
           })}
-          <button type="button" className="saved-choice saved-new" onClick={() => setNaming(kind)}><span className="saved-tick" aria-hidden="true">+</span><span>New {kind}</span></button>
+          <button type="button" className="saved-choice saved-new" onClick={() => setNaming(kind)}><span className="saved-tick" aria-hidden="true">+</span><span>{t(WORDS[kind].create)}</span></button>
         </section>)}
-      {failed === "save" ? <p role="alert" className="saved-error">That couldn’t be saved. Try again.</p> : null}
-      <div className="saved-dialog-actions"><button type="button" className="secondary-button" data-autofocus onClick={onClose}>Done</button></div>
+      {failed === "save" ? <p role="alert" className="saved-error">{t("That couldn’t be saved. Try again.")}</p> : null}
+      <div className="saved-dialog-actions"><button type="button" className="secondary-button" data-autofocus onClick={onClose}>{t("Done")}</button></div>
     </div>}
   </SavedDialog>;
 }
@@ -204,23 +223,23 @@ export function CollectionsPage({ runtime, revision = 0 }: { runtime: VoltRuntim
   }, [runtime, revision, retry]);
   const kinds = lists ? (["collection", "playlist"] as const).filter(kind => lists[`${kind}s`].length) : [];
   return <section className="saved-page">
-    <header className="saved-header"><h1>Collections and playlists</h1>
+    <header className="saved-header"><h1>{t("Collections and playlists")}</h1>
       {lists ? <div className="saved-actions">
-        <button type="button" className="secondary-button" data-tv-primary={television && !kinds.length || undefined} onClick={() => setCreating("collection")}>New collection</button>
-        <button type="button" className="secondary-button" onClick={() => setCreating("playlist")}>New playlist</button>
+        <button type="button" className="secondary-button" data-tv-primary={television && !kinds.length || undefined} onClick={() => setCreating("collection")}>{t("New collection")}</button>
+        <button type="button" className="secondary-button" onClick={() => setCreating("playlist")}>{t("New playlist")}</button>
       </div> : null}
     </header>
-    {failed && !lists ? <div className="error-card" role="alert">Your lists couldn’t load. <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
-      : !lists ? <BrowseSkeleton label="Loading collections and playlists" />
-      : kinds.length ? kinds.map((kind, section) => <section key={kind} aria-labelledby={`saved-${kind}s`}><h2 id={`saved-${kind}s`}>{capitalised(kind)}s</h2>
+    {failed && !lists ? <div className="error-card" role="alert">{t("Your lists couldn’t load.")} <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div>
+      : !lists ? <BrowseSkeleton label={t("Loading collections and playlists")} />
+      : kinds.length ? kinds.map((kind, section) => <section key={kind} aria-labelledby={`saved-${kind}s`}><h2 id={`saved-${kind}s`}>{t(WORDS[kind].many)}</h2>
         <div className="saved-grid saved-lists">{lists[`${kind}s`].map((list, index) =>
           <Link className="browse-title" key={list.id} to={savedListRoute(kind, list.id)} data-browse-item={`${kind}:${list.id}`} data-tv-primary={television && section + index === 0 || undefined}>
             <ListCover list={list} /><div className="browse-caption"><strong>{list.name}</strong><span>{countLabel(list.itemIds.length)}</span></div>
           </Link>)}</div>
       </section>)
-      : <p className="saved-empty">Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.</p>}
-    {creating ? <SavedDialog label={`New ${creating}`} onClose={() => setCreating(null)}><h2>New {creating}</h2>
-      <NameForm kind={creating} action="Create" onCancel={() => setCreating(null)} onSubmit={async name => {
+      : <div className="empty-note"><h2>{t("No collections or playlists yet")}</h2><p>{t("Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.")}</p></div>}
+    {creating ? <SavedDialog label={t(WORDS[creating].create)} onClose={() => setCreating(null)}><h2>{t(WORDS[creating].create)}</h2>
+      <NameForm kind={creating} action={t("Create")} onCancel={() => setCreating(null)} onSubmit={async name => {
         const made = await change(runtime, changes.create(creating, name, []));
         setCreating(null);
         navigate(savedListRoute(creating, made.id));
@@ -245,7 +264,7 @@ const entryTarget = (list: SavedList, kind: SavedListKind, entryId: string, titl
     ? { to: entryRoute(list.id, entryId, title.playableRef), state: { autostart: true, startMode } }
     : { to: playerTitleRoute(title.librarySlug, title.titleSlug), state: undefined };
 const heading = (title: SavedTitle) => title.episodeTitle ?? title.title;
-const detail = (title: SavedTitle) => [title.episodeTitle ? title.title : null, title.subtitle].filter(Boolean).join(" · ");
+const detail = (title: SavedTitle) => [title.episodeTitle ? title.title : null, episodeWords(title.subtitle)].filter(Boolean).join(" · ");
 
 /** One collection or playlist, with its name and contents open to change. */
 export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRuntimeLike; kind: SavedListKind; revision?: number }) {
@@ -313,35 +332,35 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
   }
 
   return <section className="saved-page">
-    <BackLink className="back-link" to={COLLECTIONS_ROUTE}>← Collections and playlists</BackLink>
-    {failed === "load" && !loaded ? <div className="error-card" role="alert">This {kind} couldn’t load. <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
-      : !loaded ? <BrowseSkeleton label={`Loading ${kind}`} rows={1} />
-      : !list ? <div className="saved-empty"><h1>{capitalised(kind)} not found</h1><p>It may have been deleted.</p></div>
+    <BackLink className="back-link" to={COLLECTIONS_ROUTE}>{`← ${t("Collections and playlists")}`}</BackLink>
+    {failed === "load" && !loaded ? <div className="error-card" role="alert">{t(WORDS[kind].notLoaded)} <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div>
+      : !loaded ? <BrowseSkeleton label={t(WORDS[kind].loading)} rows={1} />
+      : !list ? <div className="empty-note"><h1>{t(WORDS[kind].missing)}</h1><p>{t("It may have been deleted.")}</p></div>
       : <>
-        <header className="saved-header"><div><h1>{list.name}</h1><p>{capitalised(kind)} · {countLabel(entries.length)}</p></div>
+        <header className="saved-header"><div><h1>{list.name}</h1><p>{t(WORDS[kind].one)} · {countLabel(entries.length)}</p></div>
           <div className="saved-actions">
-            {start && !editing ? <Link className="primary-button" to={start.to} state={start.state} data-tv-primary={television || undefined}><span aria-hidden="true">▶</span> Play</Link> : null}
-            {entries.length ? <button type="button" className={editing ? "primary-button" : "secondary-button"} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? "Done" : "Edit"}</button> : null}
-            <button type="button" className="secondary-button" onClick={() => setDialog("rename")}>Rename</button>
-            <button type="button" className="secondary-button saved-danger" onClick={() => setDialog("delete")}>Delete</button>
+            {start && !editing ? <Link className="primary-button" to={start.to} state={start.state} data-tv-primary={television || undefined}><span aria-hidden="true">▶</span> {t("Play")}</Link> : null}
+            {entries.length ? <button type="button" className={editing ? "primary-button" : "secondary-button"} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? t("Done") : t("Edit")}</button> : null}
+            <button type="button" className="secondary-button" onClick={() => setDialog("rename")}>{t("Rename")}</button>
+            <button type="button" className="secondary-button saved-danger" onClick={() => setDialog("delete")}>{t("Delete")}</button>
           </div>
         </header>
-        {failed === "save" ? <p role="alert" className="saved-error">That change couldn’t be saved, so the {kind} is as it was. Try again.</p> : null}
-        {!entries.length ? <p className="saved-empty">Nothing here yet. Open a {kind === "playlist" ? "movie or episode" : "movie or show"} and choose Add to.</p>
+        {failed === "save" ? <p role="alert" className="saved-error">{t(WORDS[kind].notSaved)}</p> : null}
+        {!entries.length ? <div className="empty-note"><h2>{t("Nothing here yet")}</h2><p>{t(WORDS[kind].empty)}</p></div>
           : editing || kind === "playlist" ? <ol ref={rows} className={`saved-rows${editing ? " is-editing" : ""}`}>{(editing ? entries : shown).map((entry, index, all) => {
-            const { title } = entry, target = title && entryTarget(list, kind, entry.key, title), name = title ? heading(title) : "Unavailable title";
+            const { title } = entry, target = title && entryTarget(list, kind, entry.key, title), name = title ? heading(title) : t("Unavailable title");
             const copy = <><div className="saved-row-art"><BrowseArtwork url={title?.posterUrl} title={name} /></div>
-              <span className="saved-row-copy"><strong>{name}</strong><small>{title ? detail(title) : "Removed from the library, or not available to you"}</small></span></>;
+              <span className="saved-row-copy"><strong>{name}</strong><small>{title ? detail(title) : t("Removed from the library, or not available to you")}</small></span></>;
             return <li key={entry.key} data-entry={entry.key}>
               {kind === "playlist" ? <span className="saved-row-number" aria-hidden="true">{index + 1}</span> : null}
-              {target && !editing ? <Link className="saved-row-main" to={target.to} state={target.state} aria-label={`Play ${name}`} data-browse-item={entry.key}>{copy}</Link>
+              {target && !editing ? <Link className="saved-row-main" to={target.to} state={target.state} aria-label={t("Play {name}", { name })} data-browse-item={entry.key}>{copy}</Link>
                 : <div className="saved-row-main">{copy}</div>}
               {editing ? <div className="saved-row-actions">
                 {kind === "playlist" ? <>
-                  <button type="button" className="watched-toggle" data-control="up" aria-label={`Move ${name} up`} aria-disabled={index === 0} onClick={() => move(entry, -1)}><span aria-hidden="true">↑</span></button>
-                  <button type="button" className="watched-toggle" data-control="down" aria-label={`Move ${name} down`} aria-disabled={index === all.length - 1} onClick={() => move(entry, 1)}><span aria-hidden="true">↓</span></button>
+                  <button type="button" className="watched-toggle" data-control="up" aria-label={t("Move {name} up", { name })} aria-disabled={index === 0} onClick={() => move(entry, -1)}><span aria-hidden="true">↑</span></button>
+                  <button type="button" className="watched-toggle" data-control="down" aria-label={t("Move {name} down", { name })} aria-disabled={index === all.length - 1} onClick={() => move(entry, 1)}><span aria-hidden="true">↓</span></button>
                 </> : null}
-                <button type="button" className="watched-toggle" data-control="remove" aria-label={`Remove ${name}`} onClick={() => remove(entry)}><span aria-hidden="true">×</span></button>
+                <button type="button" className="watched-toggle" data-control="remove" aria-label={t("Remove {name}", { name })} onClick={() => remove(entry)}><span aria-hidden="true">×</span></button>
               </div> : null}
             </li>;
           })}</ol>
@@ -349,9 +368,9 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
               data-browse-item={entryKey} data-tv-primary={television && index === 0 || undefined}>
               <BrowseArtwork url={title.posterUrl} title={heading(title)} /><div className="browse-caption"><strong>{heading(title)}</strong><span>{detail(title)}</span></div>
             </Link> : null)}</div>}
-        {missing && !editing ? <p className="saved-missing">{countLabel(missing)} {missing === 1 ? "isn’t" : "aren’t"} available right now. Choose Edit to see or remove {missing === 1 ? "it" : "them"}.</p> : null}
-        {dialog === "rename" ? <SavedDialog label={`Rename ${list.name}`} onClose={() => setDialog(null)}><h2>Rename {kind}</h2>
-          <NameForm kind={kind} initial={list.name} action="Save" onCancel={() => setDialog(null)} onSubmit={async name => {
+        {missing && !editing ? <p className="saved-missing">{plural(missing, "{count} title isn’t available right now. Choose Edit to see or remove it.", "{count} titles aren’t available right now. Choose Edit to see or remove them.")}</p> : null}
+        {dialog === "rename" ? <SavedDialog label={t("Rename {name}", { name: list.name })} onClose={() => setDialog(null)}><h2>{t(WORDS[kind].rename)}</h2>
+          <NameForm kind={kind} initial={list.name} action={t("Save")} onCancel={() => setDialog(null)} onSubmit={async name => {
             const saved = await change(runtime, changes.rename(kind, list.id, name));
             setResult({ key, list: { ...list, name: saved.name } });
             setDialog(null);
@@ -369,16 +388,16 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
 function DeleteDialog({ kind, name, onClose, onDelete }: { kind: SavedListKind; name: string; onClose: () => void; onDelete: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  return <SavedDialog label={`Delete ${name}?`} onClose={onClose}>
-    <h2>Delete “{name}”?</h2><p>The {kind} goes away for good. Everything in it stays in your library.</p>
-    {failed ? <p role="alert" className="saved-error">It couldn’t be deleted. Try again.</p> : null}
+  return <SavedDialog label={t("Delete {name}?", { name })} onClose={onClose}>
+    <h2>{t("Delete “{name}”?", { name })}</h2><p>{t(WORDS[kind].removeNote)}</p>
+    {failed ? <p role="alert" className="saved-error">{t("It couldn’t be deleted. Try again.")}</p> : null}
     <div className="saved-dialog-actions">
-      <button type="button" className="secondary-button" data-autofocus onClick={onClose}>Keep it</button>
+      <button type="button" className="secondary-button" data-autofocus onClick={onClose}>{t("Keep it")}</button>
       <button type="button" className="secondary-button saved-danger" aria-busy={busy} onClick={() => {
         if (busy) return;
         setBusy(true); setFailed(false);
         void onDelete().catch(() => { setFailed(true); setBusy(false); });
-      }}>Delete {kind}</button>
+      }}>{t(WORDS[kind].remove)}</button>
     </div>
   </SavedDialog>;
 }

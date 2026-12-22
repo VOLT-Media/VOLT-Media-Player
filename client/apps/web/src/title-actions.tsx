@@ -1,3 +1,4 @@
+import { t, plural, msg } from "@volt/web-foundation";
 import { useEffect, useId, useRef, useState } from "react";
 import { isTelevisionBackKey } from "./device";
 import type { VoltRuntimeLike } from "./runtime/module";
@@ -13,7 +14,7 @@ export const episodeItemRef = (episode: { episodeId: string; userData?: { itemRe
 
 /** A tick on artwork that has been watched, where there is no button for it. */
 export function WatchedMark() {
-  return <span className="watched-mark"><CheckMark /><span className="sr-only">Watched</span></span>;
+  return <span className="watched-mark"><CheckMark /><span className="sr-only">{t("Watched")}</span></span>;
 }
 
 /** Marks a movie, a whole show, a season or one episode as watched, and undoes it. */
@@ -24,8 +25,8 @@ export function WatchedButton({ runtime, itemRefs, played, subject, whole, compa
   played: boolean;
   /** Read after the action, such as "season 2" or an episode name. */
   subject: string;
-  /** Named on the button when it marks a group, such as "season". */
-  whole?: string;
+  /** Named on the button when it marks a group. */
+  whole?: "season";
   /** A round tick beside an episode instead of a labelled button. */
   compact?: boolean;
   onChange?: (played: boolean) => void;
@@ -50,19 +51,19 @@ export function WatchedButton({ runtime, itemRefs, played, subject, whole, compa
       if (mounted.current) { setPending(null); setFailed(true); }
     } finally { if (mounted.current) setSaving(false); }
   }
-  const action = watched ? "Mark as unwatched" : "Mark as watched";
+  const action = watched ? t("Mark as unwatched") : t("Mark as watched");
   return <>
     <button type="button" className={compact ? "watched-toggle" : "secondary-button watched-button"} aria-pressed={watched} aria-busy={saving}
-      aria-label={compact ? `${action}: ${subject}` : undefined} title={failed ? "That couldn’t be saved. Try again." : action}
+      aria-label={compact ? `${action}: ${subject}` : undefined} title={failed ? t("That couldn’t be saved. Try again.") : action}
       data-browse-item={compact ? `watched:${itemRefs[0]}` : undefined} onClick={() => void toggle()}>
-      <CheckMark />{compact ? null : watched ? `${whole ? `${whole[0].toUpperCase()}${whole.slice(1)} w` : "W"}atched` : `Mark ${whole ? `${whole} ` : ""}watched`}
+      <CheckMark />{compact ? null : watched ? whole ? t("Season watched") : t("Watched") : whole ? t("Mark season watched") : t("Mark watched")}
     </button>
-    {failed ? <span className={compact ? "sr-only" : "title-action-error"} role="alert">Couldn’t save {subject}. Try again.</span> : null}
+    {failed ? <span className={compact ? "sr-only" : "title-action-error"} role="alert">{t("Couldn’t save {subject}. Try again.", { subject })}</span> : null}
   </>;
 }
 
 const STARS = [1, 2, 3, 4, 5];
-const STAR_NAMES = ["Awful", "Poor", "OK", "Good", "Great"];
+const STAR_NAMES = [msg("Awful"), msg("Poor##rating"), msg("OK##rating"), msg("Good##rating"), msg("Great")];
 /** The server keeps ratings out of 10, like Jellyfin and Plex; people choose one to five stars. */
 const starsFrom = (rating: number | null | undefined) => rating == null ? 0 : Math.max(0, Math.min(5, Math.round(rating / 2)));
 
@@ -114,17 +115,17 @@ export function RatingButton({ runtime, itemRef, rating, title }: {
     close();
   }}>
     <button ref={button} type="button" className="secondary-button rating-button" aria-expanded={open} aria-controls={open ? panelId : undefined}
-      aria-label={stars ? `Your rating: ${stars} of 5 stars. Change` : `Rate ${title}`} onClick={() => setOpen(value => !value)}>
-      <Star filled={stars > 0} />{stars ? `${stars}/5` : "Rate"}
+      aria-label={stars ? t("Your rating: {stars} of 5 stars. Change", { stars }) : t("Rate {title}", { title })} onClick={() => setOpen(value => !value)}>
+      <Star filled={stars > 0} />{stars ? `${stars}/5` : t("Rate")}
     </button>
-    {open ? <span ref={panel} id={panelId} className={`rating-panel${alignEnd ? " rating-panel-end" : ""}`} role="group" aria-label={`Rate ${title}`} onPointerLeave={() => setHover(0)}>
+    {open ? <span ref={panel} id={panelId} className={`rating-panel${alignEnd ? " rating-panel-end" : ""}`} role="group" aria-label={t("Rate {title}", { title })} onPointerLeave={() => setHover(0)}>
       {STARS.map(value => <button key={value} type="button" className="rating-star" aria-pressed={stars === value}
-        aria-label={`${value} ${value === 1 ? "star" : "stars"}, ${STAR_NAMES[value - 1]}`}
+        aria-label={`${plural(value, "{count} star", "{count} stars")}, ${t(STAR_NAMES[value - 1])}`}
         onPointerEnter={() => setHover(value)} onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setHover(value); }} onClick={() => void rate(value * 2)}>
         <Star filled={value <= (hover || stars)} />
       </button>)}
-      {stars ? <button type="button" className="rating-clear" onFocus={() => setHover(0)} onClick={() => void rate(null)}>Clear</button> : null}
+      {stars ? <button type="button" className="rating-clear" onFocus={() => setHover(0)} onClick={() => void rate(null)}>{t("Clear")}</button> : null}
     </span> : null}
-    {failed ? <span className="title-action-error" role="alert">Couldn’t save your rating. Try again.</span> : null}
+    {failed ? <span className="title-action-error" role="alert">{t("Couldn’t save your rating. Try again.")}</span> : null}
   </span>;
 }

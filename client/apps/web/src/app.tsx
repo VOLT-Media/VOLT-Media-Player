@@ -1,3 +1,4 @@
+import { episodeWords } from "./server-words";
 import { CARD_DETAILS_HINT } from "./card-remote";
 import { BackLink, BrowseHistory, useBrowseState } from "./browse-history";
 import { usePageTitle } from "./page-title";
@@ -94,7 +95,9 @@ import {
   subtitleTrackLabel,
   subtitleTrackLanguage,
   isMusicLibrary,
+  t, locale, plural,
 } from "@volt/web-foundation";
+import { useLanguage, useSavedLanguage, rich } from "@volt/web-ui";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf, useArtworkUrl } from "./browse";
 import { BrowseSkeleton } from "./loading";
@@ -241,6 +244,7 @@ export function App({
 }: {
   runtimeFactory?: RuntimeFactory;
 }) {
+  useLanguage();
   const endpoint = useMemo(() => resolveBrowserEndpoint(), []);
   const [state, setState] = useState<AppRuntimeState>({
     runtime: null,
@@ -331,10 +335,11 @@ function shouldForceBrowserSessionRefresh(): boolean {
 function AppRoutes({ state }: { state: AppRuntimeState }) {
   usePlayerPreferencesSync(state.runtime, state.auth.is_authenticated ? state.auth.access_token : null);
   const viewer = state.auth.is_authenticated ? state.auth.viewer?.profile : null;
+  useSavedLanguage(viewer?.id, state.auth.access_token);
   useDownloadsSync(state.runtime, viewer ? { id: viewer.id, name: viewer.display_name } : null,
     state.ready && !state.auth.is_authenticated && state.connection.state === "signed_out", state.auth.access_token);
   if (!state.ready || !state.runtime) {
-    return <BrowseSkeleton label="Loading Volt" hero />;
+    return <BrowseSkeleton label={t("Loading Volt")} hero />;
   }
 
   const effectiveAuth = state.auth;
@@ -384,11 +389,11 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
 function sectionTitle(pathname: string, search: string): string | null {
   const path = pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(search);
-  if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? "Library" : "Search");
+  if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? t("Library") : t("Search"));
   const names: Record<string, string> = {
-    [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: "Home", "/player/browse/movies": "Movies", "/player/browse/shows": "Shows",
-    "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music",
-    "/player/live-tv": "Live TV", "/player/settings": "Settings", [NOTIFICATIONS_ROUTE]: "Notifications",
+    [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: t("Home"), "/player/browse/movies": t("Movies"), "/player/browse/shows": t("Shows"),
+    "/player/browse/anime": t("Anime"), "/player/collections": t("Collections"), "/player/my-list": t("My List"), "/player/music": t("Music"),
+    "/player/live-tv": t("Live TV"), "/player/settings": t("Settings"), [NOTIFICATIONS_ROUTE]: t("Notifications"),
   };
   return names[path] ?? null;
 }
@@ -425,15 +430,15 @@ function ProtectedBrowseShell({
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
     <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
-      <a className="browse-skip-link" href="#browse-content">Skip to content</a>
+      <a className="browse-skip-link" href="#browse-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
-      <nav className="browse-side-rail" aria-label="Browse shortcuts">
-        <Link to={PLAYER_HOME_ROUTE} aria-current={location.pathname.replace(/\/+$/, "") === PLAYER_HOME_ROUTE ? "page" : undefined} aria-label="Home dashboard" title="Home"><BrowseIcon name="home" /><small>Home</small></Link>
-        <Link to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined} aria-label="Browse libraries" title="Library"><BrowseIcon name="library" /><small>Library</small></Link>
-        {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title="Live TV"><BrowseIcon name="live" /><small>Live TV</small></Link> : null}
-        <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label="Search titles" title="Search"><BrowseIcon name="search" /><small>Search</small></Link>
-        <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label="Saved titles" title="My List"><BrowseIcon name="heart" /><small>My List</small></Link>
-        {downloadsBridge() ? <a href="#downloads" role="button" title="Downloads" onClick={event => { event.preventDefault(); downloadsBridge()?.open(); }}><BrowseIcon name="download" /><small>Downloads</small></a> : null}
+      <nav className="browse-side-rail" aria-label={t("Browse shortcuts")}>
+        <Link to={PLAYER_HOME_ROUTE} aria-current={location.pathname.replace(/\/+$/, "") === PLAYER_HOME_ROUTE ? "page" : undefined} aria-label={t("Home dashboard")} title={t("Home")}><BrowseIcon name="home" /><small>{t("Home")}</small></Link>
+        <Link to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined} aria-label={t("Browse libraries")} title={t("Library")}><BrowseIcon name="library" /><small>{t("Library")}</small></Link>
+        {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title={t("Live TV")}><BrowseIcon name="live" /><small>{t("Live TV")}</small></Link> : null}
+        <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label={t("Search titles")} title={t("Search")}><BrowseIcon name="search" /><small>{t("Search")}</small></Link>
+        <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label={t("Saved titles")} title={t("My List")}><BrowseIcon name="heart" /><small>{t("My List")}</small></Link>
+        {downloadsBridge() ? <a href="#downloads" role="button" title={t("Downloads")} onClick={event => { event.preventDefault(); downloadsBridge()?.open(); }}><BrowseIcon name="download" /><small>{t("Downloads")}</small></a> : null}
       </nav>
       <main className="main-column" id="browse-content" tabIndex={-1}>
         <Header auth={auth} connection={connection} />
@@ -472,8 +477,8 @@ function ProtectedBrowseShell({
               path="*"
               element={
                 <FullPageMessage
-                  title="Not found"
-                  body="That player route does not exist."
+                  title={t("Not found")}
+                  body={t("That player route does not exist.")}
                 />
               }
             />
@@ -563,7 +568,7 @@ function Sidebar({
         if (!active) return;
         // A brief hiccup, such as a server that is still starting, mends itself.
         const [delay, ...rest] = retryDelays;
-        if (delay === undefined) setError("Browse categories couldn’t load.");
+        if (delay === undefined) setError(t("Browse categories couldn’t load."));
         else timer = window.setTimeout(() => void load(rest), delay);
       }
     };
@@ -622,23 +627,23 @@ function Sidebar({
   const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
   const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
-    { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !onLibraries },
-    { key: "home", to: PLAYER_HOME_ROUTE, label: "Home", icon: "home", current: path === PLAYER_HOME_ROUTE },
-    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") || inMovies } as const] : []),
-    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
-    ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
-    ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
+    { key: "search", to: "/player/discover", label: t("Search"), icon: "search", extra: true, current: onDiscover && !onLibraries },
+    { key: "home", to: PLAYER_HOME_ROUTE, label: t("Home"), icon: "home", current: path === PLAYER_HOME_ROUTE },
+    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: t("Movies"), icon: "movies", current: section("/player/browse/movies") || inMovies } as const] : []),
+    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: t("Shows"), icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
+    ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: t("Anime"), icon: "anime", current: section("/player/browse/anime") } as const] : []),
+    ...(showMusicLink ? [{ key: "music", to: "/player/music", label: t("Music"), icon: "music", current: section("/player/music") } as const] : []),
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
-    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
-    ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
-    { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
+    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: t("Library"), icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
+    ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: t("Collections"), icon: "collections", current: section("/player/collections") } as const] : []),
+    { key: "my-list", to: "/player/my-list", label: t("My List"), icon: "heart", current: section("/player/my-list") },
     // Other layouts have a bell in the bar.
-    ...(television ? [{ key: "notifications", to: NOTIFICATIONS_ROUTE, label: unread ? `Notifications (${unread})` : "Notifications", icon: "bell", extra: true, current: path === NOTIFICATIONS_ROUTE } as const] : []),
-    { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
-    ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: "Live TV", icon: "live", current: section("/player/live-tv") } as const] : []),
+    ...(television ? [{ key: "notifications", to: NOTIFICATIONS_ROUTE, label: unread ? t("Notifications ({count})", { count: unread }) : t("Notifications"), icon: "bell", extra: true, current: path === NOTIFICATIONS_ROUTE } as const] : []),
+    { key: "settings", to: "/player/settings", label: t("Settings"), icon: "settings", extra: true, current: path === "/player/settings" },
+    ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: t("Live TV"), icon: "live", current: section("/player/live-tv") } as const] : []),
     // The desktop bar shows Server as an icon beside search instead; the TV menu and tablet rail keep it.
-    ...(adminRoute ? [{ key: "server", to: adminRoute, label: "Server", icon: "server", external: true, extra: true, current: false } as const] : []),
+    ...(adminRoute ? [{ key: "server", to: adminRoute, label: t("Server"), icon: "server", external: true, extra: true, current: false } as const] : []),
   ];
 
   return (
@@ -651,32 +656,32 @@ function Sidebar({
         else pendingMenuDestination.current = destination;
       }
     }}>
-      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label="Volt home">
+      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("Volt home")}>
         <img className="charged-play" src={chargedPlay} alt="" /><span>VOLT</span>
       </Link>
       <HistoryButtons />
       <MainNavigation items={navItems} />
-      {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : null}
+      {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div> : null}
       <QuickSearch runtime={runtime} />
-      <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
-      {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
+      <Link className="browse-search-link" to="/player/discover" aria-label={t("Search library")}><BrowseIcon name="search" /></Link>
+      {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label={t("Server settings")} title={t("Server settings")}><BrowseIcon name="server" /></a> : null}
       {!television && <CastButton className="browse-cast-button" />}
       {!television && <NotificationsBell />}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || television && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-      }}><summary aria-label="Account menu"><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? "Account"}</span></summary>
+      }}><summary aria-label={t("Account menu")}><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? t("Account")}</span></summary>
         <div><strong>{auth.viewer?.profile.display_name}</strong>
         {auth.viewer ? <small className="browse-profile-username">@{auth.viewer.profile.username}</small> : null}
-        {phone && !television && <div className="compact-browse-links" aria-label="Browse">
-          {types.movies > 0 && <Link to="/player/browse/movies">Movies</Link>}
-          {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
-          {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
-          <Link to="/player/music">Music</Link>
-          {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
-          {adminRoute && <a href={adminRoute}>Server</a>}
+        {phone && !television && <div className="compact-browse-links" aria-label={t("Browse")}>
+          {types.movies > 0 && <Link to="/player/browse/movies">{t("Movies")}</Link>}
+          {types.shows > 0 && <Link to="/player/browse/shows">{t("Shows")}</Link>}
+          {types.anime > 0 && <Link to="/player/browse/anime">{t("Anime")}</Link>}
+          <Link to="/player/music">{t("Music")}</Link>
+          {showCollectionsLink && <Link to="/player/collections">{t("Collections")}</Link>}
+          {adminRoute && <a href={adminRoute}>{t("Server")}</a>}
         </div>}
-        {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>Downloads</button> : null}
-        <Link to="/player/settings">Account & playback settings</Link>
+        {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>{t("Downloads")}</button> : null}
+        <Link to="/player/settings">{t("Account & playback settings")}</Link>
         <button
           className="secondary-button"
           onClick={() => {
@@ -686,7 +691,7 @@ function Sidebar({
             });
           }}
         >
-          Switch account
+          {t("Switch account")}
         </button>
         <button
         className="secondary-button"
@@ -697,7 +702,7 @@ function Sidebar({
             await runtime.signOutBrowser(auth.session?.id ?? null);
           } catch {
             // The server still holds this session, so stay signed in and say so.
-            setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
+            setSignOutError(t("Couldn't reach the server to sign out. Check the connection and try again."));
             return;
           }
           if (active && active.userId === auth.viewer?.profile.id) {
@@ -707,7 +712,7 @@ function Sidebar({
           navigate(PLAYER_SIGN_IN_ROUTE, { replace: true });
         }}
       >
-        Sign out
+        {t("Sign out")}
       </button>
       {signOutError ? <p className="browse-profile-error" role="alert">{signOutError}</p> : null}</div></details>
     </aside>
@@ -779,12 +784,12 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
 
   return (
     <PageSection
-      title="Home"
-      description="Your next great watch starts here."
+      title={t("Home")}
+      description={t("Your next great watch starts here.")}
     >
       {error ? <div className="error-card">{error}</div> : null}
       {!home ? (
-        !error ? <BrowseSkeleton label="Loading your library" hero /> : null
+        !error ? <BrowseSkeleton label={t("Loading your library")} hero /> : null
       ) : (
         <div className="detail-stack home-layout">
           {television && <TelevisionHomeClock />}
@@ -793,11 +798,11 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
             <HomeFeature home={home} runtime={runtime} onPlay={play}
               canManageLibrary={!isTelevision(navigator.userAgent) && (auth.viewer?.profile.role === "admin" || auth.access.global.includes("library_admin"))} />
             {(home.continueWatching.length > 0 || television && home.nextUp.length > 0) &&
-              <div className="home-continue"><BrowseShelf title={television ? "Up next for you" : "Continue Watching"}
+              <div className="home-continue"><BrowseShelf title={television ? t("Up next for you") : t("Continue Watching")}
                 expanded={showAllWatching && !television}
                 action={!television && home.continueWatching.length > 4 &&
                   <button className="home-shelf-toggle" aria-expanded={showAllWatching}
-                    onClick={() => setShowAllWatching(value => !value)}>{showAllWatching ? "Show less" : "View all"}</button>}>
+                    onClick={() => setShowAllWatching(value => !value)}>{showAllWatching ? t("Show less") : t("View all")}</button>}>
                 {home.continueWatching.map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
                 {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.librarySlug === next.librarySlug && entry.titleSlug === next.titleSlug))
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
@@ -806,8 +811,8 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
           <AddonHomeShelves runtime={runtime} />
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>
-            <section className="browse-shelf recent-grid" key={library.id} aria-label={`Recently added to ${library.name}`}>
-              <div className="shelf-heading"><h3>Recently added · {library.name}</h3><Link to={playerLibraryRoute(library.slug)}>View library</Link></div>
+            <section className="browse-shelf recent-grid" key={library.id} aria-label={t("Recently added to {name}", { name: library.name })}>
+              <div className="shelf-heading"><h3>{t("Recently added · {name}", { name: library.name })}</h3><Link to={playerLibraryRoute(library.slug)}>{t("View library")}</Link></div>
               <ExpandableTitles title={library.name} items={items} librarySlug={library.slug} runtime={runtime} onPlay={play} grid={!phone} externalHeading />
             </section>)}
           <div id="home-music-slot" />
@@ -828,9 +833,9 @@ function HomeFirstView({ television, children }: { television: boolean; children
 function TelevisionHomeHints() {
   const nativeOptions = / Android TV$/.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent);
   return <footer className="tv-home-hints">
-    <span><kbd>OK</kbd> <span className="hint-select">Select</span><span className="hint-play">Play</span></span>
-    <span><kbd>&#9664; &#9654;</kbd> Browse</span>
-    {nativeOptions && <span><kbd>Menu</kbd> Options</span>}
+    <span><kbd>OK</kbd> <span className="hint-select">{t("Select")}</span><span className="hint-play">{t("Play")}</span></span>
+    <span>{rich("{key} Browse", { key: <kbd>&#9664; &#9654;</kbd> })}</span>
+    {nativeOptions && <span>{rich("<kbd>Menu</kbd> Options", { kbd: text => <kbd>{text}</kbd> })}</span>}
   </footer>;
 }
 
@@ -840,12 +845,12 @@ function TelevisionHomeClock() {
     const timer = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(timer);
   }, []);
-  return <time className="tv-home-clock" dateTime={now.toISOString()}>{now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</time>;
+  return <time className="tv-home-clock" dateTime={now.toISOString()}>{now.toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"})}</time>;
 }
 
 function homeGreeting(name?: string | null) {
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting = hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening");
   return name ? `${greeting}, ${name}` : greeting;
 }
 
@@ -854,13 +859,13 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
   const resumable = "resumable" in entry && entry.resumable;
   const position = "positionMs" in entry ? entry.positionMs : 0;
   const remaining = resumable && entry.runtimeMs && entry.runtimeMs > position
-    ? `${formatRuntime(entry.runtimeMs - position)} left` : undefined;
+    ? t("{time} left", { time: formatRuntime(entry.runtimeMs - position) }) : undefined;
   const episode = entry.playableTitle !== entry.title ? entry.playableTitle : undefined;
   return <article className="continue-card" data-browse-card={television || undefined}>
     <WatchLaunchLink className="continue-play" playableRef={entry.playableRef}
       browseIdentity={entry.playableRef} browsePrimary={television}
       startMode={resumable ? "resume" : "beginning"} ariaDescription={television ? [remaining, CARD_DETAILS_HINT].filter(Boolean).join(". ") : remaining}
-      ariaLabel={`${resumable ? "Resume" : episodePlayLabel(entry.playableRef, {entry, fallback: "Play next episode:"})} ${entry.title}${episode ? ` — ${episode}` : ""}`}>
+      ariaLabel={`${resumable ? t("Resume") : episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next episode:")})} ${entry.title}${episode ? ` — ${episode}` : ""}`}>
       <div className="continue-artwork">
         <BrowseArtwork url={entry.backdropUrl ?? entry.posterUrl} title={entry.title} />
         <span className="continue-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5v14l11-7Z" /></svg></span>
@@ -876,7 +881,7 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
       </div>
     </WatchLaunchLink>
     {television && <Link className="tv-card-details" data-browse-details data-browse-item={`${entry.playableRef}:details`}
-      to={playerTitleRoute(entry.librarySlug, entry.titleSlug)} aria-label={`Details for ${entry.title}`}>{CARD_DETAILS_HINT}</Link>}
+      to={playerTitleRoute(entry.librarySlug, entry.titleSlug)} aria-label={t("Details for {title}", { title: entry.title })}>{t(CARD_DETAILS_HINT)}</Link>}
   </article>;
 }
 
@@ -915,12 +920,12 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     return () => { active = false; };
   }, [runtime, librarySlug, feature?.titleSlug]);
   if (!feature) return (
-    <section className="home-feature">
+    <section className="home-feature home-empty">
       <div className="home-feature-copy">
-        <h2>Your library is empty</h2>
+        <h2>{t("Your library is empty")}</h2>
         {canManageLibrary
-          ? <a className="primary-button" href="/admin/library">Set up your library</a>
-          : <div className="home-empty-note">You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.</div>}
+          ? <a className="primary-button" href="/admin/library">{t("Set up your library")}</a>
+          : <div className="home-empty-note">{t("You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.")}</div>}
       </div>
     </section>
   );
@@ -937,8 +942,8 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
       const playback = await resolveTitlePlayback(runtime, librarySlug, feature.titleSlug, detail);
       if (!pending.current) return;
       if (playback) onPlay(playback.ref, playback.resume);
-      else setError("No playable episodes are available.");
-    } catch { if (pending.current) setError("Playback couldn’t start. Try again."); }
+      else setError(t("No playable episodes are available."));
+    } catch { if (pending.current) setError(t("Playback couldn’t start. Try again.")); }
     finally { pending.current = false; }
   }
   async function save() {
@@ -949,27 +954,27 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     finally { setSaving(false); }
   }
   return <>
-    <section className="home-feature" aria-label="Featured title">
+    <section className="home-feature" aria-label={t("Featured title")}>
     <BrowseArtwork url={detail?.backdropUrl ?? feature.backdropUrl ?? feature.posterUrl} title={feature.title} eager />
     <div className="home-feature-copy">
-      <span className="eyebrow">{resume ? "Pick up where you left off" : "New to your library"}</span>
+      <span className="eyebrow">{resume ? t("Pick up where you left off") : t("New to your library")}</span>
       <h2><TitleIdentity title={feature.title} logoUrl={detail?.metadata?.logoUrl} /></h2>
       <TitleFacts detail={detail} fallback={{ subtitle: feature.subtitle, runtimeMs: detail?.runtimeMs ?? null }} showFormats={!television} />
       <p>{detail?.summary ?? matchingTitle?.summary}</p>
       {resume?.resumable && !!resume.runtimeMs && <div className="hero-charge">
         <PlaybackProgressMeter positionMs={resume.positionMs} runtimeMs={resume.runtimeMs} />
-        <span className="tech-value elapsed">{formatRuntime(resume.positionMs)} of {formatRuntime(resume.runtimeMs)}</span>
-        <span className="tech-value remaining">{formatRuntime(Math.max(0, resume.runtimeMs - resume.positionMs))} left</span>
+        <span className="tech-value elapsed">{t("{time} of {total}", { time: formatRuntime(resume.positionMs), total: formatRuntime(resume.runtimeMs) })}</span>
+        <span className="tech-value remaining">{t("{time} left", { time: formatRuntime(Math.max(0, resume.runtimeMs - resume.positionMs)) })}</span>
       </div>}
       <div className="preview-actions">
         {canPlay ? <button ref={playButton} className="primary-button" data-browse-item={`hero:${librarySlug}/${feature.titleSlug}`}
-          onClick={() => void playFeature()}>▶ {heroPlayback?.resume ? "Resume" : episodePlayLabel(playable, {entry: resume, title: detail ?? matchingTitle})}</button> : null}
-        {!television && resume?.resumable && playable && <button className="secondary-button" onClick={() => onPlay(playable, false)}>Start over</button>}
+          onClick={() => void playFeature()}>▶ {heroPlayback?.resume ? t("Resume") : episodePlayLabel(playable, {entry: resume, title: detail ?? matchingTitle})}</button> : null}
+        {!television && resume?.resumable && playable && <button className="secondary-button" onClick={() => onPlay(playable, false)}>{t("Start over")}</button>}
         {!television && detail && !resume?.resumable ? <TrailerButton runtime={runtime} titleRef={detail.titleRef} title={detail.title} hero /> : null}
-        {!television && <button className="secondary-button" disabled={!detail || saving} aria-pressed={favorite} onClick={() => void save()}>{favorite ? "✓" : "+"} My List</button>}
-        {television ? <Link className="hero-info" to={playerTitleRoute(librarySlug, feature.titleSlug)}><span className="tv-info-label">More info</span></Link>
-          : selection ? <button ref={trigger} className="hero-info" title="More info" aria-label="More info" onClick={() => setPreview({ item: selection, librarySlug })}><span aria-hidden="true">i</span></button>
-          : <Link className="secondary-button" to={playerTitleRoute(librarySlug, feature.titleSlug)}>More info</Link>}
+        {!television && <button className="secondary-button" disabled={!detail || saving} aria-pressed={favorite} onClick={() => void save()}>{favorite ? "✓" : "+"} {t("My List")}</button>}
+        {television ? <Link className="hero-info" to={playerTitleRoute(librarySlug, feature.titleSlug)}><span className="tv-info-label">{t("More info")}</span></Link>
+          : selection ? <button ref={trigger} className="hero-info" title={t("More info")} aria-label={t("More info")} onClick={() => setPreview({ item: selection, librarySlug })}><span aria-hidden="true">i</span></button>
+          : <Link className="secondary-button" to={playerTitleRoute(librarySlug, feature.titleSlug)}>{t("More info")}</Link>}
       </div>
       {error ? <p role="alert">{error}</p> : null}
     </div>
@@ -1066,27 +1071,27 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   const titleCount = (page?.totalCount ?? 0) + externalVideos.length;
   return (
     <section className="library-catalog-page" ref={scope}>
-      <header className="library-heading"><h1>{page?.library.name ?? "Library"}</h1>
-        {page && <span>{titleCount} {titleCount === 1 ? "title" : "titles"}</span>}</header>
+      <header className="library-heading"><h1>{page?.library.name ?? t("Library")}</h1>
+        {page && <span>{plural(titleCount, "{count} title", "{count} titles")}</span>}</header>
       {error ? <div className="error-card">{error}</div> : null}
       {loading ? (
-        <BrowseSkeleton label="Loading titles" />
+        <BrowseSkeleton label={t("Loading titles")} />
       ) : !page ? (
         <EmptyCatalogState
-          title="Library not found"
-          body="That library either does not exist or isn’t visible to the current viewer."
+          title={t("Library not found")}
+          body={t("That library either does not exist or isn’t visible to the current viewer.")}
         />
       ) : (
         <>
         {externalVideos.length > 0 && <LibraryVideoLinks videos={externalVideos} />}
-        <section aria-label="Browse library titles">
+        <section aria-label={t("Browse library titles")}>
           {page.items.length > 0 ? (
             <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} revision={catalogueRevision} scope={scope} onFiltering={setFiltering}
               onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: watchLaunchState(resume ? "resume" : "beginning") })} />
           ) : externalVideos.length > 0 ? null : (
             <EmptyCatalogState
-              title="No titles here yet"
-              body="Once this library has browseable titles, they’ll show up here."
+              title={t("No titles here yet")}
+              body={t("Once this library has browseable titles, they’ll show up here.")}
             />
           )}
           {!filtering ? <InfiniteLoader hasMore={hasMore} loading={loadingMore} failed={moreFailed}
@@ -1136,12 +1141,12 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
   }, [librarySlug, runtime, titleSlug, catalogueRevision]);
   usePageTitle(title?.title);
   return <div className="full-title-page">
-    <BackLink className="back-link" aria-label={television ? "Back" : "Back to library"} to={playerLibraryRoute(librarySlug)}
+    <BackLink className="back-link" aria-label={television ? t("Back") : t("Back to library")} to={playerLibraryRoute(librarySlug)}
       onClick={event => {
         if (television && (window.history.state?.idx ?? 0) > 0) { event.preventDefault(); navigate(-1); }
-      }}><span aria-hidden="true">←</span><span className="back-link-label">{television ? "Back" : "Back to library"}</span></BackLink>
+      }}><span aria-hidden="true">←</span><span className="back-link-label">{television ? t("Back") : t("Back to library")}</span></BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
-    {loading ? <BrowseSkeleton label="Loading title" hero rows={1} /> : title ?
+    {loading ? <BrowseSkeleton label={t("Loading title")} hero rows={1} /> : title ?
       <TitlePreview key={title.titleRef} initialDetail={title} fullPage
         selected={{ librarySlug, item: { ...title, runtimeMs: catalogue.find((entry) => entry.item.titleRef === title.titleRef)?.item.runtimeMs ?? null } }} catalogue={catalogue} runtime={runtime}
         onClose={() => navigate(playerLibraryRoute(librarySlug))}
@@ -1152,8 +1157,8 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
           playableRef={television ? titlePlayback(title)?.ref ?? null : title.playableRef} /> : television ? undefined :
           title.nextUpEntry || title.resumeEntry ? <div className="inline-form">
             {title.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={title.resumeEntry.playableRef} startMode="resume">{episodePlayLabel(title.resumeEntry.playableRef, {title}).replace(/^Play/, "Resume")}</WatchLaunchLink> : null}
-            {title.nextUpEntry ? <WatchLaunchLink className={title.resumeEntry ? "secondary-button" : "primary-button"} playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: "Play next"})}</WatchLaunchLink> : null}
-          </div> : undefined} /> : !error ? <EmptyCatalogState title="Title not found" body="This title is no longer available in your library." /> : null}
+            {title.nextUpEntry ? <WatchLaunchLink className={title.resumeEntry ? "secondary-button" : "primary-button"} playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: t("Play next")})}</WatchLaunchLink> : null}
+          </div> : undefined} /> : !error ? <EmptyCatalogState title={t("Title not found")} body={t("This title is no longer available in your library.")} /> : null}
   </div>;
 }
 
@@ -1182,7 +1187,7 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
     try {
       const playback = await episodePlayback(runtime, episode);
       if (request.current) navigate(playerWatchRoute(playback.ref), { state: watchLaunchState(playback.resume ? "resume" : "beginning") });
-    } catch { if (request.current) setError("Playback couldn’t start. Try again."); }
+    } catch { if (request.current) setError(t("Playback couldn’t start. Try again.")); }
     finally { request.current = false; }
   }
 
@@ -1201,42 +1206,42 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
   }, [librarySlug, runtime, seasonSlug, titleSlug, catalogueRevision]);
 
   usePageTitle(season ? `${season.title} – ${season.seasonTitle}` : null);
-  return <PageSection title={season?.seasonTitle ?? "Season"} description={season?.title ?? "Choose your next episode."}>
-    <BackLink className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>← Back to title</BackLink>
+  return <PageSection title={episodeWords(season?.seasonTitle) || t("Season")} description={season?.title ?? t("Choose your next episode.")}>
+    <BackLink className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>{`← ${t("Back to title")}`}</BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
-    {!season ? loading ? <BrowseSkeleton label="Loading episodes" rows={1} /> : !error ? <p>This season is no longer available.</p> : null : <div className="detail-stack season-page">
+    {!season ? loading ? <BrowseSkeleton label={t("Loading episodes")} rows={1} /> : !error ? <p>{t("This season is no longer available.")}</p> : null : <div className="detail-stack season-page">
       <section className="season-hero">
         <BrowseArtwork url={season.backdropUrl ?? season.posterUrl} title={season.title} eager />
-        <div className="season-copy" ref={seasonHero}><span className="eyebrow">{season.episodes.length} episodes</span>
-          <h2>{season.title}</h2><p>{season.summary ?? "Settle in and choose an episode."}</p>
+        <div className="season-copy" ref={seasonHero}><span className="eyebrow">{plural(season.episodes.length, "{count} episode", "{count} episodes")}</span>
+          <h2>{season.title}</h2><p>{season.summary ?? t("Settle in and choose an episode.")}</p>
           <div className="preview-actions">
-            {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">Resume {season.resumeEntry.playableTitle}</WatchLaunchLink> : null}
-            {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: "Play next"})}</WatchLaunchLink> :
+            {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">{t("Resume {title}", { title: season.resumeEntry.playableTitle })}</WatchLaunchLink> : null}
+            {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: t("Play next")})}</WatchLaunchLink> :
               !season.resumeEntry && season.episodes[0] ? <WatchLaunchLink className="primary-button" playableRef={season.episodes[0].playableRef} startMode="beginning">{numberedPlayLabel(season.seasonNumber, season.episodes[0].episodeNumber)}</WatchLaunchLink> : null}
             {season.episodes.length ? <WatchedButton key={season.seasonSlug} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
-              played={season.episodes.every(episode => episode.userData?.played)} subject={season.seasonTitle} /> : null}
+              played={season.episodes.every(episode => episode.userData?.played)} subject={episodeWords(season.seasonTitle)} /> : null}
             <DownloadButton key={`download:${season.seasonSlug}`} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
-              subject={`${season.title}, ${season.seasonTitle}`} posterUrl={season.posterUrl} />
+              subject={`${season.title}, ${episodeWords(season.seasonTitle)}`} posterUrl={season.posterUrl} />
           </div>
         </div>
       </section>
-      <Panel title="Episodes">
+      <Panel title={t("Episodes")}>
         {season.episodes.length ? <div className="episode-grid">{season.episodes.map((episode) =>
           <article className={`episode-card ${season.nextUpEntry?.playableRef === episode.playableRef ? "episode-card-next-up" : ""}`} key={episode.episodeId}>
             {television ? <button type="button" className="episode-art" data-browse-item={episode.playableRef}
-              aria-label={`${episode.bookmark?.resumable ? "Resume" : episode.userData?.played ? "Play next after" : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} — ${episode.title}`}
+              aria-label={`${episode.bookmark?.resumable ? t("Resume") : episode.userData?.played ? t("Play next after") : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} — ${episode.title}`}
               onClick={() => void playEpisode(episode)}>
               <BrowseArtwork url={episode.imageUrl} title={episode.title} /><span className="episode-play" aria-hidden="true">▶</span>
             </button> : <WatchLaunchLink className="episode-art" playableRef={episode.playableRef} startMode={episode.bookmark?.resumable ? "resume" : "beginning"}>
               <BrowseArtwork url={episode.imageUrl} title={episode.title} /><span className="episode-play" aria-label={`${numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} — ${episode.title}`}>▶</span>
             </WatchLaunchLink>}
             <div className="episode-copy"><div className="episode-title"><strong><span>{episode.episodeNumber}. </span><span>{episode.title}</span></strong><small>{episode.runtimeMs ? formatRuntime(episode.runtimeMs) : ""}</small></div>
-              {season.nextUpEntry?.playableRef === episode.playableRef ? <span className="eyebrow">Next up</span> : null}
+              {season.nextUpEntry?.playableRef === episode.playableRef ? <span className="eyebrow">{t("Next up")}</span> : null}
               {episode.summary ? <p>{episode.summary}</p> : null}
               {episode.bookmark ? <PlaybackProgressMeter positionMs={episode.bookmark.positionMs} runtimeMs={episode.runtimeMs} /> : null}
               {!television && <div className="card-actions">
-                {episode.bookmark?.resumable ? <WatchLaunchLink className="primary-button" playableRef={episode.playableRef} startMode="resume">Resume</WatchLaunchLink> : null}
-                <WatchLaunchLink className="secondary-button" playableRef={episode.playableRef} startMode="beginning">{episode.bookmark?.resumable ? `${numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} from beginning` : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)}</WatchLaunchLink>
+                {episode.bookmark?.resumable ? <WatchLaunchLink className="primary-button" playableRef={episode.playableRef} startMode="resume">{t("Resume")}</WatchLaunchLink> : null}
+                <WatchLaunchLink className="secondary-button" playableRef={episode.playableRef} startMode="beginning">{episode.bookmark?.resumable ? t("Play S{season} EP{episode} from beginning", { season: season.seasonNumber, episode: episode.episodeNumber }) : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)}</WatchLaunchLink>
               </div>}
               <div className="episode-marks">
                 <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
@@ -1245,7 +1250,7 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
                 <DownloadButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} subject={episode.title} posterUrl={season.posterUrl} />
               </div>
             </div>
-          </article>)}</div> : <EmptyCatalogState title="No episodes available" body="Episodes will appear after this season has been added to your library." />}
+          </article>)}</div> : <EmptyCatalogState title={t("No episodes available")} body={t("Episodes will appear after this season has been added to your library.")} />}
       </Panel>
     </div>}
   </PageSection>;
@@ -1259,7 +1264,7 @@ function TitleActionRow({
   playableRef: string | null;
 }) {
   if (!playableRef) {
-    return <div className="status-pill">No playable source is currently available.</div>;
+    return <div className="status-pill">{t("No playable source is currently available.")}</div>;
   }
   return (
     <div className="inline-form">
@@ -1269,7 +1274,7 @@ function TitleActionRow({
           playableRef={playableRef}
           startMode="resume"
         >
-          Resume at {formatRuntime(bookmark.positionMs)}
+          {t("Resume at {time}", { time: formatRuntime(bookmark.positionMs) })}
         </WatchLaunchLink>
       ) : (
         <WatchLaunchLink
@@ -1277,7 +1282,7 @@ function TitleActionRow({
           playableRef={playableRef}
           startMode="beginning"
         >
-          Play
+          {t("Play")}
         </WatchLaunchLink>
       )}
       {bookmark?.resumable ? <WatchLaunchLink
@@ -1285,7 +1290,7 @@ function TitleActionRow({
         playableRef={playableRef}
         startMode="beginning"
       >
-        Play from beginning
+        {t("Play from beginning")}
       </WatchLaunchLink> : null}
     </div>
   );
@@ -1295,10 +1300,10 @@ function NextUpCard({ entry }: { entry: PlayerNextUpEntry }) {
   return (
     <article className="catalog-card next-up-card">
       <BrowseArtwork url={entry.backdropUrl ?? entry.posterUrl} title={entry.title} />
-      <span className="catalog-kicker">next up</span>
+      <span className="catalog-kicker">{t("Next up")}</span>
       <strong>{entry.playableTitle}</strong>
       <p>{entry.title}</p>
-      <p>{entry.subtitle ?? "Ready to play"}</p>
+      <p>{episodeWords(entry.subtitle) || t("Ready to play")}</p>
       {entry.runtimeMs ? <p className="tech-value">{formatRuntime(entry.runtimeMs)}</p> : null}
       <div className="card-actions">
         <WatchLaunchLink
@@ -1306,7 +1311,7 @@ function NextUpCard({ entry }: { entry: PlayerNextUpEntry }) {
           playableRef={entry.playableRef}
           startMode="beginning"
         >
-          {episodePlayLabel(entry.playableRef, {entry, fallback: "Play next"})}
+          {episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next")})}
         </WatchLaunchLink>
         <Link
           className="secondary-button"
@@ -1316,7 +1321,7 @@ function NextUpCard({ entry }: { entry: PlayerNextUpEntry }) {
               : playerTitleRoute(entry.librarySlug, entry.titleSlug)
           }
         >
-          Details
+          {t("Details")}
         </Link>
       </div>
     </article>
@@ -1503,8 +1508,8 @@ function ModernWatchPage({
       <div className="watch-shell">
         {loadError ? <PlaybackProblem message={loadError} onBack={exitPlayback}
           onRetry={() => { setLoadError(null); setRetryAttempt(attempt => attempt + 1); }} /> : <FullPageMessage
-          title="Ready in a moment"
-          body="Preparing your film or episode…"
+          title={t("Ready in a moment")}
+          body={t("Preparing your film or episode…")}
         />}
       </div>
     );
@@ -1624,7 +1629,7 @@ function ModernWatchPlaybackSurface({
         !track.requiresTranscode &&
         !!track.deliveryUrl,
     ) ?? null;
-  const seek = useTvSeek(playable.playableRef, ms => runtime.seekTo(ms), () => announce("That part could not be loaded. Try again."));
+  const seek = useTvSeek(playable.playableRef, ms => runtime.seekTo(ms), () => announce(t("That part could not be loaded. Try again.")));
   const displayedTimelinePositionMs =
     seek.preview ?? controller.scrubPreviewPositionMs ?? controller.logicalPositionMs;
   const timelineMaxMs = Math.max(
@@ -1750,7 +1755,7 @@ function ModernWatchPlaybackSurface({
   useSleepTimer(sleepTimer, () => {
     if (!controller.paused) runtime.togglePause();
     onSleepTimer(null);
-    announce("Paused by the sleep timer");
+    announce(t("Paused by the sleep timer"));
   });
   const changeQuality = async (quality: string) => {
     setQualityPending(true);
@@ -1768,7 +1773,7 @@ function ModernWatchPlaybackSurface({
     video: videoElement, controller, runtime,
     onChange: async (quality, direction) => {
       await changeQuality(quality);
-      announce(direction === "down" ? `Slow connection. Now playing in ${quality}p` : `Connection improved. Now playing in ${quality}p`);
+      announce(direction === "down" ? t("Slow connection. Now playing in {quality}p", { quality }) : t("Connection improved. Now playing in {quality}p", { quality }));
     },
   });
   // The shown track belongs to the browser only in its own full-screen player on iPhones.
@@ -1863,19 +1868,20 @@ function ModernWatchPlaybackSurface({
   const toggleFullscreen = useEffectEvent(() => {
     noteControlInteraction();
     void toggleVideoFullscreen(stageRef.current, videoRef.current)
-      .catch(() => announce("Fullscreen isn't available yet. Start the video first, then try again."));
+      .catch(() => announce(t("Fullscreen isn't available yet. Start the video first, then try again.")));
   });
 
   const openNext = useEffectEvent(() => {
     noteControlInteraction();
     if (nextUpEntry) {
-      void playNextFromController().catch(() => announce(`The next ${neighbour} could not be started. Try again.`));
+      void playNextFromController().catch(() => announce(queue ? t("The next title could not be started. Try again.") : t("The next episode could not be started. Try again.")));
     } else if (!queue && playable.nextPlayableRef) onOpen(playable.nextPlayableRef);
   });
   const openPrevious = onPrevious;
   const hasNext = Boolean(nextUpEntry || (!queue && playable.nextPlayableRef));
   const hasPrevious = Boolean(queue ? queue.previous : playable.previousPlayableRef);
-  const neighbour = queue ? "title" : "episode";
+  const nextLabel = queue ? t("Next title") : t("Next episode");
+  const previousLabel = queue ? t("Previous title") : t("Previous episode");
 
   const retryPlayback = useEffectEvent((quality?: string) => {
     if (quality) clearAutomaticQuality(runtime);
@@ -1906,7 +1912,7 @@ function ModernWatchPlaybackSurface({
   const chooseSubtitle = useEffectEvent((track: PlaybackSubtitleTrackOption | null) => {
     noteControlInteraction();
     void runtime.setSubtitleTrack(track?.streamIndex ?? null)
-      .catch(() => announce("Those subtitles could not be shown."));
+      .catch(() => announce(t("Those subtitles could not be shown.")));
     // Remember the choice for the next title. Someone who only wants foreign lines
     // translated keeps that rule when they turn subtitles off once.
     if (!track) {
@@ -1920,23 +1926,23 @@ function ModernWatchPlaybackSurface({
   });
   const chooseAudio = useEffectEvent((track: PlaybackAudioTrackOption) => {
     noteControlInteraction();
-    void runtime.setAudioTrack(track.streamIndex).catch(() => announce("That audio track could not be played."));
+    void runtime.setAudioTrack(track.streamIndex).catch(() => announce(t("That audio track could not be played.")));
     const language = languageKey(track.language);
     if (language) updatePreferences({ audioLanguage: language });
   });
   const toggleSubtitles = useEffectEvent(() => {
     if (controller.selectedSubtitleTrackIndex !== null && controller.selectedSubtitleTrackIndex !== undefined) {
       chooseSubtitle(null);
-      announce("Subtitles off");
+      announce(t("Subtitles off"));
       return;
     }
     const available = (trackOptions?.subtitleTracks ?? []).filter(track => track.status !== "UNAVAILABLE" && !track.isForced);
     const wanted = languageKey(preferences.subtitleLanguage);
     const track = available.find(item => languageKey(item.language) === wanted && !item.requiresTranscode) ??
       available.find(item => !item.requiresTranscode) ?? available[0];
-    if (!track) { announce("This title has no subtitles"); return; }
+    if (!track) { announce(t("This title has no subtitles")); return; }
     chooseSubtitle(track);
-    announce(`Subtitles: ${languageName(track.language) ?? track.title ?? "on"}`);
+    announce(t("Subtitles: {language}", { language: languageName(track.language) ?? track.title ?? t("on") }));
   });
   const offsetKey = playback && activeSubtitleTrack
     ? subtitleOffsetKey(playback.session.mediaSourceId, activeSubtitleTrack.streamIndex) : null;
@@ -1948,7 +1954,7 @@ function ModernWatchPlaybackSurface({
     const next = Math.max(0, Math.min(1, Math.round((video.muted ? delta > 0 ? delta : 0 : video.volume + delta) * 20) / 20));
     video.muted = next === 0;
     if (next > 0) video.volume = next;
-    announce(next === 0 ? "Muted" : `Volume ${Math.round(next * 100)}%`);
+    announce(next === 0 ? t("Muted") : t("Volume {percent}%", { percent: Math.round(next * 100) }));
   });
   const toggleMute = useEffectEvent(() => {
     const video = videoRef.current;
@@ -1961,7 +1967,7 @@ function ModernWatchPlaybackSurface({
   const changeRate = useEffectEvent((direction: -1 | 1) => {
     const rate = stepPlaybackRate(controller.playbackRate, direction);
     void runtime.setPlaybackRate(rate);
-    announce(rate === 1 ? "Normal speed" : `${rate}× speed`);
+    announce(rate === 1 ? t("Normal speed") : t("{rate}× speed", { rate }));
   });
 
   const skippedSegments = useRef(new Set<string>());
@@ -1972,7 +1978,7 @@ function ModernWatchPlaybackSurface({
     if (skippedSegments.current.has(key)) return;
     skippedSegments.current.add(key);
     void runtime.seekTo(activeSegment.endMs);
-    announce(activeSegment.type === "Intro" ? "Skipped the intro" : "Skipped the recap");
+    announce(activeSegment.type === "Intro" ? t("Skipped the intro") : t("Skipped the recap"));
   }, [activeSegment, preferences.skipIntros, playable.playableRef]);
 
   useMediaSession({
@@ -2000,7 +2006,7 @@ function ModernWatchPlaybackSurface({
     },
     onSkip: direction => {
       queueRelativeSeek(direction * LONG_REWIND_MS);
-      announce(direction < 0 ? "10 seconds back" : "10 seconds forward");
+      announce(direction < 0 ? t("10 seconds back") : t("10 seconds forward"));
     },
   });
 
@@ -2200,7 +2206,7 @@ function ModernWatchPlaybackSurface({
       noteControlInteraction();
       const command = key.length === 1 ? key.toLowerCase() : key;
       const commands: Record<string, () => void> = tvControls ? {} : {
-        m: () => { toggleMute(); announce(videoRef.current?.muted ? "Muted" : "Sound on"); },
+        m: () => { toggleMute(); announce(videoRef.current?.muted ? t("Muted") : t("Sound on")); },
         f: toggleFullscreen,
         c: toggleSubtitles,
         p: () => { if (pictureInPicture.available) pictureInPicture.toggle(); },
@@ -2335,7 +2341,7 @@ function ModernWatchPlaybackSurface({
       return;
     }
     autoplayStreak.current++;
-    void playNextFromController().catch(() => announce(`The next ${neighbour} could not be started. Try again.`));
+    void playNextFromController().catch(() => announce(queue ? t("The next title could not be started. Try again.") : t("The next episode could not be started. Try again.")));
   }, [
     controller.autoplayNextCanceled,
     controller.autoplayNextEnabled,
@@ -2350,10 +2356,10 @@ function ModernWatchPlaybackSurface({
     <button
       aria-label={
         controller.playbackActionRequired
-          ? "Start stream"
+          ? t("Start stream")
           : controller.paused
-            ? "Resume playback"
-            : "Pause playback"
+            ? t("Resume playback")
+            : t("Pause playback")
       }
       className="watch-center-button watch-center-button-primary"
       onClick={() => togglePlayback()}
@@ -2391,7 +2397,7 @@ function ModernWatchPlaybackSurface({
       <div className={`watch-osd watch-osd-top ${chromeVisible ? "is-visible" : ""}`}>
         <div className="watch-osd-gradient" />
         <div className="watch-osd-content">
-          {!tvControls && <Link className="watch-back-button" to={backHref} aria-label="Back to browse" title="Back to browse">
+          {!tvControls && <Link className="watch-back-button" to={backHref} aria-label={t("Back to browse")} title={t("Back to browse")}>
             <PlayerIcon name="back" />
           </Link>}
           <div className="watch-title-stack">
@@ -2440,33 +2446,33 @@ function ModernWatchPlaybackSurface({
           preferences={preferences}
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}
           fill={pictureFill}
-          onPreparing={() => announce("Getting the subtitles ready…")}
-          onError={() => announce("The subtitles could not be loaded.")}
+          onPreparing={() => announce(t("Getting the subtitles ready…"))}
+          onError={() => announce(t("The subtitles could not be loaded."))}
         />
         {!menuOpen && <SkipSegmentButton
           segments={mediaSegments}
           positionMs={controller.logicalPositionMs}
           durationMs={controller.logicalRuntimeMs ?? null}
           hasNext={Boolean(nextUpEntry)}
-          nextLabel={`Next ${neighbour}`}
+          nextLabel={nextLabel}
           autoFocus={tvControls}
           onSeek={positionMs => { noteControlInteraction(); void runtime.seekTo(positionMs); }}
           onPlayNext={() => { noteControlInteraction(); void playNextFromController(); }}
         />}
         <div className="watch-center-overlay">
           {controller.nextUpVisible && nextUpEntry ? (
-            <div className="watch-next-up-overlay" role="group" aria-label={stillWatching ? "Still watching?" : "Up next"}>
-              <span className="catalog-kicker">{stillWatching ? "Still watching?" : queue ? `Up next in ${queue.name}` : "Up next"}</span>
+            <div className="watch-next-up-overlay" role="group" aria-label={stillWatching ? t("Still watching?") : t("Up next")}>
+              <span className="catalog-kicker">{stillWatching ? t("Still watching?") : queue ? t("Up next in {name}", { name: queue.name }) : t("Up next")}</span>
               <strong>{nextUpEntry.playableTitle}</strong>
               {nextUpEntry.title && <p>{nextUpEntry.title}</p>}
               <p>
-                {stillWatching ? "Autoplay is waiting for you." : controller.autoplayNextEnabled
+                {stillWatching ? t("Autoplay is waiting for you.") : controller.autoplayNextEnabled
                   ? controller.autoplayNextCanceled
-                    ? `Autoplay canceled for this ${neighbour}.`
+                    ? queue ? t("Autoplay canceled for this title.") : t("Autoplay canceled for this episode.")
                     : nextUpCountdownSeconds !== null
-                      ? `Playing next in ${nextUpCountdownSeconds}s`
-                      : "Ready when you are."
-                  : "Autoplay is off for this browser."}
+                      ? t("Playing next in {seconds}s", { seconds: nextUpCountdownSeconds })
+                      : t("Ready when you are.")
+                  : t("Autoplay is off for this browser.")}
               </p>
               <div className="card-actions watch-next-up-actions">
                 <button
@@ -2477,7 +2483,7 @@ function ModernWatchPlaybackSurface({
                   }}
                   type="button"
                 >
-                  {episodePlayLabel(nextUpEntry.playableRef, {entry: nextUpEntry, fallback: "Play next"})}
+                  {episodePlayLabel(nextUpEntry.playableRef, {entry: nextUpEntry, fallback: t("Play next")})}
                 </button>
                 {controller.autoplayNextEnabled && !controller.autoplayNextCanceled && controller.nextUpCountdownMs != null ? (
                   <button
@@ -2488,7 +2494,7 @@ function ModernWatchPlaybackSurface({
                     }}
                     type="button"
                   >
-                    Cancel autoplay
+                    {t("Cancel autoplay")}
                   </button>
                 ) : null}
               </div>
@@ -2496,10 +2502,10 @@ function ModernWatchPlaybackSurface({
           ) : null}
           {centerControlsVisible && !tvControls && !terminalErrorMessage ? (
             <div className="watch-center-transport">
-              {(hasPrevious || hasNext) && <button aria-label={`Previous ${neighbour}`} title={`Previous ${neighbour}`} className="watch-center-button watch-center-button-small"
+              {(hasPrevious || hasNext) && <button aria-label={previousLabel} title={previousLabel} className="watch-center-button watch-center-button-small"
                 type="button" disabled={!hasPrevious} onClick={openPrevious}><PlayerIcon name="previous" /></button>}
               <button
-                aria-label="Rewind 10 seconds"
+                aria-label={t("Rewind 10 seconds")}
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
@@ -2512,7 +2518,7 @@ function ModernWatchPlaybackSurface({
               </button>
               {playButton}
               <button
-                aria-label="Forward 10 seconds"
+                aria-label={t("Forward 10 seconds")}
                 className="watch-center-button"
                 onClick={() => {
                   noteControlInteraction();
@@ -2523,17 +2529,17 @@ function ModernWatchPlaybackSurface({
                 <WatchSeekGlyph direction="forward" />
                 <span className="watch-center-button-caption">10</span>
               </button>
-              {(hasPrevious || hasNext) && <button aria-label={`Next ${neighbour}`} title={`Next ${neighbour}`} className="watch-center-button watch-center-button-small"
+              {(hasPrevious || hasNext) && <button aria-label={nextLabel} title={nextLabel} className="watch-center-button watch-center-button-small"
                 type="button" disabled={!hasNext} onClick={openNext}><PlayerIcon name="next" /></button>}
             </div>
           ) : null}
           {!tvControls && controller.playbackActionRequired && !terminalErrorMessage ? (
             <button className="primary-button watch-start-prompt" type="button" onClick={() => togglePlayback()}>
-              Tap to play
+              {t("Tap to play")}
             </button>
           ) : null}
           {!controller.paused && (waiting || controller.phase === "recovering" || controller.phase === "starting") && !terminalErrorMessage ?
-            <span className="watch-loading" role="status" aria-label="Buffering" /> : null}
+            <span className="watch-loading" role="status" aria-label={t("Buffering")} /> : null}
           {terminalErrorMessage ? (
             <PlaybackProblem
               message={terminalErrorMessage}
@@ -2569,7 +2575,7 @@ function ModernWatchPlaybackSurface({
               {positionMs !== null && playable.chapters.length > 1 && <span className="watch-seek-chapter">
                 {chapterLabel(playable.chapters[chapterIndexForPosition(playable.chapters, positionMs)], chapterIndexForPosition(playable.chapters, positionMs))}
               </span>}
-              {positionMs !== null && <output aria-label="Seek position">{formatPlaybackClock(positionMs)}</output>}
+              {positionMs !== null && <output aria-label={t("Seek position")}>{formatPlaybackClock(positionMs)}</output>}
             </>}
             onCommit={(positionMs) => {
               noteControlInteraction();
@@ -2582,10 +2588,10 @@ function ModernWatchPlaybackSurface({
 
           <div className="watch-transport-row">
             {!tvControls && <div className="watch-volume">
-              <button className="watch-icon-button" type="button" aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
-                title={muted || volume === 0 ? "Unmute" : "Mute"} onClick={() => toggleMute()}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
+              <button className="watch-icon-button" type="button" aria-label={muted || volume === 0 ? t("Unmute") : t("Mute")}
+                title={muted || volume === 0 ? t("Unmute") : t("Mute")} onClick={() => toggleMute()}><PlayerIcon name={muted || volume === 0 ? "muted" : "volume"} /></button>
               <div className="watch-volume-popup">
-                <input aria-label="Volume" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} onChange={event => {
+                <input aria-label={t("Volume")} type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume} onChange={event => {
                   if (videoRef.current) { videoRef.current.volume = Number(event.currentTarget.value); videoRef.current.muted = false; }
                   noteControlInteraction();
                 }} />
@@ -2594,21 +2600,21 @@ function ModernWatchPlaybackSurface({
             <div className="watch-transport-time">
               <strong>{formatPlaybackClock(displayedTimelinePositionMs)}</strong>
               <span>/ {formatPlaybackClock(timelineMaxMs)}</span>
-              {timelineMaxMs > 0 && <span className="watch-ends-at">Ends at {new Date(
+              {timelineMaxMs > 0 && <span className="watch-ends-at">{t("Ends at {time}", { time: new Date(
                 Date.now() + Math.max(0, timelineMaxMs - displayedTimelinePositionMs) / controller.playbackRate,
-              ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+              ).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" }) })}</span>}
             </div>
             {tvControls && centerControlsVisible && <div className="watch-tv-transport">
-              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={`Previous ${neighbour}`} disabled={!hasPrevious}
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={previousLabel} disabled={!hasPrevious}
                 onClick={openPrevious}><PlayerIcon name="previous" /></button>}
               {playButton}
-              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={`Next ${neighbour}`} disabled={!hasNext}
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={nextLabel} disabled={!hasNext}
                 onClick={openNext}><PlayerIcon name="next" /></button>}
             </div>}
             <div className="watch-action-cluster">
-          {playable.itemKind === "EPISODE" && playable.seasonSlug && panelButton("episodes", "episodes", "Episodes")}
-          {playable.chapters.length > 1 && panelButton("chapters", "chapters", "Chapters")}
-          {playback && panelButton("tracks", "subtitles", "Audio and subtitles")}
+          {playable.itemKind === "EPISODE" && playable.seasonSlug && panelButton("episodes", "episodes", t("Episodes"))}
+          {playable.chapters.length > 1 && panelButton("chapters", "chapters", t("Chapters"))}
+          {playback && panelButton("tracks", "subtitles", t("Audio and subtitles"))}
           {!tvControls && <CastButton className="watch-icon-button" onPick={playOnTarget} airPlay={airPlay}
             onOpenChange={open => { runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current); if (!open) scheduleChromeHide(); }} />}
           <details className="watch-settings" open={settingsOpen} onToggle={event => {
@@ -2617,47 +2623,47 @@ function ModernWatchPlaybackSurface({
             // A remote has no pointer: move focus into the menu it just opened.
             else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.open && menu.querySelector<HTMLElement>(".watch-controls-inline :is(button, select):not(:disabled)")?.focus({ preventScroll: true })); }
           }}>
-            <summary aria-label="Playback settings" title="Playback settings"><PlayerIcon name="settings" /></summary>
+            <summary aria-label={t("Playback settings")} title={t("Playback settings")}><PlayerIcon name="settings" /></summary>
             <div className="watch-controls-inline">
               {tvControls && playback && controller.logicalPositionMs > 0 && <button type="button" className="watch-control-button" onClick={() => {
                 noteControlInteraction(); void runtime.seekTo(0);
-              }}>Restart from beginning</button>}
-              {playback && <label className="watch-inline-select"><span>Speed</span>
-                <select aria-label="Playback speed" value={controller.playbackRate} onChange={event => {
+              }}>{t("Restart from beginning")}</button>}
+              {playback && <label className="watch-inline-select"><span>{t("Speed")}</span>
+                <select aria-label={t("Playback speed")} value={controller.playbackRate} onChange={event => {
                   noteControlInteraction(); void runtime.setPlaybackRate(Number(event.currentTarget.value));
-                }}>{PLAYBACK_RATE_OPTIONS.map(rate => <option key={rate} value={rate}>{rate === 1 ? "Normal" : `${rate}×`}</option>)}</select>
+                }}>{PLAYBACK_RATE_OPTIONS.map(rate => <option key={rate} value={rate}>{rate === 1 ? t("Normal") : `${rate}×`}</option>)}</select>
               </label>}
-              <label className="watch-inline-select"><span>Quality</span>
-                <select aria-label="Playback quality" value={shownQuality} disabled={!playback || qualityPending}
+              <label className="watch-inline-select"><span>{t("Quality")}</span>
+                <select aria-label={t("Playback quality")} value={shownQuality} disabled={!playback || qualityPending}
                   onChange={event => {
                     const quality = event.currentTarget.value;
                     clearAutomaticQuality(runtime);
                     noteControlInteraction();
                     void changeQuality(quality).catch(() => { /* Shown below the menu. */ });
                   }}>
-                  <option value="auto">Auto · {adaptedQuality ? `${adaptedQuality}p for now` : "original quality"}</option>
-                  <option value="direct">Direct play</option>
-                  <option value="2160">Up to 4K · 40 Mbps</option>
-                  <option value="1080">Up to 1080p · 10 Mbps</option>
-                  <option value="720">Up to 720p · 4 Mbps</option>
-                  <option value="480">Up to 480p · 1.5 Mbps</option>
+                  <option value="auto">{adaptedQuality ? t("Auto · {quality}p for now", { quality: adaptedQuality }) : t("Auto · original quality")}</option>
+                  <option value="direct">{t("Direct play")}</option>
+                  <option value="2160">{t("Up to 4K · 40 Mbps")}</option>
+                  <option value="1080">{t("Up to 1080p · 10 Mbps")}</option>
+                  <option value="720">{t("Up to 720p · 4 Mbps")}</option>
+                  <option value="480">{t("Up to 480p · 1.5 Mbps")}</option>
                 </select>
               </label>
-              <p className="watch-settings-note">{qualityPending ? "Changing quality…" : "Auto plays the original and steps down if your connection is slow."}</p>
+              <p className="watch-settings-note">{qualityPending ? t("Changing quality…") : t("Auto plays the original and steps down if your connection is slow.")}</p>
               {qualityError ? <p className="watch-settings-error" role="alert">{qualityError}</p> : null}
 
-              {!nativePlayer && <label className="watch-inline-select"><span>Picture</span>
-                <select aria-label="Picture size" value={pictureFill ? "fill" : "fit"} onChange={event => {
+              {!nativePlayer && <label className="watch-inline-select"><span>{t("Picture")}</span>
+                <select aria-label={t("Picture size")} value={pictureFill ? "fill" : "fit"} onChange={event => {
                   noteControlInteraction(); setPictureFill(event.currentTarget.value === "fill");
-                }}><option value="fit">Whole picture</option><option value="fill">Fill the screen</option></select>
+                }}><option value="fit">{t("Whole picture")}</option><option value="fill">{t("Fill the screen")}</option></select>
               </label>}
-              <label className="watch-inline-select"><span>Sleep</span>
-                <select aria-label="Sleep timer" value={sleepTimer === null ? "" : sleepTimer === "episode" ? "episode" : sleepTimer.minutes} onChange={event => {
+              <label className="watch-inline-select"><span>{t("Sleep")}</span>
+                <select aria-label={t("Sleep timer")} value={sleepTimer === null ? "" : sleepTimer === "episode" ? "episode" : sleepTimer.minutes} onChange={event => {
                   noteControlInteraction(); onSleepTimer(sleepTimerFor(event.currentTarget.value));
                 }}>
-                  <option value="">Off</option>
-                  {nextUpEntry && <option value="episode">End of this {neighbour}</option>}
-                  {[15, 30, 45, 60, 90].map(minutes => <option key={minutes} value={minutes}>In {minutes} minutes</option>)}
+                  <option value="">{t("Off")}</option>
+                  {nextUpEntry && <option value="episode">{queue ? t("End of this title") : t("End of this episode")}</option>}
+                  {[15, 30, 45, 60, 90].map(minutes => <option key={minutes} value={minutes}>{t("In {minutes} minutes", { minutes })}</option>)}
                 </select>
               </label>
               <WatchTogetherPanel itemId={playable.itemId} positionMs={controller.logicalPositionMs} title={playable.title} />
@@ -2670,33 +2676,33 @@ function ModernWatchPlaybackSurface({
                   }}
                   type="button"
                 >
-                  Autoplay {controller.autoplayNextEnabled ? "on" : "off"}
+                  {controller.autoplayNextEnabled ? t("Autoplay on") : t("Autoplay off")}
                 </button>
               ) : null}
               {!tvControls && !touchOnly && <button type="button" className="watch-control-button watch-shortcuts-button" onClick={() => {
                 openPanel("shortcuts", stageRef.current?.querySelector<HTMLElement>(".watch-settings > summary"));
-              }}>Keyboard shortcuts</button>}
+              }}>{t("Keyboard shortcuts")}</button>}
               <details className="watch-debug-options">
-                <summary>Debug options</summary>
-                <label><input type="checkbox" checked={showDebug} onChange={event => setShowDebug(event.currentTarget.checked)} /> Show playback statistics</label>
-                {!television && <label><input type="checkbox" checked={simulateTv} onChange={event => setSimulateTv(event.currentTarget.checked)} /> TV controls</label>}
-                {showDebug ? <dl className="watch-debug-stats" aria-label="Playback statistics">
-                  <dt>Delivery</dt><dd>{playback?.session.selectedMethod ?? "Preparing"}</dd>
-                  <dt>Resolution</dt><dd>{videoRef.current?.videoWidth ?? 0} × {videoRef.current?.videoHeight ?? 0}</dd>
-                  <dt>State</dt><dd>{controller.phase}</dd>
-                  <dt>Buffered</dt><dd>{Math.max(0, (bufferedUntilMs - controller.logicalPositionMs) / 1000).toFixed(1)} s</dd>
-                  <dt>Player</dt><dd>{controller.attachStrategy ?? "Preparing"}</dd>
-                  <dt>Dropped frames</dt><dd>{videoRef.current?.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0}</dd>
-                  <dt>Decision</dt><dd>{decision?.reasonCodes.join(", ") || "Compatible source"}</dd>
+                <summary>{t("Debug options")}</summary>
+                <label><input type="checkbox" checked={showDebug} onChange={event => setShowDebug(event.currentTarget.checked)} /> {t("Show playback statistics")}</label>
+                {!television && <label><input type="checkbox" checked={simulateTv} onChange={event => setSimulateTv(event.currentTarget.checked)} /> {t("TV controls")}</label>}
+                {showDebug ? <dl className="watch-debug-stats" aria-label={t("Playback statistics")}>
+                  <dt>{t("Delivery")}</dt><dd>{playback?.session.selectedMethod ?? t("Preparing")}</dd>
+                  <dt>{t("Resolution")}</dt><dd>{videoRef.current?.videoWidth ?? 0} × {videoRef.current?.videoHeight ?? 0}</dd>
+                  <dt>{t("State")}</dt><dd>{controller.phase}</dd>
+                  <dt>{t("Buffered")}</dt><dd>{Math.max(0, (bufferedUntilMs - controller.logicalPositionMs) / 1000).toFixed(1)} s</dd>
+                  <dt>{t("Player")}</dt><dd>{controller.attachStrategy ?? t("Preparing")}</dd>
+                  <dt>{t("Dropped frames")}</dt><dd>{videoRef.current?.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0}</dd>
+                  <dt>{t("Decision")}</dt><dd>{decision?.reasonCodes.join(", ") || t("Compatible source")}</dd>
                 </dl> : null}
               </details>
             </div>
           </details>
               {pictureInPicture.available && <button className="watch-icon-button watch-pip-button" type="button" aria-pressed={pictureInPicture.active}
-                aria-label="Picture in picture" title="Picture in picture" onClick={() => { noteControlInteraction(); pictureInPicture.toggle(); }}>
+                aria-label={t("Picture in picture")} title={t("Picture in picture")} onClick={() => { noteControlInteraction(); pictureInPicture.toggle(); }}>
                 <PlayerIcon name="pip" /></button>}
-              {!tvControls && <button className="watch-icon-button" type="button" aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
-                title={fullscreen ? "Exit fullscreen" : "Fullscreen"} onClick={() => toggleFullscreen()}><PlayerIcon name={fullscreen ? "restore" : "fullscreen"} /></button>}
+              {!tvControls && <button className="watch-icon-button" type="button" aria-label={fullscreen ? t("Exit fullscreen") : t("Fullscreen")}
+                title={fullscreen ? t("Exit fullscreen") : t("Fullscreen")} onClick={() => toggleFullscreen()}><PlayerIcon name={fullscreen ? "restore" : "fullscreen"} /></button>}
             </div>
           </div>
         </div>
@@ -2777,9 +2783,9 @@ export function ModernWatchRail({ remote = false, bufferedPercent, chapters, cur
         key={`${chapter.startPositionMs}-${index}`} style={{ left: `${Math.max(0,Math.min(100,chapter.startPositionMs/maxPositionMs*100))}%` }} />) : null}
       <div className="watch-rail-thumb" style={{ left: `${percent}%` }} />
     </div>
-    {remote ? <div className="watch-remote-timeline" role="slider" tabIndex={0} aria-label="Playback timeline"
+    {remote ? <div className="watch-remote-timeline" role="slider" tabIndex={0} aria-label={t("Playback timeline")}
       aria-valuemin={0} aria-valuemax={maxPositionMs} aria-valuenow={currentPositionMs}
-      aria-valuetext={formatPlaybackClock(currentPositionMs)} /> : <input aria-label="Playback timeline" className="watch-rail-input" type="range" min={0} max={Math.max(1,maxPositionMs)} step={1000}
+      aria-valuetext={formatPlaybackClock(currentPositionMs)} /> : <input aria-label={t("Playback timeline")} className="watch-rail-input" type="range" min={0} max={Math.max(1,maxPositionMs)} step={1000}
       disabled={maxPositionMs <= 0 || committing.current} value={draft ?? currentPositionMs}
       onPointerDown={event => {
         if (event.button !== 0) return;
@@ -2841,8 +2847,8 @@ function stepPlaybackRate(currentRate: number, direction: -1 | 1): number {
 
 function EmptyCatalogState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="empty-state">
-      <strong>{title}</strong>
+    <div className="empty-note">
+      <h3>{title}</h3>
       <p>{body}</p>
     </div>
   );
@@ -2891,7 +2897,7 @@ function chapterIndexForPosition(chapters: PlayerChapter[], positionMs: number):
 }
 
 function chapterLabel(chapter: PlayerChapter, index: number): string {
-  return chapter.title?.trim() || `Chapter ${index + 1}`;
+  return chapter.title?.trim() || t("Chapter {number}", { number: index + 1 });
 }
 
 function shouldIgnorePlaybackShortcut(event: KeyboardEvent): boolean {

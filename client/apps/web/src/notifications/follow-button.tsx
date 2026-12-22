@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { BrowseIcon } from "../browse";
 import type { VoltRuntimeLike } from "../runtime/module";
@@ -29,9 +30,9 @@ export function FollowButton({ runtime, titleRef, title }: { runtime: VoltRuntim
   }
   return <>
     <button type="button" className="secondary-button follow-button" aria-pressed={following} aria-busy={saving}
-      aria-label={`New episode alerts for ${title}`} title={following ? "You’ll be told about new episodes" : "Tell me about new episodes"} onClick={() => void toggle()}>
-      <BrowseIcon name="bell" />{following ? "Alerts on" : "Alerts off"}
+      aria-label={t("New episode alerts for {title}", { title })} title={following ? t("You’ll be told about new episodes") : t("Tell me about new episodes")} onClick={() => void toggle()}>
+      <BrowseIcon name="bell" />{following ? t("Alerts on") : t("Alerts off")}
     </button>
-    {failed ? <span className="title-action-error" role="alert">Couldn’t save alerts for {title}. Try again.</span> : null}
+    {failed ? <span className="title-action-error" role="alert">{t("Couldn’t save alerts for {title}. Try again.", { title })}</span> : null}
   </>;
 }

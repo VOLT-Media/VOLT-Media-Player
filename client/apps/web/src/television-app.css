@@ -1,5 +1,4 @@
-.change-server { min-height: calc(64 * var(--tv-px, 1px)); margin-top: calc(24 * var(--tv-px, 1px)); padding: 0 calc(28 * var(--tv-px, 1px)); border: 0; border-radius: calc(16 * var(--tv-px, 1px)); background: #ffffff14; color: var(--text); font: inherit; font-size: calc(24 * var(--tv-px, 1px)); font-weight: 600; cursor: pointer; }
+.change-server { margin-top: calc(24 * var(--tv-px, 1px)); }
 .change-server-problem { margin: calc(12 * var(--tv-px, 1px)) 0 0; font-size: calc(22 * var(--tv-px, 1px)); }
-[data-device="television"] .saved-dialog[aria-label="Exit VOLT"] h2 { font-size: calc(38 * var(--tv-px, 1px)); }
-.exit-app-actions button { min-width: calc(180 * var(--tv-px, 1px)); min-height: calc(68 * var(--tv-px, 1px)); font-size: calc(26 * var(--tv-px, 1px)); }
-.exit-app-actions .secondary-button { border-color: #ffffff24; color: var(--text); }
+[data-device="television"] .saved-dialog h2.exit-question { font-size: calc(38 * var(--tv-px, 1px)); }
+.exit-app-actions button { min-width: calc(180 * var(--tv-px, 1px)); }

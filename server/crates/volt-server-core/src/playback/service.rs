@@ -718,7 +718,7 @@ where
         self.store
             .active_sessions_for_user(user_id, device_id, min_last_activity_at_ms)?
             .into_iter()
-            .map(|session| self.active_playback_session_for_row(session))
+            .filter_map(|session| self.active_playback_session_for_row(session).transpose())
             .collect()
     }
 
@@ -1546,18 +1546,20 @@ where
         }
     }
 
+    /// None when the session ended after `session` was read, for example because its
+    /// worker stopped: ending one takes its lease away.
     fn active_playback_session_for_row(
         &self,
         session: PlaybackSessionRow,
-    ) -> Result<ActivePlaybackSession> {
-        let lease = self
-            .load_active_lease(session.playback_session_id)?
-            .ok_or_else(|| anyhow!("active playback session is missing an active lease"))?;
+    ) -> Result<Option<ActivePlaybackSession>> {
+        let Some(lease) = self.load_active_lease(session.playback_session_id)? else {
+            return Ok(None);
+        };
         let track_options = self.track_options_for_session(&session, &lease.stream_lease_id)?;
         let selected_method = session.selected_method;
         let native_vod = native_vod::is_native_vod(&session.decision_json);
         let receiver = ReceiverAccess::from_decision_json(&session.decision_json);
-        Ok(ActivePlaybackSession {
+        Ok(Some(ActivePlaybackSession {
             session: to_public_session(session),
             lease: to_public_lease(lease.clone()),
             delivery: receiver.delivery(native_vod::delivery(
@@ -1568,7 +1570,7 @@ where
             audio_tracks: track_options.audio_tracks,
             audio_track_switch_policy: audio_track_switch_policy_for_method(selected_method),
             subtitle_tracks: track_options.subtitle_tracks,
-        })
+        }))
     }
 
     fn has_active_hls_sessions(&self) -> Result<bool> {

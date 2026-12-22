@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { formatRuntime, type PlayerMediaInfo } from "@volt/web-foundation";
+import { formatRuntime, type PlayerMediaInfo, t } from "@volt/web-foundation";
 import { videoCodecName } from "./player/labels";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { startingQuality } from "./player/adaptive-quality";
@@ -80,11 +80,11 @@ export function TitleVersions({ versions, selected, saving, failed, choose, titl
   const names = versions.map(versionName);
   const automatic = !versions.some(version => version.isChosen);
   return <section className="title-versions" aria-labelledby={heading}>
-    <h3 id={heading}>Versions</h3>
-    <div className="version-list" role="group" aria-label={`Version of ${title} to play`} aria-busy={saving}>
+    <h3 id={heading}>{t("Versions")}</h3>
+    <div className="version-list" role="group" aria-label={t("Version of {title} to play", { title })} aria-busy={saving}>
       <button type="button" className="version-option" aria-pressed={automatic} data-browse-item="version:automatic" onClick={() => void choose(null)}>
-        <strong>Automatic</strong>
-        <small>Best for this device{automatic && selected ? `: ${versionName(selected)}` : ""}</small>
+        <strong>{t("Automatic")}</strong>
+        <small>{automatic && selected ? t("Best for this device: {version}", { version: versionName(selected) }) : t("Best for this device")}</small>
       </button>
       {versions.map((version, index) => {
         const unsupported = version.method === "UNSUPPORTED";
@@ -92,7 +92,7 @@ export function TitleVersions({ versions, selected, saving, failed, choose, titl
           formatFileSize(version.fileSizeBytes),
           videoCodecName(version.mediaInfo.videoCodec),
           cutsDiffer && version.durationMs ? formatRuntime(version.durationMs) : null,
-          unsupported ? "Can’t play on this device" : version.method === "HLS_TRANSCODE" ? "Converted for this device" : null,
+          unsupported ? t("Can’t play on this device") : version.method === "HLS_TRANSCODE" ? t("Converted for this device") : null,
         ].filter(Boolean).join(" · ");
         // Two files can look the same from their picture alone.
         const alike = names.indexOf(names[index]) !== names.lastIndexOf(names[index]);
@@ -104,6 +104,6 @@ export function TitleVersions({ versions, selected, saving, failed, choose, titl
         </button>;
       })}
     </div>
-    {failed ? <p className="title-action-error" role="alert">Your choice couldn’t be saved. Try again.</p> : null}
+    {failed ? <p className="title-action-error" role="alert">{t("Your choice couldn’t be saved. Try again.")}</p> : null}
   </section>;
 }

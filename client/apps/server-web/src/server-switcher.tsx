@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionSnapshot } from "@volt/web-foundation";
 
@@ -5,7 +6,7 @@ import { ServerLinkDialog, reachabilityLabels, useReachability, useServerLinks }
 
 export function connectionLabel(connection?: ConnectionSnapshot): string {
   const state = connection?.state ?? "restoring";
-  return state === "ready" ? "Connected" : state === "restoring" ? "Connecting…" : "Connection interrupted";
+  return state === "ready" ? t("Connected") : state === "restoring" ? t("Connecting…") : t("Connection interrupted");
 }
 
 /** Shows which server is being managed and jumps to the others that were saved. */
@@ -32,7 +33,7 @@ export function ServerSwitcher({ connection, server, manage }: {
 
   const current = <>
     <i data-online={connection?.state === "ready"} aria-hidden="true" />
-    <span><strong>{server?.name || "Volt server"}</strong><small>{server?.version && `v${server.version} · `}{status}</small></span>
+    <span><strong>{server?.name || t("Volt server")}</strong><small>{server?.version && `v${server.version} · `}{status}</small></span>
   </>;
   if (!manage) return <div className="server-switcher"><div className="server-switcher-current" role="status" title={connection?.last_error ?? status}>{current}</div></div>;
   return <div className="server-switcher" ref={root} onKeyDown={event => {
@@ -45,12 +46,12 @@ export function ServerSwitcher({ connection, server, manage }: {
     <button type="button" className="server-switcher-current" aria-expanded={open} aria-controls="server-switcher-list" title={connection?.last_error ?? status}
       onClick={() => setOpen(!open)}>{current}<span className="server-switcher-arrow" aria-hidden="true">▾</span></button>
     {open && <div className="server-switcher-list" id="server-switcher-list">
-      {saved.links.length ? <ul aria-label="Your other servers">{saved.links.map(link => {
+      {saved.links.length ? <ul aria-label={t("Your other servers")}>{saved.links.map(link => {
         const state = reachable[link.url] ?? "checking";
         return <li key={link.url}><a href={`${link.url}/admin/`} rel="noreferrer">
-          <i data-online={state === "online"} data-state={state} aria-hidden="true" /><span><strong>{link.name}</strong><small>{reachabilityLabels[state]}</small></span></a></li>;
-      })}</ul> : <p>{saved.loadError ? "Your saved servers couldn’t be loaded." : "Look after more than one VOLT server? Add the others here to switch between them."}</p>}
-      <button type="button" className="secondary-button" disabled={!saved.loaded} onClick={() => { saved.setError(null); setAdding(true); }}>+ Add server</button>
+          <i data-online={state === "online"} data-state={state} aria-hidden="true" /><span><strong>{link.name}</strong><small>{t(reachabilityLabels[state])}</small></span></a></li>;
+      })}</ul> : <p>{saved.loadError ? t("Your saved servers couldn’t be loaded.") : t("Look after more than one VOLT server? Add the others here to switch between them.")}</p>}
+      <button type="button" className="secondary-button" disabled={!saved.loaded} onClick={() => { saved.setError(null); setAdding(true); }}>{t("+ Add server")}</button>
     </div>}
     {adding && <ServerLinkDialog {...saved} onClose={() => setAdding(false)} />}
   </div>;
