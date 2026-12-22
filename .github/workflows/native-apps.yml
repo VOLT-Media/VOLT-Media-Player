@@ -57,13 +57,11 @@ jobs:
           profile: ${{ matrix.profile }}
           disable-animations: true
           script: bash tools/native-smoke/android.sh ${{ matrix.flavor }} client/apps/android-web/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk "$RUNNER_TEMP/smoke"
-<<<<<<< HEAD
       - name: TEMPORARY show screenshots in the log
         if: always()
         run: |
           which convert || (sudo apt-get update -q; sudo apt-get install -y -q imagemagick) > /dev/null
           for f in "$RUNNER_TEMP"/smoke/*.png; do convert "$f" -resize 420x420 -quality 45 /tmp/s.jpg && echo "SHOT $(basename "$f") $(base64 -w0 /tmp/s.jpg)"; done
-=======
       - name: Lint
         if: always()
         working-directory: client/apps/android-web
@@ -71,7 +69,6 @@ jobs:
           ./gradlew lint${{ matrix.task }}Debug || failed=1
           cat build/reports/lint-results-*.txt
           exit ${failed:-0}
->>>>>>> origin/claude/project-thread-tdivpi
       - uses: actions/upload-artifact@v7
         if: always()
         with:

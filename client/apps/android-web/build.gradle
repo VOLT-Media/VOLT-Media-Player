@@ -39,8 +39,6 @@ android {
     lint {
         // The launcher category is a per-flavor placeholder, which this check cannot read.
         disable 'MissingLeanbackLauncher'
-        textReport true
-        textOutput file('stdout')
     }
     flavorDimensions += 'device'
     productFlavors {
