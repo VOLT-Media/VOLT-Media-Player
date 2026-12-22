@@ -18,6 +18,7 @@ use volt_server_core::event_bus::EventBus;
 
 use crate::context::{app_context, request_actor};
 use crate::identity::types::{SessionEventFilterInput, SessionEventKindType, SessionEventType};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct IdentitySubscription;
@@ -158,8 +159,8 @@ pub(super) fn session_event_from_envelope(
     }
 
     Some(SessionEventType {
-        sequence: parsed.sequence,
-        occurred_at_ms: parsed.occurred_at_ms,
+        sequence: Long(parsed.sequence),
+        occurred_at_ms: Long(parsed.occurred_at_ms),
         event_kind: parsed.event_kind,
         user_id: parsed.user_id.to_string(),
         session_id: parsed.session_id.map(|session_id| session_id.to_string()),

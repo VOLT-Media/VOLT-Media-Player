@@ -3,6 +3,7 @@ use volt_server_core::app::{DEFAULT_EVENT_HISTORY_LIMIT, MAX_EVENT_HISTORY_LIMIT
 
 use crate::context::{app_context, request_actor};
 use crate::events::types::{ClientInvalidationType, EventEnvelopeType};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct EventsQuery;
@@ -10,7 +11,7 @@ pub struct EventsQuery;
 #[derive(Debug, Clone, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct EventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
 }
 
@@ -29,7 +30,7 @@ impl EventHistoryInputType {
                 "event history limit must be at most {MAX_EVENT_HISTORY_LIMIT}"
             )));
         }
-        Ok((self.after_sequence.unwrap_or_default(), limit))
+        Ok((self.after_sequence.unwrap_or_default().0, limit))
     }
 }
 

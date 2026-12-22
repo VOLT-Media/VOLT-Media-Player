@@ -15,6 +15,7 @@ use volt_server_core::authz::model::ActorContext;
 use volt_server_core::event_bus::EventBus;
 
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::playlists::types::{PlaylistEventFilterInput, PlaylistEventKindType, PlaylistEventType};
 
 #[derive(Default)]
@@ -176,8 +177,8 @@ pub(crate) fn playlist_event_from_envelope(
 
     let playlist = app.playlist(actor, playlist_id).ok().flatten()?;
     Some(PlaylistEventType {
-        sequence: event.sequence,
-        occurred_at_ms: event.occurred_at.0,
+        sequence: Long(event.sequence),
+        occurred_at_ms: Long(event.occurred_at.0),
         event_kind,
         playlist: playlist.into(),
     })

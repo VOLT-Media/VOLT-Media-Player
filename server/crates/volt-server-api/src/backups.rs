@@ -22,6 +22,7 @@ use volt_server_core::backups::model as core;
 
 use crate::context::{RequestClient, app_context, request_action, request_actor};
 use crate::jobs::types::JobWeekdayType;
+use crate::long::Long;
 use crate::schema::{ApiState, is_remote_request};
 
 /// Long enough for the answer to reach the browser before the server restarts.
@@ -44,8 +45,8 @@ pub enum BackupFrequency {
 #[derive(Debug, SimpleObject)]
 pub struct Backup {
     file_name: String,
-    size_bytes: u64,
-    created_at_ms: u64,
+    size_bytes: Long,
+    created_at_ms: Long,
     uploaded: bool,
     /// Missing when the file is damaged or is not a VOLT backup.
     details: Option<BackupDetails>,
@@ -65,8 +66,8 @@ pub struct BackupDetails {
 impl From<core::BackupEntry> for Backup {
     fn from(value: core::BackupEntry) -> Self {
         Self {
-            size_bytes: value.size_bytes,
-            created_at_ms: value.created_at_ms(),
+            size_bytes: Long(value.size_bytes),
+            created_at_ms: Long(value.created_at_ms()),
             uploaded: value.uploaded,
             file_name: value.file_name,
             details: value.manifest.map(|manifest| BackupDetails {
@@ -153,8 +154,8 @@ impl From<BackupSettingsInput> for core::BackupSettings {
 pub struct RestoreResult {
     succeeded: bool,
     backup_file_name: String,
-    backup_created_at_ms: u64,
-    finished_at_ms: u64,
+    backup_created_at_ms: Long,
+    finished_at_ms: Long,
     message: Option<String>,
 }
 
@@ -166,7 +167,7 @@ pub struct ServerBackups {
     settings: BackupSettings,
     backups: Vec<Backup>,
     running: bool,
-    next_run_at_ms: Option<u64>,
+    next_run_at_ms: Option<Long>,
     last_error: Option<String>,
     restore_pending: bool,
     last_restore: Option<RestoreResult>,
@@ -191,14 +192,14 @@ impl BackupsQuery {
                 settings: overview.settings.into(),
                 backups: overview.backups.into_iter().map(Into::into).collect(),
                 running: overview.running,
-                next_run_at_ms: overview.next_run_at_ms,
+                next_run_at_ms: overview.next_run_at_ms.map(Long),
                 last_error: overview.last_error,
                 restore_pending: overview.restore_pending,
                 last_restore: overview.last_restore.map(|result| RestoreResult {
                     succeeded: result.succeeded,
                     backup_file_name: result.backup_file_name,
-                    backup_created_at_ms: result.backup_created_at_ms,
-                    finished_at_ms: result.finished_at_ms,
+                    backup_created_at_ms: Long(result.backup_created_at_ms),
+                    finished_at_ms: Long(result.finished_at_ms),
                     message: result.message,
                 }),
             })

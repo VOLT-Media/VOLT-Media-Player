@@ -6,6 +6,8 @@ use volt_model::search::{
     SearchSectionKind, SearchState, SearchStatus,
 };
 
+use crate::long::Long;
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 #[graphql(rename_items = "SCREAMING_SNAKE_CASE")]
 pub enum SearchStateType {
@@ -189,8 +191,8 @@ pub struct SearchStatusType {
     pub binary_version: Option<String>,
     pub active_generation_id: u64,
     pub schema_version: u32,
-    pub last_successful_sync_at_ms: Option<u64>,
-    pub last_successful_rebuild_at_ms: Option<u64>,
+    pub last_successful_sync_at_ms: Option<Long>,
+    pub last_successful_rebuild_at_ms: Option<Long>,
     pub last_error_code: Option<String>,
     pub last_error_summary: Option<String>,
 }
@@ -204,8 +206,8 @@ impl From<SearchStatus> for SearchStatusType {
             binary_version: value.binary_version,
             active_generation_id: value.active_generation_id,
             schema_version: value.schema_version,
-            last_successful_sync_at_ms: value.last_successful_sync_at_ms,
-            last_successful_rebuild_at_ms: value.last_successful_rebuild_at_ms,
+            last_successful_sync_at_ms: value.last_successful_sync_at_ms.map(Long),
+            last_successful_rebuild_at_ms: value.last_successful_rebuild_at_ms.map(Long),
             last_error_code: value.last_error_code,
             last_error_summary: value.last_error_summary,
         }

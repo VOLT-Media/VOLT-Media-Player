@@ -18,6 +18,7 @@ use volt_server_core::app::downloads::{
 use volt_server_core::playback::service::OfflineQuality;
 
 use crate::context::{app_context, request_action, request_actor};
+use crate::long::Long;
 use crate::playback::types::PlaybackProfileInputType;
 use crate::schema::{ApiState, is_away_from_home};
 
@@ -60,7 +61,7 @@ impl From<OfflineQuality> for DownloadQualityType {
 pub struct DownloadOptionType {
     quality: DownloadQualityType,
     /// Size of all the titles together. A guess, except for the original file.
-    estimated_bytes: u64,
+    estimated_bytes: Long,
     needs_preparing: bool,
 }
 
@@ -82,7 +83,7 @@ impl From<DownloadOptions> for DownloadOptionsType {
                 .into_iter()
                 .map(|option: DownloadOption| DownloadOptionType {
                     quality: option.quality.into(),
-                    estimated_bytes: option.estimated_bytes,
+                    estimated_bytes: Long(option.estimated_bytes),
                     needs_preparing: option.needs_preparing,
                 })
                 .collect(),
@@ -106,7 +107,7 @@ pub struct StartedDownloadType {
     episode_number: Option<u32>,
     duration_ms: Option<u64>,
     container: String,
-    estimated_bytes: u64,
+    estimated_bytes: Long,
     needs_preparing: bool,
     position_ms: u64,
     played: bool,
@@ -125,7 +126,7 @@ impl From<StartedDownload> for StartedDownloadType {
             episode_number: value.episode_number,
             duration_ms: value.duration_ms,
             container: value.container,
-            estimated_bytes: value.estimated_bytes,
+            estimated_bytes: Long(value.estimated_bytes),
             needs_preparing: value.needs_preparing,
             position_ms: value.position_ms,
             played: value.played,
@@ -157,7 +158,7 @@ pub struct OfflineProgressInputType {
     position_ms: Option<u64>,
     duration_ms: Option<u64>,
     /// By the device's own clock. Leave out when it was not played on the device.
-    watched_at_ms: Option<u64>,
+    watched_at_ms: Option<Long>,
 }
 
 #[derive(SimpleObject)]
@@ -166,7 +167,7 @@ pub struct SyncedProgressType {
     item_ref: String,
     position_ms: u64,
     played: bool,
-    updated_at_ms: u64,
+    updated_at_ms: Long,
     /// `false` when the device must delete the title, because access was taken away.
     allowed: bool,
 }
@@ -177,7 +178,7 @@ impl From<SyncedProgress> for SyncedProgressType {
             item_ref: value.item_ref,
             position_ms: value.position_ms,
             played: value.played,
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
             allowed: value.allowed,
         }
     }
@@ -237,7 +238,7 @@ impl DownloadsMutation {
     async fn sync_downloads(
         &self,
         ctx: &Context<'_>,
-        device_now_ms: u64,
+        device_now_ms: Long,
         entries: Vec<OfflineProgressInputType>,
     ) -> async_graphql::Result<Vec<SyncedProgressType>> {
         let app = app_context(ctx).app.clone();
@@ -249,10 +250,10 @@ impl DownloadsMutation {
                 item_ref: entry.item_ref,
                 position_ms: entry.position_ms,
                 duration_ms: entry.duration_ms,
-                watched_at_ms: entry.watched_at_ms,
+                watched_at_ms: entry.watched_at_ms.map(|value| value.0),
             })
             .collect::<Vec<_>>();
-        blocking(move || app.sync_offline_progress(&action, &actor, device_now_ms, &entries))
+        blocking(move || app.sync_offline_progress(&action, &actor, device_now_ms.0, &entries))
             .await
             .map(|synced| synced.into_iter().map(Into::into).collect())
     }

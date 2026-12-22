@@ -8,7 +8,8 @@ use crate::operations::subscription::{
 use crate::operations::types::{
     EventLogStatsType, HardwareAccelerationStatusType, MetadataProviderStatusType, MediaRuntimeStatusType,
     OperationsDashboardType, OperationsEventHistoryInputType, OperationsEventType,
-    OperationsHistoryInputType, RequestHistoryType, ResourceHistoryType,
+    OperationsHistoryInputType, RequestHistoryType, ResourceHistoryType, UploadSampleType,
+    ViewerSummaryType, ViewingSessionPageType, ViewingSessionType,
 };
 
 #[derive(Default)]
@@ -16,16 +17,19 @@ pub struct OperationsQuery;
 
 #[Object]
 impl OperationsQuery {
+    #[graphql(deprecation = "Use `viewerSummaries`, which has a typed answer.")]
     async fn viewer_overview(&self, ctx: &Context<'_>) -> async_graphql::Result<async_graphql::Json<Vec<volt_server_core::operations::model::ViewerOverview>>> {
         app_context(ctx).app.viewer_overview(request_actor(ctx)).map(async_graphql::Json)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
 
+    #[graphql(deprecation = "Use `viewerSessions`, which has a typed answer.")]
     async fn viewer_history(&self, ctx: &Context<'_>, user_id: String, cursor: Option<String>, limit: Option<u32>) -> async_graphql::Result<async_graphql::Json<volt_server_core::operations::model::ViewerHistoryPage>> {
         app_context(ctx).app.viewer_history(request_actor(ctx), user_id, cursor, limit.unwrap_or(40)).map(async_graphql::Json)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
 
+    #[graphql(deprecation = "Use `uploadSamples`, which has a typed answer.")]
     async fn upload_history(
         &self,
         ctx: &Context<'_>,
@@ -39,6 +43,7 @@ impl OperationsQuery {
             .map(async_graphql::Json)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
+    #[graphql(deprecation = "Use `viewingSessions`, which has a typed answer.")]
     async fn viewing_history(
         &self,
         ctx: &Context<'_>,
@@ -50,6 +55,51 @@ impl OperationsQuery {
             .viewing_history(request_actor(ctx))
             .map(async_graphql::Json)
             .map_err(|error| async_graphql::Error::new(error.to_string()))
+    }
+
+    // Each typed field below asks the JSON field it replaces, so both answer from the same
+    // code and refuse the same callers.
+    /// What each account has played. For administrators.
+    async fn viewer_summaries(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Vec<ViewerSummaryType>> {
+        let viewers = self.viewer_overview(ctx).await?.0;
+        Ok(viewers.into_iter().map(Into::into).collect())
+    }
+
+    /// One account's playbacks, newest first. For administrators.
+    async fn viewer_sessions(
+        &self,
+        ctx: &Context<'_>,
+        user_id: String,
+        cursor: Option<String>,
+        limit: Option<u32>,
+    ) -> async_graphql::Result<ViewingSessionPageType> {
+        Ok(self
+            .viewer_history(ctx, user_id, cursor, limit)
+            .await?
+            .0
+            .into())
+    }
+
+    /// How fast Volt was sending video. For administrators.
+    async fn upload_samples(
+        &self,
+        ctx: &Context<'_>,
+        input: OperationsHistoryInputType,
+    ) -> async_graphql::Result<Vec<UploadSampleType>> {
+        let samples = self.upload_history(ctx, input).await?.0;
+        Ok(samples.into_iter().map(Into::into).collect())
+    }
+
+    /// The newest playbacks of every account. For administrators.
+    async fn viewing_sessions(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Vec<ViewingSessionType>> {
+        let sessions = self.viewing_history(ctx).await?.0;
+        Ok(sessions.into_iter().map(Into::into).collect())
     }
 
     async fn operations_dashboard(
@@ -172,7 +222,7 @@ fn operations_event_history_parts(
         )));
     }
     Ok((
-        input.after_sequence.unwrap_or_default(),
+        input.after_sequence.unwrap_or_default().0,
         limit,
         OperationsEventFilter::from(input.filter),
     ))

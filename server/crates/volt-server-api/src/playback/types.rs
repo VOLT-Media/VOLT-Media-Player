@@ -21,6 +21,7 @@ use crate::artwork::types::PrimaryArtworkType;
 use crate::context::{app_context, request_actor};
 use crate::devices::types::DeviceType;
 use crate::identity::types::SessionType;
+use crate::long::Long;
 use crate::operations::types::TranscodeExecutionPathType;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -125,8 +126,8 @@ pub enum PlaybackBookmarkEventKindType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase", complex)]
 pub struct PlaybackSessionEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: PlaybackSessionEventKindType,
     pub playback_session_id: String,
     pub item_kind: Option<PlaybackItemKindType>,
@@ -152,7 +153,7 @@ pub struct PlaybackEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct PlaybackEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<PlaybackEventFilterInput>,
 }
@@ -167,7 +168,7 @@ pub struct PlaybackBookmarkEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct PlaybackBookmarkEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<PlaybackBookmarkEventFilterInput>,
 }
@@ -175,8 +176,8 @@ pub struct PlaybackBookmarkEventHistoryInputType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase", complex)]
 pub struct PlaybackBookmarkEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: PlaybackBookmarkEventKindType,
     pub item_kind: PlaybackItemKindType,
     pub item_id: String,
@@ -370,7 +371,7 @@ impl From<PlaybackVideoCodecSupportInputType> for PlaybackVideoCodecSupport {
 pub struct PlaybackAudioCodecSupportInputType {
     pub codec: String,
     pub max_channels: Option<u32>,
-    pub max_bitrate_bps: Option<u64>,
+    pub max_bitrate_bps: Option<Long>,
     pub max_sample_rate_hz: Option<u32>,
     pub max_bit_depth: Option<u32>,
 }
@@ -380,7 +381,7 @@ impl From<PlaybackAudioCodecSupportInputType> for PlaybackAudioCodecSupport {
         Self {
             codec: value.codec,
             max_channels: value.max_channels,
-            max_bitrate_bps: value.max_bitrate_bps,
+            max_bitrate_bps: value.max_bitrate_bps.map(|value| value.0),
             max_sample_rate_hz: value.max_sample_rate_hz,
             max_bit_depth: value.max_bit_depth,
         }
@@ -421,8 +422,8 @@ pub struct PlaybackProfileInputType {
     pub supports_interlaced_video: Option<bool>,
     pub supports_video_rotation: Option<bool>,
     pub supports_anamorphic_video: Option<bool>,
-    pub max_bitrate_bps: Option<u64>,
-    pub bandwidth_hint_bps: Option<u64>,
+    pub max_bitrate_bps: Option<Long>,
+    pub bandwidth_hint_bps: Option<Long>,
     pub supports_hls_fmp4: bool,
 }
 
@@ -471,8 +472,8 @@ impl From<PlaybackProfileInputType> for PlaybackProfile {
             supports_interlaced_video: value.supports_interlaced_video,
             supports_video_rotation: value.supports_video_rotation,
             supports_anamorphic_video: value.supports_anamorphic_video,
-            max_bitrate_bps: value.max_bitrate_bps,
-            bandwidth_hint_bps: value.bandwidth_hint_bps,
+            max_bitrate_bps: value.max_bitrate_bps.map(|value| value.0),
+            bandwidth_hint_bps: value.bandwidth_hint_bps.map(|value| value.0),
             supports_hls_fmp4: value.supports_hls_fmp4,
         }
     }
@@ -717,7 +718,7 @@ pub struct PlaybackAudioTrackOptionType {
     pub profile: Option<String>,
     pub language: Option<String>,
     pub channels: Option<u32>,
-    pub bitrate_bps: Option<u64>,
+    pub bitrate_bps: Option<Long>,
     pub sample_rate_hz: Option<u32>,
     pub bit_depth: Option<u32>,
     pub channel_layout: Option<String>,
@@ -733,7 +734,7 @@ impl From<PlaybackAudioTrackOption> for PlaybackAudioTrackOptionType {
             profile: value.profile,
             language: value.language,
             channels: value.channels,
-            bitrate_bps: value.bitrate_bps,
+            bitrate_bps: value.bitrate_bps.map(Long),
             sample_rate_hz: value.sample_rate_hz,
             bit_depth: value.bit_depth,
             channel_layout: value.channel_layout,
@@ -802,8 +803,8 @@ pub struct TranscodePlanSummaryType {
     pub target_video_level: Option<String>,
     pub target_video_width: Option<u32>,
     pub target_video_height: Option<u32>,
-    pub target_video_bitrate_bps: Option<u64>,
-    pub target_audio_bitrate_bps: Option<u64>,
+    pub target_video_bitrate_bps: Option<Long>,
+    pub target_audio_bitrate_bps: Option<Long>,
     pub target_audio_sample_rate_hz: Option<u32>,
     pub target_audio_channels: Option<u32>,
     pub audio_mode: String,
@@ -819,8 +820,8 @@ impl From<TranscodePlanSummary> for TranscodePlanSummaryType {
             target_video_level: value.target_video_level,
             target_video_width: value.target_video_width,
             target_video_height: value.target_video_height,
-            target_video_bitrate_bps: value.target_video_bitrate_bps,
-            target_audio_bitrate_bps: value.target_audio_bitrate_bps,
+            target_video_bitrate_bps: value.target_video_bitrate_bps.map(Long),
+            target_audio_bitrate_bps: value.target_audio_bitrate_bps.map(Long),
             target_audio_sample_rate_hz: value.target_audio_sample_rate_hz,
             target_audio_channels: value.target_audio_channels,
             audio_mode: value.audio_mode,
@@ -835,7 +836,7 @@ pub struct PlayableVersionType {
     pub media_source_id: String,
     pub file_name: String,
     pub edition: Option<String>,
-    pub file_size_bytes: u64,
+    pub file_size_bytes: Long,
     pub duration_ms: Option<u64>,
     pub media_features: Vec<String>,
     /// The same facts as a title's `metadata.mediaInfo`.
@@ -853,7 +854,7 @@ impl From<PlayableVersion> for PlayableVersionType {
             media_source_id: value.media_source_id.to_string(),
             file_name: value.file_name,
             edition: value.edition,
-            file_size_bytes: value.file_size_bytes,
+            file_size_bytes: Long(value.file_size_bytes),
             duration_ms: value.duration_ms,
             media_features: value.media_features,
             media_info: async_graphql::Json(value.media_info),
@@ -910,9 +911,9 @@ pub struct StreamLeaseType {
     pub route_scope: StreamRouteScopeType,
     pub media_time_origin_ms: u64,
     pub requested_position_ms: u64,
-    pub created_at_ms: u64,
-    pub last_accessed_at_ms: u64,
-    pub expires_at_ms: u64,
+    pub created_at_ms: Long,
+    pub last_accessed_at_ms: Long,
+    pub expires_at_ms: Long,
 }
 
 impl From<StreamLease> for StreamLeaseType {
@@ -923,9 +924,9 @@ impl From<StreamLease> for StreamLeaseType {
             route_scope: value.route_scope.into(),
             media_time_origin_ms: value.media_time_origin_ms.0,
             requested_position_ms: value.requested_position_ms.0,
-            created_at_ms: value.created_at_ms.0,
-            last_accessed_at_ms: value.last_accessed_at_ms.0,
-            expires_at_ms: value.expires_at_ms.0,
+            created_at_ms: Long(value.created_at_ms.0),
+            last_accessed_at_ms: Long(value.last_accessed_at_ms.0),
+            expires_at_ms: Long(value.expires_at_ms.0),
         }
     }
 }
@@ -978,15 +979,15 @@ pub struct PlaybackSessionType {
     pub runtime_ms: Option<u64>,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
-    pub started_at_ms: u64,
-    pub updated_at_ms: u64,
-    pub last_activity_at_ms: u64,
-    pub stopped_at_ms: Option<u64>,
+    pub started_at_ms: Long,
+    pub updated_at_ms: Long,
+    pub last_activity_at_ms: Long,
+    pub stopped_at_ms: Option<Long>,
     pub worker_attached: bool,
     pub transcode_execution_path: Option<TranscodeExecutionPathType>,
     pub terminal_failure_summary: Option<String>,
     pub active_lease_id: Option<String>,
-    pub active_lease_expires_at_ms: Option<u64>,
+    pub active_lease_expires_at_ms: Option<Long>,
 }
 
 #[ComplexObject]
@@ -1063,15 +1064,15 @@ impl From<PlaybackSession> for PlaybackSessionType {
             runtime_ms: value.runtime_ms,
             selected_audio_track_index: value.selected_audio_track_index,
             selected_subtitle_track_index: value.selected_subtitle_track_index,
-            started_at_ms: value.started_at_ms.0,
-            updated_at_ms: value.updated_at_ms.0,
-            last_activity_at_ms: value.last_activity_at_ms.0,
-            stopped_at_ms: value.stopped_at_ms.map(|timestamp| timestamp.0),
+            started_at_ms: Long(value.started_at_ms.0),
+            updated_at_ms: Long(value.updated_at_ms.0),
+            last_activity_at_ms: Long(value.last_activity_at_ms.0),
+            stopped_at_ms: value.stopped_at_ms.map(|timestamp| Long(timestamp.0)),
             worker_attached: value.worker_attached,
             transcode_execution_path: value.transcode_execution_path.map(Into::into),
             terminal_failure_summary: value.terminal_failure_summary,
             active_lease_id: value.active_lease_id.map(|lease_id| lease_id.to_string()),
-            active_lease_expires_at_ms: value.active_lease_expires_at_ms.map(|ts| ts.0),
+            active_lease_expires_at_ms: value.active_lease_expires_at_ms.map(|ts| Long(ts.0)),
         }
     }
 }
@@ -1168,7 +1169,7 @@ pub struct PlaybackBookmarkType {
     pub playable_ref: String,
     pub position_ms: u64,
     pub runtime_ms: Option<u64>,
-    pub updated_at_ms: u64,
+    pub updated_at_ms: Long,
     pub resumable: bool,
 }
 
@@ -1182,7 +1183,7 @@ impl From<PlaybackBookmark> for PlaybackBookmarkType {
             playable_ref,
             position_ms: value.position_ms,
             runtime_ms: value.runtime_ms,
-            updated_at_ms: value.updated_at_ms.0,
+            updated_at_ms: Long(value.updated_at_ms.0),
             resumable: value.resumable,
         }
     }

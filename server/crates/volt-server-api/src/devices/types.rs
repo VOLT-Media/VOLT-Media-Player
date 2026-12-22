@@ -4,6 +4,7 @@ use volt_model::identity::ids::DeviceId;
 
 use crate::context::{app_context, request_actor};
 use crate::identity::types::SessionType;
+use crate::long::Long;
 use crate::playback::types::ActivePlaybackSessionType;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -187,8 +188,8 @@ pub enum DeviceEventKindType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct DeviceEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: DeviceEventKindType,
     pub device_id: String,
     pub device: Option<DeviceType>,
@@ -204,7 +205,7 @@ pub struct DeviceEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct DeviceEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<DeviceEventFilterInput>,
 }

@@ -5,7 +5,7 @@ import { expectGraphqlResult } from "../graphql";
 import { useReexecuteOnInvalidation } from "../invalidation";
 import { useHandleGraphqlError, useSessionClient } from "../session";
 import { AdminSkeleton, PageSection } from "../ui";
-import { ViewerOverview, type Viewer } from "./viewer-overview";
+import { SESSION_FIELDS, VIEWER_FIELDS, ViewerOverview, type Viewer } from "./viewer-overview";
 import type { ViewingSession } from "./streaming-analytics";
 
 type History = { viewerHistory: { sessions: ViewingSession[]; nextCursor: string | null } };
@@ -24,7 +24,7 @@ export function historyCsv(sessions: ViewingSession[]) {
 
 export function UserHistoryPage() {
   const client = useSessionClient();
-  const [result, retry] = useQuery<{viewerOverview: Viewer[]}>({query:"query UsersAndHistory { viewerOverview }",requestPolicy:"network-only"});
+  const [result, retry] = useQuery<{viewerOverview: Viewer[]}>({query:`query UsersAndHistory { viewerOverview: viewerSummaries ${VIEWER_FIELDS} }`,requestPolicy:"network-only"});
   useHandleGraphqlError(result.error);
   useReexecuteOnInvalidation(["identity","sessions"], retry);
   async function exportHistory(viewer: Viewer) {
@@ -34,7 +34,7 @@ export function UserHistoryPage() {
     do {
       const data: History = await expectGraphqlResult<History, { userId: string; cursor: string | null }>(
         client.query(`query ExportViewerHistory($userId: String!, $cursor: String) {
-          viewerHistory(userId: $userId, cursor: $cursor, limit: 100)
+          viewerHistory: viewerSessions(userId: $userId, cursor: $cursor, limit: 100) { sessions ${SESSION_FIELDS} nextCursor }
         }`, {userId:viewer.userId,cursor}, {requestPolicy:"network-only"}).toPromise());
       sessions.push(...data.viewerHistory.sessions);
       cursor = data.viewerHistory.nextCursor;

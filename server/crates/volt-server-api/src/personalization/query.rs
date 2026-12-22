@@ -130,7 +130,7 @@ fn display_preferences_event_history_parts(
         )));
     }
     Ok((
-        input.after_sequence.unwrap_or_default(),
+        input.after_sequence.unwrap_or_default().0,
         limit,
         DisplayPreferencesEventFilter::from_input(input.filter),
     ))
@@ -175,5 +175,5 @@ fn user_item_data_event_history_parts(
             _ => {}
         }
     }
-    Ok((input.after_sequence.unwrap_or_default(), limit, filter))
+    Ok((input.after_sequence.unwrap_or_default().0, limit, filter))
 }

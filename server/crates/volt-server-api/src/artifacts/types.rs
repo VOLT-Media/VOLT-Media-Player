@@ -6,6 +6,7 @@ use volt_server_core::artifacts::model::{
 };
 
 use crate::library::types::SubtitleDeliveryKindType;
+use crate::long::Long;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 pub enum ArtifactEventKindType {
@@ -26,7 +27,7 @@ pub struct ArtifactEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct ArtifactEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<ArtifactEventFilterInput>,
 }
@@ -88,8 +89,8 @@ pub struct ArtifactSubtitleArtifactEventType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct ArtifactEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: ArtifactEventKindType,
     pub root_id: Option<String>,
     pub item_id: Option<String>,
@@ -175,8 +176,8 @@ pub struct SubtitleAssetType {
     pub status: SubtitleArtifactStatusType,
     pub url: Option<String>,
     pub failure_summary: Option<String>,
-    pub updated_at_ms: u64,
-    pub failed_at_ms: Option<u64>,
+    pub updated_at_ms: Long,
+    pub failed_at_ms: Option<Long>,
 }
 
 #[derive(Debug, Clone, InputObject)]
@@ -222,8 +223,8 @@ impl SubtitleAssetType {
             status: value.status.into(),
             url,
             failure_summary: value.failure_summary,
-            updated_at_ms: value.updated_at_ms,
-            failed_at_ms: value.failed_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
+            failed_at_ms: value.failed_at_ms.map(Long),
         }
     }
 }
@@ -237,8 +238,8 @@ pub struct SeekArtifactType {
     pub first_keyframe_ms: Option<u64>,
     pub last_keyframe_ms: Option<u64>,
     pub max_keyframe_gap_ms: Option<u64>,
-    pub updated_at_ms: u64,
-    pub failed_at_ms: Option<u64>,
+    pub updated_at_ms: Long,
+    pub failed_at_ms: Option<Long>,
 }
 
 impl SeekArtifactType {
@@ -250,8 +251,8 @@ impl SeekArtifactType {
             first_keyframe_ms: value.first_keyframe_ms,
             last_keyframe_ms: value.last_keyframe_ms,
             max_keyframe_gap_ms: value.max_keyframe_gap_ms,
-            updated_at_ms: value.updated_at_ms,
-            failed_at_ms: value.failed_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
+            failed_at_ms: value.failed_at_ms.map(Long),
         }
     }
 }
@@ -270,7 +271,7 @@ pub struct TrickplayTileSetType {
     pub thumbnail_count: u32,
     pub tile_count: u32,
     pub tile_url_template: String,
-    pub updated_at_ms: u64,
+    pub updated_at_ms: Long,
 }
 
 impl TrickplayTileSetType {
@@ -291,7 +292,7 @@ impl TrickplayTileSetType {
                 "/artifacts/trickplay/{}/{}/{{tileIndex}}.jpg",
                 media_source_id, value.width
             ),
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }

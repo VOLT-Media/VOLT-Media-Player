@@ -4,6 +4,7 @@ use crate::artifacts::types::SeekArtifactCountsType;
 use crate::artwork::types::PrimaryArtworkType;
 use crate::audit::types::ConnectionPageInput;
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::personalization::types::PersonalizedItemKindType;
 use volt_model::player::{PlayerLibraryIndexEntry, PlayerSavedTitle, PlayerUserItemKind};
 use volt_server_core::library::jobs::scan_root_job_id;
@@ -158,8 +159,8 @@ pub struct LibraryMetadataEventType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct LibraryEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: LibraryEventKindType,
     pub root_id: Option<String>,
     pub root: Option<LibraryRootType>,
@@ -186,7 +187,7 @@ pub struct LibraryEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct LibraryEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<LibraryEventFilterInput>,
 }
@@ -197,9 +198,9 @@ pub struct IngestCandidateType {
     pub library_root_id: String,
     pub ingest_status: IngestStatusType,
     pub metadata_status: MetadataStatusType,
-    pub discovered_at_ms: u64,
-    pub updated_at_ms: u64,
-    pub unavailable_at_ms: Option<u64>,
+    pub discovered_at_ms: Long,
+    pub updated_at_ms: Long,
+    pub unavailable_at_ms: Option<Long>,
     pub media_source: MediaSourceType,
 }
 
@@ -275,7 +276,7 @@ pub struct MovieDetailType {
     pub external_refs: Vec<MetadataExternalRefType>,
     pub metadata_enrichment_state: Option<MetadataEnrichmentStateType>,
     pub metadata_provider: Option<String>,
-    pub metadata_enriched_at_ms: Option<u64>,
+    pub metadata_enriched_at_ms: Option<Long>,
     pub metadata_complete: bool,
     pub media_sources: Vec<MediaSourceType>,
 }
@@ -330,8 +331,8 @@ pub struct PlayerUserItemDataType {
     pub personal_rating: Option<f64>,
     pub played: bool,
     pub play_count: u32,
-    pub last_played_at_ms: Option<u64>,
-    pub updated_at_ms: u64,
+    pub last_played_at_ms: Option<Long>,
+    pub updated_at_ms: Long,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -388,7 +389,7 @@ pub struct ContinueWatchingEntryType {
     pub user_data: Option<PlayerUserItemDataType>,
     pub position_ms: u64,
     pub runtime_ms: Option<u64>,
-    pub updated_at_ms: u64,
+    pub updated_at_ms: Long,
     pub resumable: bool,
 }
 
@@ -536,7 +537,7 @@ pub struct PlayerLibraryIndexEntryType {
     pub year: Option<u16>,
     /// Exact upload date (YYYY-MM-DD) for downloaded videos.
     pub release_date: Option<String>,
-    pub added_at_ms: u64,
+    pub added_at_ms: Long,
     /// The critics' and viewers' score out of 10.
     pub rating: Option<f64>,
     /// A show's is the length of one episode.
@@ -557,7 +558,7 @@ impl From<PlayerLibraryIndexEntry> for PlayerLibraryIndexEntryType {
             poster_url: value.poster_url,
             year: value.year,
             release_date: value.release_date,
-            added_at_ms: value.added_at_ms,
+            added_at_ms: Long(value.added_at_ms),
             rating: value.rating,
             runtime_ms: value.runtime_ms,
             resolution: value.resolution,
@@ -764,7 +765,7 @@ pub struct SeriesDetailType {
     pub external_refs: Vec<MetadataExternalRefType>,
     pub metadata_enrichment_state: Option<MetadataEnrichmentStateType>,
     pub metadata_provider: Option<String>,
-    pub metadata_enriched_at_ms: Option<u64>,
+    pub metadata_enriched_at_ms: Option<Long>,
     pub metadata_complete: bool,
     pub seasons: Vec<SeasonDetailType>,
 }
@@ -794,7 +795,7 @@ pub struct EpisodeDetailType {
     pub external_refs: Vec<MetadataExternalRefType>,
     pub metadata_enrichment_state: Option<MetadataEnrichmentStateType>,
     pub metadata_provider: Option<String>,
-    pub metadata_enriched_at_ms: Option<u64>,
+    pub metadata_enriched_at_ms: Option<Long>,
     pub metadata_complete: bool,
     pub media_sources: Vec<MediaSourceType>,
 }
@@ -820,8 +821,8 @@ pub struct MediaSourceType {
     pub path: String,
     pub relative_path: String,
     pub display_name: String,
-    pub file_size_bytes: u64,
-    pub modified_at_ms: u64,
+    pub file_size_bytes: Long,
+    pub modified_at_ms: Long,
     pub source_signature_scheme: String,
     pub source_signature_value: String,
     pub availability: MediaSourceAvailabilityType,
@@ -848,7 +849,7 @@ pub struct MediaSourceTechnicalDetailsType {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub frame_rate: Option<f64>,
-    pub bitrate_bps: Option<u64>,
+    pub bitrate_bps: Option<Long>,
     pub audio_tracks: Vec<MediaAudioTrackType>,
     pub subtitle_tracks: Vec<MediaSubtitleTrackType>,
     pub attachment_tracks: Vec<MediaAttachmentTrackType>,
@@ -872,7 +873,7 @@ pub struct MediaAudioTrackType {
     pub profile: Option<String>,
     pub language: Option<String>,
     pub channels: Option<u32>,
-    pub bitrate_bps: Option<u64>,
+    pub bitrate_bps: Option<Long>,
     pub sample_rate_hz: Option<u32>,
     pub bit_depth: Option<u32>,
     pub channel_layout: Option<String>,
@@ -1133,9 +1134,9 @@ impl From<volt_model::library::IngestCandidateSummary> for IngestCandidateType {
             library_root_id: value.library_root_id.to_string(),
             ingest_status: value.ingest_status.into(),
             metadata_status: value.metadata_status.into(),
-            discovered_at_ms: value.discovered_at_ms,
-            updated_at_ms: value.updated_at_ms,
-            unavailable_at_ms: value.unavailable_at_ms,
+            discovered_at_ms: Long(value.discovered_at_ms),
+            updated_at_ms: Long(value.updated_at_ms),
+            unavailable_at_ms: value.unavailable_at_ms.map(Long),
             media_source: value.media_source.into(),
         }
     }
@@ -1241,7 +1242,7 @@ impl From<volt_model::library::MovieDetail> for MovieDetailType {
             external_refs: value.external_refs.into_iter().map(Into::into).collect(),
             metadata_enrichment_state: value.metadata_enrichment_state.map(Into::into),
             metadata_provider: value.metadata_provider,
-            metadata_enriched_at_ms: value.metadata_enriched_at_ms,
+            metadata_enriched_at_ms: value.metadata_enriched_at_ms.map(Long),
             metadata_complete: value.metadata_complete,
             media_sources: value.media_sources.into_iter().map(Into::into).collect(),
         }
@@ -1326,8 +1327,8 @@ impl From<volt_model::player::PlayerUserItemData> for PlayerUserItemDataType {
             personal_rating: value.personal_rating,
             played: value.played,
             play_count: value.play_count,
-            last_played_at_ms: value.last_played_at_ms,
-            updated_at_ms: value.updated_at_ms,
+            last_played_at_ms: value.last_played_at_ms.map(Long),
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }
@@ -1378,7 +1379,7 @@ impl From<volt_model::player::ContinueWatchingEntry> for ContinueWatchingEntryTy
             user_data: value.user_data.map(Into::into),
             position_ms: value.position_ms,
             runtime_ms: value.runtime_ms,
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
             resumable: value.resumable,
         }
     }
@@ -1618,7 +1619,7 @@ impl From<volt_model::library::SeriesDetail> for SeriesDetailType {
             external_refs: value.external_refs.into_iter().map(Into::into).collect(),
             metadata_enrichment_state: value.metadata_enrichment_state.map(Into::into),
             metadata_provider: value.metadata_provider,
-            metadata_enriched_at_ms: value.metadata_enriched_at_ms,
+            metadata_enriched_at_ms: value.metadata_enriched_at_ms.map(Long),
             metadata_complete: value.metadata_complete,
             seasons: value.seasons.into_iter().map(Into::into).collect(),
         }
@@ -1654,7 +1655,7 @@ impl From<volt_model::library::EpisodeDetail> for EpisodeDetailType {
             external_refs: value.external_refs.into_iter().map(Into::into).collect(),
             metadata_enrichment_state: value.metadata_enrichment_state.map(Into::into),
             metadata_provider: value.metadata_provider,
-            metadata_enriched_at_ms: value.metadata_enriched_at_ms,
+            metadata_enriched_at_ms: value.metadata_enriched_at_ms.map(Long),
             metadata_complete: value.metadata_complete,
             media_sources: value.media_sources.into_iter().map(Into::into).collect(),
         }
@@ -1689,8 +1690,8 @@ impl From<volt_model::library::MediaSourceSummary> for MediaSourceType {
             path: value.path,
             relative_path: value.relative_path,
             display_name: value.display_name,
-            file_size_bytes: value.file_size_bytes,
-            modified_at_ms: value.modified_at_ms,
+            file_size_bytes: Long(value.file_size_bytes),
+            modified_at_ms: Long(value.modified_at_ms),
             source_signature_scheme: value.source_signature_scheme,
             source_signature_value: value.source_signature_value,
             availability: value.availability.into(),
@@ -1720,7 +1721,7 @@ impl From<volt_model::library::MediaSourceTechnicalDetails> for MediaSourceTechn
             width: value.width,
             height: value.height,
             frame_rate: value.frame_rate,
-            bitrate_bps: value.bitrate_bps,
+            bitrate_bps: value.bitrate_bps.map(Long),
             audio_tracks: value.audio_tracks.into_iter().map(Into::into).collect(),
             subtitle_tracks: value.subtitle_tracks.into_iter().map(Into::into).collect(),
             attachment_tracks: value
@@ -1754,7 +1755,7 @@ impl From<volt_model::library::MediaAudioTrack> for MediaAudioTrackType {
             profile: value.profile,
             language: value.language,
             channels: value.channels,
-            bitrate_bps: value.bitrate_bps,
+            bitrate_bps: value.bitrate_bps.map(Long),
             sample_rate_hz: value.sample_rate_hz,
             bit_depth: value.bit_depth,
             channel_layout: value.channel_layout,

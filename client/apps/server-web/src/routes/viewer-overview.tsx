@@ -10,6 +10,10 @@ import type { ViewingSession } from "./streaming-analytics";
 export type Viewer = { userId: string; username: string; displayName: string; lastSeenAtMs: number | null;
   playsLast30Days?: number; measuredWatchMs?: number | null; movies: number; tv: number; anime: number; plays: number; activeStreams: number };
 
+/** Shared by every page that lists accounts or what they played. */
+export const VIEWER_FIELDS = "{ userId username displayName lastSeenAtMs movies tv anime plays playsLast30Days measuredWatchMs activeStreams }";
+export const SESSION_FIELDS = "{ id userId userName deviceName platform title mode state positionMs runtimeMs startedAtMs updatedAtMs active }";
+
 function watchTime(value: number | null | undefined) {
   if (value == null) return t("Unavailable");
   return value === 0 ? "0m" : formatDurationMs(value);
@@ -44,7 +48,7 @@ export function stateName(session: ViewingSession) {
   return session.positionMs > 0 ? t("Part watched") : t("Not started");
 }
 
-const HISTORY_QUERY = `query ViewerHistory($userId: String!, $cursor: String) { viewerHistory(userId: $userId, cursor: $cursor, limit: 40) }`;
+const HISTORY_QUERY = `query ViewerHistory($userId: String!, $cursor: String) { viewerHistory: viewerSessions(userId: $userId, cursor: $cursor, limit: 40) { sessions ${SESSION_FIELDS} nextCursor } }`;
 type HistoryPage = { sessions: ViewingSession[]; nextCursor: string | null };
 
 function HistoryBatch({ userId, cursor, last, onMore }: { userId: string; cursor: string | null; last: boolean; onMore: (cursor: string) => void }) {

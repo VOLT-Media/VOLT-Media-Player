@@ -14,7 +14,13 @@ export type PlayStatistics = {
 };
 type Measure = "plays" | "watchedMs";
 
-const QUERY = `query PlayStatistics($days: Int!, $offset: Int!) { playStatistics(days: $days, utcOffsetMinutes: $offset) }`;
+const ENTRY = "{ key label plays watchedMs viewers }";
+const QUERY = `query PlayStatistics($days: Int!, $offset: Int!) {
+  playStatistics: playReport(days: $days, utcOffsetMinutes: $offset) {
+    totalPlays totalWatchedMs days { startMs plays watchedMs }
+    titles ${ENTRY} users ${ENTRY} platforms ${ENTRY} methods ${ENTRY}
+  }
+}`;
 const RANGES = [7, 30, 90, 365];
 const HOUR_MS = 3_600_000;
 
