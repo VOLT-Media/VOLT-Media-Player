@@ -32,6 +32,20 @@ describe("native video shim", () => {
     expect(video.currentTime).toBeCloseTo(1631.9);
   });
 
+  it("starts a finished file over when played again", () => {
+    const bridge = fakeBridge();
+    window.VoltNativeVideo = bridge;
+    const video = document.createElement("video");
+    document.body.append(video);
+    attachNativeVideo(video);
+    video.src = "/media/leases/a/file";
+    window.__voltNativeVideo?.({ type: "ended", positionMs: 600_000, ended: true, paused: false });
+    void video.play();
+    expect(bridge.seek).toHaveBeenCalledWith(0);
+    expect(bridge.play).toHaveBeenCalled();
+    expect(video.ended).toBe(false);
+  });
+
   it("keeps the place when the same source is assigned again", () => {
     const bridge = fakeBridge();
     window.VoltNativeVideo = bridge;

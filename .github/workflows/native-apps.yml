@@ -1,0 +1,122 @@
+# Builds each native app and launches it against a stand-in server (tools/native-smoke):
+# it must open the player, play a file, and still be signed in after a restart.
+# Screenshots and logs are kept as artifacts. Release packages come from release.yml.
+name: Native apps
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/native-apps.yml
+      - tools/native-smoke/**
+      - client/apps/android-web/**
+      - client/apps/apple-web/**
+      - client/apps/windows-web/**
+      - client/apps/server-tray/**
+      - client/apps/linux-web/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android (${{ matrix.flavor }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7 }
+          - { flavor: television, task: Television, api: 34, target: android-tv, arch: x86, profile: tv_1080p }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build
+        working-directory: client/apps/android-web
+        run: ./gradlew assemble${{ matrix.task }}Debug
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          script: bash tools/native-smoke/android.sh ${{ matrix.flavor }} client/apps/android-web/build/outputs/apk/${{ matrix.flavor }}/debug/*.apk "$RUNNER_TEMP/smoke"
+      - name: Lint
+        if: always()
+        working-directory: client/apps/android-web
+        run: |
+          ./gradlew lint${{ matrix.task }}Debug || failed=1
+          cat build/reports/lint-results-*.txt
+          exit ${failed:-0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-${{ matrix.flavor }}
+          path: |
+            ${{ runner.temp }}/smoke
+            client/apps/android-web/build/reports/lint-results-*.html
+
+  apple:
+    name: macOS, iPhone and iPad
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and launch
+        run: bash tools/native-smoke/apple.sh "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: apple
+          path: ${{ runner.temp }}/smoke
+
+  windows:
+    name: Windows player and server tray
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and launch
+        shell: pwsh
+        run: ./tools/native-smoke/windows.ps1 -OutputDirectory "$env:RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows
+          path: ${{ runner.temp }}/smoke
+
+  linux:
+    name: Linux player
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gir1.2-webkit2-4.1 python3-gi xvfb gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+      - name: Launch
+        run: bash tools/native-smoke/linux.sh "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux
+          path: ${{ runner.temp }}/smoke
