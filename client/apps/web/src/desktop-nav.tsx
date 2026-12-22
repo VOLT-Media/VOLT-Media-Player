@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Link, useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { BrowseIcon } from "./browse";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { playerTitleRoute, type PlayerLibrary, type PlayerTitleCard } from "@volt/web-foundation";
+import { BrowseArtwork, BrowseIcon } from "./browse";
+import type { VoltRuntimeLike } from "./runtime/module";
+import { useHistoryTrail } from "./browse-history";
 import { isTelevision } from "./device";
 import "./desktop-nav.css";
 
@@ -145,14 +148,9 @@ export function MainNavigation({ items }: { items: MainNavItem[] }) {
 /** Back and forward for the desktop apps, which have no browser toolbar. */
 export function HistoryButtons() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const navigationType = useNavigationType();
+  useLocation();
+  const { furthest } = useHistoryTrail();
   const index = typeof window.history.state?.idx === "number" ? window.history.state.idx as number : 0;
-  const [furthest, setFurthest] = useState(index);
-  useEffect(() => {
-    // A new page drops the forward entries; going back keeps them.
-    setFurthest(current => navigationType === "PUSH" ? index : Math.max(current, index));
-  }, [location.key, navigationType, index]);
   return (
     <div className="browse-history" role="group" aria-label="History">
       <button type="button" className="browse-history-button" aria-label="Back" title="Back" disabled={index <= 0} onClick={() => navigate(-1)}><Chevron direction="left" /></button>
@@ -161,16 +159,53 @@ export function HistoryButtons() {
   );
 }
 
+type Suggestion = { card: PlayerTitleCard; library: PlayerLibrary };
+const SUGGESTION_LIMIT = 6;
+const SUGGESTION_DELAY_MS = 180;
+
+/** Titles matching what has been typed so far. Null until the first answer for this text. */
+function useSuggestions(runtime: VoltRuntimeLike | undefined, text: string) {
+  const query = text.trim();
+  const [found, setFound] = useState<{ query: string; items: Suggestion[]; total: number } | null>(null);
+  useEffect(() => {
+    if (!runtime || !query) { setFound(null); return; }
+    let active = true;
+    const timer = setTimeout(() => {
+      void runtime.loadPlayerSearch(query, { limit: SUGGESTION_LIMIT, offset: 0 }).then(data => {
+        if (!active) return;
+        const result = (data as { playerSearch: { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[] }[] } }).playerSearch;
+        const items = result.libraries.flatMap(group => group.items.map(card => ({ card, library: group.library })));
+        // Titles that start with the text come before titles that only contain it.
+        const starts = (item: Suggestion) => item.card.title.toLocaleLowerCase().startsWith(query.toLocaleLowerCase()) ? 0 : 1;
+        items.sort((a, b) => starts(a) - starts(b));
+        setFound({ query, items: items.slice(0, SUGGESTION_LIMIT), total: result.totalCount });
+      }).catch(() => { /* Enter still opens the Search page, which reports the problem. */ });
+    }, SUGGESTION_DELAY_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [runtime, query]);
+  return query ? found : null;
+}
+
 const editing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /**
- * Bar search that grows when focused. Enter opens results on the Search page.
+ * Bar search that grows when focused and suggests titles while typing. Enter
+ * opens the highlighted title, or every result on the Search page.
  * "/" or Ctrl/Cmd+K focuses it, or the Search page's own field when it is open.
  */
-export function QuickSearch() {
+export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const listId = useId();
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const suggestions = useSuggestions(runtime, open ? text : "");
+  // The list's last row opens the Search page with everything that matched.
+  const rows = suggestions ? suggestions.items.length + 1 : 0;
+  useEffect(() => { setHighlighted(-1); }, [suggestions]);
   const onDiscover = location.pathname === DISCOVER_ROUTE;
 
   useEffect(() => {
@@ -191,26 +226,53 @@ export function QuickSearch() {
     return () => document.removeEventListener("keydown", onKey);
   }, [location.pathname, navigate, onDiscover]);
 
+  const close = () => { setOpen(false); setText(""); inputRef.current?.blur(); };
+  const searchRoute = (query: string) => query ? `${DISCOVER_ROUTE}?q=${encodeURIComponent(query)}` : DISCOVER_ROUTE;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const query = new FormData(event.currentTarget).get("q")?.toString().trim() ?? "";
-    inputRef.current?.blur();
-    if (inputRef.current) inputRef.current.value = "";
-    navigate(query ? `${DISCOVER_ROUTE}?q=${encodeURIComponent(query)}` : DISCOVER_ROUTE);
+    const chosen = suggestions?.items[highlighted];
+    const query = text.trim();
+    close();
+    navigate(chosen ? playerTitleRoute(chosen.library.slug, chosen.card.titleSlug) : searchRoute(query));
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault(); event.stopPropagation();
-    event.currentTarget.value = "";
-    event.currentTarget.blur();
+    if (event.key === "Escape") {
+      event.preventDefault(); event.stopPropagation();
+      close();
+    } else if (rows && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      // One step past either end returns to the text field itself.
+      setHighlighted(current => event.key === "ArrowDown" ? (current + 1 >= rows ? -1 : current + 1) : (current < 0 ? rows - 1 : current - 1));
+    }
   };
+  const optionId = (index: number) => `${listId}-${index}`;
 
   return (
-    <form className={`browse-mini-search${onDiscover ? " on-search-page" : ""}`} role="search" onSubmit={submit}>
+    <form ref={formRef} className={`browse-mini-search${onDiscover ? " on-search-page" : ""}${text ? " has-text" : ""}`} role="search" onSubmit={submit}
+      onFocus={() => setOpen(true)}
+      onBlur={event => { if (!(event.relatedTarget instanceof Node && formRef.current?.contains(event.relatedTarget))) { setOpen(false); setText(""); } }}>
       <BrowseIcon name="search" />
       <input ref={inputRef} type="search" name="q" aria-label="Quick search" title="Search (/)"
-        placeholder="Search titles" enterKeyHint="search" autoComplete="off" onKeyDown={onKeyDown} />
+        placeholder="Search titles" enterKeyHint="search" autoComplete="off" value={text}
+        role="combobox" aria-autocomplete="list" aria-expanded={rows > 0} aria-controls={rows ? listId : undefined}
+        aria-activedescendant={rows && highlighted >= 0 ? optionId(highlighted) : undefined}
+        onChange={event => { setText(event.currentTarget.value); setOpen(true); }} onKeyDown={onKeyDown} />
       <kbd className="browse-mini-search-hint" aria-hidden="true">/</kbd>
+      {suggestions ? <div className="quick-results" id={listId} role="listbox" aria-label="Matching titles"
+        // Keep the field focused so the list stays open until the click lands.
+        onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
+        {suggestions.items.map(({ card, library }, index) => <Link key={`${library.id}:${card.titleRef}`} id={optionId(index)} role="option"
+          aria-selected={highlighted === index} tabIndex={-1} className="quick-result" to={playerTitleRoute(library.slug, card.titleSlug)}
+          onPointerMove={() => setHighlighted(index)} onClick={close}>
+          <BrowseArtwork url={card.posterUrl ?? card.backdropUrl} title={card.title} />
+          <span><strong>{card.title}</strong><small>{[card.subtitle, library.name].filter(Boolean).join(" · ")}</small></span>
+        </Link>)}
+        {!suggestions.items.length ? <p className="quick-results-empty">No titles match “{suggestions.query}”.</p> : null}
+        <Link id={optionId(rows - 1)} role="option" aria-selected={highlighted === rows - 1} tabIndex={-1} className="quick-result quick-results-all"
+          to={searchRoute(text.trim())} onPointerMove={() => setHighlighted(rows - 1)} onClick={close}>
+          {suggestions.items.length ? `See all ${suggestions.total} ${suggestions.total === 1 ? "result" : "results"}` : "Open Search"}
+        </Link>
+      </div> : null}
     </form>
   );
 }

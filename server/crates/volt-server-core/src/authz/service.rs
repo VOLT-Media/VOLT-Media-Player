@@ -91,6 +91,15 @@ impl AuthorizationService {
         )
     }
 
+    pub fn can_manage_backups(&self, actor: &ActorContext) -> AuthorizationResult<()> {
+        self.ensure_authenticated(actor)?;
+        self.allow_global_or_role(
+            actor,
+            AuthorizationAction::BackupsManage,
+            AuthorizationResource::Server,
+        )
+    }
+
     pub fn can_manage_configuration(&self, actor: &ActorContext) -> AuthorizationResult<()> {
         self.ensure_authenticated(actor)?;
         self.allow_global_or_role(

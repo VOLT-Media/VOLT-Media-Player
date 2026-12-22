@@ -6,7 +6,7 @@ use crate::personalization::types::{
     DisplayPreferencesType, SaveDisplayPreferencesInputType,
     SetUserItemFavoriteForPlayableInputType, SetUserItemFavoriteInputType,
     SetUserItemPlayedForPlayableInputType, SetUserItemPlayedInputType,
-    SetUserItemRatingForPlayableInputType, SetUserItemRatingInputType, UserItemDataType,
+    SetUserItemRatingForPlayableInputType, SetUserItemRatingInputType, SetUserItemsPlayedInputType, UserItemDataType,
 };
 
 #[derive(Default)]
@@ -103,6 +103,25 @@ impl PersonalizationMutation {
             )
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(data.into())
+    }
+
+    /// Marks a group of movies or episodes, such as a season, in one step.
+    async fn set_user_items_played(
+        &self,
+        ctx: &Context<'_>,
+        input: SetUserItemsPlayedInputType,
+    ) -> async_graphql::Result<Vec<UserItemDataType>> {
+        let api = app_context(ctx);
+        let data = api
+            .app
+            .set_user_items_played_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                &input.item_refs,
+                input.played,
+            )
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(data.into_iter().map(Into::into).collect())
     }
 
     async fn set_user_item_played_for_playable(

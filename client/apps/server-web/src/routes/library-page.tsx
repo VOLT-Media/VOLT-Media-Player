@@ -16,13 +16,11 @@ import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useInvalidation, useJobEvents, useReexecuteOnInvalidation } from "../invalidation";
 import { canManageLibrary, canManageOperations, canReadOperations } from "../permissions";
 import { useHandleGraphqlError, useSessionClient } from "../session";
-import { PipelineJobCard, type JobDefinition } from "./library-pipeline-job-card";
 import {
   EmptyCatalogState,
   KeyValueList,
   PageSection,
   Panel,
-  StatTile,
   StatusChip,
   formatBytes,
   formatDurationMs,
@@ -144,28 +142,6 @@ const LIBRARY_INGEST_CANDIDATES_QUERY = `
   }
 `;
 
-const JOBS_QUERY = `
-  query LibraryJobs {
-    jobs(filter: { ownerKind: FIRST_PARTY }, page: { limit: 64, offset: 0 }) {
-      nodes {
-        id
-        displayName
-        description
-        enabled
-        deferredUntilMs
-        nextRunAtMs
-        lastRunId
-        lastRunState
-        lastRunStartedAtMs
-        lastRunFinishedAtMs
-        lastRunErrorCode
-        supportsCancellation
-        registrationState
-      }
-    }
-  }
-`;
-
 type LibraryRootPipelineSummary = {
   root: {
     id: string;
@@ -210,13 +186,6 @@ type IngestCandidate = {
   mediaSource: MediaSource;
 };
 
-const PIPELINE_JOB_IDS = [
-  "library.probe_pending_sources",
-  "library.resolve_pending_metadata",
-  "artifacts.derive_pending_subtitles",
-  "artifacts.derive_pending_seek_artifacts",
-] as const;
-
 function blockedReasonsForCandidate(
   candidate: IngestCandidate | null,
   rootSummary: LibraryRootPipelineSummary | null,
@@ -226,23 +195,23 @@ function blockedReasonsForCandidate(
   }
   const reasons: string[] = [];
   if (candidate.mediaSource.availability === "UNAVAILABLE") {
-    reasons.push("Source file is currently unavailable on disk.");
+    reasons.push("The file is missing from the disk.");
   }
   if (candidate.mediaSource.probeStatus === "PENDING") {
-    reasons.push("ffprobe has not completed for this source yet.");
+    reasons.push("This file hasn’t been checked yet.");
   }
   if (candidate.mediaSource.probeStatus === "FAILED") {
-    reasons.push("ffprobe failed and Volt is holding the source out of metadata resolution.");
+    reasons.push("VOLT couldn’t read this file, so it isn’t shown in the player. It may be damaged or incomplete.");
   }
   if (candidate.metadataStatus === "FAILED") {
-    reasons.push("Metadata resolution failed and needs operator attention.");
+    reasons.push("No matching title was found. Check the file name.");
   }
   if (
     candidate.mediaSource.probeStatus === "READY" &&
     rootSummary &&
     rootSummary.seekArtifactCounts.pending > 0
   ) {
-    reasons.push("Seek artifacts are still pending for this library root.");
+    reasons.push("Preview pictures for this library are still being made.");
   }
   return reasons;
 }
@@ -265,26 +234,6 @@ function candidateStatusTone(value: string): "good" | "warn" | "bad" | "accent" 
   }
 }
 
-function rootSummaryTotals(summaries: LibraryRootPipelineSummary[]) {
-  return summaries.reduce(
-    (totals, summary) => {
-      totals.sources += summary.ingestCounts.total;
-      totals.discovered += summary.ingestCounts.discovered;
-      totals.metadataFailures += summary.metadataCounts.failed;
-      totals.probeFailures += summary.probeCounts.failed;
-      totals.seekPending += summary.seekArtifactCounts.pending;
-      return totals;
-    },
-    {
-      sources: 0,
-      discovered: 0,
-      metadataFailures: 0,
-      probeFailures: 0,
-      seekPending: 0,
-    },
-  );
-}
-
 function ScanLibraryButton({ name, request }: {
   name: string;
   request: () => Promise<{ runJobNow: { disposition: string } }>;
@@ -305,14 +254,33 @@ function ScanLibraryButton({ name, request }: {
       setPending(false);
     }
   }
-  return (
-    <div className="library-actions">
-      <button className="secondary-button" type="button" disabled={pending} onClick={startScan}>
-        {pending ? "Requesting scan…" : `Scan ${name}`}
-      </button>
-      <span className="muted-copy" role="status">{message}</span>
-    </div>
-  );
+  return <>
+    <button className="secondary-button" type="button" disabled={pending} aria-label={`Scan ${name}`} onClick={startScan}>
+      {pending ? "Starting…" : "Scan"}
+    </button>
+    <span className="library-card__message" role="status">{message}</span>
+  </>;
+}
+
+const LIBRARY_NAMING: Record<string, string> = {
+  movies: "Movies / Title (Year) / Title (Year).mkv",
+  tvshows: "TV / Series / Season 01 / Series S01E01.mkv",
+  anime: "Anime / Series / Season 01 / Series S01E01.mkv",
+  music: "Music / Artist / Album / 01 - Track.flac",
+  youtube: "YouTube / Video title.mp4",
+};
+
+/** Files that will not play or be listed properly until somebody looks at them. */
+function problemCount({ metadataCounts, probeCounts, ingestCounts }: LibraryRootPipelineSummary): number {
+  return metadataCounts.failed + probeCounts.failed + (ingestCounts.unavailable ?? 0);
+}
+
+function librarySummary(summary: LibraryRootPipelineSummary): string {
+  const { total } = summary.ingestCounts;
+  const waiting = summary.ingestCounts.discovered;
+  if (summary.root.collectionType === "music") return "Music library";
+  if (!total) return "Nothing found yet";
+  return `${total} ${total === 1 ? "file" : "files"}${waiting ? ` · ${waiting} waiting to be matched` : ""}`;
 }
 
 function libraryTab(type: string | null | undefined): string {
@@ -320,7 +288,7 @@ function libraryTab(type: string | null | undefined): string {
   return libraryKinds.some(([value]) => value === type) ? type : "other";
 }
 
-export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
+export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot; startAdding?: boolean }) {
   const client = useSessionClient();
   const { invalidate } = useInvalidation();
   const operationsVisible = canReadOperations(auth);
@@ -338,7 +306,9 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
     search: "",
   });
   const [pageOffset, setPageOffset] = useState(0);
-  const [addingLibrary, setAddingLibrary] = useState(false);
+  const [addingLibrary, setAddingLibrary] = useState(startAdding);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [scanAll, setScanAll] = useState<{ busy: boolean; message: string }>({ busy: false, message: "" });
   const [editingLibrary, setEditingLibrary] = useState<ManagedLibrary | null>(null);
   const [deletingLibrary, setDeletingLibrary] = useState<{ id: string; name: string } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -379,16 +349,9 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
     requestPolicy: "network-only",
   });
 
-  const [jobsResult, reexecuteJobs] = useQuery<{ jobs: { nodes: JobDefinition[] } }>({
-    query: JOBS_QUERY,
-    pause: !operationsVisible,
-    requestPolicy: "network-only",
-  });
-
-  useHandleGraphqlError(rootSummariesResult.error, candidatesResult.error, jobsResult.error);
+  useHandleGraphqlError(rootSummariesResult.error, candidatesResult.error);
   useReexecuteOnInvalidation(["library"], reexecuteRootSummaries);
   useReexecuteOnInvalidation(["library"], reexecuteCandidates);
-  useReexecuteOnInvalidation(["jobs"], reexecuteJobs, !operationsVisible);
 
   const summaries = rootSummariesResult.data?.libraryRootPipelineSummaries ?? [];
   const visibleRoot = summaries.find(item => item.root.id === selectedRootId) ?? summaries[0];
@@ -396,7 +359,6 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
   const currentFolders = summaries.filter(item => libraryTab(item.root.collectionType) === currentKind);
   const candidates = candidatesResult.data?.libraryIngestCandidates.nodes ?? [];
   const totalCandidates = candidatesResult.data?.libraryIngestCandidates.totalCount ?? 0;
-  const jobs = jobsResult.data?.jobs.nodes ?? [];
 
   useEffect(() => {
     if (pendingSelectedRootId) {
@@ -472,17 +434,9 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
   const trackError = useAlbumCatalog ? albumResult.error : musicResult.error;
   const folderCountKnown = !useAlbumCatalog || (musicRoot?.enabled &&
     summaries.filter(({ root }) => root.enabled && root.collectionType === "music").length === 1);
-  const aggregateTotals = rootSummaryTotals(summaries);
-  const displayedJobIds = useMemo(() => {
-    const ids: string[] = [...PIPELINE_JOB_IDS];
-    if (selectedRootSummary?.root.scanJobId) {
-      ids.push(selectedRootSummary.root.scanJobId);
-    }
-    return ids;
-  }, [selectedRootSummary?.root.scanJobId]);
-  const displayedJobs = jobs.filter((job) => displayedJobIds.includes(job.id));
+  const scanJobIds = useMemo(() => summaries.map(({ root }) => root.scanJobId).filter(Boolean), [summaries]);
 
-  useJobEvents(displayedJobIds, operationsVisible);
+  useJobEvents(scanJobIds, operationsVisible);
 
   const runMutation = async <TData, TVariables extends AnyVariables>(
     query: string,
@@ -503,21 +457,40 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
     }
   };
 
+  const scan = (root: LibraryRootPipelineSummary["root"]) => runMutation<{ runJobNow: { disposition: string } }, { id: string }>(
+    `mutation ScanSelectedLibrary($id: String!) { runJobNow(id: $id) { disposition } }`,
+    { id: root.scanJobId },
+    ["jobs", "audit", "library"],
+  );
+  const scanEverything = async () => {
+    setScanAll({ busy: true, message: "" });
+    try {
+      for (const { root } of summaries) if (root.enabled) await scan(root);
+      setScanAll({ busy: false, message: "Scanning every library. New files appear as they’re found." });
+    } catch {
+      setScanAll({ busy: false, message: "" });
+    }
+  };
+
   return (
     <PageSection
-      title="Library setup"
-      description="Add folders, check scans and review unmatched files."
-      actions={libraryManage && <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>}
+      title="Libraries"
+      description="The folders VOLT looks in for films, shows, music and videos."
+      actions={libraryManage && <div className="row-actions">
+        {operationsManage && summaries.length > 1 && <button className="secondary-button" type="button" disabled={scanAll.busy} onClick={() => void scanEverything()}>{scanAll.busy ? "Starting…" : "Scan all"}</button>}
+        <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>
+      </div>}
     >
       {localError ? <div className="error-card" role="alert">{localError}</div> : null}
+      {scanAll.message && <div className="notice-card" role="status">{scanAll.message}</div>}
       {rootSummariesResult.error && <div className="error-card">
         <p role="alert">{rootSummariesResult.error.message}</p>
         <button className="secondary-button" type="button" onClick={() => reexecuteRootSummaries({ requestPolicy: "network-only" })}>Retry loading libraries</button>
       </div>}
-      {[candidatesResult.error, jobsResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
+      {[candidatesResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
 
-      {libraryManage && (addingLibrary || editingLibrary) && <AddLibraryDialog initialType={currentKind}
-        initialDraft={editingLibrary ?? undefined} accessToken={auth.access_token} onClose={() => {
+      {libraryManage && (addingLibrary || editingLibrary) && <AddLibraryDialog initialType={startAdding || !summaries.length ? "movies" : currentKind}
+        initialDraft={editingLibrary ?? undefined} takenNames={summaries.map(({ root }) => root.name)} accessToken={auth.access_token} onClose={() => {
           setAddingLibrary(false);
           setEditingLibrary(null);
         }} onAdd={async (draft) => {
@@ -542,137 +515,59 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
           requestAnimationFrame(() => document.getElementById("add-library-button")?.focus());
         }} />}
 
-      {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label="Loading library status…" /> : <div className="summary-strip summary-strip--library">
-        <StatTile label="Libraries" value={summaries.length} />
-        <StatTile label="Video files" value={aggregateTotals.sources} />
-        <StatTile label="Waiting to match" value={aggregateTotals.discovered} />
-        <StatTile label="Metadata errors" value={aggregateTotals.metadataFailures} />
-        <StatTile label="File check errors" value={aggregateTotals.probeFailures} />
-        <StatTile label="Preparing seeking" value={aggregateTotals.seekPending} />
-      </div>}
+      {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label="Loading library status…" />
+        : rootSummariesResult.data && summaries.length === 0 ? <div className="library-empty">
+          <EmptyCatalogState title="Add your first library" body="Pick a folder on this server and say what’s in it. VOLT finds the files and adds titles and artwork for you." />
+          {libraryManage && <button className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>Choose a folder</button>}
+        </div>
+        : <ul className="library-cards" aria-label="Libraries">{summaries.map(summary => {
+          const { id, name, path, collectionType } = summary.root;
+          const paths = summary.root.paths?.length ? summary.root.paths : [path];
+          const problems = problemCount(summary);
+          const kindName = libraryKinds.find(([type]) => type === libraryTab(collectionType))?.[1] ?? "Other";
+          return <li key={id} className="library-card" data-selected={selectedRootId === id}>
+            <button type="button" className="library-card__open" aria-pressed={selectedRootId === id} aria-label={`Show ${name}`} onClick={() => {
+              setKind(libraryTab(collectionType));
+              setPendingSelectedRootId(null);
+              setSelectedRootId(id);
+              setSelectedCandidateId(null);
+            }}>
+              <span className="library-card__kind">{kindName}{summary.root.enabled ? "" : " · Turned off"}</span>
+              <strong>{name}</strong>
+              <span>{librarySummary(summary)}</span>
+              {paths.map(folder => <code key={folder}>{folder}</code>)}
+              {problems > 0 && <StatusChip tone="warn">{problems} need{problems === 1 ? "s" : ""} attention</StatusChip>}
+            </button>
+            <div className="library-card__actions">
+              {operationsManage && summary.root.enabled && <ScanLibraryButton name={name} request={() => scan(summary.root)} />}
+              {libraryManage && <>
+                <button type="button" className="text-button" aria-label={`Edit ${name}`}
+                  onClick={() => setEditingLibrary({ id, name, collectionType: collectionType ?? null, paths })}>Edit</button>
+                <button type="button" className="text-button library-card__delete" aria-label={`Delete ${name}`}
+                  onClick={() => setDeletingLibrary(summary.root)}>Delete</button>
+              </>}
+            </div>
+          </li>;
+        })}</ul>}
 
-      <div className="library-type-tabs" role="group" aria-label="Library types">
-        {libraryKinds.map(([type,label]) => <button type="button" key={type} aria-pressed={currentKind === type} onClick={() => {
-          const first = summaries.find(item => libraryTab(item.root.collectionType) === type);
-          setKind(type); setPendingSelectedRootId(null); setSelectedRootId(first?.root.id ?? null); setSelectedCandidateId(null);
-        }}>{label}</button>)}
-      </div>
-      {!currentFolders.length && summaries.length > 0 ? <Panel title={libraryKinds.find(([type])=>type===currentKind)?.[1] ?? "Folders"}>
-        <p>No folder is configured for this section.</p>{libraryManage && <button type="button" className="secondary-button" onClick={()=>setAddingLibrary(true)}>Add library</button>}
-      </Panel> : <div className="library-studio">
-        <aside className="library-studio__rail">
-          <Panel title="Libraries">
-            {!rootSummariesResult.data && (rootSummariesResult.fetching || rootSummariesResult.error) ? null : summaries.length === 0 ? (
-              <EmptyCatalogState
-                title="No libraries yet"
-                body="Add a folder to find its media and download title details."
-              />
-            ) : (
-              <div className="root-card-list">
-                {currentFolders.map((summary) => {
-                  const { id, name, path, collectionType } = summary.root;
-                  const paths = summary.root.paths?.length ? summary.root.paths : [path];
-                  return (
-                    <div className="library-root-entry" key={summary.root.id}>
-                      <button
-                        className={`root-card ${selectedRootId === summary.root.id ? "is-selected" : ""}`}
-                        aria-pressed={selectedRootId === summary.root.id}
-                        onClick={() => setSelectedRootId(summary.root.id)}
-                        type="button"
-                      >
-                        <div className="root-card__header">
-                          <div>
-                            <strong>{summary.root.name}</strong>
-                            {paths.map(path => <span key={path}>{path}</span>)}
-                          </div>
-                          <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "good"}>
-                            {summary.root.collectionType === "music" ? (summary.root.id === musicRoot?.id && tracks && folderCountKnown ? `${tracks.length} tracks` : "Music") : summary.root.collectionType === "games" ? "Games" : `${summary.ingestCounts.total} files`}
-                          </StatusChip>
-                        </div>
-                        {summary.root.collectionType !== "music" && <div className="root-card__metrics">
-                          <StatusChip tone="warn">
-                            File checks · {summary.probeCounts.pending}
-                          </StatusChip>
-                          <StatusChip tone={summary.metadataCounts.failed > 0 ? "bad" : "neutral"}>
-                            Metadata errors · {summary.metadataCounts.failed}
-                          </StatusChip>
-                          <StatusChip tone={summary.seekArtifactCounts.pending > 0 ? "warn" : "neutral"}>
-                            Seeking · {summary.seekArtifactCounts.pending}
-                          </StatusChip>
-                        </div>}
-                      </button>
-                      {libraryManage && <div className="library-root-controls">
-                        <button type="button" className="secondary-button" aria-label={`Edit ${name}`}
-                          onClick={() => setEditingLibrary({ id, name, collectionType: collectionType ?? null, paths })}>Edit</button>
-                        <button type="button" className="secondary-button secondary-button--danger"
-                          aria-label={`Delete ${summary.root.name}`} onClick={() => setDeletingLibrary(summary.root)}>Delete</button>
-                      </div>}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Panel>
-
-          {selectedRootSummary && <div className="expected-naming">
-            <span>Expected naming</span><code>{({
-              movies:"Movies / Title (Year) / Title (Year).mkv",
-              tvshows:"TV / Series / Season 01 / Series S01E01.mkv",
-              anime:"Anime / Series / Season 01 / Series S01E01.mkv",
-              music:"Music / Artist / Album / 01 - Track.flac",
-              other:"Videos / Title.mp4", youtube:"YouTube / Video title.mp4"
-            } as Record<string,string>)[currentKind] ?? "Title.ext"}</code>
-          </div>}
-          <details className="pipeline-disclosure"><summary>Background tasks</summary>
-          <Panel title="Scheduled tasks">
-            {!operationsVisible ? (
-              <div className="permission-note">
-                <p>Job controls require operations visibility on this account.</p>
-                <p>You can still inspect roots, queue state, and media source details.</p>
-              </div>
-            ) : jobsResult.fetching && !jobsResult.data ? <AdminSkeleton label="Loading background tasks…" /> : jobsResult.error && !jobsResult.data ? null : displayedJobs.length === 0 ? (
-              <EmptyCatalogState
-                title="No pipeline jobs"
-                body="Volt has not surfaced any of the ingest pipeline jobs for this selection yet."
-              />
-            ) : (
-              <div className="pipeline-card-list">
-                {displayedJobs.map((job) => (
-                  <PipelineJobCard
-                    key={job.id}
-                    job={job}
-                    canManage={operationsManage}
-                    onMutate={runMutation}
-                  />
-                ))}
-              </div>
-            )}
-          </Panel>
-          </details>
-        </aside>
-
-        {selectedRootSummary && <aside className="library-attention"><Panel title="Needs attention">
+      {(selectedRootSummary || !rootSummariesResult.data) && <div className="library-studio">
+        {selectedRootSummary && <h2 className="library-detail-title">{selectedRootSummary.root.name}</h2>}
+        {selectedRootSummary && !musicRoot && <aside className="library-attention"><Panel title="Needs attention">
           {([
-            ["Waiting to match", selectedRootSummary.ingestCounts.discovered, "ingestStatus", "DISCOVERED"],
-            ["Metadata errors", selectedRootSummary.metadataCounts.failed, "metadataStatus", "FAILED"],
-            ["File check errors", selectedRootSummary.probeCounts.failed, "probeStatus", "FAILED"],
-          ] as const).map(([label,count,key,value])=><div key={key}><span>{label}</span><strong>{count}</strong>{count>0 && <button type="button" className="text-button" onClick={()=>{
+            ["Waiting to be matched", selectedRootSummary.ingestCounts.discovered, "ingestStatus", "DISCOVERED"],
+            ["Couldn’t find details", selectedRootSummary.metadataCounts.failed, "metadataStatus", "FAILED"],
+            ["Couldn’t read the file", selectedRootSummary.probeCounts.failed, "probeStatus", "FAILED"],
+            ["File is missing", selectedRootSummary.ingestCounts.unavailable ?? 0, "availability", "UNAVAILABLE"],
+          ] as const).map(([label,count,key,value])=><div key={key}><span>{label}</span><strong>{count}</strong>{count>0 && <button type="button" className="text-button" aria-label={`Review: ${label}`} onClick={()=>{
             setFilterState({ingestStatus:"",metadataStatus:"",probeStatus:"",availability:"",search:"",[key]:value});
+            setFilesOpen(true);
             document.getElementById("library-media-files")?.focus();
           }}>Review</button>}</div>)}
-        </Panel></aside>}
+        </Panel>
+        <div className="expected-naming">
+          <span>Files are matched best when they’re named like this</span><code>{LIBRARY_NAMING[currentKind] ?? "Title.ext"}</code>
+        </div></aside>}
         <section className="library-studio__queue" id="library-media-files" tabIndex={-1}>
-          {operationsManage && selectedRootSummary?.root.enabled && (
-            <ScanLibraryButton
-              key={selectedRootSummary.root.id}
-              name={selectedRootSummary.root.name}
-              request={() => runMutation(
-                `mutation ScanSelectedLibrary($id: String!) { runJobNow(id: $id) { disposition } }`,
-                { id: selectedRootSummary.root.scanJobId },
-                ["jobs", "audit", "library"],
-              )}
-            />
-          )}
           {selectedRootSummary && (selectedRootSummary.root.collectionType === "youtube" || selectedRootSummary.root.collectionType === "other") && <OtherLibraryVideos key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} />}
           {musicRoot ? <Panel title={useAlbumCatalog ? "Player music catalog" : "Music tracks"}>
             {useAlbumCatalog && !folderCountKnown && <p>Showing tracks from all music libraries available to this account.</p>}
@@ -680,7 +575,10 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
               : !tracks ? <AdminSkeleton label="Loading tracks…" />
               : tracks.length === 0 ? <p>{useAlbumCatalog ? "No tracks are available to this account." : "No audio files found in this folder."}</p>
               : <ul className="detail-list">{tracks.map(track => <li key={track.id}><strong>{track.title}</strong> · {track.artist} · {track.album} · {track.format}</li>)}</ul>}
-          </Panel> : <Panel title="Media files">
+          </Panel> : <details className="library-files" open={filesOpen} onToggle={event => setFilesOpen(event.currentTarget.open)}>
+          <summary>Files <span>Every file found here, with technical details</span></summary>
+          <div className="library-files__layout">
+          <Panel title="Media files">
             <div className="filter-row filter-row--library">
               <input
                 aria-label="Search ingest queue"
@@ -833,15 +731,13 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
                 </div>
               </>
             )}
-          </Panel>}
-        </section>
-
-        {!musicRoot && <aside className="library-studio__inspector">
-          <Panel title="Inspector">
+          </Panel>
+          <div className="library-studio__inspector">
+          <Panel title="File details">
             {!selectedCandidate ? (
               <EmptyCatalogState
-                title="Choose a media source"
-                body="Select a queue entry to inspect the file, technical details, and current pipeline blockers."
+                title="Choose a file"
+                body="Select a file above to see its technical details and anything holding it up."
               />
             ) : (
               <div className="stack">
@@ -882,10 +778,10 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
                   ]}
                 />
 
-                <Panel title="Blocked by">
+                <Panel title="What’s holding it up">
                   {blockedReasonsForCandidate(selectedCandidate, selectedRootSummary).length === 0 ? (
                     <p className="muted-copy">
-                      This source is not currently blocked by probe or metadata state.
+                      Nothing. This file is ready.
                     </p>
                   ) : (
                     <ul className="detail-list">
@@ -1000,7 +896,7 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
                     </div>
                   ) : (
                     <p className="muted-copy">
-                      Volt does not have technical media details for this source yet.
+                      No technical details yet.
                     </p>
                   )}
                 </Panel>
@@ -1012,7 +908,10 @@ export function LibraryPage({ auth }: { auth: AuthSnapshot }) {
               </div>
             )}
           </Panel>
-        </aside>}
+          </div>
+          </div>
+          </details>}
+        </section>
       </div>}
     </PageSection>
   );

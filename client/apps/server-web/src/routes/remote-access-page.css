@@ -1,0 +1,35 @@
+.remote-access { display:grid; gap:16px; max-width:860px; }
+.remote-status { display:grid; gap:18px; }
+.remote-status-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; line-height:1.5; }
+.remote-address label { display:block; margin-bottom:8px; color:var(--admin-muted); font-size:12px; }
+.remote-address > div { display:flex; gap:8px; }
+.remote-address input { flex:1; min-width:0; padding:12px; font-family:var(--font-mono); }
+.remote-checks { display:grid; gap:0; margin:0; padding:0; list-style:none; border-top:1px solid var(--admin-border); }
+.remote-checks li { display:grid; grid-template-columns:96px minmax(0,1fr); gap:14px; align-items:start; padding:14px 0; border-bottom:1px solid var(--admin-border); }
+.remote-checks .status-chip { justify-self:start; }
+.remote-checks h4 { margin:0 0 4px; font-size:14px; font-weight:600; }
+.remote-checks p { margin:0; color:var(--admin-muted); line-height:1.55; overflow-wrap:anywhere; }
+.remote-checks .remote-fix { margin-top:8px; color:var(--admin-text); }
+.remote-checks details { margin-top:8px; color:var(--admin-muted); font-size:12px; }
+.remote-checks summary,.remote-advanced summary { cursor:pointer; min-height:24px; }
+.remote-checks code { display:block; margin-top:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.remote-actions { display:flex; flex-wrap:wrap; gap:10px; }
+.remote-choices { display:grid; gap:8px; }
+.dialog-fields .remote-choice { display:grid; grid-template-columns:20px minmax(0,1fr); gap:12px; padding:14px; cursor:pointer; border:1px solid var(--admin-border); border-radius:12px; }
+.remote-choice:hover { border-color:var(--admin-muted); }
+.remote-choice[data-selected=true] { border-color:var(--primary); background:rgba(var(--tint-rgb),.08); }
+.remote-choice:focus-within { outline:2px solid var(--primary); outline-offset:2px; }
+.remote-choice span { display:grid; gap:4px; }
+.remote-choice strong { font-size:14px; font-weight:600; }
+.remote-choice small { font-family:var(--font-body); color:var(--admin-muted); font-size:13px; line-height:1.5; }
+.dialog-fields :is(.remote-choice,.remote-checkbox) input { width:18px; height:18px; margin:1px 0 0; padding:0; accent-color:var(--primary); }
+.dialog-fields .remote-checkbox { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+.remote-steps { display:grid; gap:8px; margin:0; padding-left:20px; line-height:1.55; }
+.remote-steps a,.remote-terms a { color:var(--primary); }
+.remote-advanced > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin:12px 0; }
+.dialog-fields .remote-advanced .field-help { margin:0; }
+.remote-terms { margin:0; color:var(--admin-muted); font-size:12px; line-height:1.6; }
+@media(max-width:560px) {
+  .remote-checks li { grid-template-columns:1fr; gap:8px; }
+  .remote-actions > button { flex:1 1 140px; }
+}

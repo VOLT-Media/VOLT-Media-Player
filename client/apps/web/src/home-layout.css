@@ -109,7 +109,7 @@
   min-height: 60svh;
   align-items: center;
 }
-#root [data-device="television"] .home-feature-copy .eyebrow { font-size: clamp(8px, .85vw, 18px); }
+#root [data-device="television"] .home-feature-copy .eyebrow { font-size: clamp(11px, .85vw, 18px); }
 [data-device="television"] .home-first-view .shelf-heading { margin-bottom: 2px; }
 #root [data-device="television"] .home-feature .preview-actions > button.secondary-button,
 #root [data-device="television"] .home-feature-copy > p { display: none; }

@@ -35,12 +35,17 @@ use crate::library::scanner::port::{LibraryScanSink, LibraryScanner};
 use crate::media_runtime::probe::MediaProbeBackend;
 use crate::media_runtime::service::MediaRuntimeService;
 
+/// Games libraries were removed along with the bundled emulator (Dec 2026).
+/// Libraries already saved with this type stay in the database so the owner's
+/// settings and files are untouched, but they are never scanned or shown in the
+/// player. The removed code is in volt-media/volt-media-player PR #5.
+pub const RETIRED_GAMES_COLLECTION_TYPE: &str = "games";
+
 #[derive(Debug, Clone)]
 pub struct LibraryService<R, S = LocalFilesystemScanner, P = FfprobeMediaSourceProber> {
     repository: R,
     scanner: S,
     pub(crate) music: Arc<crate::app::music::MusicCatalog>,
-    pub(crate) games: Arc<crate::app::games::GameCatalog>,
     prober: P,
     content_filter: crate::library::content_filter::ContentFilter,
 }
@@ -73,7 +78,6 @@ where
     pub fn with_default_ports(repository: R, config: &AppConfig) -> Self {
         Self {
             music: Default::default(),
-            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -92,7 +96,6 @@ where
     pub fn with_media_runtime(repository: R, media_runtime: &MediaRuntimeService) -> Self {
         Self {
             music: Default::default(),
-            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -110,7 +113,6 @@ where
     pub fn new(repository: R, scanner: S, prober: P) -> Self {
         Self {
             music: Default::default(),
-            games: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner,
@@ -522,8 +524,22 @@ where
         if root.collection_type.as_deref() == Some("music") {
             return self.music.refresh(root.id, &paths, observer);
         }
-        if root.collection_type.as_deref() == Some(crate::app::games::GAMES_COLLECTION_TYPE) {
-            return self.games.refresh(root.id, &paths, observer);
+        if root.collection_type.as_deref() == Some(RETIRED_GAMES_COLLECTION_TYPE) {
+            // Never walk the owner's game files as if they were videos.
+            return Ok(LibraryScanExecutionReport {
+                report: LibraryScanReport {
+                    root_id: root.id,
+                    discovered_sources: 0,
+                    unchanged_sources: 0,
+                    unavailable_sources: 0,
+                    changed_sources: 0,
+                    moved_sources: 0,
+                    pending_probe_sources: 0,
+                    ambiguous_move_fallbacks_attempted: 0,
+                    ambiguous_move_fallbacks_resolved: 0,
+                },
+                walk_summary: LibraryWalkSummary::default(),
+            });
         }
         let mut sink = CollectingLibraryScanSink::new(observer);
         for path in paths {

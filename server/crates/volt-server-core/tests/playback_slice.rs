@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use std::fs;
 
 use anyhow::{Context, Result, anyhow};
@@ -176,30 +180,6 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     url.query_pairs_mut()
         .append_pair("options", &format!("-csearch_path={schema}"));
     Ok(url.to_string())
-}
-
-fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-playback-sql".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow!("playback datastore thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
 }
 
 fn seed_direct_play_movie(

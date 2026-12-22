@@ -16,6 +16,10 @@ export function canManageOperations(auth: AuthSnapshot): boolean {
   return isAdmin(auth) || hasGlobalEntitlement(auth, "operations_manage");
 }
 
+export function canManageBackups(auth: AuthSnapshot): boolean {
+  return isAdmin(auth) || hasGlobalEntitlement(auth, "backups_manage");
+}
+
 export function canManageUsers(auth: AuthSnapshot): boolean {
   return isAdmin(auth) || hasGlobalEntitlement(auth, "users_manage");
 }

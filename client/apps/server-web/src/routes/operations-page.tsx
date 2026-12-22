@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { ResourceGraph } from "./resource-graph";
 import { useQuery } from "urql";
 
-import { ADMIN_HARDWARE_ACCELERATION_ROUTE } from "@volt/web-foundation";
+import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
 
+import { canManageOperations } from "../permissions";
+import { DashboardSummary } from "./dashboard-summary";
 import { useDomainVersion, useReexecuteOnInvalidation } from "../invalidation";
 import { useHandleGraphqlError } from "../session";
 import {
@@ -231,7 +233,7 @@ type OperationsHistoryData = {
   };
 };
 
-export function OperationsPage() {
+export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   const [hours, setHours] = useState(1);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(timer); }, []);
@@ -269,8 +271,8 @@ export function OperationsPage() {
   if (dashboardResult.fetching && !dashboardResult.data) {
     return (
       <PageSection
-        title="Server overview"
-        description="A live view of your audience, streaming activity, and server performance."
+        title="Dashboard"
+        description="What’s happening on your server right now."
       >
         <Panel title="Loading your server">
           <AdminSkeleton label="Loading server overview…" />
@@ -285,9 +287,10 @@ export function OperationsPage() {
   if (!dashboard || !histories) {
     return (
       <PageSection
-        title="Server overview"
-        description="A live view of your audience, streaming activity, and server performance."
+        title="Dashboard"
+        description="What’s happening on your server right now."
       >
+        <DashboardSummary auth={auth} />
         <EmptyCatalogState
           title="Server statistics are unavailable"
           body="We couldn’t load server performance just now. Try refreshing this page."
@@ -297,11 +300,16 @@ export function OperationsPage() {
   }
 
   const memoryPercent = dashboard.resources.memoryTotalBytes > 0 ? dashboard.resources.memoryUsedBytes / dashboard.resources.memoryTotalBytes * 100 : null;
-  const serverHealthy = dashboard.health.databaseOk && dashboard.health.samplerHealthy;
+  const { diskTotalBytes, diskUsedBytes } = dashboard.resources;
+  const problems = [
+    ...(dashboard.health.databaseOk ? [] : ["The database isn’t responding."]),
+    ...(dashboard.health.samplerHealthy ? [] : ["Performance monitoring has stopped working."]),
+    ...(diskTotalBytes > 0 && diskUsedBytes / diskTotalBytes > .95 ? [`Storage is almost full: ${formatBytes(diskTotalBytes - diskUsedBytes)} left.`] : []),
+  ];
   return (
-    <PageSection title="Server overview" description="Live streams and server performance." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
-      {!serverHealthy && <p role="status" className="error-card">Server monitoring needs attention.</p>}
-      <StreamingAnalytics hours={hours} systemUploadPoints={histories.resourceHistory.points}>
+    <PageSection title="Dashboard" description="What’s happening on your server right now." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
+      <DashboardSummary auth={auth} problems={problems} />
+      <StreamingAnalytics hours={hours} canStop={canManageOperations(auth)} systemUploadPoints={histories.resourceHistory.points}>
         <>
           <ResourceGraph title="Processor" value={`${dashboard.resources.cpuPercent.toFixed(1)}%`}
             voltValue={dashboard.resources.voltCpuPercent == null ? "Collecting…" : `${dashboard.resources.voltCpuPercent.toFixed(1)}%`}

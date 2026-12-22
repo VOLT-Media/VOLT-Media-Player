@@ -47,6 +47,7 @@ use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_
 use crate::persistence::sql::runtime::StoreDatastore;
 
 pub mod authenticator;
+pub mod library_access;
 mod password_change;
 
 #[derive(thiserror::Error, Debug)]
@@ -418,6 +419,11 @@ impl IdentityService {
             return Ok(None);
         }
         self.store.signing_key_status().map(Some)
+    }
+
+    /// Checks that the signed-in owner is really present before a sensitive step.
+    pub fn confirm_owner_password(&self, actor: &ActorContext, password: &str) -> Result<()> {
+        self.verify_owner_password(actor, password).map(|_| ())
     }
 
     fn verify_owner_password(

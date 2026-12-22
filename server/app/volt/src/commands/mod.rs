@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod backup;
 pub mod clients;
 pub mod db;
 pub mod events;

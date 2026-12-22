@@ -49,6 +49,20 @@ pub enum JobWeekdayType {
     Sunday,
 }
 
+impl From<JobWeekdayType> for JobWeekday {
+    fn from(value: JobWeekdayType) -> Self {
+        match value {
+            JobWeekdayType::Monday => Self::Monday,
+            JobWeekdayType::Tuesday => Self::Tuesday,
+            JobWeekdayType::Wednesday => Self::Wednesday,
+            JobWeekdayType::Thursday => Self::Thursday,
+            JobWeekdayType::Friday => Self::Friday,
+            JobWeekdayType::Saturday => Self::Saturday,
+            JobWeekdayType::Sunday => Self::Sunday,
+        }
+    }
+}
+
 impl From<JobWeekday> for JobWeekdayType {
     fn from(value: JobWeekday) -> Self {
         match value {

@@ -73,10 +73,11 @@
 [data-device="television"] .browse-shell {
   --browse-gutter: var(--tv-gutter);
   --tv-card-columns: 4;
-  --tv-caption-size: clamp(10px, .98vw, 22px);
-  --tv-meta-size: clamp(9px, 1vw, 21px);
-  --tv-body-size: clamp(12px, 1.2vw, 24px);
-  --tv-heading-size: clamp(14px, 1.4vw, 30px);
+  --tv-poster-columns: 6;
+  --tv-caption-size: clamp(12px, .98vw, 22px);
+  --tv-meta-size: clamp(11.5px, 1vw, 21px);
+  --tv-body-size: clamp(13px, 1.2vw, 24px);
+  --tv-heading-size: clamp(15px, 1.4vw, 30px);
   --tv-card-gap: clamp(10px, 1.25vw, 30px);
   --shelf-card: calc((100% - (var(--tv-card-columns) - 1) * var(--tv-card-gap)) / var(--tv-card-columns));
 }
@@ -109,7 +110,7 @@
 [data-device="television"] .home-feature p { font-size: var(--tv-body-size); max-width: 780px; -webkit-line-clamp: 2; }
 [data-device="television"] .preview-facts { font-size: var(--tv-meta-size); gap: .8em; }
 [data-device="television"] .preview-facts .format-badge { font-size: .85em; padding: .15em .4em; }
-[data-device="television"] .eyebrow { font-size: clamp(9px, .85vw, 18px); }
+[data-device="television"] .eyebrow { font-size: clamp(11px, .85vw, 18px); }
 [data-device="television"] .browse-shell :is(.primary-button,.secondary-button) { min-height: clamp(36px, 3.4vw, 68px); padding: .55em 1.25em; font-size: var(--tv-body-size); border-radius: 10px; }
 #root [data-device="television"] .browse-shell .browse-shelf-items {
   gap: var(--tv-card-gap);
@@ -207,6 +208,13 @@
   [data-device="standard"] .browse-shell .title-page :is(.preview-tabs,.preview-body) { padding-left: calc(var(--desktop-rail) + var(--browse-gutter)); padding-right: var(--browse-gutter); }
   [data-device="standard"] .title-page .preview-tabs { background: var(--bg); }
 }
+@media (min-width: 701px) {
+  /* A season page has its own heading, so unlike a title page it keeps the gutters. */
+  [data-device="standard"] .browse-shell.is-season .page-wrap { padding: 20px var(--browse-gutter) 64px; }
+}
+/* Titles without a synopsis still leave room between the facts and the buttons. */
+.home-feature .preview-facts + .preview-actions,
+.home-feature .preview-facts + p:empty + .preview-actions { margin-top: 18px; }
 [data-device="television"] .title-page .preview-hero > .browse-artwork { inset: 0; }
 
 @media (min-width: 701px) {
@@ -399,6 +407,15 @@
   [data-device="standard"] .browse-shell.is-title .full-title-page > .back-link { top: 20px; }
 }
 
+
+/* Posters six to a row, so a row and the start of the next one fit on screen. */
+#root [data-device="television"] .browse-shell .mobile-poster-grid {
+  grid-template-columns: repeat(var(--tv-poster-columns), minmax(0, 1fr));
+}
+/* A focused card never sits flush with the screen edge: its ring, the row's
+   heading above and the start of the next row stay in view. */
+[data-device="television"] .browse-shell .main-column :is(a, button, input, select, summary) { scroll-margin-block: 28px; }
+[data-device="television"] .browse-shell .main-column :is(.browse-shelf, .expandable-shelf, .home-continue, .recent-grid, .channel-cards) :is(.browse-title, .continue-play) { scroll-margin-top: 60px; }
 
 /* YouTube video grids and channel cards: six to a row on the TV. */
 #root [data-device="television"] .browse-shell .library-video-grid,

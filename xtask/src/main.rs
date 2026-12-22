@@ -321,8 +321,6 @@ fn build_named_web_bundle(app_dir: &Path, output_dir: PathBuf, label: &str) -> R
     npm(app_dir)
         .arg("run")
         .arg("build")
-        // Packaged players must ship the bundled game emulator.
-        .env("VOLT_REQUIRE_EMULATOR", "1")
         .status_ok(&format!("npm run build ({label})"))?;
 
     let dist_dir = app_dir.join("dist");

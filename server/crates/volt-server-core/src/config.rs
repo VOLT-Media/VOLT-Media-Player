@@ -42,6 +42,12 @@ pub struct AppConfig {
     pub search_bind_addr: SocketAddr,
     pub web_asset_dir: Option<PathBuf>,
     pub web_allowed_origins: Vec<String>,
+    /// Certificate service to use instead of Let's Encrypt.
+    pub acme_directory_url: Option<String>,
+    pub acme_test_directory_url: Option<String>,
+    /// PEM roots to trust, besides the public ones, when talking to that service and
+    /// when testing this server's public address. For networks with their own authority.
+    pub remote_access_root_certificate_path: Option<PathBuf>,
     pub metrics_sampling_interval_secs: u64,
     pub metrics_flush_interval_secs: u64,
     pub metrics_export_enabled: bool,
@@ -150,6 +156,12 @@ impl Default for AppConfig {
                     "http://127.0.0.1:4173",
                 ],
             ),
+            acme_directory_url: env_optional_string("VOLT_ACME_DIRECTORY_URL"),
+            acme_test_directory_url: env_optional_string("VOLT_ACME_TEST_DIRECTORY_URL"),
+            remote_access_root_certificate_path: std::env::var_os(
+                "VOLT_REMOTE_ACCESS_ROOT_CERTIFICATE_PATH",
+            )
+            .map(PathBuf::from),
             metrics_sampling_interval_secs: env_u64("VOLT_METRICS_SAMPLING_INTERVAL_SECS", 5),
             metrics_flush_interval_secs: env_u64("VOLT_METRICS_FLUSH_INTERVAL_SECS", 10),
             metrics_export_enabled: env_bool("VOLT_METRICS_EXPORT_ENABLED", false),
@@ -244,6 +256,13 @@ impl Default for AppConfig {
             ),
         }
     }
+}
+
+fn env_optional_string(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
