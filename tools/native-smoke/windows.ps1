@@ -38,6 +38,11 @@ if ($tray.ExitCode) { throw 'The server tray self-test failed.' }
 $server = Start-Process python -ArgumentList "$PSScriptRoot/smoke_server.py", '--log', $log -PassThru -WindowStyle Hidden
 $env:VOLT_WINDOWS_WEB_DATA_DIRECTORY = Join-Path $env:TEMP "volt-smoke-$([guid]::NewGuid())"
 try {
+    $app = Start-Process "$out/../volt-player/Volt.exe" -PassThru
+    Start-Sleep -Seconds 8
+    Screenshot 'windows-setup.png'
+    if ($app.HasExited) { throw 'The player exited before asking for a server.' }
+    Stop-Process -Id $app.Id -Force
     foreach ($cookie in 'no', 'yes') {
         $app = Start-Process "$out/../volt-player/Volt.exe" -ArgumentList $(if ($cookie -eq 'no') { '--server', 'http://127.0.0.1:7199' } else { '--server', 'http://127.0.0.1:7199/player/' }) -PassThru
         try {

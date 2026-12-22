@@ -40,6 +40,9 @@ grep -E "Executed [0-9]+ tests" "$out/tests.log" | tail -1 || true
 
 make "platform=macOS"
 echo "== macOS"
+"$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" & app=$!
+sleep 6; screencapture -x "$out/macos-setup.png" || true
+kill $app; wait $app 2>/dev/null || true
 serve macos
 for cookie in no yes; do
   "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
@@ -57,6 +60,9 @@ for kind in iPhone iPad; do
   device=$(xcrun simctl list devices available | grep -E "^ +$kind" | head -1 | grep -oE '[0-9A-F-]{36}')
   xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" > /dev/null
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
+  xcrun simctl launch "$device" app.volt.media
+  sleep 15; xcrun simctl io "$device" screenshot "$out/$kind-setup.png" || true
+  xcrun simctl terminate "$device" app.volt.media || true
   serve "$kind"
   for cookie in no yes; do
     n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect_live; expect 90 "native-started-at (9|10)" $n

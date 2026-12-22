@@ -55,7 +55,7 @@ private struct TitleDetails: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text(title.title).font(.system(size: 76, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6)
+            Text(title.title).font(Theme.title(64, relativeTo: .largeTitle)).lineLimit(2).minimumScaleFactor(0.6)
             Text(facts).font(.callout).foregroundStyle(Theme.muted)
             if let summary = title.summary, !summary.isEmpty { Text(summary).font(.callout).lineLimit(5) }
             HStack(spacing: 24) {
@@ -152,7 +152,7 @@ private struct Episodes: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 20) {
                         ForEach(title.orderedSeasons) { item in
-                            Button(item.name) { chosen = item.seasonSlug }.buttonStyle(ActionStyle(prominent: item.seasonSlug == current))
+                            Button(item.name) { chosen = item.seasonSlug }.buttonStyle(ActionStyle(chosen: item.seasonSlug == current))
                                 .accessibilityAddTraits(item.seasonSlug == current ? .isSelected : [])
                         }
                     }
@@ -223,7 +223,7 @@ struct PersonScreen: View {
                     HStack(alignment: .top, spacing: 50) {
                         Artwork(path: person.photoUrl, name: person.name, width: 300).frame(width: 260, height: 260).clipShape(Circle())
                         VStack(alignment: .leading, spacing: 20) {
-                            Text(person.name).font(.title.bold())
+                            Text(person.name).font(Theme.title(52))
                             Text(person.biography ?? "").font(.callout).foregroundStyle(Theme.muted).lineLimit(6)
                         }
                     }

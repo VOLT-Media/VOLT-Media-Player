@@ -88,6 +88,8 @@ android {
         versionCode Integer.parseInt((findProperty('voltVersionCode') ?: '1').toString())
         versionName((findProperty('voltVersionName') ?: '0.1.0').toString())
     }
+    // The title font, shared with the other apps.
+    sourceSets.main.assets.srcDir rootProject.file('../../../resources/brand/fonts')
     lint {
         // The launcher category is a per-flavor placeholder, which this check cannot read.
         disable 'MissingLeanbackLauncher'
