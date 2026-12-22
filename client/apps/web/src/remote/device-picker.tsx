@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { remote, useConnectedTarget, useRemoteState, type RemoteTarget } from "./remote-client";
 import "./remote.css";
@@ -32,10 +33,10 @@ export function targetIcon(kind: RemoteTarget["kind"]) { return kind === "chrome
 
 function targetNote(target: RemoteTarget): string {
   if (target.error) return target.error;
-  if (target.connecting) return "Connecting…";
-  if (target.busyWith) return `In use: ${target.busyWith}`;
-  if (target.playing) return `${target.playing.paused ? "Paused" : "Playing"}: ${target.playing.title}`;
-  return { tv: "VOLT app", chromecast: "Chromecast", computer: "Web browser", phone: "Phone or tablet" }[target.kind];
+  if (target.connecting) return t("Connecting…");
+  if (target.busyWith) return t("In use: {name}", { name: target.busyWith });
+  if (target.playing) return target.playing.paused ? t("Paused: {title}", { title: target.playing.title }) : t("Playing: {title}", { title: target.playing.title });
+  return { tv: t("VOLT app"), chromecast: "Chromecast", computer: t("Web browser"), phone: t("Phone or tablet") }[target.kind];
 }
 
 /** Keeps the list of screens current while `active`. */
@@ -45,16 +46,16 @@ export function useWatchTargets(active: boolean) {
 
 export function TargetList({ onPick, busyId = null }: { onPick: (target: RemoteTarget) => void; busyId?: string | null }) {
   const { targets, connected } = useRemoteState();
-  if (!targets) return <p className="remote-hint" role="status">Looking for screens…</p>;
+  if (!targets) return <p className="remote-hint" role="status">{t("Looking for screens…")}</p>;
   if (!targets.length) return <div className="remote-hint">
-    <p>No screens found.</p>
-    <p>Open VOLT on your TV and sign in to your account, or turn on a Chromecast that is on the same network as your server.</p>
+    <p>{t("No screens found.")}</p>
+    <p>{t("Open VOLT on your TV and sign in to your account, or turn on a Chromecast that is on the same network as your server.")}</p>
   </div>;
   return <ul className="remote-targets">
     {targets.map(target => <li key={target.id}>
       <button type="button" disabled={busyId !== null} aria-current={target.id === connected?.id || undefined} onClick={() => onPick(target)}>
         <RemoteIcon name={targetIcon(target.kind)} />
-        <span><strong>{target.name}</strong><small>{busyId === target.id ? "Starting…" : targetNote(target)}</small></span>
+        <span><strong>{target.name}</strong><small>{busyId === target.id ? t("Starting…") : targetNote(target)}</small></span>
       </button>
     </li>)}
   </ul>;
@@ -118,7 +119,7 @@ export function CastButton({ className = "", onPick, onOpenChange, airPlay }: {
   };
 
   const active = Boolean(connected) || Boolean(airPlay?.active);
-  const label = connected ? `Playing on ${connected.name}` : "Play on another screen";
+  const label = connected ? t("Playing on {device}", { device: connected.name }) : t("Play on another screen");
   return <>
     <button type="button" className={`remote-cast-button ${className}`} aria-label={label} title={label} aria-haspopup="dialog" data-active={active || undefined}
       onClick={() => toggle(true)}><RemoteIcon name="cast" /></button>
@@ -130,13 +131,13 @@ export function CastButton({ className = "", onPick, onOpenChange, airPlay }: {
       onDoubleClick={event => event.stopPropagation()}
       onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) toggle(false); }}>
       <div className="remote-dialog-body">
-        <header><h2 id={titleId}>Play on another screen</h2>
-          <button type="button" className="remote-round" aria-label="Close" onClick={() => toggle(false)}><RemoteIcon name="close" /></button></header>
+        <header><h2 id={titleId}>{t("Play on another screen")}</h2>
+          <button type="button" className="remote-round" aria-label={t("Close")} onClick={() => toggle(false)}><RemoteIcon name="close" /></button></header>
         {error && <p className="remote-error" role="alert">{error}</p>}
         <TargetList busyId={busyId} onPick={target => void pick(target)} />
         {airPlay?.available && <button type="button" className="remote-airplay" onClick={() => { airPlay.show(); toggle(false); }}>
-          <RemoteIcon name="airplay" /><span><strong>AirPlay</strong><small>{airPlay.active ? "Playing on an AirPlay screen" : "Apple TV and AirPlay TVs"}</small></span></button>}
-        {connected && <button type="button" className="secondary-button remote-disconnect" onClick={() => { remote.disconnect(); toggle(false); }}>Disconnect from {connected.name}</button>}
+          <RemoteIcon name="airplay" /><span><strong>AirPlay</strong><small>{airPlay.active ? t("Playing on an AirPlay screen") : t("Apple TV and AirPlay TVs")}</small></span></button>}
+        {connected && <button type="button" className="secondary-button remote-disconnect" onClick={() => { remote.disconnect(); toggle(false); }}>{t("Disconnect from {device}", { device: connected.name })}</button>}
       </div>
     </dialog>}
   </>;
@@ -146,11 +147,11 @@ export function CastButton({ className = "", onPick, onOpenChange, airPlay }: {
 export function useTargetSummary(): string {
   const target = useConnectedTarget();
   const { targets } = useRemoteState();
-  if (!target) return targets ? "Reconnecting…" : "Connecting…";
+  if (!target) return targets ? t("Reconnecting…") : t("Connecting…");
   if (target.error) return target.error;
-  if (target.connecting) return "Connecting…";
-  if (target.busyWith) return `In use: ${target.busyWith}`;
-  if (!target.playing) return "Ready. Choose something to play.";
-  if (target.playing.actionRequired) return "Press play on that screen to start.";
+  if (target.connecting) return t("Connecting…");
+  if (target.busyWith) return t("In use: {name}", { name: target.busyWith });
+  if (!target.playing) return t("Ready. Choose something to play.");
+  if (target.playing.actionRequired) return t("Press play on that screen to start.");
   return target.playing.title;
 }

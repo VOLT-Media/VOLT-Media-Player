@@ -1,3 +1,5 @@
+import { languageName } from "./player/labels";
+import { locale, msg, t, plural } from "@volt/web-foundation";
 import { useState, type FormEvent } from "react";
 
 // Searches OpenSubtitles through the server's Jellyfin-compatible routes and
@@ -27,8 +29,8 @@ export const REMOTE_SUBTITLE_LANGUAGES: Array<[string, string]> = [
 ];
 
 async function failureMessage(response: Response, fallback: string): Promise<string> {
-  if (response.status === 403) return "Only people who can manage this library can add subtitles.";
-  if (response.status === 503) return "Online subtitle search is not set up on this server. The server owner can add an OpenSubtitles API key (VOLT_OPENSUBTITLES_API_KEY).";
+  if (response.status === 403) return t("Only people who can manage this library can add subtitles.");
+  if (response.status === 503) return t("Online subtitle search is not set up on this server. The server owner can add an OpenSubtitles API key (VOLT_OPENSUBTITLES_API_KEY).");
   const text = (await response.text().catch(() => "")).trim();
   return text && text.length < 200 ? `${fallback} ${text}` : fallback;
 }
@@ -38,7 +40,7 @@ export async function searchRemoteSubtitles(itemId: string, language: string, ac
     credentials: "same-origin",
     headers: { authorization: `Bearer ${accessToken}` },
   });
-  if (!response.ok) throw new Error(await failureMessage(response, "Subtitle search failed."));
+  if (!response.ok) throw new Error(await failureMessage(response, t("Subtitle search failed.")));
   return response.json() as Promise<RemoteSubtitleResult[]>;
 }
 
@@ -48,7 +50,7 @@ export async function downloadRemoteSubtitle(itemId: string, subtitleId: string,
     credentials: "same-origin",
     headers: { authorization: `Bearer ${accessToken}` },
   });
-  if (!response.ok) throw new Error(await failureMessage(response, "The subtitle could not be added."));
+  if (!response.ok) throw new Error(await failureMessage(response, t("The subtitle could not be added.")));
 }
 
 function defaultLanguage(): string {
@@ -97,31 +99,31 @@ export function RemoteSubtitleSearch({ itemId, accessToken, onAdded }: {
 
   return (
     <details className="remote-subtitles">
-      <summary>Find subtitles online</summary>
+      <summary>{t("Find subtitles online")}</summary>
       <form className="remote-subtitles-form" onSubmit={event => void search(event)}>
-        <select aria-label="Subtitle language" value={language} onChange={event => setLanguage(event.currentTarget.value)}>
-          {REMOTE_SUBTITLE_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+        <select aria-label={t("Subtitle language")} value={language} onChange={event => setLanguage(event.currentTarget.value)}>
+          {REMOTE_SUBTITLE_LANGUAGES.map(([code, name]) => <option key={code} value={code}>{languageName(code) ?? name}</option>)}
         </select>
-        <button className="watch-control-button" type="submit" disabled={busy !== null}>{busy === "search" ? "Searching…" : "Search"}</button>
+        <button className="watch-control-button" type="submit" disabled={busy !== null}>{busy === "search" ? t("Searching…") : t("Search")}</button>
       </form>
       {error ? <p className="watch-settings-error" role="alert">{error}</p> : null}
-      {added ? <p className="watch-settings-note" role="status">Added “{added}”. Choose it under Subtitles.</p> : null}
-      {results && results.length === 0 ? <p className="watch-settings-note">No subtitles found in this language.</p> : null}
+      {added ? <p className="watch-settings-note" role="status">{t("Added “{added}”. Choose it under Subtitles.", { added })}</p> : null}
+      {results && results.length === 0 ? <p className="watch-settings-note">{t("No subtitles found in this language.")}</p> : null}
       {results && results.length > 0 ? (
-        <ul className="remote-subtitles-results" aria-label="Subtitle search results">
+        <ul className="remote-subtitles-results" aria-label={t("Subtitle search results")}>
           {results.slice(0, 25).map(result => (
             <li key={result.Id}>
               <button type="button" disabled={busy !== null} onClick={() => void add(result)}>
                 <span className="remote-subtitles-name">{result.Name}</span>
                 <small>
-                  {[result.IsHashMatch ? "Matches this file" : null,
+                  {[result.IsHashMatch ? t("Matches this file") : null,
                     result.HearingImpaired ? "SDH" : null,
-                    result.Forced ? "Forced" : null,
-                    result.AiTranslated || result.MachineTranslated ? "Machine translated" : null,
-                    result.DownloadCount ? `${result.DownloadCount.toLocaleString()} downloads` : null,
+                    result.Forced ? t("Forced") : null,
+                    result.AiTranslated || result.MachineTranslated ? t("Machine translated") : null,
+                    result.DownloadCount ? plural(result.DownloadCount, "{number} download", "{number} downloads", { number: result.DownloadCount.toLocaleString(locale()) }) : null,
                   ].filter(Boolean).join(" · ")}
                 </small>
-                {busy === result.Id ? <small>Adding…</small> : null}
+                {busy === result.Id ? <small>{t("Adding…")}</small> : null}
               </button>
             </li>
           ))}

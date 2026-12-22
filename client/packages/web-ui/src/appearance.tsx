@@ -1,7 +1,8 @@
+import { msg, t } from "@volt/web-foundation";
 import { useSyncExternalStore } from "react";
 
 const storageKey = "volt.appearance.v1";
-const tints = { lagoon: "Lagoon", amethyst: "Amethyst", amber: "Amber" } as const;
+const tints = { lagoon: msg("Lagoon"), amethyst: msg("Amethyst"), amber: msg("Amber") } as const;
 type Tint = keyof typeof tints;
 type Appearance = { tint: Tint; solid: boolean };
 
@@ -57,12 +58,12 @@ export function AppearanceControls() {
   const appearance = useSyncExternalStore(subscribe, () => current);
   return <div className="appearance-controls">
     <fieldset>
-      <legend>Glass tint</legend>
+      <legend>{t("Glass tint")}</legend>
       <div className="appearance-tints">
         {(Object.keys(tints) as Tint[]).map(tint =>
           <button key={tint} type="button" className="appearance-tint" data-swatch={tint}
             aria-pressed={appearance.tint === tint} onClick={() => update({ ...appearance, tint })}>
-            <span aria-hidden="true"/>{tints[tint]}
+            <span aria-hidden="true"/>{t(tints[tint])}
           </button>
         )}
       </div>
@@ -70,7 +71,7 @@ export function AppearanceControls() {
     <label className="appearance-solid">
       <input type="checkbox" checked={appearance.solid}
         onChange={event => update({ ...appearance, solid: event.target.checked })}/>
-      Reduce transparency
+      {t("Reduce transparency")}
     </label>
   </div>;
 }

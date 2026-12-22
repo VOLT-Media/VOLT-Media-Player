@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useQuery } from "urql";
 import { libraryKinds } from "./add-library-dialog";
 
@@ -15,7 +16,8 @@ export function useLibraryChoices(pause = false) {
 }
 
 export function libraryKindLabel(type: string | null | undefined): string {
-  return libraryKinds.find(([kind]) => kind === type)?.[1] ?? "Other";
+  const label = libraryKinds.find(([kind]) => kind === type)?.[1];
+  return label ? t(label) : t("Other");
 }
 
 export function sameAccess(left: LibraryAccess, right: LibraryAccess): boolean {
@@ -30,22 +32,22 @@ export function LibraryAccessFields({ access, libraries, error, disabled = false
 }) {
   const choices = libraries ?? [];
   return <fieldset className="library-access" disabled={disabled}>
-    <legend>Libraries they can see</legend>
+    <legend>{t("Libraries they can see")}</legend>
     <label className="choice-row"><input type="radio" name="library-access" checked={access.allLibraries}
       onChange={() => onChange({ allLibraries: true, libraryIds: [] })} />
-      <span><strong>All libraries</strong><small>Including ones you add later.</small></span></label>
+      <span><strong>{t("All libraries")}</strong><small>{t("Including ones you add later.")}</small></span></label>
     <label className="choice-row"><input type="radio" name="library-access" checked={!access.allLibraries}
       onChange={() => onChange({ allLibraries: false, libraryIds: access.allLibraries ? choices.map(library => library.id) : access.libraryIds })} />
-      <span><strong>Only the ones I pick</strong><small>New libraries stay hidden until you tick them.</small></span></label>
+      <span><strong>{t("Only the ones I pick")}</strong><small>{t("New libraries stay hidden until you tick them.")}</small></span></label>
     {!access.allLibraries && (error && !libraries ? <p className="error-card" role="alert">{error.message}</p>
-      : !libraries ? <p role="status">Loading libraries…</p>
-      : choices.length === 0 ? <p className="muted-copy">This server has no libraries yet.</p>
-      : <div className="library-access-list" role="group" aria-label="Libraries">{choices.map(library =>
+      : !libraries ? <p role="status">{t("Loading libraries…")}</p>
+      : choices.length === 0 ? <p className="muted-copy">{t("This server has no libraries yet.")}</p>
+      : <div className="library-access-list" role="group" aria-label={t("Libraries")}>{choices.map(library =>
         <label className="choice-row" key={library.id}><input type="checkbox" checked={access.libraryIds.includes(library.id)}
           onChange={event => onChange({ allLibraries: false, libraryIds: event.target.checked
             ? [...access.libraryIds, library.id] : access.libraryIds.filter(id => id !== library.id) })} />
           <span><strong>{library.name}</strong><small>{libraryKindLabel(library.collectionType)}</small></span></label>)}</div>)}
     {!access.allLibraries && libraries && choices.length > 0 && !choices.some(library => access.libraryIds.includes(library.id)) &&
-      <p className="permission-note">With nothing ticked they can sign in, but there is nothing for them to watch.</p>}
+      <p className="permission-note">{t("With nothing ticked they can sign in, but there is nothing for them to watch.")}</p>}
   </fieldset>;
 }

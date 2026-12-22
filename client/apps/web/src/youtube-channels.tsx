@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { playerWatchRoute, type PlayerLibrary, type PlayerTitleCard } from "@volt/web-foundation";
+import { playerWatchRoute, type PlayerLibrary, type PlayerTitleCard, t, plural } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseArtwork } from "./browse";
 import { ExpandableTitles } from "./title-preview";
@@ -47,7 +47,7 @@ export function useYouTubeChannels(runtime: VoltRuntimeLike, libraries: PlayerLi
   return channels;
 }
 
-const videoCount = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
+const videoCount = (n: number) => plural(n, "{count} video", "{count} videos");
 
 export const channelRoute = (name: string) => `/player/discover?channel=${encodeURIComponent(name)}`;
 
@@ -55,7 +55,7 @@ export const channelRoute = (name: string) => `/player/discover?channel=${encode
 export function YouTubeChannelCards({ channels }: { channels: YouTubeChannel[] }) {
   if (!channels.length) return null;
   return <section className="channel-cards" aria-labelledby="channel-cards-title">
-    <h2 id="channel-cards-title">YouTube channels</h2>
+    <h2 id="channel-cards-title">{t("YouTube channels")}</h2>
     <div className="channel-grid">
       {channels.map(channel => {
         const art = channel.videos.find(video => video.backdropUrl || video.posterUrl);
@@ -73,7 +73,7 @@ export function YouTubeChannelCards({ channels }: { channels: YouTubeChannel[] }
 export function YouTubeChannelVideos({ channel, runtime }: { channel: YouTubeChannel; runtime: VoltRuntimeLike }) {
   const navigate = useNavigate();
   const videos = useMemo(() => [...channel.videos].sort((a, b) => a.title.localeCompare(b.title)), [channel]);
-  return <section className="channel-videos" aria-label={`${channel.name} videos`}>
+  return <section className="channel-videos" aria-label={t("{channel} videos", { channel: channel.name })}>
     <p className="channel-count">{videoCount(videos.length)} · {channel.library.name}</p>
     <ExpandableTitles grid video items={videos} librarySlug={channel.library.slug} title={channel.name} runtime={runtime}
       onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: televisionWatchState(resume) })} />

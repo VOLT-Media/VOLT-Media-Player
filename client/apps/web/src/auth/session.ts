@@ -1,5 +1,5 @@
 import { browserPlatform, isTelevision } from "../device";
-import { browserDeviceId, normalizeAuthSnapshot, normalizeFromUnknown, type DeviceRegistration } from "@volt/web-foundation";
+import { browserDeviceId, locale, msg, normalizeAuthSnapshot, normalizeFromUnknown, t, type DeviceRegistration } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "../runtime/module";
 
 // Browser-side models for the client authorisation contract in
@@ -141,22 +141,22 @@ export function isClientNotAuthorized(error: unknown): boolean {
 }
 
 const FRIENDLY_ERRORS: Record<string, string> = {
-  ACCOUNT_CREATION_DISABLED: "This server doesn't allow new accounts. Ask the owner to create one for you.",
-  INVALID_USERNAME: "Usernames need 1–64 characters and no control characters.",
-  USERNAME_TAKEN: "That username is already taken.",
-  PASSWORD_TOO_SHORT: `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`,
-  CLIENT_STATE_CONFLICT: "This browser's approval changed on the server. Try again.",
-  ACCOUNT_LINK_UNAVAILABLE: "This link has expired or was already used. Ask for a new one.",
-  DEVICE_BLOCKED: "The server owner has blocked this browser. Ask them to allow it first.",
-  CLIENT_NOT_AUTHORIZED: "This browser isn't approved on the server yet.",
+  ACCOUNT_CREATION_DISABLED: msg("This server doesn't allow new accounts. Ask the owner to create one for you."),
+  INVALID_USERNAME: msg("Usernames need 1–64 characters and no control characters."),
+  USERNAME_TAKEN: msg("That username is already taken."),
+  PASSWORD_TOO_SHORT: msg("Passwords need at least {count} characters."),
+  CLIENT_STATE_CONFLICT: msg("This browser's approval changed on the server. Try again."),
+  ACCOUNT_LINK_UNAVAILABLE: msg("This link has expired or was already used. Ask for a new one."),
+  DEVICE_BLOCKED: msg("The server owner has blocked this browser. Ask them to allow it first."),
+  CLIENT_NOT_AUTHORIZED: msg("This browser isn't approved on the server yet."),
 };
 
 /** Human wording for the server's `extensions.code` values. */
 export function errorMessage(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && FRIENDLY_ERRORS[code]) return FRIENDLY_ERRORS[code]!;
-  if (/invalid username or password/i.test(String(error))) return "That username and password don't match. Check both and try again.";
-  if (/invalid current password/i.test(String(error))) return "That isn't your current password.";
+  if (typeof code === "string" && FRIENDLY_ERRORS[code]) return t(FRIENDLY_ERRORS[code]!, { count: PASSWORD_MIN_LENGTH });
+  if (/invalid username or password/i.test(String(error))) return t("That username and password don't match. Check both and try again.");
+  if (/invalid current password/i.test(String(error))) return t("That isn't your current password.");
   if (error instanceof Error) return error.message;
   return String(error);
 }
@@ -211,33 +211,33 @@ export function initials(name: string | null | undefined): string {
 }
 
 export function lastUsedLabel(lastUsedAtMs: number, nowMs: number = Date.now()): string {
-  if (!lastUsedAtMs) return "Not used yet";
+  if (!lastUsedAtMs) return t("Not used yet");
   const minutes = Math.floor(Math.max(0, nowMs - lastUsedAtMs) / 60_000);
-  if (minutes < 1) return "Used just now";
-  if (minutes < 60) return `Used ${minutes} min ago`;
+  if (minutes < 1) return t("Used just now");
+  if (minutes < 60) return t("Used {count} min ago", { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Used ${hours} h ago`;
+  if (hours < 24) return t("Used {count} h ago", { count: hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return "Used yesterday";
-  if (days < 30) return `Used ${days} days ago`;
-  return `Used ${new Date(lastUsedAtMs).toLocaleDateString()}`;
+  if (days === 1) return t("Used yesterday");
+  if (days < 30) return t("Used {count} days ago", { count: days });
+  return t("Used {date}", { date: new Date(lastUsedAtMs).toLocaleDateString(locale()) });
 }
 
 export type PasswordStrength = { score: 0 | 1 | 2 | 3; label: string };
 
 export function passwordStrength(password: string): PasswordStrength {
   if (password.length < PASSWORD_MIN_LENGTH) {
-    return { score: 0, label: `At least ${PASSWORD_MIN_LENGTH} characters` };
+    return { score: 0, label: t("At least {count} characters", { count: PASSWORD_MIN_LENGTH }) };
   }
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) => pattern.test(password)).length;
-  if (password.length >= 14 || (password.length >= 10 && classes >= 3)) return { score: 3, label: "Strong" };
-  if (password.length >= 10 || classes >= 3) return { score: 2, label: "Good" };
-  return { score: 1, label: "Fair" };
+  if (password.length >= 14 || (password.length >= 10 && classes >= 3)) return { score: 3, label: t("Strong") };
+  if (password.length >= 10 || classes >= 3) return { score: 2, label: t("Good") };
+  return { score: 1, label: t("Fair") };
 }
 
 export function passwordProblem(password: string, confirmation: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) return `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`;
-  if (password !== confirmation) return "Passwords do not match.";
+  if (password.length < PASSWORD_MIN_LENGTH) return t("Passwords need at least {count} characters.", { count: PASSWORD_MIN_LENGTH });
+  if (password !== confirmation) return t("Passwords do not match.");
   return null;
 }
 
@@ -248,8 +248,8 @@ export function validateNewAccount(input: {
   password: string;
   confirmPassword: string;
 }): string | null {
-  if (!input.displayName.trim()) return "Display name is required.";
-  if (!input.username.trim()) return "Username is required.";
-  if (/\s/.test(input.username.trim())) return "Usernames cannot contain spaces.";
+  if (!input.displayName.trim()) return t("Display name is required.");
+  if (!input.username.trim()) return t("Username is required.");
+  if (/\s/.test(input.username.trim())) return t("Usernames cannot contain spaces.");
   return passwordProblem(input.password, input.confirmPassword);
 }
