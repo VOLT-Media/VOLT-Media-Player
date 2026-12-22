@@ -1816,6 +1816,9 @@ describe("Volt browser player", () => {
       "admin-password",
       expect.objectContaining({ clientDeviceId: expect.stringMatching(/^volt-web-/) }),
     );
+    // Signing in rebuilds the app, and the welcome has to survive that.
+    expect(await screen.findByRole("link", { name: "Add your first library" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
   });
 
