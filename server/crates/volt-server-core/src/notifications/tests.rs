@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use uuid::Uuid;
 use volt_model::identity::access::AssignableRole;
 use volt_model::identity::ids::{SessionId, UserId};
@@ -25,10 +24,9 @@ use crate::identity::model::CreateUserCommand;
 use crate::identity::profile::{AgeGroup, PinChange};
 use crate::identity::service::IdentityService;
 use crate::library::persistence::StoreLibraryRepository;
-use crate::persistence::assembly::DatastoreAssembly;
-use crate::persistence::migrations::MigrationMode;
 use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{SqlArg, SqlRuntime, StoreDatastore};
+use crate::persistence::test_databases::on_each_database;
 use crate::server_events::ServerEventsService;
 
 const HOUR: u64 = 60 * 60 * 1000;
@@ -47,51 +45,18 @@ struct Home {
     library: String,
     series: String,
     season: String,
-    _root: TempDir,
 }
 
-/// Runs `case` on SQLite and, when a test server is set up, on PostgreSQL.
-fn on_each_database(case: impl Fn(Home)) {
-    case(Home::new(None));
-    let Ok(url) = std::env::var("VOLT_TEST_POSTGRES_URL") else {
-        return;
-    };
-    let schema = format!("volt_notifications_{}", Uuid::now_v7().simple());
-    let admin = |statement: String| {
-        let url = url.clone();
-        wait_for_sql(async move {
-            let pool = sqlx::PgPool::connect(&url).await?;
-            sqlx::query(sqlx::AssertSqlSafe(statement))
-                .execute(&pool)
-                .await?;
-            pool.close().await;
-            Ok(())
-        })
-        .unwrap();
-    };
-    admin(format!("CREATE SCHEMA {schema}"));
-    let mut scoped = url::Url::parse(&url).unwrap();
-    scoped
-        .query_pairs_mut()
-        .append_pair("options", &format!("-csearch_path={schema}"));
-    case(Home::new(Some(scoped.to_string())));
-    admin(format!("DROP SCHEMA {schema} CASCADE"));
+fn at_home(case: impl Fn(Home)) {
+    on_each_database(|config, datastore| {
+        case(Home::new(config, datastore));
+        Ok(())
+    })
+    .unwrap();
 }
 
 impl Home {
-    fn new(datastore_url: Option<String>) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let config = AppConfig {
-            database_path: root.path().join("volt.sqlite3"),
-            datastore_url,
-            ..Default::default()
-        };
-        let connection = config.datastore_config(MigrationMode::Apply).unwrap();
-        let datastore =
-            wait_for_sql(
-                async move { Ok(DatastoreAssembly::connect(connection).await?.datastore()) },
-            )
-            .unwrap();
+    fn new(config: AppConfig, datastore: StoreDatastore) -> Self {
         let identity = IdentityService::new(datastore.clone());
         let owner = identity
             .bootstrap_owner("owner", "Owner", "secret-password")
@@ -113,7 +78,6 @@ impl Home {
             library: Uuid::now_v7().to_string(),
             series: Uuid::now_v7().to_string(),
             season: Uuid::now_v7().to_string(),
-            _root: root,
         };
         home.sql(
             "INSERT INTO library_roots (library_root_id, name, path, created_at_ms)
@@ -277,7 +241,7 @@ impl Home {
 
 #[test]
 fn new_episodes_reach_the_people_who_watch_the_show() {
-    on_each_database(|home| {
+    at_home(|home| {
         home.likes_the_show(home.member);
         home.add_episodes(&[1]);
         home.dispatch(NOW);
@@ -319,7 +283,7 @@ fn new_episodes_reach_the_people_who_watch_the_show() {
 
 #[test]
 fn a_persons_choices_decide_what_they_hear() {
-    on_each_database(|home| {
+    at_home(|home| {
         let series = home.series.as_str();
         let follows = |user| home.service.series_alerts(user, series).unwrap();
         assert!(!follows(home.owner).following);
@@ -367,7 +331,7 @@ fn a_persons_choices_decide_what_they_hear() {
 
 #[test]
 fn nobody_hears_about_titles_they_may_not_see() {
-    on_each_database(|home| {
+    at_home(|home| {
         let outsider = home.person("outsider", false);
         let child = home.person("child", true);
         home.service
@@ -402,7 +366,7 @@ fn nobody_hears_about_titles_they_may_not_see() {
 
 #[test]
 fn new_movies_are_opt_in_and_a_first_import_is_silent() {
-    on_each_database(|home| {
+    at_home(|home| {
         home.add_titles(false, vec![home.movie("Heat")]);
         home.dispatch(NOW);
         assert!(home.inbox(home.member).is_empty());
@@ -443,7 +407,7 @@ fn new_movies_are_opt_in_and_a_first_import_is_silent() {
 
 #[test]
 fn recordings_tell_only_their_owner() {
-    on_each_database(|home| {
+    at_home(|home| {
         let recording = |id: &str, error: Option<&str>| RecordingFinished {
             recording_id: id.into(),
             owner_user_id: home.member.to_string(),
@@ -470,7 +434,7 @@ fn recordings_tell_only_their_owner() {
 
 #[test]
 fn server_problems_reach_admins_until_they_clear() {
-    on_each_database(|home| {
+    at_home(|home| {
         let problem = ServerProblem {
             code: ServerProblemCode::LowDisk,
             key: "disk:/".into(),
@@ -500,7 +464,7 @@ fn server_problems_reach_admins_until_they_clear() {
 
 #[test]
 fn an_app_collects_each_alert_until_it_has_shown_it() {
-    on_each_database(|home| {
+    at_home(|home| {
         home.likes_the_show(home.member);
         home.add_episodes(&[1]);
         home.dispatch(NOW);
@@ -620,7 +584,7 @@ fn this_computer(url: &reqwest::Url) -> Result<Vec<SocketAddr>> {
 
 #[test]
 fn browsers_get_alerts_and_failures_are_handled() {
-    on_each_database(|mut home| {
+    at_home(|mut home| {
         home.service.push = Arc::new(
             WebPushSender::with_resolver(&WebPushSender::generate_key().unwrap(), this_computer)
                 .unwrap(),
@@ -690,7 +654,7 @@ fn browsers_get_alerts_and_failures_are_handled() {
 
 #[test]
 fn a_shared_browser_belongs_to_whoever_signed_in_last() {
-    on_each_database(|home| {
+    at_home(|home| {
         let subscription = || {
             serde_json::from_value(json!({
                 "endpoint": "https://push.example.com/shared",
@@ -728,7 +692,7 @@ fn a_shared_browser_belongs_to_whoever_signed_in_last() {
 
 #[test]
 fn old_notifications_are_cleaned_up() {
-    on_each_database(|home| {
+    at_home(|home| {
         let recording = |id: u64| RecordingFinished {
             recording_id: id.to_string(),
             owner_user_id: home.member.to_string(),

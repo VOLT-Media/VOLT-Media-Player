@@ -4,6 +4,7 @@ import type { AuthSnapshot } from "@volt/web-foundation";
 
 import { useReexecuteOnInvalidation } from "../invalidation";
 import { canManageLibrary, canManageUsers } from "../permissions";
+import type { Attention } from "../server-problems";
 import type { LibraryAccess } from "./library-access-fields";
 
 type People = {
@@ -17,7 +18,7 @@ type Libraries = { libraryRootPipelineSummaries: Array<{
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
 
 /** First steps on a new server, then whatever needs a look, then shortcuts. */
-export function DashboardSummary({ auth, problems = [] }: { auth: AuthSnapshot; problems?: string[] }) {
+export function DashboardSummary({ auth, problems = [] }: { auth: AuthSnapshot; problems?: Attention[] }) {
   const people = canManageUsers(auth);
   const media = canManageLibrary(auth);
   const [peopleResult, refreshPeople] = useQuery<People>({
@@ -39,8 +40,8 @@ export function DashboardSummary({ auth, problems = [] }: { auth: AuthSnapshot; 
   const unmatched = libraries?.reduce((sum, item) => sum + item.metadataCounts.failed, 0) ?? 0;
   const missing = libraries?.reduce((sum, item) => sum + item.ingestCounts.unavailable, 0) ?? 0;
 
-  const attention: Array<{ text: string; to?: string; action?: string }> = [
-    ...problems.map(text => ({ text })),
+  const attention: Attention[] = [
+    ...problems,
     ...(waiting ? [{ text: `${count(waiting, "device is", "devices are")} waiting to be let in.`, to: "/admin/clients", action: "Review" }] : []),
     ...(blind.length ? [{ text: blind.length === 1 ? `${blind[0]!.displayName} can’t see any libraries.` : `${blind.length} people can’t see any libraries.`, to: "/admin/users", action: "Choose libraries" }] : []),
     ...(unreadable ? [{ text: `${count(unreadable, "file", "files")} couldn’t be read.`, to: "/admin/library", action: "Review" }] : []),

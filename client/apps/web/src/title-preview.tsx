@@ -1,3 +1,4 @@
+import { FollowButton } from "./notifications/follow-button";
 import { CastShelf, CrewFacts, useTitleCredits } from "./people";
 import { AddToButton } from "./saved-lists";
 import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
@@ -266,6 +267,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
           {detail ? <WatchedButton runtime={runtime} itemRefs={[detail.titleRef]} played={!!detail.userData?.played} subject={title.title} /> : null}
           {detail && fullPage ? <RatingButton runtime={runtime} itemRef={detail.titleRef} rating={detail.userData?.personalRating} title={title.title} /> : null}
+          {detail && fullPage ? <FollowButton runtime={runtime} titleRef={detail.titleRef} title={title.title} /> : null}
           {detail && fullPage ? <AddToButton runtime={runtime} itemRef={detail.titleRef} title={title.title} /> : null}
         </div>
         {genres.length ? <div className="preview-genres">{genres.map((genre) => <span key={genre}>{genre}</span>)}</div> : null}

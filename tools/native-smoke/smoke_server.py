@@ -7,8 +7,10 @@ bundled fixture and reports what the app did. Every line of the log is one fact:
     page cookie=<yes|no>     the app opened the player, with or without its session
     event <text>             the page observed something (playback, native bridge)
     media cookie=<yes|no>    the native player fetched media, with or without the session
+    feed <key> shown=<ids>   the app asked for new alerts, naming those it has shown
 """
 import argparse
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -68,6 +70,13 @@ const native = bridge => {
   };
   bridge.load(location.origin + '/media/h264_8bit.mp4', 0, -1);
 };
+// The Android phone app: alerts while it is closed. Apple's permission question can't be answered here.
+if (window.VoltAlerts && /Android/.test(navigator.userAgent)) {
+  window.__voltAlertsChanged = state => say('alerts-now ' + state);
+  window.__voltOpenAlert = link => say('alert-opened ' + link);
+  say('alerts-before ' + window.VoltAlerts.state());
+  if (window.VoltAlerts.state() === 'off') window.VoltAlerts.enable(location.origin, 'smoke-key');
+}
 window.VoltNativeVideo ? native(window.VoltNativeVideo) : web();
 </script>"""
 
@@ -110,6 +119,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.media(FIXTURES / name)
         else:
             self.reply(404)
+
+    def do_POST(self):
+        if urlsplit(self.path).path != "/api/volt/notifications/feed":
+            self.reply(404)
+            return
+        question = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        self.note(f"feed {question['token']} shown={','.join(question['shown'])}")
+        alert = {"id": "alert-1", "kind": "new_episodes", "group": "series:1", "title": "New episode of Smoke",
+                 "body": "Season 1, episode 2", "link": "/player/open/series:1"}
+        alerts = [] if alert["id"] in question["shown"] else [alert]
+        self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
 
     def media(self, path):
         if not path.is_file() or path.suffix not in TYPES:

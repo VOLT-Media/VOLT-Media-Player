@@ -6,3 +6,5 @@ pub mod postgres;
 pub mod secret_store;
 pub mod sql;
 pub mod sqlite;
+#[cfg(test)]
+pub(crate) mod test_databases;
