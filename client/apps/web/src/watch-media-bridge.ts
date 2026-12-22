@@ -437,7 +437,13 @@ export function useWatchMediaBridge({
           }, Math.min(2_000, 300 * 2 ** attempt));
           return;
         }
-        runtime.bridgePlaybackFatalError(data.details || "HLS playback failed.");
+        console.error("Volt HLS playback failed", data.type, data.details, data.response?.code);
+        runtime.bridgePlaybackFatalError(
+          data.type === Hls.ErrorTypes.NETWORK_ERROR
+            ? "This video stopped because the server stopped sending it. Check that Volt is still running, then try again."
+            : "This video could not be played on this device.",
+          `hls:${data.details ?? "unknown"}`,
+        );
       });
       hlsRef.current = hls;
       managedWatchStreams.set(video, hls);

@@ -182,6 +182,24 @@ describe("runtime module wasm normalization", () => {
     expect(title).toHaveBeenCalledTimes(1);
   });
 
+  it("reads again, without an error, when someone else's account changes during a read", async () => {
+    let emit: (event: RuntimeEvent) => void = () => {};
+    const releases: Array<(value: unknown) => void> = [];
+    const home = vi.fn(() => new Promise(resolve => { releases.push(resolve); }));
+    const title = vi.fn().mockResolvedValue({ playerTitle: { title: "Silo" } });
+    const runtime = wrapWasmRuntime({ loadPlayerHome: home, loadPlayerTitle: title, subscribe: (listener: typeof emit) => { emit = listener; } } as unknown as VoltRuntimeLike);
+    const pending = runtime.loadPlayerHome();
+    const queued = runtime.loadPlayerTitle("shows", "silo");
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    emit({ kind: "data_invalidated", changedScopes: ["identity"] } as RuntimeEvent);
+    releases[0]({ playerHome: { stale: true } });
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]({ playerHome: { stale: false } });
+    await expect(pending).resolves.toEqual({ playerHome: { stale: false } });
+    await expect(queued).resolves.toEqual({ playerTitle: { title: "Silo" } });
+    expect(title).toHaveBeenCalledTimes(1);
+  });
+
   it("normalizes nested wasm-style maps into plain objects", () => {
     const value = new Map<string, unknown>([
       [

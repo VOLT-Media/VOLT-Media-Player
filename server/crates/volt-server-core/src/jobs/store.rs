@@ -244,7 +244,9 @@ pub(crate) fn map_definition_state_row(row: &SqlRow) -> Result<StoredJobDefiniti
         })
         .transpose()?;
 
+    let stored_schedule: StoredSchedule = serde_json::from_str(&row.text("schedule_json")?)?;
     Ok(StoredJobDefinition {
+        schedule_customized: stored_schedule.customized,
         definition: JobDefinition {
             id: row.text("job_id")?,
             display_name: row.text("display_name")?,
@@ -254,7 +256,7 @@ pub(crate) fn map_definition_state_row(row: &SqlRow) -> Result<StoredJobDefiniti
                 owner_id: row.text("owner_id")?,
                 family_key: row.text("family_key")?,
             },
-            schedule: parse_schedule(row.text("schedule_json")?)?,
+            schedule: stored_schedule.schedule,
             enabled: row.bool("enabled")?,
             deferred_until_ms: opt_u64_col(row, "deferred_until_ms")?,
             next_run_at_ms: opt_u64_col(row, "next_run_at_ms")?,
@@ -339,8 +341,20 @@ fn parse_optional_json(value: Option<String>) -> Result<Option<Value>> {
         .transpose()
 }
 
-fn parse_schedule(value: String) -> Result<JobSchedule> {
-    serde_json::from_str(&value).map_err(anyhow::Error::from)
+/// The `schedule_json` column. Rows written before `customized` existed read as built-in.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredSchedule {
+    #[serde(flatten)]
+    schedule: JobSchedule,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    customized: bool,
+}
+
+pub(crate) fn schedule_json(schedule: &JobSchedule, customized: bool) -> Result<String> {
+    Ok(serde_json::to_string(&StoredSchedule {
+        schedule: schedule.clone(),
+        customized,
+    })?)
 }
 
 fn parse_role(value: &str) -> Result<Role> {

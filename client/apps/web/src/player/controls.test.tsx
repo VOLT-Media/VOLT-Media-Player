@@ -37,6 +37,9 @@ describe("track names", () => {
   it("explains timing and failures in plain words", () => {
     expect([0, 500, -1_200].map(formatOffset)).toEqual(["In sync", "0.5 s later", "1.2 s earlier"]);
     expect(plainPlaybackError("Failed to fetch")).toContain("connection");
+    expect(plainPlaybackError("no playable media source is available for this item")).toContain("isn't on your server right now");
+    expect(plainPlaybackError("GraphQL response did not include playableForWatch")).toBe("This title isn't in your library.");
+    expect(plainPlaybackError("The server is already streaming as many videos as it can. Try again in a minute.")).toContain("as many videos as it can");
     expect(plainPlaybackError("0x80004005")).toBe("Something went wrong during playback.");
   });
 });
