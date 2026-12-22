@@ -1,9 +1,9 @@
 // Packages the TV apps: node build.mjs <webos|tizen|vidaa> --output <new folder>
-import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
+import { writeIpk } from "./ipk.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), repository = resolve(here, "../../..");
 
@@ -32,10 +32,7 @@ function configure(source, folder, file) {
 
 function webos(output, folder) {
   configure(join(here, "../webos"), folder, "appinfo.json");
-  const tool = join(here, "node_modules/@webos-tools/cli/bin/ares-package.js");
-  const run = spawnSync(process.execPath, [tool, "--no-minify", folder, "--outdir", output], { stdio: "inherit" });
-  if (run.status !== 0) throw new Error("ares-package failed.");
-  return readdirSync(output).find(name => name.endsWith(".ipk"));
+  return writeIpk(folder, output);
 }
 
 function tizen(output, folder) {
