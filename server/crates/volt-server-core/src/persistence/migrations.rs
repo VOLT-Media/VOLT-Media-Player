@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use self::assets::{CompiledMigrationBundle, CompiledMigrationCatalog};
 
-const CURRENT_MIGRATION_VERSION: u32 = 49;
+const CURRENT_MIGRATION_VERSION: u32 = 50;
 const EMBEDDED_MIGRATION_CATALOG: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/migration_catalog.json.zst"));
 const EMBEDDED_MIGRATION_PAYLOAD: &[u8] =
