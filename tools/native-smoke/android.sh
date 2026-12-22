@@ -6,11 +6,24 @@ package=app.volt.media; [[ $flavor == television ]] && package=app.volt.media.tv
 activity="$package/app.volt.media.PlayerActivity"; log="$out/$flavor.log"
 mkdir -p "$out"
 python3 "$here/smoke_server.py" --port 7199 --log "$log" & server=$!
-finish() { adb exec-out screencap -p > "$out/$flavor-last.png" || true
-  adb logcat -d > "$out/$flavor-logcat.txt" || true; kill $server; }
+finish() {
+  adb exec-out screencap -p > "$out/$flavor-last.png" || true
+  adb logcat -d > "$out/$flavor-logcat.txt" || true
+  adb shell dumpsys activity exit-info "$package" > "$out/$flavor-exits.txt" || true
+  kill $server
+}
 trap finish EXIT
 expect() { bash "$here/expect.sh" "$log" "$@"; }
-alive() { adb shell pidof "$package" > /dev/null || { echo "::error::$flavor: the app is not running after: $1"; exit 1; }; }
+alive() {
+  adb shell pidof "$package" > /dev/null && return
+  # WebView borrows fonts from Google Play services, which restarts itself on a new emulator
+  # and takes every app that uses it along. That is not the app's failure, so open it again.
+  if adb shell dumpsys activity exit-info "$package" | grep -m1 "reason=" | grep -q "DEPENDENCY DIED"; then
+    echo "::warning::$flavor: Android ended the app because Play services restarted; opening it again"
+    adb shell am start -W -n "$activity"; return
+  fi
+  echo "::error::$flavor: the app is not running after: $1"; exit 1
+}
 
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
@@ -21,16 +34,48 @@ echo "== First run: type the server address, press Enter"
 adb shell am start -W -n "$activity"
 sleep 4
 adb exec-out screencap -p > "$out/$flavor-setup.png"
-adb shell input text "http://127.0.0.1:7199"
+# A busy emulator can swap typed letters, so read the address back before pressing Enter.
+for attempt in 1 2 3 4 5; do
+  adb shell input text "http://127.0.0.1:7199"; sleep 1
+  adb shell uiautomator dump /sdcard/setup.xml > /dev/null 2>&1 || true
+  adb shell cat /sdcard/setup.xml 2> /dev/null | grep -q 'text="http://127.0.0.1:7199"' && break
+  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; exit 1; }
+  echo "typed text did not match, trying again"
+  adb shell input keyevent KEYCODE_MOVE_END; adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' {1..40})
+done
 adb shell input keyevent KEYCODE_ENTER
 expect 60 "page cookie=no"
-if [[ $flavor == television ]]; then
-  expect 30 "native-profile ok"; expect 60 "native-playing"; expect 30 "native-ended"
-  expect 30 "native-seek-to-end-finished"
-else
-  expect 60 "web-playing"; expect 30 "web-ended"
+expect 30 "native-profile ok"; expect 60 "native-playing"; expect 30 "native-ended"
+expect 30 "native-seek-to-end-finished"
+if [[ $flavor == mobile ]]; then
+  expect 30 "native-started-at (9|10)"; expect 5 "media cookie=yes"; expect 30 "native-position .* visible" 2
 fi
 adb exec-out screencap -p > "$out/$flavor-player.png"
+
+if [[ $flavor == mobile ]]; then
+  echo "== Home and screen off: keeps playing, with lock-screen controls"
+  state() { adb shell dumpsys media_session | tr -d '\r' | grep -A25 "$package" || true; }
+  adb shell input keyevent KEYCODE_HOME
+  expect 30 "native-position .* hidden" 3
+  adb shell input keyevent KEYCODE_SLEEP; sleep 2
+  state > "$out/$flavor-media-session.txt"
+  adb shell dumpsys activity services "$package" | tr -d '\r' > "$out/$flavor-services.txt"
+  grep -q "Smoke film" "$out/$flavor-media-session.txt" || { echo "::error::the lock screen has no title"; cat "$out/$flavor-media-session.txt"; exit 1; }
+  grep -q "isForeground=true" "$out/$flavor-services.txt" || { echo "::error::playback is not a foreground service"; cat "$out/$flavor-services.txt"; exit 1; }
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell cmd statusbar expand-notifications; sleep 3
+  adb exec-out screencap -p > "$out/$flavor-lock-screen.png"
+  adb shell cmd statusbar collapse
+  pauses=$(grep -c "native-pause" "$log" || true); plays=$(grep -c "native-play$" "$log" || true)
+  adb shell cmd media_session dispatch pause; expect 10 "native-pause" $((pauses + 1))
+  adb shell cmd media_session dispatch play; expect 10 "native-play$" $((plays + 1))
+  adb shell cmd media_session dispatch next; expect 10 "host-action nexttrack"
+  # The next title takes over with the app still in the background.
+  expect 30 "native-started-at 40"; expect 30 "native-position .* hidden next" 4
+  state > "$out/$flavor-media-session.txt"
+  grep -q "Next film" "$out/$flavor-media-session.txt" || { echo "::error::the lock screen kept the old title"; cat "$out/$flavor-media-session.txt"; exit 1; }
+  adb shell wm dismiss-keyguard; adb shell am start -W -n "$activity"; sleep 2
+  [[ $(grep -c "^page" "$log") == 1 ]] || { echo "::error::returning to the app reloaded the page"; exit 1; }
+fi
 
 echo "== A theme change must not restart the player"
 pages=$(grep -c "^page" "$log")

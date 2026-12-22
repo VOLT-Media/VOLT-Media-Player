@@ -6,6 +6,7 @@ bundled fixture and reports what the app did. Every line of the log is one fact:
 
     page cookie=<yes|no>     the app opened the player, with or without its session
     event <text>             the page observed something (playback, native bridge)
+    media cookie=<yes|no>    the native player fetched media, with or without the session
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,7 +35,36 @@ const native = bridge => {
     if (s.type === 'loadedmetadata' && step === 0) { step = 1; bridge.play(); }
     if (s.type === 'ended' && step === 1) { step = 2; bridge.seek(0); bridge.play(); }
     else if (s.type === 'seeked' && step === 2) { step = 3; bridge.pause(); bridge.seek(999999); }
-    else if (s.type === 'seeked' && step === 3) { step = 4; say('native-seek-to-end-finished'); }
+    else if (s.type === 'seeked' && step === 3) { step = 4; say('native-seek-to-end-finished'); if (features) longPlay(); }
+    if (step === 5 && s.type === 'loadedmetadata') { say('native-started-at ' + Math.round(s.positionMs / 1000)); bridge.play(); }
+    if (step === 5 && s.type === 'seeked') say('native-seeked-to ' + Math.round(s.positionMs / 1000));
+    const mark = Math.floor(s.positionMs / 2000);
+    if (step === 5 && s.type === 'timeupdate' && mark !== last) {
+      last = mark;
+      say('native-position ' + mark * 2 + ' ' + document.visibilityState + (next ? ' next' : ''));
+      // Simulators have no lock-screen buttons to press, so there the page moves on by itself.
+      if (document.hidden && !next && !/Android/.test(navigator.userAgent) && ++unseen === 5) playNext();
+    }
+  };
+  // Phone and Apple apps: a longer film, described for the lock screen.
+  let last = -1, unseen = 0, next = false;
+  const features = bridge.features && bridge.features();
+  window.__voltNativeHost = m => {
+    say('host-' + m.type + ' ' + (m.action || m.active));
+    if (m.action === 'nexttrack') playNext();
+  };
+  // As the player does for the next episode: close this title, then open another.
+  const playNext = () => { next = true; bridge.stop(); setTimeout(() => film(40000, 'Next film'), 500); };
+  const longPlay = () => {
+    step = 5;
+    say('native-features ' + features);
+    document.documentElement.style.background = document.body.style.background = 'transparent';
+    film(10000, 'Smoke film');
+  };
+  const film = (start, title) => {
+    bridge.load(location.origin + '/media/background.mp4', start, -1);
+    bridge.setMediaSession(JSON.stringify({ source: 'player', actions: ['nexttrack'], playbackState: 'playing',
+      metadata: { title, artist: 'Volt', album: '', artwork: null } }));
   };
   bridge.load(location.origin + '/media/h264_8bit.mp4', 0, -1);
 };
@@ -72,7 +102,12 @@ class Handler(BaseHTTPRequestHandler):
             self.note("event " + parse_qs(url.query).get("m", [""])[0])
             self.reply(204)
         elif url.path.startswith("/media/"):
-            self.media(FIXTURES / Path(unquote(url.path)).name)
+            name = Path(unquote(url.path)).name
+            if name == "background.mp4":
+                self.note(f"media cookie={'yes' if 'volt_smoke=1' in self.headers.get('Cookie', '') else 'no'}")
+                self.media(Path(__file__).with_name(name))
+            else:
+                self.media(FIXTURES / name)
         else:
             self.reply(404)
 

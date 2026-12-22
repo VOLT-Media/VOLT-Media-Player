@@ -166,6 +166,8 @@ pub(crate) struct PendingTrigger {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StoredJobDefinition {
     pub definition: JobDefinition,
+    /// Someone chose this schedule, so the built-in one no longer replaces it.
+    pub schedule_customized: bool,
     pub pending_trigger: Option<PendingTrigger>,
 }
 

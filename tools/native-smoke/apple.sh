@@ -11,14 +11,29 @@ make() { # make <destination>
 }
 serve() { log="$out/$1.log"; python3 "$here/smoke_server.py" --log "$log" & server=$!; n=0; }
 expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
+# A simulator's first launch can outlast the app's own page timeout, so start the app again then.
+open_app() { # open_app <pages expected in the log>
+  for attempt in 1 2 3 4 5; do
+    xcrun simctl launch --terminate-running-process "$device" app.volt.media "${arguments[@]}"
+    for ((i = 0; i < 90; i++)); do [[ $(grep -c "^page" "$log") -ge $1 ]] && return; sleep 1; done
+    echo "the app has not opened its page yet (attempt $attempt)"
+  done
+}
 arguments=(-voltServerAddress http://127.0.0.1:7199)
+
+echo "== Unit tests"
+xcodebuild test -project "$project" -scheme Volt -destination "platform=macOS" -derivedDataPath "$build" \
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > "$out/tests.log" 2>&1 \
+  || { grep -E "error:|failed|Failing" "$out/tests.log" | sort -u | head -60 || tail -50 "$out/tests.log"; failed=1; }
+grep -E "Executed [0-9]+ tests" "$out/tests.log" | tail -1 || true
 
 make "platform=macOS"
 echo "== macOS"
 serve macos
 for cookie in no yes; do
   "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
-  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 40 "web-playing" $n; sleep 3
+  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 60 "native-started-at (9|10)" $n
+  expect 5 "media cookie=yes"; expect 30 "native-position 1[46] " $n; sleep 1
   screencapture -x "$out/macos-$cookie.png" || true
   kill $app; wait $app 2>/dev/null || true
 done
@@ -32,9 +47,15 @@ for kind in iPhone iPad; do
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
   serve "$kind"
   for cookie in no yes; do
-    xcrun simctl launch "$device" app.volt.media "${arguments[@]}"
-    n=$((n + 1)); expect 90 "page cookie=$cookie"; expect 60 "web-playing" $n; sleep 3
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 90 "native-started-at (9|10)" $n
+    expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
     xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
+    # Another app comes to the front: the film and the page following it carry on.
+    seen=$(grep -c "native-position .* hidden" "$log" || true)
+    xcrun simctl launch "$device" com.apple.mobilesafari
+    expect 60 "native-position .* hidden" $((seen + 5))
+    # The next title starts there too.
+    expect 60 "native-started-at 40" $n; expect 60 "native-position .* hidden next" $((n * 4))
     xcrun simctl terminate "$device" app.volt.media
   done
   kill $server; xcrun simctl shutdown "$device"

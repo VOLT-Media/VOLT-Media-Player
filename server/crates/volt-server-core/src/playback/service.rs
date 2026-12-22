@@ -1125,24 +1125,7 @@ where
         self.cleanup_stale_state()?;
         self.cleanup_decisions();
         let now_ms = TimestampMs::now().0;
-        let idle_before_ms = now_ms.saturating_sub(self.worker_idle_ttl.as_millis() as u64);
-        for (session_id, lease_id) in self.store.idle_worker_leases(idle_before_ms)? {
-            if !self
-                .store
-                .release_idle_worker(session_id, &lease_id, idle_before_ms, now_ms)?
-            {
-                continue;
-            }
-            let workers = self.state.workers.lock();
-            if let Some(worker) = workers
-                .get(&session_id)
-                .filter(|worker| worker.lease_id == lease_id)
-            {
-                let _ = worker
-                    .command_tx
-                    .send(WorkerCommand::Stop(WorkerStopReason::Idle));
-            }
-        }
+        self.stop_idle_workers(self.worker_idle_ttl)?;
 
         let expired_work_dirs = self.store.expired_work_dirs(now_ms)?;
         let active_leases = self

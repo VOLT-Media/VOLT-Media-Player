@@ -6,7 +6,9 @@ use tracing::warn;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_model::player::PlayerHome;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage};
+use volt_server_core::library::model::{
+    DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT,
+};
 
 use super::ItemsQuery;
 use super::lookup::item_lookup;
@@ -21,7 +23,11 @@ pub(super) fn normalized_query_value(value: Option<&str>) -> Option<&str> {
 }
 
 pub(super) fn browse_page(query: &ItemsQuery) -> std::result::Result<LibraryBrowsePage, Response> {
-    let limit = query.limit.unwrap_or(DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT);
+    // Apps ask for any page size, or none at all to learn only the total.
+    let limit = query
+        .limit
+        .unwrap_or(DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT)
+        .clamp(1, MAX_LIBRARY_BROWSE_PAGE_LIMIT);
     LibraryBrowsePage::new(limit, query.start_index.unwrap_or(0))
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())
 }

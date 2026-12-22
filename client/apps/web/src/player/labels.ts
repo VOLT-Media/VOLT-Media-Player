@@ -99,6 +99,10 @@ export function mediaInfoRows(info: PlayerMediaInfo): { label: string; values: s
 
 /** Plain words for a failure; the original text stays available under details. */
 export function plainPlaybackError(message: string): string {
+  if (/as many videos/i.test(message)) return "Your server is already sending as many videos as it can. Try again when someone finishes.";
+  if (/server stopped sending/i.test(message)) return "Your server stopped sending this video. Check that VOLT is still running.";
+  if (/no playable media source|has no sources/i.test(message)) return "This file isn't on your server right now. It may have been moved, or its drive may be disconnected.";
+  if (/did not include playableForWatch/i.test(message)) return "This title isn't in your library.";
   if (/network|fetch|connect|timeout|timed out|too long|offline|socket|unreachable|interrupted/i.test(message)) return "The connection to your server dropped.";
   if (/codec|decode|unsupported|format|could not open|MEDIA_ERR|mediaError/i.test(message)) return "This device couldn't play this file's format.";
   if (/permission|forbidden|401|403|unauthori[sz]ed|not allowed/i.test(message)) return "Your account can't play this right now.";
