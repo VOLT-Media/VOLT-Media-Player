@@ -12,6 +12,7 @@ import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
+import { ADDONS_ROUTE, AddonHomeShelves, AddonRoute } from "./addons";
 import { HistoryButtons, MainNavigation, QuickSearch, useScrolled, type MainNavItem } from "./desktop-nav";
 import { usePlaybackProgressSaver } from "./playback-progress";
 import { isTelevisionBackKey, markTelevisionBackHandled } from "./device";
@@ -420,6 +421,7 @@ function ProtectedBrowseShell({
             <Route path="/player/music" element={<></>} />
             <Route path="/player/games" element={<GamesPage auth={auth} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
+            <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
             <Route
@@ -741,6 +743,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
               </BrowseShelf></div>}
           </HomeFirstView>
+          <AddonHomeShelves runtime={runtime} />
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>
             <section className="browse-shelf recent-grid" key={library.id} aria-label={`Recently added to ${library.name}`}>
