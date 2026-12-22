@@ -1,13 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, anyhow, bail};
-use parking_lot::Mutex;
 use volt_model::identity::ids::{LibraryId, MediaSourceId};
 use volt_model::library::{
     MediaAttachmentTrack, MediaSourceTechnicalDetails, SubtitleDeliveryKind,
@@ -56,6 +55,38 @@ pub struct ExternalSubtitleUpload {
     pub bytes: Vec<u8>,
 }
 
+/// Holds a file's place in the in-progress set until its subtitles are done, even if
+/// the thread preparing them panics.
+struct SubtitlesInProgress {
+    sources: Arc<Mutex<HashSet<MediaSourceId>>>,
+    media_source_id: MediaSourceId,
+}
+
+impl SubtitlesInProgress {
+    fn claim(
+        sources: &Arc<Mutex<HashSet<MediaSourceId>>>,
+        media_source_id: MediaSourceId,
+    ) -> Option<Self> {
+        sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(media_source_id)
+            .then(|| Self {
+                sources: sources.clone(),
+                media_source_id,
+            })
+    }
+}
+
+impl Drop for SubtitlesInProgress {
+    fn drop(&mut self) {
+        self.sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.media_source_id);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ArtifactService {
     store: Arc<ArtifactStore>,
@@ -65,9 +96,8 @@ pub struct ArtifactService {
     seek_backend: Arc<dyn SeekArtifactBackend>,
     trickplay_backend: Arc<dyn TrickplayArtifactBackend>,
     operations: Option<OperationsService>,
-    /// One subtitle is prepared at a time, so a viewer who picks one that is already being
-    /// prepared waits for it instead of starting it again.
-    subtitle_work: Arc<Mutex<()>>,
+    /// Files whose subtitles are being extracted for someone who is watching them.
+    subtitles_in_progress: Arc<Mutex<HashSet<MediaSourceId>>>,
 }
 
 impl ArtifactService {
@@ -93,7 +123,7 @@ impl ArtifactService {
             seek_backend: media_runtime.seek_backend(),
             trickplay_backend: media_runtime.trickplay_backend(),
             operations: None,
-            subtitle_work: Arc::default(),
+            subtitles_in_progress: Arc::default(),
         })
     }
 
@@ -118,8 +148,10 @@ impl ArtifactService {
 
         // A subtitle file beside the video takes milliseconds, so it is ready right away.
         for record in self.store.load_subtitle_records_for_source(source.id)? {
-            if record.delivery_kind == SubtitleDeliveryKind::ExternalText {
-                self.prepare_subtitle(source.id, record.stream_index)?;
+            if record.delivery_kind == SubtitleDeliveryKind::ExternalText
+                && record.status == SubtitleArtifactStatus::Pending
+            {
+                self.derive_subtitle(&record)?;
             }
         }
 
@@ -252,42 +284,78 @@ impl ArtifactService {
         for record in self.list_pending_records(limit)? {
             report.attempted_tracks += 1;
             report.last_media_source_id = Some(record.media_source_id);
-            match self.prepare_subtitle(record.media_source_id, record.stream_index)? {
-                Some(SubtitleArtifactStatus::Ready) => report.ready_tracks += 1,
-                Some(_) => report.failed_tracks += 1,
-                None => {}
+            if self.derive_subtitle(&record)? {
+                report.ready_tracks += 1;
+            } else {
+                report.failed_tracks += 1;
             }
         }
         self.cleanup_orphaned_source_directories()?;
         Ok(report)
     }
 
-    /// Prepares one subtitle now if it is still waiting, and reports how it ended.
-    pub(crate) fn prepare_subtitle(
-        &self,
-        media_source_id: MediaSourceId,
-        stream_index: u32,
-    ) -> Result<Option<SubtitleArtifactStatus>> {
-        let _work = self.subtitle_work.lock();
-        let Some(record) = self.load_record(media_source_id, stream_index)? else {
-            return Ok(None);
-        };
-        if record.status != SubtitleArtifactStatus::Pending {
-            return Ok(Some(record.status));
-        }
-        match self.derive_record(&record) {
+    /// Extracts one pending track and records the outcome. True when it is ready.
+    fn derive_subtitle(&self, record: &SubtitleArtifactRecord) -> Result<bool> {
+        match self.derive_record(record) {
             Ok(artifact_path) => {
-                self.mark_ready(media_source_id, stream_index, &artifact_path)?;
-                Ok(Some(SubtitleArtifactStatus::Ready))
+                self.mark_ready(record.media_source_id, record.stream_index, &artifact_path)?;
+                Ok(true)
             }
             Err(error) => {
-                self.mark_failed(media_source_id, stream_index, &error.to_string())?;
+                self.mark_failed(
+                    record.media_source_id,
+                    record.stream_index,
+                    &error.to_string(),
+                )?;
                 if let Some(operations) = self.operations.as_ref() {
                     operations.record_subtitle_artifact_failure();
                 }
-                Ok(Some(SubtitleArtifactStatus::Failed))
+                Ok(false)
             }
         }
+    }
+
+    /// Whether a track is still waiting for extraction. Asking also starts it, in the
+    /// background and with this track first: a viewer should not wait for a library job.
+    pub(crate) fn subtitle_is_being_prepared(
+        &self,
+        media_source_id: MediaSourceId,
+        stream_index: u32,
+    ) -> Result<bool> {
+        let pending =
+            |record: &SubtitleArtifactRecord| record.status == SubtitleArtifactStatus::Pending;
+        if !self
+            .load_record(media_source_id, stream_index)?
+            .as_ref()
+            .is_some_and(pending)
+        {
+            return Ok(false);
+        }
+        let Some(in_progress) =
+            SubtitlesInProgress::claim(&self.subtitles_in_progress, media_source_id)
+        else {
+            return Ok(true);
+        };
+        let artifacts = self.clone();
+        std::thread::Builder::new()
+            .name("volt-subtitles".to_string())
+            .spawn(move || {
+                let _in_progress = in_progress;
+                let result = artifacts
+                    .load_records_for_source(media_source_id)
+                    .and_then(|mut records| {
+                        records.retain(pending);
+                        records.sort_by_key(|record| record.stream_index != stream_index);
+                        for record in &records {
+                            artifacts.derive_subtitle(record)?;
+                        }
+                        Ok(())
+                    });
+                if let Err(error) = result {
+                    tracing::warn!(%media_source_id, %error, "subtitles could not be prepared");
+                }
+            })?;
+        Ok(true)
     }
 
     pub fn subtitle_vtt(
@@ -1396,7 +1464,9 @@ fn format_webvtt_timestamp(value_ms: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, channel};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use anyhow::Result;
     use tempfile::tempdir;
@@ -1411,9 +1481,9 @@ mod tests {
     };
 
     use super::{
-        ArtifactService, add_webvtt_time_map, ass_to_webvtt, decode_subtitle, filter_webvtt_range,
-        shift_webvtt, srt_to_webvtt,
-        parse_sidecar_suffix, shift_webvtt, subtitle_candidates_for_source,
+        ArtifactService, SubtitleArtifactStatus, add_webvtt_time_map, ass_to_webvtt,
+        decode_subtitle, filter_webvtt_range, parse_sidecar_suffix, shift_webvtt, srt_to_webvtt,
+        subtitle_candidates_for_source,
         subtitle_font_attachment_requests,
     };
     use crate::config::AppConfig;
@@ -1827,6 +1897,111 @@ mod tests {
         service.cleanup_orphaned_source_directories()?;
 
         assert!(!orphan_dir.exists());
+        Ok(())
+    }
+
+    /// Extracts only once the test lets it, and refuses stream 4.
+    #[derive(Debug)]
+    struct GatedSubtitleBackend {
+        gate: Mutex<Receiver<()>>,
+        extracted: Mutex<Vec<u32>>,
+    }
+
+    impl SubtitleArtifactBackend for GatedSubtitleBackend {
+        fn status(&self) -> MediaBackendStatus {
+            RecordingSubtitleBackend::default().status()
+        }
+
+        fn extract_embedded_text_to_webvtt(
+            &self,
+            request: &SubtitleExtractionRequest,
+        ) -> Result<()> {
+            self.gate.lock().expect("mutex poisoned").recv()?;
+            self.extracted
+                .lock()
+                .expect("mutex poisoned")
+                .push(request.stream_index);
+            anyhow::ensure!(request.stream_index != 4, "unreadable track");
+            std::fs::write(request.output_path(), "WEBVTT\n")?;
+            Ok(())
+        }
+
+        fn extract_embedded_font_attachments(
+            &self,
+            _request: &SubtitleFontAttachmentExtractionRequest,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn asking_for_a_pending_subtitle_extracts_the_file_once_with_that_track_first() -> Result<()> {
+        let temp = tempdir()?;
+        let mut config = AppConfig::default();
+        config.database_path = temp.path().join("volt.sqlite3");
+        config.subtitle_artifacts_dir = temp.path().join("subtitles");
+        let (open_gate, gate) = channel();
+        let backend = Arc::new(GatedSubtitleBackend {
+            gate: Mutex::new(gate),
+            extracted: Mutex::default(),
+        });
+        let service = artifact_service_with_subtitle_backend(&config, backend.clone())?;
+
+        let source = media_source_record(temp.path().join("Movie.mkv").display().to_string());
+        std::fs::write(&source.path, b"video")?;
+        seed_corrupted_seek_artifact(
+            &service,
+            source.library_root_id,
+            source.id,
+            source.path.clone(),
+            temp.path().display().to_string(),
+        )?;
+        let mut details = technical_details_with_attachments(Vec::new());
+        details.subtitle_tracks = [2, 3, 4]
+            .map(|stream_index| MediaSubtitleTrack {
+                stream_index,
+                codec: Some("subrip".to_string()),
+                language: Some("eng".to_string()),
+                is_default: false,
+                is_forced: false,
+                is_sdh: false,
+                title: None,
+                delivery_kind: SubtitleDeliveryKind::EmbeddedText,
+            })
+            .to_vec();
+        service.subtitle_tracks_for_source(&source, &details)?;
+
+        assert!(service.subtitle_is_being_prepared(source.id, 3)?);
+        assert!(service.subtitle_is_being_prepared(source.id, 2)?);
+        assert!(!service.subtitle_is_being_prepared(source.id, 99)?);
+        for _ in 0..3 {
+            open_gate.send(())?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !service
+            .subtitles_in_progress
+            .lock()
+            .expect("mutex poisoned")
+            .is_empty()
+        {
+            assert!(Instant::now() < deadline, "extraction never finished");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        assert_eq!(
+            *backend.extracted.lock().expect("mutex poisoned"),
+            [3, 2, 4]
+        );
+        for stream_index in [2, 3, 4] {
+            assert!(!service.subtitle_is_being_prepared(source.id, stream_index)?);
+        }
+        let status = |stream_index| -> Result<_> {
+            Ok(service
+                .load_record(source.id, stream_index)?
+                .map(|record| record.status))
+        };
+        assert_eq!(status(3)?, Some(SubtitleArtifactStatus::Ready));
+        assert_eq!(status(4)?, Some(SubtitleArtifactStatus::Failed));
         Ok(())
     }
 

@@ -56,6 +56,7 @@ import type {
   PlayerLibrary,
   PlayerLibraryPage,
   PlayerPlayable,
+  PlayerNextUpEntry,
   PlayerSeasonDetail,
   PlayerShellSnapshot,
   PlayerTitleDetail,
@@ -335,7 +336,7 @@ function emptySubtitleTracks(): PlaybackSubtitleTrackOption[] {
 
 class MockRuntime implements VoltRuntimeLike {
   loadPlayerSearch = vi.fn(async () => ({ playerSearch: { totalCount: 0, libraries: [] } }));
-  loadCollections = vi.fn(async () => ({collections:[]}));
+  loadSavedLists = vi.fn(async () => ({ collections: [], playlists: [] }));
   loadDiscoveryNavigation = vi.fn(async () => ({discoveryNavigation:{movies:1,shows:1,anime:0}}));
   loadDiscoveryHome = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({discoveryHome:{shelves:[]}}));
   loadDiscoveryCatalog = vi.fn(async () => ({discoveryCatalog:{page:{requestId:"catalog",modelVersion:"test",surface:"for_you",label:"All Titles",confidence:0,items:[]},hasMore:false}}));
@@ -1051,6 +1052,15 @@ class MockRuntime implements VoltRuntimeLike {
     };
     this.emit("playback_controller_changed");
   });
+
+  loadSavedList = vi.fn(async (..._request: unknown[]): Promise<any> => ({ playlist: null }));
+
+  setQueuedNext = vi.fn((_playableRef: string, entry: PlayerNextUpEntry | null) => {
+    this.playbackController = { ...this.playbackController, nextUpEntry: entry };
+    this.emit("playback_controller_changed");
+  });
+
+  clearQueuedNext = vi.fn();
 
   playNextPlayable = vi.fn(async () => {
     const nextPlayableRef = this.playbackController.nextUpEntry?.playableRef;
@@ -1821,6 +1831,9 @@ describe("Volt browser player", () => {
       "admin-password",
       expect.objectContaining({ clientDeviceId: expect.stringMatching(/^volt-web-/) }),
     );
+    // Signing in rebuilds the app, and the welcome has to survive that.
+    expect(await screen.findByRole("link", { name: "Add your first library" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
   });
 
@@ -1966,14 +1979,15 @@ describe("Volt browser player", () => {
     expect(screen.queryByRole("navigation", { name: "Library pages" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Film 60\b/ })).not.toBeInTheDocument();
 
+    // Finding a link by role among this many cards can take over a second on a busy machine.
     act(() => screen.getByRole("link", { name: /Film 50\b/ }).focus());
-    expect(await screen.findByRole("link", { name: /Film 60\b/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Film 60\b/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 60 });
 
     act(() => screen.getByRole("link", { name: /Film 119\b/ }).focus());
-    expect(await screen.findByRole("link", { name: /Film 129\b/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Film 129\b/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 120 });
-  });
+  }, 15_000);
 
   it("uses landscape artwork for downloads in a custom-named YouTube library", async () => {
     const runtime = new MockRuntime();
@@ -2029,6 +2043,16 @@ describe("Volt browser player", () => {
     }
   });
 
+  it("adds Movies to the menu once a new library has been counted", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:0,shows:0,anime:0}});
+    renderApp(runtime,"/player");
+    const menu = await screen.findByRole("navigation", {name:"Main navigation"});
+    expect(within(menu).queryByRole("link",{name:"Movies"})).not.toBeInTheDocument();
+    runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:1,shows:0,anime:0}});
+    expect(await within(menu).findByRole("link",{name:"Movies"},{timeout:7000})).toBeVisible();
+  }, 10_000);
+
   it("uses server shelf order and hides empty media navigation", async () => {
     const runtime = new MockRuntime(); runtime.restoreAuthenticated();
     runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:100,shows:0,anime:0}});
@@ -2042,6 +2066,15 @@ describe("Volt browser player", () => {
     await userEvent.setup().click(screen.getByRole("link",{name:"Movies"}));
     await waitFor(()=>expect(runtime.loadDiscoveryHome).toHaveBeenCalledWith("movies"));
     expect(runtime.loadDiscoveryCatalog).toHaveBeenCalledWith("movies",0);
+  });
+
+  it("fills in the menu after a brief failure without showing an error", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadDiscoveryNavigation.mockRejectedValueOnce(new Error("starting"));
+    renderApp(runtime, "/player");
+    await waitFor(() => expect(runtime.loadDiscoveryNavigation).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("link", { name: "Movies" }, { timeout: 3_000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Browse categories couldn’t load/)).not.toBeInTheDocument();
   });
 
   it("labels only the selected episode, including specials and incomplete catalogue entries", () => {
@@ -2135,14 +2168,14 @@ describe("Volt browser player", () => {
     renderApp(runtime, "/player");
     const menu = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(await within(menu).findByRole("link", { name: "Movies" })).toBeInTheDocument();
-    await waitFor(() => expect(runtime.loadCollections).toHaveBeenCalled(), { timeout: 3_000 });
+    await waitFor(() => expect(runtime.loadSavedLists).toHaveBeenCalled(), { timeout: 3_000 });
     expect(within(menu).queryByRole("link", { name: "Library" })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
     cleanup();
 
     const withExtras = new MockRuntime();
     withExtras.restoreAuthenticated();
-    withExtras.loadCollections.mockResolvedValue({ collections: [{ id: "c1", name: "Favourites", items: [] }] } as never);
+    withExtras.loadSavedLists.mockResolvedValue({ collections: [], playlists: [{ id: "p1", name: "Tonight", itemIds: [], titles: [] }] } as never);
     withExtras.playerLibraries = [...withExtras.playerLibraries, { ...withExtras.playerLibraries[0], id: "home-videos", slug: "home-videos", name: "Home videos", kind: "MIXED" }];
     renderApp(withExtras, "/player");
     const fullMenu = await screen.findByRole("navigation", { name: "Main navigation" });
@@ -2747,7 +2780,7 @@ describe("Volt browser player", () => {
     expect(video?.currentTime).toBeCloseTo(1800, 0);
   });
 
-  it("retains playback speed keyboard shortcuts without cluttering settings", async () => {
+  it("changes playback speed from the keyboard and in settings", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
     const user = userEvent.setup();
@@ -2759,12 +2792,15 @@ describe("Volt browser player", () => {
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull());
     const video = document.querySelector("video") as HTMLVideoElement | null;
     expect(video).not.toBeNull();
-    expect(screen.queryByLabelText("Playback speed")).not.toBeInTheDocument();
     await user.keyboard(">>");
     expect(video?.playbackRate).toBe(1.5);
+    await user.click(screen.getByLabelText("Playback settings"));
+    expect(screen.getByLabelText("Playback speed")).toHaveValue("1.5");
+    await user.selectOptions(screen.getByLabelText("Playback speed"), "1");
+    expect(video?.playbackRate).toBe(1);
   });
 
-  it("keeps subtitle controls reachable until the pointer leaves the toolbar", async () => {
+  it("keeps the controls up while subtitles are being chosen", async () => {
     const runtime = new MockRuntime();
     runtime.restoreAuthenticated();
     const user = userEvent.setup();
@@ -2860,11 +2896,15 @@ describe("Volt browser player", () => {
 
     await user.click(await screen.findByRole("link", { name: /Resume at/i }));
 
-    const subtitleSelect = await screen.findByLabelText("Subtitle track");
-    await user.selectOptions(subtitleSelect, "1");
+    const opener = await screen.findByRole("button", { name: "Audio and subtitles" });
+    await user.click(opener);
+    await user.click(screen.getByRole("radio", { name: "English" }));
 
     await waitFor(() => expect(runtime.setSubtitleTrack).toHaveBeenCalledWith(1));
     expect(runtime.setChromePinned).toHaveBeenLastCalledWith(true);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
     await user.click(document.querySelector("video")!);
     await waitFor(() => expect(runtime.setChromePinned).toHaveBeenLastCalledWith(false));
   });
@@ -2969,6 +3009,30 @@ describe("Volt browser player", () => {
     expect(runtime.stopPlayback).not.toHaveBeenCalled();
     expect(runtime.playbackControllerSnapshot().playback?.session.id).toBe("playback:episode-2");
     expect(runtime.loadWatch.mock.calls.map(([ref]) => ref)).toEqual(["episode:episode-1", "episode:episode-2"]);
+  });
+
+  it("goes from one playlist entry to the next and keeps its place in the address", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const user = userEvent.setup();
+    const entry = (itemId: string, playableRef: string, title: string) => ({
+      itemId, playableRef, title, kind: "MOVIE", episodeTitle: null, subtitle: null, posterUrl: null, librarySlug: "films", titleSlug: itemId, seasonSlug: null,
+    });
+    runtime.loadSavedList.mockResolvedValue({ playlist: {
+      id: "p1", name: "Tonight", titles: [entry("m", "movie:movie-1", "Arrival"), entry("e", "episode:episode-2", "Hawk")],
+      items: [{ id: "one", itemId: "m" }, { id: "two", itemId: "e" }],
+    } });
+    renderApp(runtime, "/player/watch/movie:movie-1?playlist=p1&entry=one");
+
+    await screen.findByRole("heading", { level: 1, name: "Arrival" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next title" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Previous title" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next title" }));
+    await waitFor(() => expect(window.location.pathname + window.location.search)
+      .toBe("/player/watch/episode%3Aepisode-2?playlist=p1&entry=two"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next title" })).toBeDisabled());
+    await user.click(screen.getByRole("button", { name: "Previous title" }));
+    await waitFor(() => expect(window.location.search).toBe("?playlist=p1&entry=one"));
   });
 
   it("never shows next-up autoplay UI for movie playback", async () => {
@@ -3263,7 +3327,7 @@ describe("Volt browser player", () => {
     expect(runtime.stopPlayback).not.toHaveBeenCalled();
   });
 
-  it("offers live diagnostics and centered TV controls only when enabled", async () => {
+  it("offers live diagnostics and TV controls only when enabled", async () => {
     const runtime = new MockRuntime(); runtime.restoreAuthenticated();
     const user = userEvent.setup();
     renderApp(runtime, "/player/watch/movie:movie-1");
@@ -3273,7 +3337,8 @@ describe("Volt browser player", () => {
     expect(screen.getByLabelText("Playback statistics")).toHaveTextContent("DIRECT_FILE");
     await user.click(screen.getByLabelText("TV controls"));
     expect(document.querySelector(".watch-lower-transport")).toBeNull();
-    expect(document.querySelector(".watch-center-transport")).not.toBeNull();
+    expect(document.querySelector(".watch-center-transport")).toBeNull();
+    expect(document.querySelector(".watch-tv-transport")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: "Pause playback" })).toHaveLength(1);
   });
 

@@ -12,7 +12,7 @@ use volt_model::identity::ids::MediaSourceId;
 use volt_server_core::artifacts::model::TrickplayArtifactRecord;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request};
+use crate::schema::{ApiState, is_away_from_home};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,7 +192,7 @@ fn authenticated_actor(
     else {
         return Err(StatusCode::UNAUTHORIZED.into_response());
     };
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = state
         .app
         .authenticate_access_token(&access_token, request_is_remote)

@@ -1,5 +1,7 @@
 use anyhow::{Result, anyhow, bail};
-use volt_model::collections::{COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC};
+use volt_model::collections::{
+    COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC, COLLECTION_UPDATED_TOPIC,
+};
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{CollectionId, UserId};
 
@@ -9,8 +11,12 @@ use crate::collections::model::{Collection, CreateCollectionInput};
 
 use super::{App, MAX_EVENT_HISTORY_LIMIT};
 
-const COLLECTION_EVENT_TOPICS: [&str; 2] =
-    [COLLECTION_CREATED_TOPIC, COLLECTION_ITEMS_UPDATED_TOPIC];
+// A deleted collection has no state left to report, so its event only refreshes clients.
+const COLLECTION_EVENT_TOPICS: [&str; 3] = [
+    COLLECTION_CREATED_TOPIC,
+    COLLECTION_UPDATED_TOPIC,
+    COLLECTION_ITEMS_UPDATED_TOPIC,
+];
 
 impl App {
     pub fn create_collection(
@@ -117,6 +123,43 @@ impl App {
             .filter(|collection| can_manage_collection(actor, collection))
             .map(|mut collection| { collection.item_ids.retain(|id|self.ensure_catalog_id_age(actor,id).is_ok()); collection })
             .collect())
+    }
+
+    pub fn rename_collection_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        collection_id: CollectionId,
+        name: &str,
+    ) -> Result<Collection> {
+        self.manageable_collection(actor, collection_id)?;
+        let commit = self.collections.rename_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            collection_id,
+            name,
+        )?;
+        self.publish_action_commit(&commit)?;
+        let mut collection = commit.value;
+        collection
+            .item_ids
+            .retain(|id| self.ensure_catalog_id_age(actor, id).is_ok());
+        Ok(collection)
+    }
+
+    pub fn delete_collection_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        collection_id: CollectionId,
+    ) -> Result<()> {
+        self.manageable_collection(actor, collection_id)?;
+        let commit = self.collections.delete_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            collection_id,
+        )?;
+        self.publish_action_commit(&commit)
     }
 
     pub fn add_collection_items(

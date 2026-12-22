@@ -1,0 +1,17 @@
+.password-field { display: flex; flex-direction: column; gap: 0.45rem; }
+.password-field__control { position: relative; display: flex; }
+.password-field__control input { flex: 1; min-width: 0; width: 100%; padding-right: 4.5rem; }
+.password-field__control button {
+  position: absolute; inset: 4px 4px 4px auto; min-width: 3.6rem; padding: 0 0.7rem; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.password-field__control button:hover, .password-field__control button:focus-visible { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.forgot-password { display: grid; gap: 0.6rem; justify-items: start; }
+.forgot-password > .link-button { min-height: 2rem; padding: 4px 0; border: 0; background: none; color: var(--primary, var(--accent)); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.forgot-password > .link-button:hover { text-decoration: underline; }
+.forgot-password__help { display: grid; gap: 0.6rem; width: 100%; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
+.forgot-password__help[hidden] { display: none; }
+.forgot-password__help code { padding: 0.5rem 0.7rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); font-size: 0.78rem; overflow-wrap: anywhere; }
+.owner-setup-steps { display: grid; gap: 0.7rem; margin: 0; padding-left: 1.2rem; line-height: 1.5; font-size: 0.9rem; }
+.owner-setup-steps strong { overflow-wrap: anywhere; }
+.owner-setup-steps code { display: block; margin-top: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); font-size: 0.78rem; overflow-wrap: anywhere; }

@@ -277,6 +277,8 @@
     min-height: clamp(38px, 5.5vh, 44px); padding: 5px 10px; border-radius: 10px;
     font-size: clamp(15px, 1vw, 18px); color: #ecebed; overflow: hidden; white-space: nowrap;
   }
+  /* The closed rail only has room for icons; without this the first letters show. */
+  [data-device="television"] .browse-shell .sidebar:not(:hover, :focus-within, :has(.browse-profile[open])) .nav-link { font-size: 0; }
   [data-device="television"] .browse-shell .sidebar .nav-link[aria-current="page"] { background: #f4f3f3; color: #161616; }
   [data-device="television"] .browse-shell .sidebar-symbol { display: contents; }
   [data-device="television"] .browse-shell .nav-link svg { flex: 0 0 24px; width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: #80808030; }

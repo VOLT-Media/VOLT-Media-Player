@@ -23,6 +23,11 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "MSI versions must be numeric 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $OutputDirectory = (Resolve-Path $OutputDirectory).Path
 
+$signScript = Join-Path $here 'sign.ps1'
+$signing = $env:VOLT_SIGN_MODE -and $env:VOLT_SIGN_MODE -ne 'none'
+# Inno Setup signs the installer and its uninstaller itself; $q and $f are its own placeholders.
+$innoSigning = if ($signing) { @("/Svolt=pwsh.exe -NoProfile -File `$q$signScript`$q `$f", '/DSign') } else { @() }
+
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (!$iscc) { $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
 if (!(Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 (ISCC.exe) is not installed.' }
@@ -47,10 +52,18 @@ foreach ($product in $products) {
     if ($LASTEXITCODE -ne 0) { throw "WiX failed for $($product.Name)." }
     Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction SilentlyContinue
 
-    & $iscc /Qp "/DProductName=$($product.Name)" "/DExeName=$($product.Exe)" "/DAppId={{$($product.AppId)}" `
+    if ($signing) { & $signScript $msi }
+
+    & $iscc /Qp @innoSigning "/DProductName=$($product.Name)" "/DExeName=$($product.Exe)" "/DAppId={{$($product.AppId)}" `
         "/DSourceDir=$source" "/DAppVersion=$FileVersion" "/DIconFile=$icon" `
         "/DOutputDir=$OutputDirectory" "/DOutputName=$($product.File)-$FileVersion-x64-setup" `
         (Join-Path $here 'volt.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $($product.Name)." }
+}
+# Inno Setup reports success even if its signing command left the file unsigned.
+if ($signing) {
+    foreach ($setup in Get-ChildItem -LiteralPath $OutputDirectory -Filter '*-setup.exe') {
+        if (!(Get-AuthenticodeSignature -LiteralPath $setup.FullName).SignerCertificate) { throw "$($setup.Name) is not signed." }
+    }
 }
 Get-ChildItem -LiteralPath $OutputDirectory | Format-Table Name, Length

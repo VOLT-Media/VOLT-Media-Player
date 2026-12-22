@@ -205,7 +205,9 @@ export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
   const suggestions = useSuggestions(runtime, open ? text : "");
   // The list's last row opens the Search page with everything that matched.
   const rows = suggestions ? suggestions.items.length + 1 : 0;
-  useEffect(() => { setHighlighted(-1); }, [suggestions]);
+  // Reset while rendering: an effect could run after the first arrow key and undo it.
+  const [highlightedIn, setHighlightedIn] = useState(suggestions);
+  if (highlightedIn !== suggestions) { setHighlightedIn(suggestions); setHighlighted(-1); }
   const onDiscover = location.pathname === DISCOVER_ROUTE;
 
   useEffect(() => {

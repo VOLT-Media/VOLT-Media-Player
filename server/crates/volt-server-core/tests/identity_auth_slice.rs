@@ -1001,7 +1001,8 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     let token=format!("{:06}",(u32::from_be_bytes(bytes)&0x7fff_ffff)%1_000_000);
     let other_actor=app.authenticate_access_token(&other.access_token,false)?;
     assert!(app.confirm_authenticator(&other_actor,password,token.clone()).is_err());
-    app.confirm_authenticator(&actor,password,token.clone())?;
+    // Authenticator apps show the code in two halves.
+    app.confirm_authenticator(&actor,password,format!("{} {}",&token[..3],&token[3..]))?;
     assert!(app.authenticator_enabled(&actor)?);
     assert!(app.authenticate_access_token(&other.access_token,false).is_err());
     let reason=app.sign_in(login()).expect_err("password alone must be refused");
@@ -1011,6 +1012,7 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     assert!(with_factor(&token).is_err());
     assert!(with_factor(&setup.recovery_codes[0]).is_ok());
     assert!(with_factor(&setup.recovery_codes[0]).is_err());
+    assert!(with_factor(&setup.recovery_codes[2].to_lowercase().replace('-'," ")).is_ok());
     assert!(app.disable_authenticator(&actor,"incorrect",setup.recovery_codes[1].clone()).is_err());
     app.disable_authenticator(&actor,password,setup.recovery_codes[1].clone())?;
     assert!(!app.authenticator_enabled(&actor)?);
@@ -1023,5 +1025,10 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     assert!(matches!(failure.downcast_ref::<FactorError>(),Some(FactorError::RateLimited)));
     let locked=app.confirm_authenticator(&actor,password,second_setup.recovery_codes[0].clone()).expect_err("lock must persist");
     assert!(matches!(locked.downcast_ref::<FactorError>(),Some(FactorError::RateLimited)));
+    // Only the server computer can remove it without a code.
+    let owner=actor.user_id().expect("owner");
+    assert!(app.recover_authenticator_with_action(&context,&actor,owner).is_err());
+    assert!(app.recover_authenticator_with_action(&context,&app.system_actor(),owner)?);
+    assert!(!app.recover_authenticator_with_action(&context,&app.system_actor(),owner)?);
     Ok(())
 }

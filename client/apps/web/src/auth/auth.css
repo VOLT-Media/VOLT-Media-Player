@@ -5,6 +5,7 @@
 .auth-flow-brand span { color: var(--text); }
 .auth-flow .auth-card { width: min(100%, 440px); grid-template-columns: minmax(0, 1fr); }
 .auth-flow .auth-card .secondary-button { min-height: 48px; border-radius: 7px; }
+.auth-flow .auth-card .secondary-button:not(:hover, :active) { color: var(--paper); border-color: var(--steel); }
 
 .auth-links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .link-button { background: none; border: 0; padding: 4px 0; color: var(--primary); font: inherit; font-size: .85rem; cursor: pointer; }
@@ -23,7 +24,7 @@
 .approval-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 0 rgba(var(--tint-rgb), 0.502); animation: approval-pulse 1.6s ease-out infinite; }
 @keyframes approval-pulse { to { box-shadow: 0 0 0 10px rgba(var(--tint-rgb), 0.0); } }
 
-.password-strength { display: grid; gap: 6px; margin-top: -8px; }
+.password-strength { display: grid; gap: 6px; margin-top: 2px; }
 .password-strength span { height: 4px; border-radius: 4px; background: #1a2a33; position: relative; overflow: hidden; }
 .password-strength span::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; transition: width .2s ease, background .2s ease; }
 .password-strength.score-1 span::after { width: 33%; background: var(--secondary); }
@@ -82,3 +83,41 @@
 .quick-connect-qr-loading { background: rgba(255, 255, 255, 0.08); }
 .quick-connect-approve input { font-size: 1.5rem; letter-spacing: 0.3em; text-align: center; }
 .quick-connect-page { max-width: 32rem; }
+
+/* Account settings in the player. */
+.settings-form { display: grid; gap: 14px; justify-items: stretch; margin-bottom: 18px; padding: 18px; border: 1px solid var(--volt-glass-edge, #26333b); border-radius: 18px; background: var(--volt-glass-fill, #141e26); }
+.settings-form h3 { margin: 0; font-size: 1rem; }
+.settings-form > label { display: grid; gap: .45rem; }
+.settings-form > button { justify-self: start; }
+.settings-form p { margin: 0; }
+.settings-saved { color: var(--primary); }
+.settings-devices { padding: 0; list-style: none; }
+.settings-devices li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 10px 16px; }
+.settings-devices li + li { border-top: 1px solid #1e2c34; }
+.settings-devices li > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.settings-devices small { color: var(--muted); }
+.settings-devices button { min-height: 44px; }
+.settings-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-confirm p { flex: 1 1 100%; }
+.settings-profile .settings-profile-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
+.browse-profile-error { color: #ffb4b7; font-size: .82rem; line-height: 1.45; }
+.auth-flow a.primary-button { display: grid; place-items: center; text-decoration: none; text-align: center; }
+.home-empty-note { max-width: 540px; color: #ced8df; line-height: 1.6; }
+/* 16px stops iOS from zooming the page when a field is focused. */
+@media (max-width: 700px) { .auth-flow .auth-card input, .settings-form input { font-size: 16px; } }
+
+/* Sign-in cards read from a sofa. */
+[data-device="television"] .auth-flow .auth-card { width: min(100%, 860px); max-width: 860px; padding: clamp(28px, 4vh, 56px); gap: clamp(14px, 2.2vh, 28px); }
+[data-device="television"] .auth-flow .auth-card h1 { font-size: clamp(26px, 2.6vw, 50px); }
+[data-device="television"] .auth-flow .auth-card :is(p, li, label, .auth-fact, input) { font-size: clamp(15px, 1.25vw, 24px); }
+[data-device="television"] .auth-flow .auth-card :is(code, small, .eyebrow) { font-size: clamp(13px, 1vw, 19px); }
+[data-device="television"] .auth-flow .auth-card :is(.primary-button, .secondary-button, .link-button, input, .password-field__control button) { font-size: clamp(15px, 1.25vw, 24px); min-height: clamp(44px, 3.4vw, 66px); }
+[data-device="television"] .auth-flow .password-field__control input { padding-right: 7rem; }
+[data-device="television"] .auth-flow .auth-card .pairing-code { font-size: clamp(30px, 3.4vw, 64px); }
+[data-device="television"] .home-empty-note { max-width: 900px; font-size: var(--tv-body-size, 24px); }
+[data-device="television"] .settings-note { font-size: 22px; }
+.quick-connect-layout > .stack { flex: 1 1 20rem; min-width: 0; }
+[data-device="television"] .auth-flow .quick-connect-card { width: min(100%, 1240px); max-width: 1240px; }
+[data-device="television"] .quick-connect-qr { width: clamp(180px, 20vw, 380px); height: clamp(180px, 20vw, 380px); }
+[data-device="television"] .settings-profile > a { font-size: 22px; }
+[data-device="television"] .settings-profile small { font-size: 18px; }

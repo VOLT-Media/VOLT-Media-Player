@@ -5,6 +5,7 @@ use crate::identity::ids::{PlaylistId, PlaylistItemId, UserId};
 
 pub const PLAYLIST_CREATED_TOPIC: &str = "playlists.playlist.created";
 pub const PLAYLIST_UPDATED_TOPIC: &str = "playlists.playlist.updated";
+pub const PLAYLIST_DELETED_TOPIC: &str = "playlists.playlist.deleted";
 pub const PLAYLIST_ITEMS_UPDATED_TOPIC: &str = "playlists.items.updated";
 pub const PLAYLIST_SHARING_UPDATED_TOPIC: &str = "playlists.sharing.updated";
 
@@ -46,6 +47,13 @@ pub struct PlaylistUpdated {
     pub items: Vec<PlaylistItemSnapshot>,
     pub shares: Vec<PlaylistShareSnapshot>,
     pub updated_at: TimestampMs,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlaylistDeleted {
+    pub playlist_id: PlaylistId,
+    pub name: String,
+    pub owner_user_id: UserId,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

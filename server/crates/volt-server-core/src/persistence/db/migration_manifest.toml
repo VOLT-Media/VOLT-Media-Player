@@ -330,6 +330,27 @@ steps = [
   { kind = "sql", file = "migrations/0045_movie_release_date.sql" },
 ]
 
+[[migration]]
+version = 46
+description = "account links"
+steps = [
+  { kind = "sql", file = "migrations/0046_account_links.sql" },
+]
+
+[[migration]]
+version = 47
+description = "title matching"
+steps = [
+  { kind = "sql", file = "migrations/0047_title_matching.sql" },
+]
+
+[[migration]]
+version = 49
+description = "postgres owner integrity"
+steps = [
+  { kind = "sql", file = "migrations/0049_postgres_owner_integrity.postgres.sql", engine = "postgres" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

@@ -1,3 +1,5 @@
+mod licenses;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
@@ -26,6 +28,8 @@ enum TaskCommand {
     Fmt,
     Check(CheckArgs),
     Dev,
+    /// Write THIRD-PARTY-NOTICES.txt for the server and web apps.
+    Licenses(LicensesArgs),
     MediaFixtures(MediaFixturesArgs),
     Release(ReleaseArgs),
     Serve(ForwardArgs),
@@ -60,6 +64,12 @@ struct MediaFixturesArgs {
 #[derive(Debug, Clone, Subcommand)]
 enum MediaFixturesCommand {
     Verify,
+}
+
+#[derive(Debug, Clone, Args)]
+struct LicensesArgs {
+    #[arg(long, default_value = "resources/web")]
+    output_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -110,6 +120,7 @@ fn main() -> Result<()> {
         TaskCommand::Fmt => fmt(&workspace_root),
         TaskCommand::Check(args) => check(&workspace_root, args),
         TaskCommand::Dev => dev(&workspace_root),
+        TaskCommand::Licenses(args) => licenses::write_notices(&workspace_root, &[args.output_dir]),
         TaskCommand::MediaFixtures(args) => media_fixtures(&workspace_root, args),
         TaskCommand::Release(args) => release(&workspace_root, args),
         TaskCommand::Serve(args) => serve(&workspace_root, args),
@@ -134,6 +145,7 @@ fn dev(workspace_root: &Path) -> Result<()> {
 }
 
 const SMG_SECRET_ENV: &str = "VOLT_SMG_REGISTRATION_SECRET";
+const TMDB_KEY_ENV: &str = "VOLT_TMDB_API_KEY";
 
 fn release(workspace_root: &Path, args: ReleaseArgs) -> Result<()> {
     // Resolve the secret first so a release never silently ships without it.
@@ -154,30 +166,44 @@ fn release(workspace_root: &Path, args: ReleaseArgs) -> Result<()> {
     if let Some(secret) = smg_secret {
         command.env(SMG_SECRET_ENV, secret);
     }
+    match release_value(TMDB_KEY_ENV, "tmdb-api-key")? {
+        Some(key) => {
+            println!("embedding the TMDB key in this release build");
+            command.env(TMDB_KEY_ENV, key);
+        }
+        None => println!(
+            "warning: building without a TMDB key; owners have to enter their own to use TMDB"
+        ),
+    }
     command.status_ok("cargo build --release --package volt")
 }
 
-/// The SMG registration secret baked into release builds: the environment variable,
-/// else the per-user file `~/.volt/smg-registration-secret` (kept outside the repo).
-fn release_smg_secret(allow_missing: bool) -> Result<Option<String>> {
-    let from_env = std::env::var(SMG_SECRET_ENV)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let secret_file = std::env::var_os("USERPROFILE")
+/// The per-user file a release value is read from, kept outside the repo.
+fn release_value_file(file_name: &str) -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
-        .map(|home| PathBuf::from(home).join(".volt").join("smg-registration-secret"));
-    let from_file = match (&from_env, &secret_file) {
-        (None, Some(path)) if path.is_file() => Some(
-            fs::read_to_string(path)
-                .with_context(|| format!("failed to read {}", path.display()))?
-                .trim()
-                .to_string(),
-        )
-        .filter(|value| !value.is_empty()),
-        _ => None,
-    };
-    match from_env.or(from_file) {
+        .map(|home| PathBuf::from(home).join(".volt").join(file_name))
+}
+
+/// A value baked into release builds: the environment variable, else the file.
+fn release_value(variable: &str, file_name: &str) -> Result<Option<String>> {
+    let clean = |value: String| Some(value.trim().to_string()).filter(|value| !value.is_empty());
+    if let Some(value) = std::env::var(variable).ok().and_then(clean) {
+        return Ok(Some(value));
+    }
+    match release_value_file(file_name) {
+        Some(path) if path.is_file() => Ok(clean(
+            fs::read_to_string(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?,
+        )),
+        _ => Ok(None),
+    }
+}
+
+/// The SMG registration secret baked into release builds.
+fn release_smg_secret(allow_missing: bool) -> Result<Option<String>> {
+    const FILE: &str = "smg-registration-secret";
+    match release_value(SMG_SECRET_ENV, FILE)? {
         Some(secret) => {
             println!("embedding the SMG registration secret in this release build");
             Ok(Some(secret))
@@ -190,7 +216,7 @@ fn release_smg_secret(allow_missing: bool) -> Result<Option<String>> {
         }
         None => bail!(
             "no SMG registration secret: set {SMG_SECRET_ENV} or put it in {}, or pass --allow-missing-smg-secret to build without one",
-            secret_file
+            release_value_file(FILE)
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "~/.volt/smg-registration-secret".to_string())
         ),
@@ -303,6 +329,9 @@ fn build_web_bundle(workspace_root: &Path) -> Result<()> {
         workspace_root.join("resources").join("web").join("admin"),
         "admin",
     )?;
+    // Shipped at the root for packages, and in the admin app for its About page.
+    let web_root = workspace_root.join("resources").join("web");
+    licenses::write_notices(workspace_root, &[web_root.clone(), web_root.join("admin")])?;
 
     println!(
         "built Volt web bundles into {}",

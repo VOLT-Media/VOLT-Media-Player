@@ -20,6 +20,7 @@ const RETRYABLE_HLS_ERROR_DETAILS = new Set([
 ]);
 const MAX_HLS_RECOVERY_ATTEMPTS = 8;
 const PLAYBACK_HEARTBEAT_MS = 15_000;
+const START_TOLERANCE_MS = 1_500;
 
 function resolvePlaybackUrl(url: string): string {
   if (typeof window === "undefined") {
@@ -70,6 +71,10 @@ export function useWatchMediaBridge({
   const leaseRecoveryAttemptedRef = useRef(false);
   const deferredNetworkRecoveryRef = useRef<{ leaseId: string; positionMs: number } | null>(null);
   const heartbeatInFlightRef = useRef(false);
+  // Where the attached source has to start. The runtime forgets its own copy as soon
+  // as the element reports `play`, which happens before the media has loaded.
+  const startTargetRef = useRef<{ positionMs: number; retried: boolean } | null>(null);
+  const convertedRef = useRef(false);
   const playback = controller.playback;
   const nativeVod = playback?.delivery.variantManifestUrl?.endsWith("/native-vod.m3u8");
 
@@ -250,6 +255,11 @@ export function useWatchMediaBridge({
     }
     lastMediaRecoveryAttemptRef.current = null;
     lastAudioCodecSwapAttemptRef.current = null;
+    // Direct files and native VOD share the title's own timeline, so the logical
+    // position is the media position. Other streams start at an offset in their lease.
+    const startMs = controller.desiredMediaTimeMs ??
+      (controller.attachStrategy === "direct_file" || nativeVod ? controller.logicalPositionMs : null);
+    startTargetRef.current = playback && startMs != null && startMs > 0 ? { positionMs: startMs, retried: false } : null;
 
     if (!playback) {
       video.pause();
@@ -279,7 +289,13 @@ export function useWatchMediaBridge({
           runtime.bridgePlaybackFatalError("Direct-file playback URL is missing.");
         }
       } else {
+        const startAt = startTargetRef.current ? startTargetRef.current.positionMs / 1000 : null;
+        const native = Boolean(video.dataset.nativeVideo);
+        // The native player takes its start with the source. A browser element accepts
+        // one once a source is selected, and opens the file there instead of at 0:00.
+        if (native && startAt !== null) video.currentTime = startAt;
         video.src = resolvePlaybackUrl(playback.delivery.fileUrl);
+        if (!native && startAt !== null) video.currentTime = startAt;
         sourceReadyRef.current = true;
       }
       return () => {
@@ -479,6 +495,7 @@ export function useWatchMediaBridge({
       return;
     }
     const targetPositionMs = controller.pendingDirectSeekPositionMs;
+    startTargetRef.current = null;
     const handleSeeked = () => {
       runtime.bridgeDirectSeekApplied(Math.round(video.currentTime * 1000));
     };
@@ -486,6 +503,28 @@ export function useWatchMediaBridge({
     video.currentTime = targetPositionMs / 1000;
     return () => video.removeEventListener("seeked", handleSeeked);
   }, [controller.pendingDirectSeekPositionMs, nativeVod, playback?.lease.id, runtime]);
+
+  /** Some files claim a format the device then cannot play. Convert once before giving up. */
+  const convertInstead = () => {
+    if (controller.attachStrategy !== "direct_file" || controller.qualityPreference === "direct" || convertedRef.current) return false;
+    convertedRef.current = true;
+    const generation = controller.playbackGeneration;
+    runtime.bridgePlaybackRecovering("Converting this file…");
+    void runtime.setPlaybackQuality("convert").catch(error => {
+      if (activePlaybackGenerationRef.current === generation) runtime.bridgePlaybackFatalError(String(error));
+    });
+    return true;
+  };
+
+  /** True until the source reaches the place it was asked to start from. Its earlier
+   * positions are not the viewer's, and saving one would lose their place. */
+  const startIsPending = (video: HTMLVideoElement) => {
+    const target = startTargetRef.current;
+    if (!target) return false;
+    if (video.currentTime * 1000 < target.positionMs - START_TOLERANCE_MS) return true;
+    startTargetRef.current = null;
+    return false;
+  };
 
   const videoBindings: WatchVideoBindings = {
     onError: (event) => {
@@ -495,6 +534,7 @@ export function useWatchMediaBridge({
       if (!error || controller.attachStrategy === "hls_js" || error.code === 1) return;
       if (error.code === 2 && playback && deferPlaybackRecovery(playback.lease.id)) return;
       if (error.code === 2) void reportPlayback();
+      if ((error.code === 3 || error.code === 4) && convertInstead()) return;
       const message = error.code === 2
         ? "The video connection was interrupted. Reopen the title to reconnect."
         : error.code === 3
@@ -506,17 +546,13 @@ export function useWatchMediaBridge({
       if (
         !bridgeEventIsCurrent(controller.playbackGeneration, controller.mediaMountVersion)
       ) {
-        if (event.currentTarget.dataset.nativeVideo) console.info("Volt native metadata ignored: stale generation");
         return;
       }
       const video = event.currentTarget;
-      if (video.dataset.nativeVideo) {
-        console.info(`Volt native metadata desired=${controller.desiredMediaTimeMs} offset=${controller.pendingClientOffsetMs} at=${Math.round(video.currentTime * 1000)}`);
-      }
       if (playback) video.dataset.playbackLease = playback.lease.id;
       runtime.bridgeMediaMounted();
       video.playbackRate = controller.playbackRate;
-      const initialPositionMs = controller.desiredMediaTimeMs ?? controller.pendingClientOffsetMs;
+      const initialPositionMs = startTargetRef.current?.positionMs ?? controller.desiredMediaTimeMs ?? controller.pendingClientOffsetMs;
       if (initialPositionMs !== null && Math.abs(video.currentTime * 1000 - initialPositionMs) > 500) {
         video.currentTime = initialPositionMs / 1000;
       }
@@ -550,13 +586,23 @@ export function useWatchMediaBridge({
       runtime.bridgePlaybackEnded();
       onPlaybackActivity();
     },
-    onPlaying: () => {
+    onPlaying: (event) => {
       if (
         !bridgeEventIsCurrent(controller.playbackGeneration, controller.mediaMountVersion)
       ) {
         return;
       }
       leaseRecoveryAttemptedRef.current = false;
+      if (startIsPending(event.currentTarget)) {
+        const target = startTargetRef.current;
+        if (target && !target.retried) {
+          target.retried = true;
+          event.currentTarget.currentTime = target.positionMs / 1000;
+          return;
+        }
+        // The source cannot seek; follow it rather than freeze the timeline.
+        startTargetRef.current = null;
+      }
       if (controller.attachStrategy !== "direct_file" && controller.pendingClientOffsetMs !== null) {
         onPlaybackActivity();
         return;
@@ -574,6 +620,7 @@ export function useWatchMediaBridge({
       ) {
         return;
       }
+      if (startIsPending(event.currentTarget)) return;
       runtime.bridgeTimeUpdate(
         Math.round(event.currentTarget.currentTime * 1000),
         bufferedRangeEndMs(event.currentTarget),
@@ -585,6 +632,7 @@ export function useWatchMediaBridge({
       ) {
         return;
       }
+      if (startIsPending(event.currentTarget)) return;
       runtime.bridgeTimeUpdate(
         Math.round(event.currentTarget.currentTime * 1000),
         bufferedRangeEndMs(event.currentTarget),

@@ -20,6 +20,8 @@ VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Ser
 3. Open **Libraries** and select **+ Add library**. Choose the media type, give the library a name, enter the path to its folder on the server PC and select **Add library**. VOLT starts scanning automatically.
 4. To watch your first movie or episode, right-click the tray icon and select **Open Volt player**. Sign in, open **Library**, choose a title and select **Play**.
 
+VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publisher" or "Windows protected your PC". If you downloaded VOLT from this repository's **Releases** page, select **More info**, then **Run anyway**.
+
 If the server package lacks FFmpeg and FFprobe, configure their locations in server settings before scanning your library or playing files that need transcoding.
 
 ## Connect to a server
@@ -50,3 +52,29 @@ Select **Test now** on the same page to check the address, the router, the certi
 - Certificates are free, come from [Let’s Encrypt](https://letsencrypt.org/), and renew by themselves while the port stays open. The address appears in public certificate records.
 - Some internet providers share one address between many homes, and then nobody can reach your router from outside. The page tells you when that’s the case. Use Tailscale instead.
 - Certificates and settings are stored in the `remote-access` folder next to VOLT’s database. Don’t share that folder, because it holds the private key.
+
+## Play on your TV from your phone
+
+Select the cast icon in the player or at the top of any page, then choose a screen. Your phone or computer becomes the remote: play, pause, seek, volume, audio, subtitles and next episode.
+
+| Screen | What you need |
+| --- | --- |
+| VOLT on a TV or another device | Open VOLT there and sign in to the same account. On a TV, the remote also has arrows and a keyboard. |
+| Chromecast, or a TV with Google Cast | The device is on the same home network as the VOLT server. The server finds it and sends the video itself, so this works in any browser, also on an iPhone. |
+| Apple TV, or a TV with AirPlay | Play the title in Safari on an iPhone, iPad or Mac, then select the cast icon and **AirPlay**. |
+
+A Chromecast fetches the video from the server, so the server must accept connections from your home network (it does by default in the Windows server and in Docker). Extra settings, as environment variables of the server:
+
+| Variable | Use it when |
+| --- | --- |
+| `VOLT_CAST_DEVICES` | The server can’t find your Chromecast, for example in a Docker bridge network. List addresses: `Living Room=192.168.1.20, Bedroom=192.168.1.21`. |
+| `VOLT_CAST_BASE_URL` | The Chromecast can’t reach the server at the address the server picked. Set the address your TV should use, such as `http://192.168.1.50:7070`. Docker with a bridge network needs this. |
+| `VOLT_CAST_ENABLED` | Set to `false` to turn Chromecast off. |
+
+## Keep VOLT up to date
+
+Open **About & updates** in server settings to see your version and whether a newer one exists. The server asks GitHub for VOLT’s release list once a day and sends nothing about you or your library. You can switch this off on the same page. VOLT never installs an update by itself.
+
+## Licence
+
+VOLT is licensed under either the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer. The packages also include other people’s software under its own licences, listed in the `THIRD-PARTY-NOTICES.txt` that comes with each one.

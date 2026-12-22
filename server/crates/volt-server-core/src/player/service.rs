@@ -8,11 +8,12 @@ use volt_model::playback::model::{PlaybackBookmark, PlaybackItemKind};
 use volt_model::player::{
     ContinueWatchingEntry, PlayerAdjacentPlayable, PlayerChapter, PlayerEpisodeEntry, PlayerHome,
     PlayerLibrary, PlayerLibraryKind, PlayerLibraryPage, PlayerNextUpEntry, PlayerPlayable,
-    PlayerRecentRail, PlayerSearchLibraryResults, PlayerSearchResults, PlayerSeasonDetail,
+    PlayerRecentRail, PlayerSavedTitle, PlayerSearchLibraryResults, PlayerSearchResults, PlayerSeasonDetail,
     PlayerSeasonSummary, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind, PlayerUserItemData,
     PlayerUserItemKind,
 };
 
+use crate::metadata::model::TitleKind;
 use crate::library::model::LibraryBrowsePage;
 use crate::library::record::{MovieRecord, SeriesRecord};
 use crate::library::repository::LibraryRepository;
@@ -183,6 +184,42 @@ where
             context.slugs.lock().unwrap().insert(key, slugs.clone());
         }
         Ok(slugs)
+    }
+
+    /// Looks up the two names that make a link to a title: its library's and its own.
+    pub(crate) fn title_links(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+    ) -> Result<impl Fn(TitleKind, &str) -> Result<Option<(String, String)>>> {
+        let reader = self.for_read(None)?;
+        let libraries = reader.libraries(visible_roots)?;
+        Ok(move |kind: TitleKind, id: &str| {
+            let (player_kind, library_id) = match kind {
+                TitleKind::Movie => (
+                    PlayerTitleKind::Movie,
+                    reader
+                        .library
+                        .repository()
+                        .get_movie(id.parse()?)?
+                        .map(|movie| movie.library_root_id),
+                ),
+                TitleKind::Series => (
+                    PlayerTitleKind::Series,
+                    reader
+                        .library
+                        .repository()
+                        .get_series(id.parse()?)?
+                        .map(|series| series.library_root_id),
+                ),
+            };
+            let Some(library) = libraries.iter().find(|item| Some(item.id) == library_id) else {
+                return Ok(None);
+            };
+            Ok(reader
+                .slugs_for_library(library)?
+                .get(&route_key(player_kind, id))
+                .map(|slug| (library.slug.clone(), slug.clone())))
+        })
     }
 
     pub(crate) fn libraries(
@@ -873,6 +910,133 @@ where
             }
             None => Ok(None),
         }
+    }
+
+    /// The saved titles this viewer can open, in the order given. Titles that were
+    /// removed, or that the viewer may not see, are left out.
+    pub(crate) fn saved_titles(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+        item_ids: &[String],
+        limit: usize,
+    ) -> Result<Vec<PlayerSavedTitle>> {
+        let reader = self.for_read(None)?;
+        let libraries = reader.libraries(visible_roots)?;
+        let mut titles = Vec::new();
+        for item_id in item_ids {
+            if titles.len() >= limit {
+                break;
+            }
+            titles.extend(reader.saved_title(&libraries, item_id)?);
+        }
+        Ok(titles)
+    }
+
+    fn saved_title(
+        &self,
+        libraries: &[PlayerLibrary],
+        item_id: &str,
+    ) -> Result<Option<PlayerSavedTitle>> {
+        // Jellyfin clients save bare ids, which can name any of the three kinds.
+        let (kind, id) = item_id
+            .split_once(':')
+            .map_or((None, item_id), |(kind, id)| (Some(kind), id));
+        let repository = self.library.repository();
+        let is = |expected: &str| kind.is_none_or(|kind| kind == expected);
+        if is("movie")
+            && let Ok(movie_id) = id.parse::<MovieId>()
+            && let Some(movie) = repository.get_movie(movie_id)?
+        {
+            let Some(library) = libraries
+                .iter()
+                .find(|library| library.id == movie.library_root_id)
+            else {
+                return Ok(None);
+            };
+            if !self.library.content_allowed(movie.poster_url.as_deref()) {
+                return Ok(None);
+            }
+            return Ok(Some(PlayerSavedTitle {
+                item_id: item_id.to_string(),
+                kind: PlayerUserItemKind::Movie,
+                title_slug: self
+                    .title_slug_for_movie(library, movie_id)?
+                    .unwrap_or_else(|| slugify_segment(&movie.title, "title")),
+                title: movie.title,
+                episode_title: None,
+                subtitle: movie_subtitle(
+                    movie.metadata_provider.as_deref(),
+                    movie.studio.as_deref(),
+                    movie.release_year,
+                ),
+                poster_url: movie.poster_url,
+                library_slug: library.slug.clone(),
+                season_slug: None,
+                playable_ref: Some(movie_playable_ref(movie_id)),
+            }));
+        }
+        let episode = if is("episode")
+            && let Ok(episode_id) = id.parse::<EpisodeId>()
+        {
+            repository.get_episode(episode_id)?
+        } else {
+            None
+        };
+        let series_id = match &episode {
+            Some(episode) => episode.series_id,
+            None if is("series") => match id.parse::<SeriesId>() {
+                Ok(series_id) => series_id,
+                Err(_) => return Ok(None),
+            },
+            None => return Ok(None),
+        };
+        let Some(series) = repository.get_series(series_id)? else {
+            return Ok(None);
+        };
+        let Some(library) = libraries
+            .iter()
+            .find(|library| library.id == series.library_root_id)
+        else {
+            return Ok(None);
+        };
+        if !self.library.content_allowed(series.poster_url.as_deref()) {
+            return Ok(None);
+        }
+        let title_slug = self
+            .title_slug_for_series(library, series_id)?
+            .unwrap_or_else(|| slugify_segment(&series.title, "title"));
+        let mut saved = PlayerSavedTitle {
+            item_id: item_id.to_string(),
+            kind: PlayerUserItemKind::Series,
+            title: series.title,
+            episode_title: None,
+            subtitle: series.year.map(|year| year.to_string()),
+            poster_url: series.poster_url,
+            library_slug: library.slug.clone(),
+            title_slug,
+            season_slug: None,
+            playable_ref: None,
+        };
+        if let Some(episode) = episode {
+            let season_number = self
+                .series_detail_cached(series_id)?
+                .and_then(|detail| {
+                    detail
+                        .seasons
+                        .iter()
+                        .find(|season| season.id == episode.season_id)
+                        .map(|season| season.season_number)
+                });
+            saved.kind = PlayerUserItemKind::Episode;
+            saved.subtitle = Some(match season_number {
+                Some(season) => format!("S{season} E{}", episode.episode_number),
+                None => format!("Episode {}", episode.episode_number),
+            });
+            saved.season_slug = self.season_slug_for_episode(series_id, episode.season_id)?;
+            saved.episode_title = Some(episode.title);
+            saved.playable_ref = Some(episode_playable_ref(episode.id));
+        }
+        Ok(Some(saved))
     }
 
     fn recent_title_cards_for_library(

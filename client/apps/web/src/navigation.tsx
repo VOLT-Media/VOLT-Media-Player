@@ -156,7 +156,7 @@ const desktopCard = ".browse-title,.person-card,.continue-play,.episode-preview,
 /** With a keyboard, arrows walk between the cards of the shelf or grid that already has focus. */
 function moveBetweenCards(event: KeyboardEvent, current: HTMLElement) {
   if (event.shiftKey || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key) || !current.matches(desktopCard)) return false;
-  const group = current.closest<HTMLElement>("[data-browse-rail],.expandable-grid,.catalog-grid");
+  const group = current.closest<HTMLElement>("[data-browse-rail],.expandable-grid,.catalog-grid,.person-titles,.saved-grid");
   if (!group) return false;
   const cards = Array.from(group.querySelectorAll<HTMLElement>(desktopCard)).filter(visible);
   const next = verticalGridTarget(current, cards, event.key) ?? directionalTarget(current, cards, event.key);

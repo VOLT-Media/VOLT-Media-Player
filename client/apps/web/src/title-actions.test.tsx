@@ -73,5 +73,5 @@ it("shows a person's titles, and recovers when the first load fails", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: "Ada" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Dawn/ })).toHaveAttribute("href", "/player/tv/dawn");
-  expect(document.title).toBe("Ada · VOLT");
+  await waitFor(() => expect(document.title).toBe("Ada · VOLT"));
 });

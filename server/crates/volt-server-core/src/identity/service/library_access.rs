@@ -16,7 +16,7 @@ use crate::audit::model::{
     AuditResourceRef,
 };
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
-use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime};
+use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx};
 
 /// The actions that watching a library needs. Management grants are separate and
 /// survive a change of watch access.
@@ -81,49 +81,7 @@ impl IdentityService {
             let policy = policy.clone();
             Box::pin(async move {
                 let user = user_id.to_string();
-                let watch_all = GlobalEntitlement::LibraryWatchAll.as_str().to_string();
-                SqlRuntime::execute(
-                    SqlExec::Tx(transaction),
-                    "DELETE FROM global_entitlements WHERE user_id = {} AND entitlement = {}",
-                    &[SqlArg::Text(user.clone()), SqlArg::Text(watch_all.clone())],
-                )
-                .await?;
-                SqlRuntime::execute(
-                    SqlExec::Tx(transaction),
-                    "DELETE FROM scoped_entitlements
-                      WHERE user_id = {} AND resource_kind = 'library'
-                        AND entitlement IN ('browse', 'play', 'download')",
-                    &[SqlArg::Text(user.clone())],
-                )
-                .await?;
-                match &access {
-                    UserLibraryAccess::All => {
-                        SqlRuntime::execute(
-                            SqlExec::Tx(transaction),
-                            "INSERT INTO global_entitlements (user_id, entitlement) VALUES ({}, {})",
-                            &[SqlArg::Text(user.clone()), SqlArg::Text(watch_all)],
-                        )
-                        .await?;
-                    }
-                    UserLibraryAccess::Selected(ids) => {
-                        for id in ids {
-                            for action in WATCH_ACTIONS {
-                                SqlRuntime::execute(
-                                    SqlExec::Tx(transaction),
-                                    "INSERT INTO scoped_entitlements
-                                        (user_id, resource_kind, resource_id, entitlement)
-                                     VALUES ({}, 'library', {}, {})",
-                                    &[
-                                        SqlArg::Text(user.clone()),
-                                        SqlArg::Text(id.clone()),
-                                        SqlArg::Text(action.to_string()),
-                                    ],
-                                )
-                                .await?;
-                            }
-                        }
-                    }
-                }
+                write_library_access_in(transaction, user_id, &access).await?;
                 // Clients already refresh an account's access on this topic.
                 let event = insert_event_log_row_tx(
                     transaction,
@@ -157,4 +115,57 @@ impl IdentityService {
             })
         })
     }
+}
+
+/// Replaces what the account may watch, inside the caller's transaction.
+pub(super) async fn write_library_access_in(
+    transaction: &mut SqlTx<'_>,
+    user_id: UserId,
+    access: &UserLibraryAccess,
+) -> Result<()> {
+    let user = user_id.to_string();
+    let watch_all = GlobalEntitlement::LibraryWatchAll.as_str().to_string();
+    SqlRuntime::execute(
+        SqlExec::Tx(transaction),
+        "DELETE FROM global_entitlements WHERE user_id = {} AND entitlement = {}",
+        &[SqlArg::Text(user.clone()), SqlArg::Text(watch_all.clone())],
+    )
+    .await?;
+    SqlRuntime::execute(
+        SqlExec::Tx(transaction),
+        "DELETE FROM scoped_entitlements
+          WHERE user_id = {} AND resource_kind = 'library'
+            AND entitlement IN ('browse', 'play', 'download')",
+        &[SqlArg::Text(user.clone())],
+    )
+    .await?;
+    match access {
+        UserLibraryAccess::All => {
+            SqlRuntime::execute(
+                SqlExec::Tx(transaction),
+                "INSERT INTO global_entitlements (user_id, entitlement) VALUES ({}, {})",
+                &[SqlArg::Text(user.clone()), SqlArg::Text(watch_all)],
+            )
+            .await?;
+        }
+        UserLibraryAccess::Selected(ids) => {
+            for id in ids {
+                for action in WATCH_ACTIONS {
+                    SqlRuntime::execute(
+                        SqlExec::Tx(transaction),
+                        "INSERT INTO scoped_entitlements
+                            (user_id, resource_kind, resource_id, entitlement)
+                         VALUES ({}, 'library', {}, {})",
+                        &[
+                            SqlArg::Text(user.clone()),
+                            SqlArg::Text(id.clone()),
+                            SqlArg::Text(action.to_string()),
+                        ],
+                    )
+                    .await?;
+                }
+            }
+        }
+    }
+    Ok(())
 }

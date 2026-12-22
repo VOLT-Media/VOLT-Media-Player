@@ -1,4 +1,5 @@
 import { CastShelf, CrewFacts, useTitleCredits } from "./people";
+import { AddToButton } from "./saved-lists";
 import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
@@ -265,6 +266,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
           {detail ? <WatchedButton runtime={runtime} itemRefs={[detail.titleRef]} played={!!detail.userData?.played} subject={title.title} /> : null}
           {detail && fullPage ? <RatingButton runtime={runtime} itemRef={detail.titleRef} rating={detail.userData?.personalRating} title={title.title} /> : null}
+          {detail && fullPage ? <AddToButton runtime={runtime} itemRef={detail.titleRef} title={title.title} /> : null}
         </div>
         {genres.length ? <div className="preview-genres">{genres.map((genre) => <span key={genre}>{genre}</span>)}</div> : null}
         {error ? <p className="error-card" role="alert">{error}</p> : null}

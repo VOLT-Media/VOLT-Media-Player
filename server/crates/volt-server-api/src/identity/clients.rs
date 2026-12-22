@@ -391,7 +391,7 @@ fn parse_client_id(value: &str) -> async_graphql::Result<Uuid> {
         .map_err(|_| to_graphql_error(ClientAuthorizationError::NotFound))
 }
 
-fn set_client_cookie_for(ctx: &Context<'_>, outcome: &ClientAuthorizationOutcome) {
+pub(crate) fn set_client_cookie_for(ctx: &Context<'_>, outcome: &ClientAuthorizationOutcome) {
     if let Some(token) = outcome.client_token.as_deref() {
         response_cookies(ctx).push(client_token_cookie(token, request_metadata(ctx).is_https));
     }

@@ -51,6 +51,14 @@ function dispatchKey(type: string, key: string, repeat = false) {
   return !unhandled;
 }
 
+/** A press on a phone that controls this screen: the same as one on its own remote. */
+export function pressRemoteKey(key: string) {
+  // Outside a TV this turns on directional navigation, as a gamepad does.
+  if (!isTelevision(navigator.userAgent)) setGamepad(true);
+  dispatchKey("keydown", key);
+  dispatchKey("keyup", key);
+}
+
 export function installRemoteInput() {
   const television = isTelevision(navigator.userAgent);
   let frame = 0;

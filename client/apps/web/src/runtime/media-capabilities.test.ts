@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackProfile } from "@volt/web-foundation";
-import { maxVideoSize } from "./adapters";
 import { enrichPlaybackCapabilities } from "./media-capabilities";
+import { screenVideoLimits } from "./adapters";
 
 const profile = {
   browserFamily: "test", supportedDirectPlayContainers: ["mp4"],
@@ -138,14 +138,30 @@ describe("device capability negotiation", () => {
   });
 });
 
-describe("the largest video to send", () => {
-  it("does not shrink 1080p for a phone held upright or a small laptop", () => {
-    expect(maxVideoSize({ width: 412, height: 915 }, 2.625)).toEqual({ maxWidth: 2402, maxHeight: 1082 });
-    expect(maxVideoSize({ width: 390, height: 844 }, 1)).toEqual({ maxWidth: 1920, maxHeight: 1080 });
-    expect(maxVideoSize({ width: 1366, height: 768 }, 1)).toEqual({ maxWidth: 1920, maxHeight: 1080 });
+describe("picture size limits", () => {
+  const originalCapabilities = Object.getOwnPropertyDescriptor(navigator, "mediaCapabilities");
+  afterEach(() => {
+    vi.restoreAllMocks(); vi.unstubAllGlobals();
+    if (originalCapabilities) Object.defineProperty(navigator, "mediaCapabilities", originalCapabilities);
+    else Reflect.deleteProperty(navigator, "mediaCapabilities");
   });
-  it("sends 4K to a 4K screen and sets no limit for an unknown one", () => {
-    expect(maxVideoSize({ width: 3840, height: 2160 }, 1)).toEqual({ maxWidth: 3840, maxHeight: 2160 });
-    expect(maxVideoSize(undefined, 1)).toEqual({ maxWidth: null, maxHeight: null });
+
+  it("plays 1080p untouched on small windows and upright phones", () => {
+    vi.stubGlobal("screen", { width: 390, height: 844 });
+    vi.stubGlobal("devicePixelRatio", 3);
+    expect(screenVideoLimits()).toEqual({ maxWidth: 2532, maxHeight: 1170 });
+    vi.stubGlobal("screen", { width: 1366, height: 768 });
+    vi.stubGlobal("devicePixelRatio", 1);
+    expect(screenVideoLimits()).toEqual({ maxWidth: 1920, maxHeight: 1080 });
+  });
+
+  it.each([[true, 3840], [false, 1920]])("allows 4K originals only when hardware decodes them (%s)", async (efficient, width) => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    Object.defineProperty(navigator, "mediaCapabilities", { configurable: true, value: {
+      decodingInfo: vi.fn(async () => ({ supported: true, smooth: true, powerEfficient: efficient })),
+    } });
+    const result = await enrichPlaybackCapabilities({ ...profile, maxWidth: 1920, maxHeight: 1080 });
+    expect(result.maxWidth).toBe(width);
   });
 });

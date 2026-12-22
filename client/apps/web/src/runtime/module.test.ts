@@ -34,6 +34,16 @@ describe("browser session renewal", () => {
 });
 
 describe("runtime module wasm normalization", () => {
+  it("asks again when the menu is still empty, and caches it once titles are counted", async () => {
+    const load = vi.fn().mockResolvedValueOnce({discoveryNavigation: {movies: 0, shows: 0, anime: 0}})
+      .mockResolvedValue({discoveryNavigation: {movies: 1, shows: 0, anime: 0}});
+    const runtime = wrapWasmRuntime({loadDiscoveryNavigation: load} as unknown as VoltRuntimeLike);
+    await runtime.loadDiscoveryNavigation();
+    await expect(runtime.loadDiscoveryNavigation()).resolves.toEqual({discoveryNavigation: {movies: 1, shows: 0, anime: 0}});
+    await runtime.loadDiscoveryNavigation();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps browse results cached through maintenance events but refreshes changed libraries", async () => {
     let emit: (event: RuntimeEvent) => void = () => {};
     const load = vi.fn().mockResolvedValue({playerHome: {}});

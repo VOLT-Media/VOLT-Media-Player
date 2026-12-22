@@ -40,6 +40,8 @@ export class BrowserTransportAdapter {
     const response = await fetch(`${this.endpoint}/graphql`, {
       method: "POST",
       credentials: "include",
+      // Lets the last watch position reach the server when the tab is closing.
+      keepalive: /\b(reportPlaybackProgress|stopPlayback)\b/.test(normalized.query),
       headers: {
         "content-type": "application/json",
         ...(normalized.access_token
@@ -351,7 +353,7 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     supportsImageSubtitles: false,
     supportsHdr: false,
     supportsDolbyVision: false,
-    ...maxVideoSize(window.screen, window.devicePixelRatio),
+    ...screenVideoLimits(),
     maxVideoBitDepth: null,
     maxVideoFrameRateMillifps: 120_000,
     maxVideoRefFrames: null,
@@ -364,18 +366,13 @@ function detectPlaybackClientProfile(): PlaybackProfile {
   };
 }
 
-/**
- * The largest video worth sending. Phones report a portrait screen, and video fills it
- * sideways. Every device can show 1080p, so a smaller screen is no reason to convert it.
- */
-export function maxVideoSize(screen: { width: number; height: number } | undefined, pixelRatio: number) {
-  if (!screen?.width || !screen.height) return { maxWidth: null, maxHeight: null };
-  const width = Math.round(screen.width * pixelRatio);
-  const height = Math.round(screen.height * pixelRatio);
-  return {
-    maxWidth: Math.max(1920, width, height),
-    maxHeight: Math.max(1080, Math.min(width, height)),
-  };
+/** The largest picture worth sending. A phone held upright still plays wide video, and
+ * every decoder here handles 1080p, so a small window never forces a conversion. */
+export function screenVideoLimits(): { maxWidth: number | null; maxHeight: number | null } {
+  if (!window.screen?.width || !window.screen.height) return { maxWidth: null, maxHeight: null };
+  const width = Math.round(window.screen.width * window.devicePixelRatio);
+  const height = Math.round(window.screen.height * window.devicePixelRatio);
+  return { maxWidth: Math.max(1920, width, height), maxHeight: Math.max(1080, Math.min(width, height)) };
 }
 
 function mediaElementSupportsType(media: HTMLMediaElement, contentType: string): boolean {

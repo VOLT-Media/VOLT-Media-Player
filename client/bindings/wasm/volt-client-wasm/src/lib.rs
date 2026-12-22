@@ -1,4 +1,5 @@
 mod playback_quality;
+mod track_preferences;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -8,7 +9,7 @@ use std::str::FromStr;
 use js_sys::{Function, Promise, Reflect};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use serde_wasm_bindgen::{from_value, to_value};
+use serde_wasm_bindgen::from_value;
 use volt_client_core::ClientConfig;
 use volt_client_core::artifacts::graphql::{
     ARTIFACT_EVENT_HISTORY_QUERY, DELETE_SUBTITLE_ARTIFACT_MUTATION,
@@ -135,6 +136,9 @@ use volt_client_core::connect::host::normalize_host_input;
 use volt_client_core::projection::state::ProjectionState;
 use volt_client_core::runtime::{
     BrowserSessionState, InvalidationScope, RuntimeCore, RuntimeEventKind,
+};
+use volt_client_core::saved_lists::graphql::{
+    saved_collection_query, saved_list_mutation, saved_lists_query, saved_playlist_query,
 };
 use volt_client_core::search::graphql::{LOAD_SEARCH_STATUS_QUERY, SEARCH_QUERY};
 use volt_client_core::search::projection::{SearchQuerySnapshot, SearchStatusQuerySnapshot};
@@ -270,11 +274,31 @@ impl Default for PlaybackControllerSnapshot {
 #[derive(Debug, Default)]
 struct PlaybackControllerState {
     snapshot: PlaybackControllerSnapshot,
+    /// What a playlist plays after one title. It replaces the show's own next episode,
+    /// and `None` inside means the playlist ends there.
+    queued_next: Option<(String, Option<Value>)>,
     next_up_post_end: bool,
     next_up_countdown_deadline_ms: Option<u64>,
 }
 
 impl PlaybackControllerState {
+    fn next_up_entry_for(&self, playable: &Value) -> Option<Value> {
+        match &self.queued_next {
+            Some((after, entry)) if json_string_at(playable, "/playableRef").as_ref() == Some(after) => {
+                entry.clone()
+            }
+            _ => playable_next_up_entry(playable),
+        }
+    }
+
+    fn refresh_next_up_entry(&mut self) {
+        self.snapshot.next_up_entry = self
+            .snapshot
+            .playable
+            .as_ref()
+            .and_then(|playable| self.next_up_entry_for(playable));
+    }
+
     fn advance_playback_generation(&mut self) {
         self.snapshot.playback_generation = self.snapshot.playback_generation.saturating_add(1);
     }
@@ -1246,6 +1270,64 @@ impl VoltRuntime {
             .borrow_mut()
             .clear_scope(InvalidationScope::Collections);
         self.emit(RuntimeEventKind::ConnectionStateChanged);
+        to_js_value(&data)
+    }
+
+    /// The collections and playlists of this account, with a few posters each.
+    #[wasm_bindgen(js_name = loadSavedLists)]
+    pub async fn load_saved_lists(&self) -> Result<JsValue, JsValue> {
+        let data = self
+            .graphql(
+                &saved_lists_query(),
+                json!({}),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        to_js_value(&data)
+    }
+
+    /// One list with all of its titles. `kind` is `collection` or `playlist`.
+    #[wasm_bindgen(js_name = loadSavedList)]
+    pub async fn load_saved_list(&self, kind: String, id: String) -> Result<JsValue, JsValue> {
+        let query = if kind == "playlist" {
+            saved_playlist_query()
+        } else {
+            saved_collection_query()
+        };
+        let data = self
+            .graphql(
+                &query,
+                json!({ "id": id }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        to_js_value(&data)
+    }
+
+    /// Creates, renames, fills, reorders or deletes a list; `operation` names the mutation.
+    #[wasm_bindgen(js_name = changeSavedList)]
+    pub async fn change_saved_list(
+        &mut self,
+        operation: String,
+        input: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let document = saved_list_mutation(&operation)
+            .ok_or_else(|| JsValue::from_str("unknown change to a saved list"))?;
+        let data = self
+            .graphql(
+                document,
+                json!({ "input": js_to_json(input)? }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        for scope in [
+            InvalidationScope::Collections,
+            InvalidationScope::Playlists,
+            InvalidationScope::Audit,
+        ] {
+            self.runtime.borrow_mut().invalidate(scope);
+        }
+        self.emit(RuntimeEventKind::DataInvalidated);
         to_js_value(&data)
     }
 
@@ -2588,8 +2670,10 @@ impl VoltRuntime {
         playable_ref: String,
         start_mode: String,
         quality: Option<String>,
+        track_preferences: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let quality = quality.unwrap_or_else(|| "auto".to_owned());
+        let track_preferences = track_preferences.map(js_to_json).transpose()?;
         if let Some(session_id) = self.controller_playback_session_id() {
             let current_position_ms = self
                 .playback_controller
@@ -2627,7 +2711,7 @@ impl VoltRuntime {
             let media_mount_version = controller.snapshot.media_mount_version;
             controller.snapshot = PlaybackControllerSnapshot {
                 playable: Some(playable.clone()),
-                next_up_entry: playable_next_up_entry(&playable),
+                next_up_entry: controller.next_up_entry_for(&playable),
                 autoplay_next_enabled,
                 playback_rate,
                 quality_preference: quality.clone(),
@@ -2649,25 +2733,32 @@ impl VoltRuntime {
 
         let playback_profile = playback_quality::profile_for_quality(js_to_json(profile_probe?.await?)?, &quality)
             .map_err(js_error)?;
-        let selected_audio_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_audio_track_index;
-        let selected_subtitle_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_subtitle_track_index;
-        let decision_envelope = js_to_json(
+        let mut decision_envelope = js_to_json(
             self.playback_decision(to_js_value(&json!({
                 "mediaId": playable_snapshot.media_id,
                 "playbackProfile": playback_profile.clone(),
-                "selectedAudioTrackIndex": selected_audio_track_index,
-                "selectedSubtitleTrackIndex": selected_subtitle_track_index,
             }))?)
             .await?,
         )?;
+        // The first answer lists the file's tracks. Ask again only when this viewer
+        // wants different ones, so playback starts once, on the right tracks.
+        let (audio, subtitle) = track_preferences
+            .zip(PlaybackDecisionSnapshot::graphql_value(&decision_envelope).ok())
+            .map(|(preferences, decision)| {
+                track_preferences::preferred_tracks(decision, &preferences)
+            })
+            .unwrap_or_default();
+        if audio.is_some() || subtitle.is_some() {
+            decision_envelope = js_to_json(
+                self.playback_decision(to_js_value(&json!({
+                    "mediaId": playable_snapshot.media_id,
+                    "playbackProfile": playback_profile.clone(),
+                    "selectedAudioTrackIndex": audio,
+                    "selectedSubtitleTrackIndex": subtitle,
+                }))?)
+                .await?,
+            )?;
+        }
         let decision_snapshot = PlaybackDecisionSnapshot::from_graphql_data(&decision_envelope)
             .map_err(|error| js_error(error.to_string()))?;
         let decision = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)
@@ -2725,7 +2816,7 @@ impl VoltRuntime {
             controller.snapshot.error = None;
             controller.snapshot.seek_alignment = json_string_at(&playback, "/seekAlignment");
             controller.snapshot.playback_action_required = false;
-            controller.snapshot.next_up_entry = playable_next_up_entry(&playable);
+            controller.snapshot.next_up_entry = controller.next_up_entry_for(&playable);
             controller.snapshot.autoplay_next_canceled = false;
             controller.snapshot.desired_media_time_ms = desired_media_time_ms;
             controller.snapshot.pending_client_offset_ms = pending_client_offset_ms;
@@ -3107,8 +3198,31 @@ impl VoltRuntime {
         self.playback_controller_snapshot()
     }
 
+    /// Follows a playlist: `entry` plays after `playable_ref`, or nothing does.
+    #[wasm_bindgen(js_name = setQueuedNext)]
+    pub fn set_queued_next(
+        &self,
+        playable_ref: String,
+        entry: Option<JsValue>,
+    ) -> Result<JsValue, JsValue> {
+        let entry = entry
+            .map(serde_wasm_bindgen::from_value::<Value>)
+            .transpose()?
+            .filter(|entry| !entry.is_null());
+        self.replace_queued_next(Some((playable_ref, entry)))
+    }
+
+    /// Goes back to the show's own next episode.
+    #[wasm_bindgen(js_name = clearQueuedNext)]
+    pub fn clear_queued_next(&self) -> Result<JsValue, JsValue> {
+        self.replace_queued_next(None)
+    }
+
     #[wasm_bindgen(js_name = playNextPlayable)]
-    pub async fn play_next_playable(&mut self) -> Result<JsValue, JsValue> {
+    pub async fn play_next_playable(
+        &mut self,
+        track_preferences: Option<JsValue>,
+    ) -> Result<JsValue, JsValue> {
         let Some(next_playable_ref) = self
             .playback_controller
             .borrow()
@@ -3131,7 +3245,7 @@ impl VoltRuntime {
         }
 
         let quality = self.playback_controller.borrow().snapshot.quality_preference.clone();
-        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality))
+        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality), track_preferences)
             .await
     }
 
@@ -4650,6 +4764,20 @@ impl VoltRuntime {
         Ok(())
     }
 
+    fn replace_queued_next(
+        &self,
+        queued: Option<(String, Option<Value>)>,
+    ) -> Result<JsValue, JsValue> {
+        {
+            let mut controller = self.playback_controller.borrow_mut();
+            controller.queued_next = queued;
+            controller.refresh_next_up_entry();
+        }
+        self.reconcile_next_up_overlay_state()?;
+        self.emit(RuntimeEventKind::PlaybackControllerChanged);
+        self.playback_controller_snapshot()
+    }
+
     fn reconcile_next_up_overlay_state(&self) -> Result<(), JsValue> {
         let now_ms = js_sys::Date::now().max(0.0) as u64;
         let (clear_timer, ensure_timer) = {
@@ -4920,11 +5048,7 @@ impl VoltRuntime {
             );
             controller.snapshot.error = None;
             controller.snapshot.playback_action_required = false;
-            controller.snapshot.next_up_entry = controller
-                .snapshot
-                .playable
-                .as_ref()
-                .and_then(playable_next_up_entry);
+            controller.refresh_next_up_entry();
             controller.snapshot.autoplay_next_canceled = false;
             controller.snapshot.next_up_visible = false;
             controller.snapshot.next_up_countdown_ms = None;
@@ -5003,6 +5127,14 @@ impl VoltRuntime {
                     error.message.clone(),
                     CLIENT_NOT_AUTHORIZED_CODE,
                 ));
+            }
+            // An older server that lacks a feature is still connected; the page
+            // that asked decides what to show without it.
+            if errors
+                .iter()
+                .all(|error| error.message.starts_with("Unknown field"))
+            {
+                return Err(js_error(errors[0].message.clone()));
             }
             if let Some(error) = errors.iter().find(|error| {
                 matches!(
@@ -5657,7 +5789,8 @@ fn next_up_visible_for_position(snapshot: &PlaybackControllerSnapshot) -> bool {
         return false;
     };
     let remaining_ms = runtime_ms.saturating_sub(snapshot.logical_position_ms);
-    remaining_ms <= NEXT_UP_VISIBLE_WINDOW_MS
+    // A very short episode would otherwise open with its own ending.
+    remaining_ms <= NEXT_UP_VISIBLE_WINDOW_MS.min(runtime_ms / 5)
 }
 
 fn chapter_start_position_ms(chapters: &[Value], chapter_index: usize) -> Option<u64> {
@@ -5897,6 +6030,12 @@ fn browser_session_state(
     })
 }
 
+/// Absent values reach JavaScript as `null`, as the shared types promise. The default
+/// is `undefined`, which slips past every `=== null` check in the clients.
+fn to_value<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
+    value.serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+}
+
 fn to_js_value<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     to_value(value).map_err(js_error_from)
 }
@@ -5933,7 +6072,10 @@ fn js_string(value: &JsValue) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{PlaybackAttachStrategy, graphql_request_payload, playback_attach_strategy};
+    use super::{
+        PlaybackAttachStrategy, PlaybackControllerSnapshot, graphql_request_payload,
+        next_up_visible_for_position, playback_attach_strategy,
+    };
 
     #[test]
     fn native_vod_seek_and_resume_use_absolute_media_time() {
@@ -5950,6 +6092,37 @@ mod tests {
             "session": { "selectedMethod": "HLS_TRANSCODE" },
             "delivery": { "variantManifestUrl": "/media/leases/example/variant.m3u8" }
         })));
+    }
+
+    #[test]
+    fn a_playlist_decides_what_follows_only_the_title_it_names() {
+        let episode = json!({ "playableRef": "episode:1", "nextUpEntry": { "playableRef": "episode:2" } });
+        let next = |queued_next| {
+            super::PlaybackControllerState { queued_next, ..Default::default() }
+                .next_up_entry_for(&episode)
+                .and_then(|entry| super::next_up_entry_playable_ref(&entry))
+        };
+        let movie = json!({ "playableRef": "movie:9" });
+        assert_eq!(next(None).as_deref(), Some("episode:2"));
+        assert_eq!(next(Some(("episode:1".into(), Some(movie.clone())))).as_deref(), Some("movie:9"));
+        assert_eq!(next(Some(("episode:1".into(), None))), None);
+        assert_eq!(next(Some(("episode:7".into(), Some(movie)))).as_deref(), Some("episode:2"));
+    }
+
+    #[test]
+    fn next_up_waits_for_the_end_even_in_a_very_short_episode() {
+        let at = |runtime_ms, position_ms| {
+            next_up_visible_for_position(&PlaybackControllerSnapshot {
+                next_up_entry: Some(json!({ "playableRef": "episode:2" })),
+                logical_runtime_ms: Some(runtime_ms),
+                logical_position_ms: position_ms,
+                ..Default::default()
+            })
+        };
+        assert!(!at(2_000, 0));
+        assert!(at(2_000, 1_700));
+        assert!(!at(1_320_000, 1_290_000));
+        assert!(at(1_320_000, 1_301_000));
     }
 
     #[test]

@@ -4,6 +4,11 @@ use serde_json::{Value, json};
 pub fn profile_for_quality(mut profile: Value, quality: &str) -> Result<Value, &'static str> {
     let (width, height, bitrate) = match quality {
         "auto" | "direct" => return Ok(profile),
+        // The original file failed in this player, whatever its profile promised.
+        "convert" => {
+            profile["supportedDirectPlayContainers"] = json!([]);
+            return Ok(profile);
+        }
         "2160" => (3840, 2160, 40_000_000),
         "1080" => (1920, 1080, 10_000_000),
         "720" => (1280, 720, 4_000_000),
@@ -42,6 +47,8 @@ mod tests {
         assert_eq!(profile_for_quality(profile.clone(), "auto").unwrap(), profile);
         assert_eq!(profile_for_quality(profile.clone(), "direct").unwrap(), profile);
         assert!(profile_for_quality(profile, "garbage").is_err());
+        let converted = profile_for_quality(json!({"supportedDirectPlayContainers": ["mp4"], "maxWidth": 1920}), "convert").unwrap();
+        assert_eq!(converted, json!({"supportedDirectPlayContainers": [], "maxWidth": 1920}));
     }
 
     #[test]

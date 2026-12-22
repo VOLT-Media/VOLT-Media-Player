@@ -208,7 +208,7 @@ pub(crate) async fn stream(
     let file_name = name.clone();
     let ticket = id.clone();
     let path = match tokio::task::spawn_blocking(move || {
-        app.live_tv_file(&ticket, &file_name, crate::schema::is_remote_request(peer))
+        app.live_tv_file(&ticket, &file_name, crate::schema::is_away_from_home(peer))
     })
     .await
     {
@@ -234,7 +234,7 @@ pub(crate) async fn stream(
     let app = state.app.clone();
     let file_name = name.clone();
     match tokio::task::spawn_blocking(move || {
-        app.live_tv_file(&id, &file_name, crate::schema::is_remote_request(peer))
+        app.live_tv_file(&id, &file_name, crate::schema::is_away_from_home(peer))
     })
     .await
     {
