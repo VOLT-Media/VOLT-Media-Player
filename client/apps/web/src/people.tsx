@@ -20,6 +20,9 @@ export type Person = {
     character: string | null; job: string | null; librarySlug: string; titleSlug: string }[];
 };
 
+/** Someone found by name, with how many of their titles this viewer can open. */
+export type PersonMatch = { id: string; name: string; photoUrl: string | null; titleCount: number };
+
 export const PERSON_ROUTE = "/player/person/:personId";
 export const personRoute = (id: string) => `/player/person/${encodeURIComponent(id)}`;
 
@@ -47,11 +50,31 @@ export function CastShelf({ credits }: { credits: TitleCredit[] }) {
   const people = [...new Map(cast.map(credit => [credit.person.id, credit.person])).values()].slice(0, CAST_LIMIT);
   if (!people.length) return null;
   return <div className="cast-shelf"><BrowseShelf title="Cast">{people.map(person =>
-    <Link className="person-card" key={person.id} to={personRoute(person.id)} data-browse-item={`person:${person.id}`}>
-      <BrowseArtwork url={person.photoUrl} title={person.name} />
-      <strong>{person.name}</strong>
-      <small>{cast.filter(credit => credit.person.id === person.id).map(credit => credit.character).filter(Boolean).join(" / ")}</small>
-    </Link>)}</BrowseShelf></div>;
+    <PersonCard key={person.id} person={person} note={cast.filter(credit => credit.person.id === person.id).map(credit => credit.character).filter(Boolean).join(" / ")} />)}</BrowseShelf></div>;
+}
+
+function PersonCard({ person, note }: { person: TitleCredit["person"]; note: string }) {
+  return <Link className="person-card" to={personRoute(person.id)} data-browse-item={`person:${person.id}`}>
+    <BrowseArtwork url={person.photoUrl} title={person.name} />
+    <strong>{person.name}</strong>
+    <small>{note}</small>
+  </Link>;
+}
+
+export const titleCountLabel = (count: number) => `${count} ${count === 1 ? "title" : "titles"}`;
+
+/** Cast and crew by name. Search still finds titles when this fails or the server is older. */
+export async function findPeople(runtime: VoltRuntimeLike, query: string, limit: number): Promise<PersonMatch[]> {
+  if (query.length < 2 || !runtime.searchPeople) return [];
+  try { return (await runtime.searchPeople(query, limit)).searchPeople ?? []; }
+  catch { return []; }
+}
+
+/** People whose name matches a search. */
+export function PeopleResults({ people }: { people: PersonMatch[] }) {
+  if (!people.length) return null;
+  return <div className="cast-shelf people-results"><BrowseShelf title="People">{people.map(person =>
+    <PersonCard key={person.id} person={person} note={titleCountLabel(person.titleCount)} />)}</BrowseShelf></div>;
 }
 
 /** Rows for a title's details list, such as "Director". */

@@ -780,7 +780,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
                   <button className="home-shelf-toggle" aria-expanded={showAllWatching}
                     onClick={() => setShowAllWatching(value => !value)}>{showAllWatching ? "Show less" : "View all"}</button>}>
                 {home.continueWatching.map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
-                {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.playableRef === next.playableRef))
+                {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.librarySlug === next.librarySlug && entry.titleSlug === next.titleSlug))
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
               </BrowseShelf></div>}
           </HomeFirstView>
@@ -1062,7 +1062,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
         {externalVideos.length > 0 && <LibraryVideoLinks videos={externalVideos} />}
         <section aria-label="Browse library titles">
           {page.items.length > 0 ? (
-            <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} onFiltering={setFiltering}
+            <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} revision={catalogueRevision} scope={scope} onFiltering={setFiltering}
               onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: watchLaunchState(resume ? "resume" : "beginning") })} />
           ) : externalVideos.length > 0 ? null : (
             <EmptyCatalogState

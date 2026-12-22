@@ -15,7 +15,7 @@ use volt_server_core::authz::model::ActorContext;
 use crate::context::{app_context, request_action, request_actor};
 
 /// Runs work that reads the database, a metadata source or pictures off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     ctx: &Context<'_>,
     work: impl FnOnce(Arc<App>, ActionContext, ActorContext) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T> {

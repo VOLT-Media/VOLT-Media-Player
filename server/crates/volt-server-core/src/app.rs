@@ -35,7 +35,7 @@ use volt_model::personalization::{
 };
 use volt_model::playback::model::PlaybackItemKind;
 use volt_model::player::{
-    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
+    PlayerHome, PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
     PlayerSearchResults, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
 };
 use volt_model::search::{
@@ -1201,6 +1201,37 @@ impl App {
             VisiblePlayerRoots::new(&roots),
             library_slug,
             page,
+            actor.user_id(),
+        )
+    }
+
+    /// The titles of a library with what is needed to sort and filter them.
+    pub fn player_library_index(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+    ) -> Result<Option<Vec<PlayerLibraryIndexEntry>>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_index(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            actor.user_id(),
+            |poster| crate::metadata::artwork_cache::presentation(&self.config, poster),
+        )
+    }
+
+    /// The cards of chosen titles of a library, in the order they were asked for.
+    pub fn player_library_titles(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+        title_refs: &[String],
+    ) -> Result<Vec<PlayerTitleCard>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_titles(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            title_refs,
             actor.user_id(),
         )
     }

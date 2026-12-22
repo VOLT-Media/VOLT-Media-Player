@@ -75,6 +75,15 @@ pub struct PersonRecord {
     pub details_fetched_at_ms: Option<u64>,
 }
 
+/// Just enough of a person to find them by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonName {
+    pub id: String,
+    pub name: String,
+    pub has_photo: bool,
+    pub credits: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitleCredit {
     pub person: PersonRecord,
@@ -387,6 +396,50 @@ impl TitleStore {
         .first()
         .map(read_person)
         .transpose()
+    }
+
+    /// Changes whenever someone is added, removed or renamed.
+    pub(super) fn people_version(&self) -> Result<String> {
+        let rows = self.read(
+            "select count(*) as people, coalesce(max(updated_at_ms), 0) as updated from people",
+            Vec::new(),
+        )?;
+        let row = rows.first().context("people could not be counted")?;
+        Ok(format!("{}:{}", row.i64("people")?, row.i64("updated")?))
+    }
+
+    pub(super) fn people_names(&self) -> Result<Vec<PersonName>> {
+        self.read(
+            "select p.person_id, p.name, p.profile_path, count(c.person_id) as credits
+               from people p join title_credits c on c.person_id = p.person_id
+              group by p.person_id, p.name, p.profile_path",
+            Vec::new(),
+        )?
+        .iter()
+        .map(|row| {
+            Ok(PersonName {
+                id: row.text("person_id")?,
+                name: row.text("name")?,
+                has_photo: row.opt_text("profile_path")?.is_some(),
+                credits: u64::try_from(row.i64("credits")?).unwrap_or_default(),
+            })
+        })
+        .collect()
+    }
+
+    /// Pairs of a person and a title they worked on.
+    pub(super) fn titles_of_people(&self, ids: &[&str]) -> Result<Vec<(String, String)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let places = vec!["{}"; ids.len()].join(", ");
+        self.read(
+            format!("select person_id, owner_id from title_credits where person_id in ({places})"),
+            ids.iter().map(text).collect(),
+        )?
+        .iter()
+        .map(|row| Ok((row.text("person_id")?, row.text("owner_id")?)))
+        .collect()
     }
 
     /// Every title in the library a person worked on. A person with several credits on a
