@@ -1,5 +1,5 @@
 /* The guided setup keeps the settings pages' look, with its steps where the menu would be. */
-.setup-rail .setup-count { margin:0 0 8px; padding:0 14px; color:var(--fog); font:500 11px/1.45 var(--font-mono); letter-spacing:.045em; text-transform:uppercase; }
+.setup-rail .setup-count { margin:0 0 8px; padding:0 14px; color:var(--fog); font:600 12px/1.45 var(--font-body); }
 .setup-menu { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
 #root .setup-menu .nav-link { justify-content:flex-start; gap:12px; }
 .setup-menu i { display:grid; flex:none; place-items:center; width:24px; height:24px; box-sizing:border-box; border:1px solid var(--steel); border-radius:50%; font:600 12px/1 var(--font-body); }
@@ -10,7 +10,6 @@
 #root .setup-rail .setup-leave { margin-top:auto; }
 #root .setup-shell .page-wrap { max-width:900px; margin:0 auto; }
 .setup-step .remote-access { max-width:none; }
-#setup-step-title:focus { outline:none; }
 .setup-step .panel-card p { margin:0; }
 .setup-step .panel-card__body { display:grid; gap:16px; }
 .setup-step .panel-card__body > button { justify-self:start; }
