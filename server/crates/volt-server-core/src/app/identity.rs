@@ -1053,6 +1053,26 @@ impl App {
             .find(|device| device.id == device_id))
     }
 
+    /// The device behind a session. People can always name the devices they are
+    /// signed in on, even ones they may not control.
+    pub fn session_device(
+        &self,
+        actor: &ActorContext,
+        session_user_id: UserId,
+        device_id: DeviceId,
+    ) -> Result<Option<DeviceProfile>> {
+        if actor.user_id() != Some(session_user_id)
+            && self.authz.can_view_device(actor, device_id).is_err()
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .devices
+            .list_devices()?
+            .into_iter()
+            .find(|device| device.id == device_id))
+    }
+
     pub fn current_device(&self, actor: &ActorContext) -> Result<Option<DeviceProfile>> {
         if !actor.is_authenticated() && !actor.is_system {
             return Ok(None);

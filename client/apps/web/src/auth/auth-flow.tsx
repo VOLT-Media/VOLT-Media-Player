@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { QuickConnectCard } from "./quick-connect";
+import { OwnerSetupElsewhere } from "@volt/web-ui";
 import { AuthCard, NewAccountForm, SignInForm } from "./forms";
-import { isTelevision } from "../device";
+import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
   ADMIN_LIBRARY_ROUTE,
@@ -61,6 +62,8 @@ export type AuthFlowLocationState = {
   /** Opens the sign-in form for this account, e.g. after its password was reset. */
   username?: string;
   notice?: string;
+  /** Set while the owner is being created, so the welcome survives the sign-in. */
+  ownerSetup?: boolean;
 } | null;
 
 export function AuthFlow({
@@ -79,7 +82,9 @@ export function AuthFlow({
   const requestedNotice = locationState?.notice ?? null;
   const device = useMemo(() => browserClientDevice(), []);
   const television = isTelevision(navigator.userAgent);
-  const [stage, setStage] = useState<Stage>({ kind: "loading" });
+  // Signing in rebuilds the page around the new account, so this can't be component state.
+  const ownerWelcome = locationState?.ownerSetup === true && auth.is_authenticated;
+  const [stage, setStage] = useState<Stage>(ownerWelcome ? { kind: "owner-ready" } : { kind: "loading" });
   const [server, setServer] = useState<ServerInfo>({
     serverId: readActiveAccount()?.serverId ?? LOCAL_SERVER_ID,
     name: null,
@@ -94,7 +99,7 @@ export function AuthFlow({
   const pollAttempt = useRef(0);
   const mounted = useRef(true);
   const currentUserId = !profileLocked && auth.is_authenticated ? auth.viewer?.profile.id ?? null : null;
-  const settled = auth.is_authenticated && !switchAccount && operation === null && stage.kind !== "owner-ready";
+  const settled = auth.is_authenticated && !switchAccount && operation === null && !ownerWelcome;
 
   useEffect(() => {
     mounted.current = true;
@@ -118,7 +123,7 @@ export function AuthFlow({
   );
 
   const beginApproval = useCallback(
-    async (current: HandshakeAuthorization, probe: () => Promise<void>) => {
+    async (current: HandshakeAuthorization, probe: () => Promise<void>, ownerSetupRequired = false) => {
       if (!runtime.requestClientAuthorization || !runtime.clientAuthorizationStatus) {
         setStage({
           kind: "unavailable",
@@ -150,6 +155,11 @@ export function AuthFlow({
         await probe();
         return;
       }
+      if (ownerSetupRequired) {
+        // There is nobody to approve this device until the server has an owner.
+        setStage({ kind: "owner-setup-elsewhere" });
+        return;
+      }
       pollAttempt.current = 0;
       setStage({ kind: "approval", request, waiting: request.state === "PENDING" });
     },
@@ -171,7 +181,7 @@ export function AuthFlow({
     }
     try {
       if (handshake && handshake.clientAuthorization !== "approved") {
-        await beginApproval(handshake.clientAuthorization, probe);
+        await beginApproval(handshake.clientAuthorization, probe, handshake.ownerSetupRequired === true);
         return;
       }
       let identity = null;
@@ -227,7 +237,7 @@ export function AuthFlow({
   }, [beginApproval, device, loadAccounts, requestedNotice, requestedUsername, runtime, television]);
 
   useEffect(() => {
-    if (settled || opening.current) return;
+    if (settled || ownerWelcome || opening.current) return;
     opening.current = true;
     void (async () => {
       try {
@@ -242,6 +252,14 @@ export function AuthFlow({
     })();
     // The flow runs once per mount; later transitions are explicit.
   }, []);
+
+  // Once the previous account is locked the request to switch is done. Left in place,
+  // it would lock the account that signs in next.
+  useEffect(() => {
+    if (switchAccount && !auth.is_authenticated) {
+      navigate(location.pathname, { replace: true, state: { ...locationState, switchAccount: false } });
+    }
+  }, [auth.is_authenticated, switchAccount]);
 
   // Poll while waiting for an admin: 3 s backing off to 15 s.
   useEffect(() => {
@@ -441,6 +459,7 @@ export function AuthFlow({
           error={error}
           onSubmit={(input) =>
             run("Creating owner…", async () => {
+              navigate(location.pathname, { replace: true, state: { ...locationState, ownerSetup: true } });
               await runtime.bootstrapOwnerBrowser(input.username, input.displayName, input.password, device);
               await rememberSignedInAccount(runtime, server.serverId);
               setStage({ kind: "owner-ready" });
@@ -449,17 +468,7 @@ export function AuthFlow({
         />
       ) : null}
       {stage.kind === "owner-setup-elsewhere" ? (
-        <AuthCard
-          eyebrow="First-time setup"
-          title="Finish setup on the server"
-          body="This server is new and has no owner yet. To keep strangers from claiming it, the first account can only be created on the computer Volt runs on."
-        >
-          <ol className="approval-steps">
-            <li>On that computer, open <strong>{`${window.location.protocol}//localhost${window.location.port ? `:${window.location.port}` : ""}/player/`}</strong></li>
-            <li>No screen on it? Run <code>volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin</code> there, type a password and press Enter, then Ctrl+D.</li>
-          </ol>
-          <button className="primary-button" type="button" autoFocus onClick={() => void probe()}>I've done that</button>
-        </AuthCard>
+        <OwnerSetupElsewhere path="/player/" onRetry={() => void probe()} />
       ) : null}
       {stage.kind === "owner-ready" ? (
         <AuthCard
@@ -643,7 +652,7 @@ function ApprovalCard({
       <ServerFact label="Server" value={host} />
       <ol className="approval-steps">
         <li>
-          Open <strong>Volt admin → Clients</strong> and approve code <strong>{code}</strong>
+          Ask the owner to open <strong>Server settings → Devices</strong> and approve code <strong>{code}</strong>
         </li>
         <li>
           or run <code>volt clients approve {code}</code> on the server.
@@ -705,7 +714,34 @@ function AccountSelector({
   onDone: (() => void) | null;
 }) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menu = useRef<HTMLLIElement>(null);
   const now = Date.now();
+  useEffect(() => {
+    if (!menuFor) return;
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const outside = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setMenuFor(null);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menuFor]);
+  // Escape, or Back on a TV remote, closes the menu and returns to its button.
+  const menuKeys = (event: ReactKeyboardEvent<HTMLLIElement>) => {
+    if (!menuFor) return;
+    if (event.key === "Escape" || isTelevisionBackKey(event.nativeEvent)) {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+      setMenuFor(null);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = items[(items.indexOf(document.activeElement as HTMLElement) + step + items.length) % items.length];
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    }
+  };
   return (
     <section className="account-selector" aria-labelledby="auth-flow-title">
       <span className="eyebrow">{serverLabel}</span>
@@ -715,7 +751,7 @@ function AccountSelector({
           const current = account.userId === currentUserId;
           const menuOpen = menuFor === account.userId;
           return (
-            <li key={account.userId} className="account-tile-wrap">
+            <li key={account.userId} className="account-tile-wrap" ref={menuOpen ? menu : undefined} onKeyDown={menuOpen ? menuKeys : undefined}>
               <button
                 type="button"
                 className={`account-tile${current ? " current" : ""}`}

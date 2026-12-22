@@ -184,8 +184,12 @@ function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: Connect
   const { signOutBrowser } = useSession();
   const [identity, refreshIdentity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
   useReexecuteOnInvalidation(["operations"], refreshIdentity);
-  return <AdminNavigation auth={auth} server={identity.data?.serverIdentity} connection={connection}
-    onSignOut={() => void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
-      if (!signedOut) window.alert("Couldn't reach the server to sign out. Check the connection and try again.");
-    })} />;
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  return <AdminNavigation auth={auth} server={identity.data?.serverIdentity} connection={connection} signOutError={signOutError}
+    onSignOut={() => {
+      setSignOutError(null);
+      void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
+        if (!signedOut) setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
+      });
+    }} />;
 }

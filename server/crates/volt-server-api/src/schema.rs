@@ -674,9 +674,18 @@ async fn handshake_handler(
         product: "volt",
         protocol: HANDSHAKE_PROTOCOL_VERSION,
         client_authorization,
+        // An unclaimed server says so to every client: nobody could approve one yet,
+        // and only this computer can create the owner.
         owner_setup_required: identity
             .as_ref()
-            .map(|identity| identity.owner_setup_required),
+            .map(|identity| identity.owner_setup_required)
+            .or_else(|| {
+                state
+                    .app
+                    .owner_bootstrap_allowed()
+                    .is_ok_and(|unclaimed| unclaimed)
+                    .then_some(true)
+            }),
         server_id: identity.as_ref().map(|identity| identity.id.clone()),
         server_name: identity.as_ref().map(|identity| identity.name.clone()),
         version: identity.map(|identity| identity.version),

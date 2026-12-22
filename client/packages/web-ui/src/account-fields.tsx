@@ -42,3 +42,21 @@ export function ForgotPasswordHelp() {
     </div>
   );
 }
+
+/** Shown on every device but the server itself until the server has an owner. */
+export function OwnerSetupElsewhere({ path, onRetry }: { path: "/player/" | "/admin/"; onRetry: () => void }) {
+  const { protocol, port } = window.location;
+  return (
+    <section className="auth-card auth-card--server" aria-labelledby="owner-setup-title">
+      <span className="eyebrow">First-time setup</span>
+      <h1 id="owner-setup-title">Finish setup on the server</h1>
+      <p>This server is new and has no owner yet. To keep strangers from claiming it, the first account can only be created on the computer Volt runs on.</p>
+      <ol className="owner-setup-steps">
+        <li>On that computer, open <strong>{`${protocol}//localhost${port ? `:${port}` : ""}${path}`}</strong></li>
+        <li>No screen on it? Run this there, type a password, press Enter, then Ctrl+D:
+          <code>volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin</code></li>
+      </ol>
+      <button className="primary-button" type="button" autoFocus onClick={onRetry}>I've done that</button>
+    </section>
+  );
+}

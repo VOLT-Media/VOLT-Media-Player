@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::str::FromStr;
 
 use async_graphql::{Context, Enum, InputObject, Object, SimpleObject};
@@ -79,6 +80,9 @@ impl From<AccountLink> for AccountLinkType {
 pub struct CreatedAccountLinkType {
     link: AccountLinkType,
     token: String,
+    /// This computer's address on the home network, for building a link when the
+    /// administrator's own page is open as `localhost`.
+    home_network_host: Option<String>,
 }
 
 impl From<CreatedAccountLink> for CreatedAccountLinkType {
@@ -86,7 +90,19 @@ impl From<CreatedAccountLink> for CreatedAccountLinkType {
         Self {
             link: created.link.into(),
             token: created.token,
+            home_network_host: home_network_host(),
         }
+    }
+}
+
+/// The address this computer would use to reach the wider network. Connecting a UDP
+/// socket only picks a route; nothing is sent.
+fn home_network_host() -> Option<String> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(address) if address.is_private() => Some(address.to_string()),
+        _ => None,
     }
 }
 

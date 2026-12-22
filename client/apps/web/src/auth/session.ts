@@ -1,4 +1,4 @@
-import { browserPlatform } from "../device";
+import { browserPlatform, isTelevision } from "../device";
 import { browserDeviceId, normalizeAuthSnapshot, normalizeFromUnknown, type DeviceRegistration } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "../runtime/module";
 
@@ -71,6 +71,9 @@ export function browserClientDevice(): DeviceRegistration {
 
 function browserDeviceName(): string {
   const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (isTelevision(agent)) return "Volt on TV";
+  const mobile = /iPad/.test(agent) ? "iPad" : /iPhone/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : null;
+  if (mobile) return `Volt on ${mobile}`;
   const browser = /Edg\//.test(agent)
     ? "Edge"
     : /Firefox\//.test(agent)
@@ -152,6 +155,8 @@ const FRIENDLY_ERRORS: Record<string, string> = {
 export function errorMessage(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === "string" && FRIENDLY_ERRORS[code]) return FRIENDLY_ERRORS[code]!;
+  if (/invalid username or password/i.test(String(error))) return "That username and password don't match. Check both and try again.";
+  if (/invalid current password/i.test(String(error))) return "That isn't your current password.";
   if (error instanceof Error) return error.message;
   return String(error);
 }

@@ -12,3 +12,6 @@
 .forgot-password__help { display: grid; gap: 0.6rem; width: 100%; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
 .forgot-password__help[hidden] { display: none; }
 .forgot-password__help code { padding: 0.5rem 0.7rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); font-size: 0.78rem; overflow-wrap: anywhere; }
+.owner-setup-steps { display: grid; gap: 0.7rem; margin: 0; padding-left: 1.2rem; line-height: 1.5; font-size: 0.9rem; }
+.owner-setup-steps strong { overflow-wrap: anywhere; }
+.owner-setup-steps code { display: block; margin-top: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 6px; background: rgba(0, 0, 0, 0.35); font-size: 0.78rem; overflow-wrap: anywhere; }

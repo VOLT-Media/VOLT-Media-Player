@@ -2,8 +2,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { PLAYER_ROOT_ROUTE, PLAYER_SIGN_IN_ROUTE, browserDeviceId } from "@volt/web-foundation";
 
-import { BrowserTransportAdapter } from "../runtime/adapters";
 import type { AuthSnapshot, VoltRuntimeLike } from "../runtime/module";
+import { accountRequest } from "./account-request";
 import { AuthCard, NewAccountForm, NewPasswordFields, type NewAccountInput } from "./forms";
 import { SESSION_HINT_KEY } from "./quick-connect";
 import {
@@ -28,20 +28,9 @@ type AccountLinkPreview = {
   expiresAt: string;
 };
 
-type GraphqlResult<T> = { data?: T | null; errors?: Array<{ message?: string; extensions?: { code?: string } }> };
-
 const PREVIEW = "query AccountLink($token:String!){accountLink(token:$token){kind serverName createdBy username expiresAt}}";
-const ACCEPT = "mutation AcceptInviteBrowser($input:AcceptInviteInput!){acceptInviteBrowser(input:$input){viewer{profile{id}}}}";
+const ACCEPT = "mutation AcceptInviteBrowser($input:AcceptInviteInput!){acceptInviteBrowser(input:$input){viewer{id}}}";
 const RESET = "mutation ResetPasswordWithLink($token:String!,$newPassword:String!,$device:DeviceRegistrationInput!){resetPasswordWithLink(token:$token,newPassword:$newPassword,device:$device)}";
-
-async function execute<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  const result = (await new BrowserTransportAdapter(window.location.origin).execute({ query, variables })) as GraphqlResult<T>;
-  const failure = result.errors?.[0];
-  if (failure || !result.data) {
-    throw Object.assign(new Error(failure?.message || "The server did not answer. Try again."), { code: failure?.extensions?.code });
-  }
-  return result.data;
-}
 
 type Device = ReturnType<typeof browserClientDevice>;
 
@@ -78,7 +67,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
     }
     let active = true;
     setLoadError(null);
-    execute<{ accountLink: AccountLinkPreview | null }>(PREVIEW, { token })
+    accountRequest<{ accountLink: AccountLinkPreview | null }>(PREVIEW, { token })
       .then((data) => { if (active) setLink(data.accountLink); })
       .catch((caught: unknown) => { if (active) setLoadError(errorMessage(caught)); });
     return () => { active = false; };
@@ -111,11 +100,11 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
 
   const join = (input: NewAccountInput) => run(async () => {
     const data = await withDevice(device, (current) =>
-      execute<{ acceptInviteBrowser: { viewer: { profile: { id: string } } } }>(ACCEPT, { input: { token, ...input, device: current } }));
+      accountRequest<{ acceptInviteBrowser: { viewer: { id: string } } }>(ACCEPT, { input: { token, ...input, device: current } }));
     // The account exists from here on, so a failure must not offer the form again.
     try {
       window.localStorage.setItem(SESSION_HINT_KEY, "1");
-      await runtime.refreshBrowserSession(data.acceptInviteBrowser.viewer.profile.id);
+      await runtime.refreshBrowserSession(data.acceptInviteBrowser.viewer.id);
       await finishSignIn();
     } catch {
       navigate(PLAYER_SIGN_IN_ROUTE, { replace: true, state: {
@@ -127,7 +116,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
 
   const reset = (newPassword: string) => run(async () => {
     const data = await withDevice(device, (current) =>
-      execute<{ resetPasswordWithLink: string }>(RESET, { token, newPassword, device: current }));
+      accountRequest<{ resetPasswordWithLink: string }>(RESET, { token, newPassword, device: current }));
     const username = data.resetPasswordWithLink;
     try {
       await runtime.signInBrowser(username, newPassword, device);

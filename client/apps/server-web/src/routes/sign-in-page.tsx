@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "urql";
 
 import type { OwnerBootstrapStatus } from "@volt/web-foundation";
+import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField } from "@volt/web-ui";
 
 import { graphqlErrorMessage } from "../graphql";
 import {
@@ -17,6 +18,9 @@ const LOAD_OWNER_BOOTSTRAP_STATUS_QUERY = `
   query LoadOwnerBootstrapStatus {
     ownerBootstrapStatus {
       allowed
+    }
+    serverIdentity {
+      ownerSetupRequired
     }
   }
 `;
@@ -49,6 +53,7 @@ export function SignInPage() {
 
   const [{ data: bootstrapData, error: bootstrapError }] = useQuery<{
     ownerBootstrapStatus: OwnerBootstrapStatus;
+    serverIdentity?: { ownerSetupRequired: boolean };
   }>({
     query: LOAD_OWNER_BOOTSTRAP_STATUS_QUERY,
     requestPolicy: "network-only",
@@ -88,6 +93,9 @@ export function SignInPage() {
   }
 
   const bootstrapAllowed = bootstrapData.ownerBootstrapStatus.allowed;
+  if (!bootstrapAllowed && bootstrapData.serverIdentity?.ownerSetupRequired) {
+    return <div className="sign-in-page"><OwnerSetupElsewhere path="/admin/" onRetry={() => window.location.reload()} /></div>;
+  }
   const destination =
     (location.state as { from?: string } | null)?.from ?? "/admin/operations";
 
@@ -145,7 +153,7 @@ export function SignInPage() {
         </p>
         <label>
           Username
-          <input required autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
+          <input required autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(event) => setUsername(event.target.value)} />
         </label>
         {bootstrapAllowed ? (
           <label>
@@ -158,29 +166,13 @@ export function SignInPage() {
             />
           </label>
         ) : null}
-        <label>
-          Password
-          <input
-            type="password"
-            required
-            autoComplete={bootstrapAllowed ? "new-password" : "current-password"}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {bootstrapAllowed ? (
-          <label>
-            Confirm password
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-            />
-          </label>
-        ) : null}
-        {changeRequired && <><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input type="password" autoComplete="new-password" required value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label></>}
+        <PasswordField label={changeRequired ? "Current password" : "Password"} required autoComplete={bootstrapAllowed ? "new-password" : "current-password"}
+          minLength={bootstrapAllowed ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} />
+        {bootstrapAllowed ? <PasswordField label="Confirm password" required autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /> : null}
+        {changeRequired && <>
+          <PasswordField label="New password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+          <PasswordField label="Confirm new password" autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+        </>}
         {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
         {!bootstrapAllowed && factorRequired && <label>Authenticator or recovery code<input required autoFocus autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
         {!bootstrapAllowed && pinRequired ? <label>Account PIN
@@ -196,6 +188,7 @@ export function SignInPage() {
               ? "Create owner"
               : "Sign in"}
         </button>
+        {bootstrapAllowed || changeRequired ? null : <ForgotPasswordHelp />}
       </form>
     </div>
   );

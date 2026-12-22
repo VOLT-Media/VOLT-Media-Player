@@ -9,6 +9,7 @@ import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 type Props = {
   auth: AuthSnapshot;
   onSignOut: () => void;
+  signOutError?: string | null;
   connection?: ConnectionSnapshot;
   server?: { name: string; version: string } | null;
 };
@@ -45,7 +46,7 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   ] },
 ];
 
-export function AdminNavigation({ auth, onSignOut, connection, server }: Props) {
+export function AdminNavigation({ auth, onSignOut, signOutError, connection, server }: Props) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const currentPath = location.pathname.replace(/\/$/, "");
@@ -82,6 +83,7 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
         <a className="admin-browse-link" href="/player/">← Back to Volt</a>
         <details className="admin-appearance"><summary>Appearance</summary><AppearanceControls /></details>
         <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">Sign out</button>
+        {signOutError && <small className="admin-connection-error" role="alert">{signOutError}</small>}
         {connection?.last_error && <small className="admin-connection-error" role="status">{connection.last_error}</small>}
       </div>
     </div>

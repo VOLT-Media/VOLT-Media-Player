@@ -575,3 +575,147 @@ fn access_token(reply: &Reply) -> String {
         .unwrap_or_else(|| panic!("not signed in: {}", reply.body))
         .to_string()
 }
+
+#[tokio::test]
+async fn an_invite_to_everything_includes_libraries_added_later() -> Result<()> {
+    let server = Server::new()?;
+    let token = server.invite(json!({ "allLibraries": true })).await?;
+    let joined = server.accept(&token, "sam", "sam-phone").await?;
+    let session = &joined.body["data"]["acceptInviteBrowser"];
+    let path = server._root.path().join("Later");
+    std::fs::create_dir_all(&path)?;
+    server.app.add_library_root(
+        &server.app.system_actor(),
+        AddLibraryRoot {
+            name: "Later".to_string(),
+            path: path.display().to_string(),
+            collection_type: None,
+        },
+    )?;
+
+    let bearer = format!("Bearer {}", session["accessToken"].as_str().unwrap());
+    let libraries = server
+        .send(
+            HOME,
+            &[
+                (AUTHORIZATION.as_str(), &bearer),
+                (COOKIE.as_str(), &joined.cookie_header()),
+            ],
+            "{libraryRoots{name}}",
+            json!({}),
+        )
+        .await?;
+    assert_eq!(
+        libraries.body["data"]["libraryRoots"]
+            .as_array()
+            .map(Vec::len),
+        Some(3),
+        "{}",
+        libraries.body
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn people_manage_their_own_account_but_nobody_elses() -> Result<()> {
+    const RENAME: &str = "mutation Name($id:String!){setUserDisplayName(userId:$id,displayName:\"New name\"){id displayName}}";
+    const REVOKE: &str = "mutation Revoke($id:String!){revokeUserSessions(userId:$id)}";
+    let server = Server::new()?;
+    let other = server.create_user("alex", AssignableRole::User)?;
+    let token = server.invite(json!({ "allLibraries": true })).await?;
+    let joined = server.accept(&token, "sam", "sam-phone").await?;
+    let session = &joined.body["data"]["acceptInviteBrowser"];
+    let me = session["viewer"]["id"].as_str().unwrap().to_string();
+    let bearer = format!("Bearer {}", session["accessToken"].as_str().unwrap());
+    let cookies = joined.cookie_header();
+    let headers = [
+        (AUTHORIZATION.as_str(), bearer.as_str()),
+        (COOKIE.as_str(), cookies.as_str()),
+    ];
+
+    for mutation in [RENAME, REVOKE] {
+        let refused = server
+            .send(HOME, &headers, mutation, json!({ "id": other }))
+            .await?;
+        assert_eq!(
+            refused.body["errors"][0]["message"], "forbidden",
+            "{}",
+            refused.body
+        );
+    }
+    let renamed = server
+        .send(HOME, &headers, RENAME, json!({ "id": me }))
+        .await?;
+    assert_eq!(
+        renamed.body["data"]["setUserDisplayName"]["displayName"], "New name",
+        "{}",
+        renamed.body
+    );
+    // They can also see which devices they are signed in on.
+    let sessions = server
+        .send(HOME, &headers, "{sessions{userId device{name}}}", json!({}))
+        .await?;
+    assert_eq!(
+        sessions.body["data"]["sessions"],
+        json!([{ "userId": me, "device": { "name": "Volt on Chrome" } }]),
+        "{}",
+        sessions.body
+    );
+    let revoked = server
+        .send(HOME, &headers, REVOKE, json!({ "id": me }))
+        .await?;
+    assert_eq!(
+        revoked.body["data"]["revokeUserSessions"], 1,
+        "{}",
+        revoked.body
+    );
+    let ended = server
+        .send(HOME, &headers, RENAME, json!({ "id": me }))
+        .await?;
+    assert!(ended.body["errors"].is_array(), "{}", ended.body);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_the_server_computer_is_offered_owner_setup() -> Result<()> {
+    let root = tempdir()?;
+    let mut config = AppConfig::default();
+    config.database_path = root.path().join("volt.sqlite3");
+    config.search_data_dir = root.path().join("search-data");
+    let app = Arc::new(App::new(config)?);
+    let client = support::approved_client_token(&app)?;
+    let router = build_router(app);
+    let handshake = router
+        .clone()
+        .layer(MockConnectInfo(SocketAddr::from((HOME, 4800))))
+        .oneshot(Request::get("/api/volt/handshake").body(Body::empty())?)
+        .await?;
+    let handshake: Value =
+        serde_json::from_slice(&to_bytes(handshake.into_body(), usize::MAX).await?)?;
+    assert_eq!(handshake["clientAuthorization"], "required");
+    assert_eq!(handshake["ownerSetupRequired"], true);
+    assert!(handshake["serverName"].is_null());
+    for (peer, allowed) in [([127, 0, 0, 1], true), (HOME, false), (INTERNET, false)] {
+        let response = router
+            .clone()
+            .layer(MockConnectInfo(SocketAddr::from((peer, 4800))))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/graphql")
+                    .header(CONTENT_TYPE, "application/json")
+                    .header("x-volt-client", &client)
+                    .body(Body::from(
+                        json!({ "query": "{ownerBootstrapStatus{allowed}}" }).to_string(),
+                    ))?,
+            )
+            .await?;
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?)?;
+        assert_eq!(
+            body["data"]["ownerBootstrapStatus"]["allowed"], allowed,
+            "{peer:?}: {body}"
+        );
+    }
+    Ok(())
+}

@@ -479,6 +479,7 @@ function Sidebar({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [types, setTypes] = useState<{movies:number;shows:number;anime:number}>({movies:0,shows:0,anime:0});
   const catalogueRevision = useCatalogueRevision(runtime);
   const [error, setError] = useState<string | null>(null);
@@ -619,11 +620,12 @@ function Sidebar({
         className="secondary-button"
         onClick={async () => {
           const active = readActiveAccount();
+          setSignOutError(null);
           try {
             await runtime.signOutBrowser(auth.session?.id ?? null);
           } catch {
             // The server still holds this session, so stay signed in and say so.
-            window.alert("Couldn't reach the server to sign out. Check the connection and try again.");
+            setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
             return;
           }
           if (active && active.userId === auth.viewer?.profile.id) {
@@ -634,7 +636,8 @@ function Sidebar({
         }}
       >
         Sign out
-      </button></div></details>
+      </button>
+      {signOutError ? <p className="browse-profile-error" role="alert">{signOutError}</p> : null}</div></details>
     </aside>
   );
 }
@@ -845,7 +848,7 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
         <h2>Your library is empty</h2>
         {canManageLibrary
           ? <a className="primary-button" href="/admin/library">Set up your library</a>
-          : <p>You’re signed in, but no libraries have been shared with you yet. Ask the person who runs this server to give you access.</p>}
+          : <div className="home-empty-note">You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.</div>}
       </div>
     </section>
   );
