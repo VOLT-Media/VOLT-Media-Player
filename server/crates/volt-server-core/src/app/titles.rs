@@ -21,6 +21,7 @@ use crate::metadata::jobs::RESOLVE_PENDING_METADATA_JOB_ID;
 use crate::metadata::model::{
     LockedField, MetadataSeed, TitleKind, TitleMatch, TitleOverride, TitlePin, TitleRef,
 };
+use crate::metadata::people_search::PersonMatch;
 use crate::metadata::people::{PersonPhoto, REFRESH_CREDITS_JOB_ID};
 use crate::metadata::smg::{MetadataProviderState, MetadataProviderStatus};
 use crate::metadata::title_store::{AdminTitleFilter, AdminTitlePage, PersonRecord, TitleCredit};
@@ -704,6 +705,20 @@ impl App {
             Some((kind, id)) => self.people.store().title_credits(kind, &id),
             None => Ok(Vec::new()),
         }
+    }
+
+    /// People in the titles `actor` may watch, by name.
+    pub fn search_people(
+        &self,
+        actor: &ActorContext,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<PersonMatch>> {
+        let roots = self.library_roots(actor)?;
+        let visible = self
+            .player_for_actor(actor)?
+            .visible_title_ids(VisiblePlayerRoots::new(&roots))?;
+        self.people.search(query, &visible, limit)
     }
 
     /// A person and their titles that `actor` may watch. None when there is no such title.

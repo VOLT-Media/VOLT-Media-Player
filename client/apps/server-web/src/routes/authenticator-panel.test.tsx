@@ -7,7 +7,7 @@ import {AuthenticatorPanel} from "./authenticator-panel";
 afterEach(()=>{cleanup();vi.clearAllMocks();mocks.enabled=false;});
 it("shows setup and recovery codes only during enrolment and requires an authenticator proof",async()=>{
   mocks.mutation.mockImplementation(async q=>q.includes("BeginAuthenticator") ? {data:{beginAuthenticator:{secret:"EXAMPLE",recoveryCodes:["RECOVERY-EXAMPLE"]}}} : {data:{confirmAuthenticator:true}});
-  render(<AuthenticatorPanel owner username="dana"/>);
+  render(<AuthenticatorPanel username="dana"/>);
   fireEvent.change(screen.getByLabelText("Current password for two-step verification"),{target:{value:"fixture-password"}});
   fireEvent.click(screen.getByRole("button",{name:"Set up authenticator"}));
   expect(await screen.findByText("RECOVERY-EXAMPLE")).toBeVisible();
@@ -22,7 +22,7 @@ it("shows setup and recovery codes only during enrolment and requires an authent
 });
 it("requires explicit confirmation to disable a previously enrolled account",async()=>{
   mocks.enabled=true;mocks.mutation.mockResolvedValue({data:{disableAuthenticator:true}});
-  render(<AuthenticatorPanel owner={false}/>);
+  render(<AuthenticatorPanel username="sam"/>);
   fireEvent.change(screen.getByLabelText("Current password for two-step verification"),{target:{value:"fixture-password"}});
   fireEvent.change(screen.getByLabelText("Authenticator or recovery code"),{target:{value:"TEST-RECOVERY"}});
   fireEvent.click(screen.getByRole("button",{name:"Disable verification"}));

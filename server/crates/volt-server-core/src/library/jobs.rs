@@ -13,6 +13,7 @@ use crate::authz::model::ActorContext;
 use crate::jobs::model::{JobExecutionOutcome, JobRegistration};
 use crate::jobs::registry::{JobExecutor, RegisteredJob};
 use crate::jobs::service::{JobRunContext, JobsService};
+use crate::library::model::MediaProbeReport;
 use crate::library::probe::port::MediaSourceProber;
 use crate::library::repository::LibraryRepository;
 use crate::library::scanner::filesystem::LocalFilesystemScanner;
@@ -20,7 +21,9 @@ use crate::library::scanner::port::LibraryScanner;
 use crate::library::service::{LibraryScanExecutionReport, LibraryScanObserver, LibraryService};
 use crate::metadata::jobs::RESOLVE_PENDING_METADATA_JOB_ID;
 
-const PROBE_BATCH_SIZE: u32 = 8;
+const PROBE_BATCH_SIZE: u32 = 32;
+/// A run starts no new batch after this long; a follow-up run continues.
+const PROBE_RUN_FOR: Duration = Duration::from_secs(15);
 
 pub const PROBE_PENDING_SOURCES_JOB_ID: &str = "library.probe_pending_sources";
 
@@ -104,6 +107,17 @@ struct ProbePendingSourcesExecutor<R, S, P> {
     jobs: JobsService,
 }
 
+impl<R, S, P> ProbePendingSourcesExecutor<R, S, P> {
+    fn start_matching(&self) -> Result<()> {
+        self.jobs.run_job_now(
+            &ActionContext::system(),
+            &ActorContext::system(),
+            RESOLVE_PENDING_METADATA_JOB_ID,
+        )?;
+        Ok(())
+    }
+}
+
 impl<R, S, P> JobExecutor for ProbePendingSourcesExecutor<R, S, P>
 where
     R: LibraryRepository + Clone + std::fmt::Debug + 'static,
@@ -111,13 +125,29 @@ where
     P: MediaSourceProber + 'static,
 {
     fn execute(&self, _context: &JobRunContext) -> Result<JobExecutionOutcome> {
-        let report = self.library.probe_pending_sources(PROBE_BATCH_SIZE)?;
+        let started = Instant::now();
+        let mut report = MediaProbeReport::default();
+        let more = loop {
+            let batch = self.library.probe_pending_sources(PROBE_BATCH_SIZE)?;
+            let first = report.succeeded_sources == 0;
+            report.attempted_sources += batch.attempted_sources;
+            report.succeeded_sources += batch.succeeded_sources;
+            report.failed_sources += batch.failed_sources;
+            report.last_probed_source_id =
+                batch.last_probed_source_id.or(report.last_probed_source_id);
+            if first && batch.succeeded_sources > 0 {
+                // Matching runs alongside, so the first titles show up at once.
+                self.start_matching()?;
+            }
+            if batch.attempted_sources < PROBE_BATCH_SIZE {
+                break false;
+            }
+            if started.elapsed() >= PROBE_RUN_FOR {
+                break true;
+            }
+        };
         if report.succeeded_sources > 0 {
-            let _ = self.jobs.run_job_now(
-                &ActionContext::system(),
-                &ActorContext::system(),
-                RESOLVE_PENDING_METADATA_JOB_ID,
-            )?;
+            self.start_matching()?;
             let _ = self.jobs.run_job_now(
                 &ActionContext::system(),
                 &ActorContext::system(),
@@ -129,7 +159,7 @@ where
                 DERIVE_PENDING_SEEK_ARTIFACTS_JOB_ID,
             )?;
         }
-        if report.attempted_sources >= PROBE_BATCH_SIZE {
+        if more {
             self.jobs.run_job_now(
                 &ActionContext::system(),
                 &ActorContext::system(),

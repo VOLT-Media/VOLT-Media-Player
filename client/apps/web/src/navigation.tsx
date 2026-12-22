@@ -255,8 +255,11 @@ export function BrowseNavigationSupport() {
           return;
         }
         if (location.pathname.replace(/\/$/, "") !== "/player") {
+          const canGoBack = (window.history.state?.idx ?? 0) > 0;
+          // Nobody is signed in, so Home would only lead back here: leave this to the app around the page.
+          if (!canGoBack && location.pathname.replace(/\/$/, "") === "/player/sign-in") return;
           event.preventDefault();
-          if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+          if (canGoBack) navigate(-1);
           else navigate("/player");
         }
         return;

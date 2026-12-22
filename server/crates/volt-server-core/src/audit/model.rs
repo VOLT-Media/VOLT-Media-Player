@@ -287,6 +287,16 @@ pub struct AuditEntry {
     pub summary_json: Value,
 }
 
+/// What an entry is about, in the terms a server owner would use. Every entry has exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityKind {
+    SignIns,
+    People,
+    Libraries,
+    Watching,
+    Server,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditLogFilter {
     pub occurred_after_ms: Option<u64>,
@@ -295,6 +305,11 @@ pub struct AuditLogFilter {
     pub outcome: Option<AuditOutcome>,
     pub origin: Option<AuditOrigin>,
     pub actor_user_id: Option<UserId>,
+    /// Entries done by this person, done to them, or failed sign-ins with their username.
+    pub involves_user_id: Option<UserId>,
+    pub kind: Option<ActivityKind>,
+    /// Leaves out session renewals, progress reports and other work nobody chose to do.
+    pub hide_routine: bool,
     pub resource_kind: Option<String>,
     pub resource_id: Option<String>,
     pub correlation_id: Option<Uuid>,

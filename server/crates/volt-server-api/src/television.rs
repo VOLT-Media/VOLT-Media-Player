@@ -91,8 +91,11 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "liveTvRecordings"
                 | "titleCredits"
                 | "person"
+                | "searchPeople"
                 | "playerHome"
                 | "playerLibrary"
+                | "playerLibraryIndex"
+                | "playerLibraryTitles"
                 | "playerSearch"
                 | "playerTitle"
                 | "playerSeason"
@@ -312,6 +315,9 @@ mod tests {
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",
             "query { titleCredits(itemId: \"1\") { position } }",
+            "query { searchPeople(query: \"al\") { id } }",
+            "query { playerLibraryIndex(slug: \"films\") { titleRef } }",
+            "query { playerLibraryTitles(slug: \"films\", titleRefs: []) { titleRef } }",
             "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,
             playback::PLAYBACK_DECISION_FOR_PLAYABLE_QUERY,

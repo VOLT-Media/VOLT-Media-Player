@@ -55,7 +55,7 @@ async function change(runtime: VoltRuntimeLike, [operation, input]: readonly [st
 }
 
 /** A small window over the page. It keeps focus inside and gives it back to what opened it. */
-function SavedDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function SavedDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -77,7 +77,7 @@ function SavedDialog({ label, onClose, children }: { label: string; onClose: () 
       event.preventDefault(); event.stopPropagation(); onClose();
     }}>
     <div className="saved-dialog-body">{children}</div>
-  </dialog>, document.querySelector(".browse-shell") ?? document.body);
+  </dialog>, document.querySelector(".browse-shell") ?? document.querySelector(".volt-presentation") ?? document.body);
 }
 
 function NameForm({ kind, initial = "", action, onSubmit, onCancel }: {

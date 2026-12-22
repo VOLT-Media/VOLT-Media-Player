@@ -71,7 +71,7 @@ export function browserClientDevice(): DeviceRegistration {
 
 function browserDeviceName(): string {
   const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  if (isTelevision(agent)) return "Volt on TV";
+  if (isTelevision(agent)) return /web0s/i.test(agent) ? "Volt on LG TV" : /tizen/i.test(agent) ? "Volt on Samsung TV" : "Volt on TV";
   const mobile = /iPad/.test(agent) ? "iPad" : /iPhone/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : null;
   if (mobile) return `Volt on ${mobile}`;
   const browser = /Edg\//.test(agent)

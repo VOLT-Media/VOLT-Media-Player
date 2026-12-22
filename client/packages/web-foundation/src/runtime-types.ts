@@ -578,6 +578,17 @@ export type PlayerSeasonSummary = {
   episodeCount: number;
 };
 
+export type PlayerMediaInfo = {
+  width?: number | null;
+  height?: number | null;
+  videoCodec?: string | null;
+  videoBitDepth?: number | null;
+  frameRate?: number | null;
+  bitrateBps?: number | null;
+  audio: { language?: string | null; codec?: string | null; profile?: string | null; channels?: number | null; title?: string | null }[];
+  subtitles: { language?: string | null; title?: string | null; isForced: boolean; isSdh: boolean }[];
+};
+
 export type PlayerTitleDetail = {
   runtimeMs?: number | null;
   mediaFeatures?: string[];
@@ -588,6 +599,7 @@ export type PlayerTitleDetail = {
     officialRating?: string | null;
     combinedRating?: number | null;
     ratings?: { source: string; normalized: number }[];
+    mediaInfo?: PlayerMediaInfo | null;
   };
   library: PlayerLibrary;
   titleRef: string;

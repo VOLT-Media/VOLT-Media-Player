@@ -2,8 +2,10 @@
 //! server's name, links to other VOLT servers, API keys and play statistics.
 
 use std::str::FromStr;
+use std::sync::Arc;
 
 use async_graphql::{Context, InputObject, Json, Object, SimpleObject};
+use serde_json::json;
 use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
 use volt_server_core::api_keys::model::ApiKey;
 use volt_server_core::app::ServerLink;
@@ -12,6 +14,7 @@ use volt_server_core::operations::model::PlayStatistics;
 
 use crate::context::{app_context, request_action, request_actor};
 use crate::identity::mutation::to_graphql_error;
+use crate::sync_play_compat::SyncPlayHub;
 
 /// Which libraries an account can watch. `libraryIds` is empty when
 /// `allLibraries` is true.
@@ -211,7 +214,7 @@ impl AdministrationMutation {
         playback_session_id: String,
         message: Option<String>,
     ) -> async_graphql::Result<bool> {
-        app_context(ctx)
+        let stopped = app_context(ctx)
             .app
             .stop_stream_with_action(
                 request_action(ctx),
@@ -219,8 +222,19 @@ impl AdministrationMutation {
                 PlaybackSessionId::from_str(playback_session_id.trim()).map_err(to_graphql_error)?,
                 message.as_deref(),
             )
-            .map(|()| true)
-            .map_err(to_graphql_error)
+            .map_err(to_graphql_error)?;
+        // Tell the player now; otherwise it finds out at its next progress report.
+        ctx.data_unchecked::<Arc<SyncPlayHub>>().send_to_session(
+            stopped.session.auth_session_id,
+            &json!({
+                "MessageType": "VoltStreamStopped",
+                "Data": {
+                    "PlaybackSessionId": stopped.session.id.to_string(),
+                    "Reason": stopped.reason,
+                },
+            }),
+        );
+        Ok(true)
     }
 
     async fn set_server_name(&self, ctx: &Context<'_>, name: String) -> async_graphql::Result<String> {

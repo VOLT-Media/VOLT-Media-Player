@@ -9,6 +9,9 @@ The page drives a native player through `window.VoltNativeVideo` (`web/src/nativ
 | Browser | Web player and Rust WASM binding | [Web instructions](web/README.md) |
 | Windows | WebView2 embedded in the Volt Windows app | [Windows instructions](windows-web/README.md) |
 | Android phone and TV | Android System WebView with ExoPlayer | From the repository root, run `./tools/package-platforms.ps1 -Target AndroidMobile,AndroidTV` |
+| Samsung TV | Tizen web app | [Samsung instructions](tizen/README.md) |
+| LG TV | webOS web app | [LG instructions](webos/README.md) |
+| VIDAA (Hisense) TV | Hosted web app | [VIDAA instructions](vidaa/README.md) |
 | macOS and iOS | WKWebView with AVPlayer | [Apple instructions](apple-web/README.md) |
 | Apple TV | Native SwiftUI screens with AVPlayer, as Apple TV has no web view | [Apple TV instructions](tv/appletv/README.md) |
 | Linux desktop | GTK 3 and WebKitGTK 4.1 | With Python 3, PyGObject, and both GI typelibs installed, run `python3 client/apps/linux-web/volt.py`. Press Ctrl+L to change servers. |

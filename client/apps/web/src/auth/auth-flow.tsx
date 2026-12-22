@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
+import { ChangeServerButton } from "../television-app";
 import { OwnerSetupElsewhere } from "@volt/web-ui";
 import { AuthCard, NewAccountForm, SignInForm } from "./forms";
 import { isTelevision, isTelevisionBackKey } from "../device";
@@ -579,6 +580,7 @@ export function AuthFlow({
           }
         />
       ) : null}
+      <ChangeServerButton />
     </div>
   );
 }
