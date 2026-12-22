@@ -46,9 +46,6 @@ tap() { # tap <text>: press the first thing on the screen with this text
 
 # On a new emulator Play services restarts itself at any moment, and Android then ends every
 # app whose WebView has borrowed a font from it. The app needs nothing else from it.
-# Without it, a dozen other apps each show "Enable Google Play services" and push Volt's alert off
-# the list, so they may not show anything.
-adb shell 'for app in $(pm list packages | cut -d: -f2); do case $app in app.volt.*) ;; *) cmd appops set $app POST_NOTIFICATION ignore ;; esac; done' > /dev/null 2>&1 || true
 adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
@@ -160,6 +157,8 @@ if [[ $flavor == mobile ]]; then
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
+    # Without Play services a dozen other apps complain, which can push this alert further down.
+    adb shell input swipe 540 1600 540 1100 400
   done
   [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; adb shell cat /sdcard/shade.xml | grep -oE '(text|package)="[^"]+"' | uniq || true; exit 1; }
   read -r left top right bottom <<< "$spot"
