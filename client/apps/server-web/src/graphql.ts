@@ -3,6 +3,7 @@ import {
   CombinedError,
   createClient,
   fetchExchange,
+  mapExchange,
   type AnyVariables,
   type Client,
   type OperationResult,
@@ -127,7 +128,11 @@ export function createVoltGraphqlClient(
 ): Client {
   return createClient({
     url: graphqlUrl(endpoint),
-    exchanges: [fetchExchange],
+    exchanges: [
+      // Pages show error.message as it is, and urql starts it with "[GraphQL]".
+      mapExchange({ onError(error) { error.message = graphqlErrorMessage(error); } }),
+      fetchExchange,
+    ],
     preferGetMethod: false,
     fetchOptions: () => ({
       method: "POST",

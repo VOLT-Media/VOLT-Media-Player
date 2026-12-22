@@ -395,9 +395,9 @@ export function AddTunerDialog({
             />
           </label>}
           {kind === "hdhomerun" && (
-            <label className="checkbox-row">
+            <label className="toggle-row">
               <input name="deviceGuide" type="checkbox" defaultChecked />
-              Use the HDHomeRun guide service when no XMLTV address is provided
+              <span>Use the HDHomeRun guide service when no XMLTV address is provided</span>
             </label>
           )}
           {kind === "m3u" && (
