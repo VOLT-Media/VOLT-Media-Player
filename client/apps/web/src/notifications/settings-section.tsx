@@ -60,7 +60,7 @@ export function NotificationSettings() {
   const toggle = (label: string, name: "newMovies" | "recordings" | "serverProblems") =>
     <label className="settings-row">{label}<input role="switch" type="checkbox" checked={inbox.preferences[name]}
       onChange={event => void save({ [name]: event.currentTarget.checked })} /></label>;
-  return <div className="settings-group">
+  return <div className="settings-group notification-settings">
     <label className="settings-row">New episodes
       <select value={inbox.preferences.newEpisodes} onChange={event => void save({ newEpisodes: event.currentTarget.value as NotificationPreferences["newEpisodes"] })}>
         <option value="following">Shows I watch or follow</option>

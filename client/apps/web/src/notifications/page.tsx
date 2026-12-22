@@ -30,8 +30,8 @@ export function timeAgo(then: number, now = Date.now()) {
   return new Date(then).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-function Entry({ notification, onOpen, onRemove }: {
-  notification: InboxNotification; onOpen: () => void; onRemove: () => void;
+function Entry({ notification, first, onOpen, onRemove }: {
+  notification: InboxNotification; first: boolean; onOpen: () => void; onRemove: () => void;
 }) {
   const content = <>
     <span className="notification-picture" aria-hidden="true">{notification.posterUrl
@@ -43,12 +43,14 @@ function Entry({ notification, onOpen, onRemove }: {
       <small>{timeAgo(notification.updatedAtMs)}</small>
     </span>
   </>;
+  // A TV remote starts on the newest notification rather than on "Clear all".
+  const primary = first || undefined;
   const admin = notification.link.startsWith("/admin/");
   return <li className="notification" data-unread={!notification.read || undefined}>
-    {!admin ? <Link to={notification.link} onClick={onOpen}>{content}</Link>
+    {!admin ? <Link to={notification.link} data-browse-primary={primary} onClick={onOpen}>{content}</Link>
       // Server settings are not available on a TV.
-      : isTelevision(navigator.userAgent) ? <button type="button" className="notification-plain" onClick={onOpen}>{content}</button>
-        : <a href={notification.link} onClick={onOpen}>{content}</a>}
+      : isTelevision(navigator.userAgent) ? <button type="button" className="notification-plain" data-browse-primary={primary} onClick={onOpen}>{content}</button>
+        : <a href={notification.link} data-browse-primary={primary} onClick={onOpen}>{content}</a>}
     <button type="button" className="notification-remove" aria-label={`Remove: ${notification.title}`} title="Remove" onClick={onRemove}>×</button>
   </li>;
 }
@@ -87,7 +89,7 @@ export function NotificationsPage() {
       </div>
     </header>
     {error ? <p className="error-card" role="alert">{error}</p> : null}
-    {notifications.length ? <ul>{notifications.map(notification => <Entry key={notification.id} notification={notification}
+    {notifications.length ? <ul>{notifications.map((notification, index) => <Entry key={notification.id} notification={notification} first={index === 0}
       onOpen={() => { if (!notification.read) read(notification.id); }} onRemove={() => remove(notification.id)} />)}</ul>
       : inbox ? <div className="notifications-empty"><BrowseIcon name="bell" /><h2>You’re all caught up</h2>
         <p>New episodes of shows you watch and your finished recordings will appear here.</p></div>

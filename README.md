@@ -71,6 +71,15 @@ A Chromecast fetches the video from the server, so the server must accept connec
 | `VOLT_CAST_BASE_URL` | The Chromecast can’t reach the server at the address the server picked. Set the address your TV should use, such as `http://192.168.1.50:7070`. Docker with a bridge network needs this. |
 | `VOLT_CAST_ENABLED` | Set to `false` to turn Chromecast off. |
 
+## Hear about new episodes
+
+VOLT can tell you about new episodes of shows you watch, finished recordings and, for people who look after the server, server problems. They appear under the bell in the player. Choose what you hear about in Settings, under Notifications, or press the bell on a show's page.
+
+Turn on **Alerts on this device** to hear about them while VOLT is closed:
+
+- In a browser, this needs a secure (`https`) address; see [Watch away from home](#watch-away-from-home).
+- The Android phone, iPhone, iPad and Mac apps ask your server for news about every 15 minutes while they can reach it. Android, iPhone and iPad may delay this to save battery.
+
 ## Keep VOLT up to date
 
 Open **About & updates** in server settings to see your version and whether a newer one exists. The server asks GitHub for VOLT’s release list once a day and sends nothing about you or your library. You can switch this off on the same page. VOLT never installs an update by itself.
