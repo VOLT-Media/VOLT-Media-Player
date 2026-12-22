@@ -142,13 +142,14 @@ if [[ $flavor == mobile ]]; then
   adb exec-out screencap -p > "$out/$flavor-alert.png"
   # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
   spot=
-  for attempt in {1..6}; do
-    press pause; sleep 1
+  for attempt in {1..10}; do
+    # Something else on a busy emulator can close the list of alerts again.
+    press pause; adb shell cmd statusbar expand-notifications; sleep 1
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
   done
-  [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; exit 1; }
+  [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; adb shell cat /sdcard/shade.xml | grep -oE '(text|package)="[^"]+"' | uniq || true; exit 1; }
   read -r left top right bottom <<< "$spot"
   adb shell input tap $(((left + right) / 2)) $(((top + bottom) / 2))
   expect 20 "alert-opened /player/open/series:1"
