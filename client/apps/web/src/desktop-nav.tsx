@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { playerTitleRoute, type PlayerLibrary, type PlayerTitleCard } from "@volt/web-foundation";
+import { playerTitleRoute, type PlayerLibrary, type PlayerTitleCard, plural, t } from "@volt/web-foundation";
 import { BrowseArtwork, BrowseIcon } from "./browse";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { useHistoryTrail } from "./browse-history";
@@ -111,7 +111,7 @@ export function MainNavigation({ items }: { items: MainNavItem[] }) {
 
   return (
     <>
-      <nav ref={navRef} className="nav-list" aria-label="Main navigation">
+      <nav ref={navRef} className="nav-list" aria-label={t("Main navigation")}>
         {inBar.map(item => <NavItemLink key={item.key} item={item} />)}
         {overflow.length ? (
           <details ref={moreRef} className={`nav-more${overflowCurrent ? " has-current" : ""}`} onKeyDown={event => {
@@ -129,7 +129,7 @@ export function MainNavigation({ items }: { items: MainNavItem[] }) {
               links[next]?.focus();
             }
           }}>
-            <summary className="nav-link" aria-label={overflowCurrent ? `More, ${overflow.find(item => item.current)?.label} selected` : "More"}>More<Chevron direction="down" /></summary>
+            <summary className="nav-link" aria-label={overflowCurrent ? t("More, {page} selected", { page: overflow.find(item => item.current)?.label }) : t("More")}>{t("More")}<Chevron direction="down" /></summary>
             <div className="nav-more-menu">
               {overflow.map(item => <NavItemLink key={item.key} item={item} />)}
             </div>
@@ -139,7 +139,7 @@ export function MainNavigation({ items }: { items: MainNavItem[] }) {
       {measuring ? (
         <div ref={measureRef} className="nav-list nav-measure" aria-hidden="true" inert>
           {items.map(item => <NavItemLink key={item.key} item={item} measuring />)}
-          <span className="nav-link nav-more-measure">More<Chevron direction="down" /></span>
+          <span className="nav-link nav-more-measure">{t("More")}<Chevron direction="down" /></span>
         </div>
       ) : null}
     </>
@@ -153,9 +153,9 @@ export function HistoryButtons() {
   const { furthest } = useHistoryTrail();
   const index = typeof window.history.state?.idx === "number" ? window.history.state.idx as number : 0;
   return (
-    <div className="browse-history" role="group" aria-label="History">
-      <button type="button" className="browse-history-button" aria-label="Back" title="Back" disabled={index <= 0} onClick={() => navigate(-1)}><Chevron direction="left" /></button>
-      <button type="button" className="browse-history-button" aria-label="Forward" title="Forward" disabled={index >= furthest} onClick={() => navigate(1)}><Chevron direction="right" /></button>
+    <div className="browse-history" role="group" aria-label={t("History")}>
+      <button type="button" className="browse-history-button" aria-label={t("Back")} title={t("Back")} disabled={index <= 0} onClick={() => navigate(-1)}><Chevron direction="left" /></button>
+      <button type="button" className="browse-history-button" aria-label={t("Forward")} title={t("Forward")} disabled={index >= furthest} onClick={() => navigate(1)}><Chevron direction="right" /></button>
     </div>
   );
 }
@@ -182,7 +182,7 @@ function useSuggestions(runtime: VoltRuntimeLike | undefined, text: string) {
         })));
         const cast = people.map((person): Suggestion => ({
           key: `person:${person.id}`, to: personRoute(person.id), name: person.name,
-          note: `Person · ${titleCountLabel(person.titleCount)}`, image: person.photoUrl, person: true,
+          note: `${t("Person")} · ${titleCountLabel(person.titleCount)}`, image: person.photoUrl, person: true,
         }));
         // Titles that start with the text come before titles that only contain it.
         const starts = (item: Suggestion) => item.name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase()) ? 0 : 1;
@@ -266,13 +266,13 @@ export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
       onFocus={() => setOpen(true)}
       onBlur={event => { if (!(event.relatedTarget instanceof Node && formRef.current?.contains(event.relatedTarget))) { setOpen(false); setText(""); } }}>
       <BrowseIcon name="search" />
-      <input ref={inputRef} type="search" name="q" aria-label="Quick search" title="Search (/)"
-        placeholder="Search titles and people" enterKeyHint="search" autoComplete="off" value={text}
+      <input ref={inputRef} type="search" name="q" aria-label={t("Quick search")} title={t("Search (/)")}
+        placeholder={t("Search titles and people")} enterKeyHint="search" autoComplete="off" value={text}
         role="combobox" aria-autocomplete="list" aria-expanded={rows > 0} aria-controls={rows ? listId : undefined}
         aria-activedescendant={rows && highlighted >= 0 ? optionId(highlighted) : undefined}
         onChange={event => { setText(event.currentTarget.value); setOpen(true); }} onKeyDown={onKeyDown} />
       <kbd className="browse-mini-search-hint" aria-hidden="true">/</kbd>
-      {suggestions ? <div className="quick-results" id={listId} role="listbox" aria-label="Matching titles and people"
+      {suggestions ? <div className="quick-results" id={listId} role="listbox" aria-label={t("Matching titles and people")}
         // Keep the field focused so the list stays open until the click lands.
         onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
         {suggestions.items.map((item, index) => <Link key={item.key} id={optionId(index)} role="option"
@@ -281,10 +281,10 @@ export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
           <BrowseArtwork url={item.image} title={item.name} />
           <span><strong>{item.name}</strong><small>{item.note}</small></span>
         </Link>)}
-        {!suggestions.items.length ? <p className="quick-results-empty">Nothing matches “{suggestions.query}”.</p> : null}
+        {!suggestions.items.length ? <p className="quick-results-empty">{t("Nothing matches “{query}”.", { query: suggestions.query })}</p> : null}
         <Link id={optionId(rows - 1)} role="option" aria-selected={highlighted === rows - 1} tabIndex={-1} className="quick-result quick-results-all"
           to={searchRoute(text.trim())} onPointerMove={() => setHighlighted(rows - 1)} onClick={close}>
-          {suggestions.items.length ? `See all ${suggestions.total} ${suggestions.total === 1 ? "result" : "results"}` : "Open Search"}
+          {suggestions.items.length ? plural(suggestions.total, "See all {count} result", "See all {count} results") : t("Open Search")}
         </Link>
       </div> : null}
     </form>

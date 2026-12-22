@@ -6,7 +6,7 @@ import { isTelevision } from "./device";
 import { BrowseSkeleton } from "./loading";
 import { usePageTitle } from "./page-title";
 import type { VoltRuntimeLike } from "./runtime/module";
-import { PLAYER_HOME_ROUTE, playerTitleRoute } from "@volt/web-foundation";
+import { PLAYER_HOME_ROUTE, playerTitleRoute, plural } from "@volt/web-foundation";
 import "./people.css";
 
 export type TitleCredit = {
@@ -61,7 +61,7 @@ function PersonCard({ person, note }: { person: TitleCredit["person"]; note: str
   </Link>;
 }
 
-export const titleCountLabel = (count: number) => `${count} ${count === 1 ? "title" : "titles"}`;
+export const titleCountLabel = (count: number) => plural(count, "{count} title", "{count} titles");
 
 /** Cast and crew by name. Search still finds titles when this fails or the server is older. */
 export async function findPeople(runtime: VoltRuntimeLike, query: string, limit: number): Promise<PersonMatch[]> {

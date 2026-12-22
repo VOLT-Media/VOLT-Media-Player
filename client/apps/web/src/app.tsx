@@ -94,7 +94,9 @@ import {
   subtitleTrackLabel,
   subtitleTrackLanguage,
   isMusicLibrary,
+  t,
 } from "@volt/web-foundation";
+import { useLanguage, useSavedLanguage } from "@volt/web-ui";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf, useArtworkUrl } from "./browse";
 import { BrowseSkeleton } from "./loading";
@@ -241,6 +243,7 @@ export function App({
 }: {
   runtimeFactory?: RuntimeFactory;
 }) {
+  useLanguage();
   const endpoint = useMemo(() => resolveBrowserEndpoint(), []);
   const [state, setState] = useState<AppRuntimeState>({
     runtime: null,
@@ -331,6 +334,7 @@ function shouldForceBrowserSessionRefresh(): boolean {
 function AppRoutes({ state }: { state: AppRuntimeState }) {
   usePlayerPreferencesSync(state.runtime, state.auth.is_authenticated ? state.auth.access_token : null);
   const viewer = state.auth.is_authenticated ? state.auth.viewer?.profile : null;
+  useSavedLanguage(viewer?.id, state.auth.access_token);
   useDownloadsSync(state.runtime, viewer ? { id: viewer.id, name: viewer.display_name } : null,
     state.ready && !state.auth.is_authenticated && state.connection.state === "signed_out", state.auth.access_token);
   if (!state.ready || !state.runtime) {
@@ -384,11 +388,11 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
 function sectionTitle(pathname: string, search: string): string | null {
   const path = pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(search);
-  if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? "Library" : "Search");
+  if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? t("Library") : t("Search"));
   const names: Record<string, string> = {
-    [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: "Home", "/player/browse/movies": "Movies", "/player/browse/shows": "Shows",
-    "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music",
-    "/player/live-tv": "Live TV", "/player/settings": "Settings", [NOTIFICATIONS_ROUTE]: "Notifications",
+    [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: t("Home"), "/player/browse/movies": t("Movies"), "/player/browse/shows": t("Shows"),
+    "/player/browse/anime": t("Anime"), "/player/collections": t("Collections"), "/player/my-list": t("My List"), "/player/music": t("Music"),
+    "/player/live-tv": t("Live TV"), "/player/settings": t("Settings"), [NOTIFICATIONS_ROUTE]: t("Notifications"),
   };
   return names[path] ?? null;
 }
@@ -425,15 +429,15 @@ function ProtectedBrowseShell({
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
     <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
-      <a className="browse-skip-link" href="#browse-content">Skip to content</a>
+      <a className="browse-skip-link" href="#browse-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
-      <nav className="browse-side-rail" aria-label="Browse shortcuts">
-        <Link to={PLAYER_HOME_ROUTE} aria-current={location.pathname.replace(/\/+$/, "") === PLAYER_HOME_ROUTE ? "page" : undefined} aria-label="Home dashboard" title="Home"><BrowseIcon name="home" /><small>Home</small></Link>
-        <Link to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined} aria-label="Browse libraries" title="Library"><BrowseIcon name="library" /><small>Library</small></Link>
-        {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title="Live TV"><BrowseIcon name="live" /><small>Live TV</small></Link> : null}
-        <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label="Search titles" title="Search"><BrowseIcon name="search" /><small>Search</small></Link>
-        <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label="Saved titles" title="My List"><BrowseIcon name="heart" /><small>My List</small></Link>
-        {downloadsBridge() ? <a href="#downloads" role="button" title="Downloads" onClick={event => { event.preventDefault(); downloadsBridge()?.open(); }}><BrowseIcon name="download" /><small>Downloads</small></a> : null}
+      <nav className="browse-side-rail" aria-label={t("Browse shortcuts")}>
+        <Link to={PLAYER_HOME_ROUTE} aria-current={location.pathname.replace(/\/+$/, "") === PLAYER_HOME_ROUTE ? "page" : undefined} aria-label={t("Home dashboard")} title={t("Home")}><BrowseIcon name="home" /><small>{t("Home")}</small></Link>
+        <Link to="/player/discover?view=libraries" aria-current={location.pathname === "/player/discover" && location.search.includes("view=libraries") ? "page" : undefined} aria-label={t("Browse libraries")} title={t("Library")}><BrowseIcon name="library" /><small>{t("Library")}</small></Link>
+        {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title={t("Live TV")}><BrowseIcon name="live" /><small>{t("Live TV")}</small></Link> : null}
+        <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label={t("Search titles")} title={t("Search")}><BrowseIcon name="search" /><small>{t("Search")}</small></Link>
+        <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label={t("Saved titles")} title={t("My List")}><BrowseIcon name="heart" /><small>{t("My List")}</small></Link>
+        {downloadsBridge() ? <a href="#downloads" role="button" title={t("Downloads")} onClick={event => { event.preventDefault(); downloadsBridge()?.open(); }}><BrowseIcon name="download" /><small>{t("Downloads")}</small></a> : null}
       </nav>
       <main className="main-column" id="browse-content" tabIndex={-1}>
         <Header auth={auth} connection={connection} />
@@ -472,8 +476,8 @@ function ProtectedBrowseShell({
               path="*"
               element={
                 <FullPageMessage
-                  title="Not found"
-                  body="That player route does not exist."
+                  title={t("Not found")}
+                  body={t("That player route does not exist.")}
                 />
               }
             />
@@ -563,7 +567,7 @@ function Sidebar({
         if (!active) return;
         // A brief hiccup, such as a server that is still starting, mends itself.
         const [delay, ...rest] = retryDelays;
-        if (delay === undefined) setError("Browse categories couldn’t load.");
+        if (delay === undefined) setError(t("Browse categories couldn’t load."));
         else timer = window.setTimeout(() => void load(rest), delay);
       }
     };
@@ -622,23 +626,23 @@ function Sidebar({
   const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
   const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
-    { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !onLibraries },
-    { key: "home", to: PLAYER_HOME_ROUTE, label: "Home", icon: "home", current: path === PLAYER_HOME_ROUTE },
-    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: "Movies", icon: "movies", current: section("/player/browse/movies") || inMovies } as const] : []),
-    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
-    ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
-    ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
+    { key: "search", to: "/player/discover", label: t("Search"), icon: "search", extra: true, current: onDiscover && !onLibraries },
+    { key: "home", to: PLAYER_HOME_ROUTE, label: t("Home"), icon: "home", current: path === PLAYER_HOME_ROUTE },
+    ...(types.movies > 0 ? [{ key: "movies", to: "/player/browse/movies", label: t("Movies"), icon: "movies", current: section("/player/browse/movies") || inMovies } as const] : []),
+    ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: t("Shows"), icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
+    ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: t("Anime"), icon: "anime", current: section("/player/browse/anime") } as const] : []),
+    ...(showMusicLink ? [{ key: "music", to: "/player/music", label: t("Music"), icon: "music", current: section("/player/music") } as const] : []),
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
-    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
-    ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
-    { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
+    ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: t("Library"), icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
+    ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: t("Collections"), icon: "collections", current: section("/player/collections") } as const] : []),
+    { key: "my-list", to: "/player/my-list", label: t("My List"), icon: "heart", current: section("/player/my-list") },
     // Other layouts have a bell in the bar.
-    ...(television ? [{ key: "notifications", to: NOTIFICATIONS_ROUTE, label: unread ? `Notifications (${unread})` : "Notifications", icon: "bell", extra: true, current: path === NOTIFICATIONS_ROUTE } as const] : []),
-    { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
-    ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: "Live TV", icon: "live", current: section("/player/live-tv") } as const] : []),
+    ...(television ? [{ key: "notifications", to: NOTIFICATIONS_ROUTE, label: unread ? t("Notifications ({count})", { count: unread }) : t("Notifications"), icon: "bell", extra: true, current: path === NOTIFICATIONS_ROUTE } as const] : []),
+    { key: "settings", to: "/player/settings", label: t("Settings"), icon: "settings", extra: true, current: path === "/player/settings" },
+    ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: t("Live TV"), icon: "live", current: section("/player/live-tv") } as const] : []),
     // The desktop bar shows Server as an icon beside search instead; the TV menu and tablet rail keep it.
-    ...(adminRoute ? [{ key: "server", to: adminRoute, label: "Server", icon: "server", external: true, extra: true, current: false } as const] : []),
+    ...(adminRoute ? [{ key: "server", to: adminRoute, label: t("Server"), icon: "server", external: true, extra: true, current: false } as const] : []),
   ];
 
   return (
@@ -651,32 +655,32 @@ function Sidebar({
         else pendingMenuDestination.current = destination;
       }
     }}>
-      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label="Volt home">
+      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("Volt home")}>
         <img className="charged-play" src={chargedPlay} alt="" /><span>VOLT</span>
       </Link>
       <HistoryButtons />
       <MainNavigation items={navItems} />
-      {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div> : null}
+      {error ? <div className="browse-navigation-error" role="status">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div> : null}
       <QuickSearch runtime={runtime} />
-      <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
-      {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
+      <Link className="browse-search-link" to="/player/discover" aria-label={t("Search library")}><BrowseIcon name="search" /></Link>
+      {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label={t("Server settings")} title={t("Server settings")}><BrowseIcon name="server" /></a> : null}
       {!television && <CastButton className="browse-cast-button" />}
       {!television && <NotificationsBell />}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || television && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
-      }}><summary aria-label="Account menu"><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? "Account"}</span></summary>
+      }}><summary aria-label={t("Account menu")}><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? t("Account")}</span></summary>
         <div><strong>{auth.viewer?.profile.display_name}</strong>
         {auth.viewer ? <small className="browse-profile-username">@{auth.viewer.profile.username}</small> : null}
-        {phone && !television && <div className="compact-browse-links" aria-label="Browse">
-          {types.movies > 0 && <Link to="/player/browse/movies">Movies</Link>}
-          {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
-          {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
-          <Link to="/player/music">Music</Link>
-          {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
-          {adminRoute && <a href={adminRoute}>Server</a>}
+        {phone && !television && <div className="compact-browse-links" aria-label={t("Browse")}>
+          {types.movies > 0 && <Link to="/player/browse/movies">{t("Movies")}</Link>}
+          {types.shows > 0 && <Link to="/player/browse/shows">{t("Shows")}</Link>}
+          {types.anime > 0 && <Link to="/player/browse/anime">{t("Anime")}</Link>}
+          <Link to="/player/music">{t("Music")}</Link>
+          {showCollectionsLink && <Link to="/player/collections">{t("Collections")}</Link>}
+          {adminRoute && <a href={adminRoute}>{t("Server")}</a>}
         </div>}
-        {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>Downloads</button> : null}
-        <Link to="/player/settings">Account & playback settings</Link>
+        {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>{t("Downloads")}</button> : null}
+        <Link to="/player/settings">{t("Account & playback settings")}</Link>
         <button
           className="secondary-button"
           onClick={() => {
@@ -686,7 +690,7 @@ function Sidebar({
             });
           }}
         >
-          Switch account
+          {t("Switch account")}
         </button>
         <button
         className="secondary-button"
@@ -697,7 +701,7 @@ function Sidebar({
             await runtime.signOutBrowser(auth.session?.id ?? null);
           } catch {
             // The server still holds this session, so stay signed in and say so.
-            setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
+            setSignOutError(t("Couldn't reach the server to sign out. Check the connection and try again."));
             return;
           }
           if (active && active.userId === auth.viewer?.profile.id) {
@@ -707,7 +711,7 @@ function Sidebar({
           navigate(PLAYER_SIGN_IN_ROUTE, { replace: true });
         }}
       >
-        Sign out
+        {t("Sign out")}
       </button>
       {signOutError ? <p className="browse-profile-error" role="alert">{signOutError}</p> : null}</div></details>
     </aside>

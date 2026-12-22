@@ -1,3 +1,4 @@
+import { locale } from "@volt/web-foundation";
 import type { PlaybackAudioTrackOption, PlaybackSubtitleTrackOption, PlayerMediaInfo } from "@volt/web-foundation";
 
 const ISO_639_2: Record<string, string> = {
@@ -21,7 +22,7 @@ export function languageName(code: string | null | undefined): string | null {
   const key = languageKey(code);
   if (!key) return null;
   try {
-    return new Intl.DisplayNames(undefined, { type: "language" }).of(key) ?? key.toUpperCase();
+    return new Intl.DisplayNames(locale(), { type: "language" }).of(key) ?? key.toUpperCase();
   } catch { return key.toUpperCase(); }
 }
 

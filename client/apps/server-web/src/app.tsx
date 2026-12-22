@@ -15,6 +15,7 @@ import {
   type ConnectionSnapshot,
 } from "@volt/web-foundation";
 
+import { useLanguage, useSavedLanguage } from "@volt/web-ui";
 import { ClientAuthorizationProvider } from "./client-authorization";
 import { AdminNavigation } from "./navigation";
 import { InvalidationProvider, useReexecuteOnInvalidation } from "./invalidation";
@@ -58,6 +59,7 @@ function AddFromLink({ children }: { children: (startAdding: boolean) => ReactNo
 }
 
 export function App() {
+  useLanguage();
   return (
     <ClientAuthorizationProvider>
       <SessionProvider>
@@ -73,6 +75,7 @@ export function App() {
 
 function AppRouter() {
   const session = useSession();
+  useSavedLanguage(session.auth.viewer?.profile.id, session.auth.access_token);
 
   if (!session.ready) {
     return (

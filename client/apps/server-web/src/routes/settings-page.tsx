@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "urql";
@@ -41,7 +42,7 @@ function OtherServersPanel() {
     {saved.links.length > 0 && <ul className="settings-list">{saved.links.map(link => {
       const state = reachable[link.url] ?? "checking";
       return <li key={link.url}><span><strong>{link.name}</strong><small>{link.url}</small></span>
-        <StatusChip tone={state === "online" ? "good" : state === "offline" ? "warn" : "neutral"}>{reachabilityLabels[state]}</StatusChip>
+        <StatusChip tone={state === "online" ? "good" : state === "offline" ? "warn" : "neutral"}>{t(reachabilityLabels[state])}</StatusChip>
         <span className="row-actions"><a className="secondary-button" href={`${link.url}/admin/`} rel="noreferrer">Open</a>
           <button type="button" className="text-button" aria-label={`Edit ${link.name}`} onClick={() => { saved.setError(null); setEditing(link); }}>Edit</button>
           <button type="button" className="text-button" aria-label={`Remove ${link.name}`} onClick={() => { saved.setError(null); setRemoving(link); }}>Remove</button></span></li>;
