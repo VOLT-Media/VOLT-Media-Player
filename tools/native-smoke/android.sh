@@ -122,6 +122,8 @@ if [[ $flavor == mobile ]]; then
   }
   adb shell am force-stop "$package"
   adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+  # The system otherwise explains full screen over the player, which takes the first presses.
+  adb shell settings put secure immersive_mode_confirmations confirmed
   restart_server --downloads
   adb shell am start -W -n "$activity"
   expect 60 "download episode:1 done"; expect 60 "download episode:2 done"
