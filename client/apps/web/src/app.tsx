@@ -2586,7 +2586,7 @@ function ModernWatchPlaybackSurface({
             const open = event.currentTarget.open; setSettingsOpen(open); if (open) setPanel(null); runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current);
             if (!open) scheduleChromeHide();
             // A remote has no pointer: move focus into the menu it just opened.
-            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.querySelector<HTMLElement>(".watch-controls-inline :is(button, select):not(:disabled)")?.focus({ preventScroll: true })); }
+            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.open && menu.querySelector<HTMLElement>(".watch-controls-inline :is(button, select):not(:disabled)")?.focus({ preventScroll: true })); }
           }}>
             <summary aria-label="Playback settings" title="Playback settings"><PlayerIcon name="settings" /></summary>
             <div className="watch-controls-inline">

@@ -251,8 +251,9 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto("/admin/operations");
   await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
-  await expect(page.locator(".upload-chart .chart-line--system").first()).toBeVisible();
-  await expect(page.locator(".upload-chart .chart-line--volt").first()).toBeVisible();
+  // A busy machine misses samples, and a sample on its own draws no line.
+  await expect(page.locator(".upload-chart .chart-line--system").filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator(".upload-chart .chart-line--volt").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByRole("img", { name: /Server upload/ })).toBeVisible();
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/admin-overview-e2e.png"), fullPage: true });
   await page.getByRole("navigation", { name: "Server navigation" })
