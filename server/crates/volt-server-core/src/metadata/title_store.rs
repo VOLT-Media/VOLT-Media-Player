@@ -13,6 +13,7 @@ use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{
     SqlArg, SqlExec, SqlRow, SqlRuntime, SqlTx, StoreDatastore, TxFuture,
 };
+use crate::text_search::fold;
 
 /// Libraries whose files are never looked up in a film or TV database.
 const UNMATCHED_COLLECTIONS: &str = "'youtube', 'music', 'games', 'books', 'photos', 'homevideos'";
@@ -229,17 +230,7 @@ impl TitleStore {
             "coalesce(r.collection_type, '') not in ({UNMATCHED_COLLECTIONS})"
         )];
         let mut args = Vec::new();
-        if let Some(search) = filter.search.as_deref().map(str::trim) {
-            if !search.is_empty() {
-                let escaped = search
-                    .to_lowercase()
-                    .replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_");
-                conditions.push("lower(t.title) like {} escape '\\'".to_string());
-                args.push(text(format!("%{escaped}%")));
-            }
-        }
+        let typed = filter.search.as_deref().map(str::trim).filter(|typed| !typed.is_empty());
         if filter.library_ids.is_empty() {
             return Ok(AdminTitlePage::default());
         }
@@ -266,25 +257,38 @@ impl TitleStore {
              where {}",
             conditions.join(" and ")
         );
-        let total = self
-            .read(format!("select count(*) as total {from}"), args.clone())?
-            .first()
-            .map(|row| row.i64("total"))
-            .transpose()?
-            .unwrap_or_default();
-        args.push(SqlArg::I64(i64::from(filter.limit)));
-        args.push(SqlArg::I64(i64::from(filter.offset)));
-        let rows = self.read(
-            format!(
-                "select t.kind, t.title_id, t.library_root_id, r.name as library_name, t.title,
-                        t.title_year, t.poster_url, t.metadata_provider, o.match_namespace
-                 {from}
-                 order by lower(t.sort_key), t.title_id limit {{}} offset {{}}"
-            ),
-            args,
-        )?;
+        let rows = format!(
+            "select t.kind, t.title_id, t.library_root_id, r.name as library_name, t.title,
+                    t.title_year, t.poster_url, t.metadata_provider, o.match_namespace
+             {from}
+             order by lower(t.sort_key), t.title_id"
+        );
+        let (total, rows) = if let Some(typed) = typed {
+            // SQLite and PostgreSQL compare accents differently, so names are compared here.
+            let typed = fold(typed);
+            let mut found = Vec::new();
+            for row in self.read(rows, args)? {
+                if !typed.is_empty() && fold(&row.text("title")?).contains(&typed) {
+                    found.push(row);
+                }
+            }
+            let total = found.len() as u64;
+            let page = found.into_iter().skip(filter.offset as usize).take(filter.limit as usize);
+            (total, page.collect())
+        } else {
+            let total = self
+                .read(format!("select count(*) as total {from}"), args.clone())?
+                .first()
+                .map(|row| row.i64("total"))
+                .transpose()?
+                .unwrap_or_default();
+            args.push(SqlArg::I64(i64::from(filter.limit)));
+            args.push(SqlArg::I64(i64::from(filter.offset)));
+            let rows = self.read(format!("{rows} limit {{}} offset {{}}"), args)?;
+            (u64::try_from(total).unwrap_or_default(), rows)
+        };
         Ok(AdminTitlePage {
-            total: u64::try_from(total).unwrap_or_default(),
+            total,
             items: rows
                 .iter()
                 .map(|row| {

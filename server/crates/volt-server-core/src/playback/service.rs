@@ -396,10 +396,6 @@ where
         self.bookmark_for_item(user_id, &item)
     }
 
-    pub fn recent_bookmarks(&self, user_id: UserId, limit: u32) -> Result<Vec<PlaybackBookmark>> {
-        self.store.recent_bookmarks(user_id, 0, limit)
-    }
-
     /// Titles that `user_id` really began, not ones that were opened and closed again.
     pub(crate) fn started_bookmarks(
         &self,

@@ -337,10 +337,12 @@ fn item_type_list(value: Option<&str>) -> Vec<String> {
 
 fn name_matches_search(name: &str, search_term: &str) -> bool {
     let name = fold(name);
-    search_term
+    let terms = search_term
         .split_whitespace()
         .map(fold)
-        .all(|term| name.contains(&term))
+        .filter(|term| !term.is_empty())
+        .collect::<Vec<_>>();
+    !terms.is_empty() && terms.iter().all(|term| name.contains(term))
 }
 
 fn browse_page(query: &SearchHintsQuery) -> std::result::Result<LibraryBrowsePage, Response> {

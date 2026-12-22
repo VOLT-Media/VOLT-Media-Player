@@ -8,7 +8,7 @@ export const STORAGE_SESSION_HINT_KEY = "volt.browser.session_hint";
 
 export const DEFAULT_BROWSER_DEVICE = {
   clientDeviceId: "volt-web-browser",
-  name: "Volt Browser",
+  name: "VOLT Browser",
   platform: "web",
 } as const;
 

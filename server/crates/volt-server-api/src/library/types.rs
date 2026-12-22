@@ -24,7 +24,7 @@ pub struct LibraryRootType {
     pub scan_job_id: String,
 }
 
-fn may_see_file_locations(ctx: &Context<'_>) -> bool {
+pub(crate) fn may_see_file_locations(ctx: &Context<'_>) -> bool {
     app_context(ctx)
         .app
         .may_see_file_locations(request_actor(ctx))

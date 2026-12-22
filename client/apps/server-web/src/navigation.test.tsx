@@ -31,7 +31,7 @@ describe("server navigation", () => {
       "nav-home", "nav-activity", "nav-media", "nav-people", "nav-server",
     ]);
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");
+    expect(screen.getByRole("link", { name: /Back to VOLT/ })).toHaveAttribute("href", "/player/");
   });
 
   it("lists the pages that plugins add", () => {
@@ -58,7 +58,7 @@ describe("server navigation", () => {
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
     expect(screen.queryByText("People")).not.toBeInTheDocument();
     expect(screen.queryByText("Activity")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Volt server/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /VOLT server/ })).not.toBeInTheDocument();
   });
 
   it("switches between saved servers from the menu", async () => {

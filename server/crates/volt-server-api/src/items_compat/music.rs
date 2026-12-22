@@ -692,7 +692,7 @@ impl<'a> Music<'a> {
                     3
                 }
             };
-            items.retain(|item| rank(item) < 3);
+            items.retain(|item| !term.is_empty() && rank(item) < 3);
             items.sort_by_cached_key(rank);
         }
         if let Some(prefix) = lower("namestartswith") {
@@ -1082,7 +1082,7 @@ impl<'a> Music<'a> {
             "Type": "Default",
             "Name": track.title,
             "Container": track.format.to_lowercase(),
-            "Size": size,
+            "Size": size.filter(|_| self.state.app.may_see_file_locations(self.actor)),
             "ETag": image_tag(&format!("{}{size:?}", track.id)),
             "IsRemote": false,
             "RunTimeTicks": track.duration_ms.map(|ms| ms * TICKS_PER_MS),

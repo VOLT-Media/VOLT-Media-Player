@@ -238,7 +238,7 @@ pub(super) fn recommendation_for_status(
     let default = HardwareAccelerationRecommendation {
         execution_path: TranscodeExecutionPath::software(),
         selection_reason: HardwareAccelerationSelectionReason::NoValidatedHardwareStack,
-        summary: "Volt is using software transcoding because no validated hardware stack is currently available."
+        summary: "VOLT is using software transcoding because no validated hardware stack is currently available."
             .to_string(),
     };
 
@@ -246,7 +246,7 @@ pub(super) fn recommendation_for_status(
         HardwareAccelerationPolicyMode::SoftwareOnly => HardwareAccelerationRecommendation {
             execution_path: TranscodeExecutionPath::software(),
             selection_reason: HardwareAccelerationSelectionReason::PolicySoftwareOnly,
-            summary: "Volt is pinned to software transcoding by operator policy.".to_string(),
+            summary: "VOLT is pinned to software transcoding by operator policy.".to_string(),
         },
         HardwareAccelerationPolicyMode::ForceStack => {
             let Some(forced) = status.forced_stack_kind else {
@@ -307,7 +307,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: path,
                     selection_reason: HardwareAccelerationSelectionReason::ForcedStackSelected,
                     summary: format!(
-                        "Volt is pinned to {} by operator policy.",
+                        "VOLT is pinned to {} by operator policy.",
                         forced.display_name()
                     ),
                 }
@@ -316,7 +316,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: TranscodeExecutionPath::software(),
                     selection_reason: HardwareAccelerationSelectionReason::ForcedStackUnavailable,
                     summary:
-                        "The forced stack is not currently valid for Volt's HLS transcode path."
+                        "The forced stack is not currently valid for VOLT's HLS transcode path."
                             .to_string(),
                 }
             }
@@ -356,12 +356,12 @@ pub(super) fn recommendation_for_status(
                     selection_reason,
                     summary: if failure_count > 0 {
                         format!(
-                            "Volt selected {} as the highest-ranked validated stack after recent startup failures were tracked for this host.",
+                            "VOLT selected {} as the highest-ranked validated stack after recent startup failures were tracked for this host.",
                             stack.stack_kind.display_name()
                         )
                     } else {
                         format!(
-                            "Volt selected {} as the highest-ranked validated stack for this host.",
+                            "VOLT selected {} as the highest-ranked validated stack for this host.",
                             stack.stack_kind.display_name()
                         )
                     },
@@ -373,7 +373,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: TranscodeExecutionPath::software(),
                     selection_reason: HardwareAccelerationSelectionReason::AutomaticValidationPending,
                     summary:
-                        "Volt is using software transcoding until the first hardware validation pass completes."
+                        "VOLT is using software transcoding until the first hardware validation pass completes."
                             .to_string(),
                 }
             } else if status.stacks.iter().any(|stack| {
@@ -384,7 +384,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: TranscodeExecutionPath::software(),
                     selection_reason: HardwareAccelerationSelectionReason::StackAtCapacity,
                     summary:
-                        "Volt is using software transcoding because the validated hardware stack is currently at capacity."
+                        "VOLT is using software transcoding because the validated hardware stack is currently at capacity."
                             .to_string(),
                 }
             } else if status.stacks.iter().any(|stack| {
@@ -397,7 +397,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: TranscodeExecutionPath::software(),
                     selection_reason: HardwareAccelerationSelectionReason::StackQuarantined,
                     summary:
-                        "Volt is using software transcoding because validated hardware stacks are temporarily quarantined after startup failures."
+                        "VOLT is using software transcoding because validated hardware stacks are temporarily quarantined after startup failures."
                             .to_string(),
                 }
             } else if status.stacks.iter().any(|stack| {
@@ -407,7 +407,7 @@ pub(super) fn recommendation_for_status(
                     execution_path: TranscodeExecutionPath::software(),
                     selection_reason: HardwareAccelerationSelectionReason::UnsupportedRequirements,
                     summary:
-                        "Volt is using software transcoding because the current transcode requirements are not supported by the validated hardware stacks."
+                        "VOLT is using software transcoding because the current transcode requirements are not supported by the validated hardware stacks."
                             .to_string(),
                 }
             } else {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { playerTitleRoute, type PlayerLibrary, type PlayerTitleCard, plural, t } from "@volt/web-foundation";
+import { foldText, playerTitleRoute, type PlayerLibrary, type PlayerTitleCard, plural, t } from "@volt/web-foundation";
 import { BrowseArtwork, BrowseIcon } from "./browse";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { useHistoryTrail } from "./browse-history";
@@ -185,7 +185,8 @@ function useSuggestions(runtime: VoltRuntimeLike | undefined, text: string) {
           note: `${t("Person")} · ${titleCountLabel(person.titleCount)}`, image: person.photoUrl, person: true,
         }));
         // Titles that start with the text come before titles that only contain it.
-        const starts = (item: Suggestion) => item.name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase()) ? 0 : 1;
+        const typed = foldText(query);
+        const starts = (item: Suggestion) => foldText(item.name).startsWith(typed) ? 0 : 1;
         titles.sort((a, b) => starts(a) - starts(b));
         const shown = titles.slice(0, SUGGESTION_LIMIT - cast.length);
         // A name typed from its start is more likely meant than a title that mentions it.

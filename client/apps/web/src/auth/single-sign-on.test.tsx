@@ -175,12 +175,12 @@ describe("connecting an account in settings", () => {
     return reload;
   };
 
-  it("needs the Volt password to connect and to disconnect", async () => {
+  it("needs the VOLT password to connect and to disconnect", async () => {
     answers = [refuse("X", "Invalid current password"), { data: { startSingleSignOnConnection: "https://auth.example.com/authorize" } }];
     show({});
     const connect = screen.getByRole("button", { name: "Connect Authentik" });
     expect(connect).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Your Volt password"), "wrong");
+    await userEvent.type(screen.getByLabelText("Your VOLT password"), "wrong");
     await userEvent.click(connect);
     expect(await screen.findByRole("alert")).toHaveTextContent("That isn't your current password.");
     await userEvent.click(screen.getByRole("button", { name: "Connect Authentik" }));
@@ -190,7 +190,7 @@ describe("connecting an account in settings", () => {
 
     answers = [{ data: { disconnectMySingleSignOn: true } }];
     const reload = show({ connectedAs: "sam@example.com" });
-    await userEvent.type(screen.getByLabelText("Your Volt password"), "right");
+    await userEvent.type(screen.getByLabelText("Your VOLT password"), "right");
     await userEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(await screen.findByText(/^Disconnected\./)).toBeInTheDocument();
     expect(reload).toHaveBeenCalled();

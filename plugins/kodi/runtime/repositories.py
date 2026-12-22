@@ -542,7 +542,7 @@ class Repositories:
                     )
                 elif action == "install":
                     self.install(value)
-                    message = "Installed. It now appears on the Volt home screen."
+                    message = "Installed. It now appears on the VOLT home screen."
                 elif action == "update":
                     self.install(value, upgrade=True)
                     message = "Add-on updated."

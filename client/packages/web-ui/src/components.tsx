@@ -4,7 +4,7 @@ export function FullPageMessage({ title, body }: { title: string; body: string }
   return (
     <div className="sign-in-page">
       <div className="auth-card">
-        <span className="eyebrow">Volt</span>
+        <span className="eyebrow">VOLT</span>
         <h1>{title}</h1>
         <p>{body}</p>
       </div>
@@ -34,7 +34,7 @@ export function PageSection({
     <section className="page-section">
       <header className="page-section__header">
         <div>
-          <span className="eyebrow">Volt</span>
+          <span className="eyebrow">VOLT</span>
           <h1>{title}</h1>
         </div>
         <p>{description}</p>

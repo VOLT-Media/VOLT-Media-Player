@@ -1091,7 +1091,9 @@ fn resume_response(
         .filter(|entry| user_data_filters_match(entry.user_data.as_ref(), query))
         .filter(|entry| {
             search_term.as_ref().is_none_or(|term| {
-                fold(&entry.title).contains(term) || fold(&entry.playable_title).contains(term)
+                !term.is_empty()
+                    && (fold(&entry.title).contains(term)
+                        || fold(&entry.playable_title).contains(term))
             })
         })
         .map(|entry| resume_item(entry, &server_id, include_user_data))

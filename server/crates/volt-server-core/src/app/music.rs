@@ -211,20 +211,29 @@ fn basename(p: &Path) -> &str {
 /// The front cover inside a song, or else its first picture.
 fn cover_inside(song: &Path) -> Option<MusicAsset> {
     let media = Probe::open(song).ok()?.read().ok()?;
-    let pictures = || media.tags().iter().flat_map(|tag| tag.pictures());
-    let picture = pictures()
-        .find(|picture| picture.pic_type() == PictureType::CoverFront)
-        .or_else(|| pictures().next())?;
-    let data = picture.data();
-    // Files often name the wrong type, so the picture itself decides.
-    let mime = match data {
-        [0xff, 0xd8, 0xff, ..] => "image/jpeg",
-        [0x89, b'P', b'N', b'G', ..] => "image/png",
-        [b'G', b'I', b'F', b'8', ..] => "image/gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
-        _ => return None,
+    // Pictures that browsers can't show are passed over.
+    let pictures = || {
+        media
+            .tags()
+            .iter()
+            .flat_map(|tag| tag.pictures())
+            .filter_map(|picture| Some((picture, picture_mime(picture.data())?)))
     };
-    Some(MusicAsset::Picture { mime, data: data.to_vec() })
+    let (picture, mime) = pictures()
+        .find(|(picture, _)| picture.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures().next())?;
+    Some(MusicAsset::Picture { mime, data: picture.data().to_vec() })
+}
+
+/// Files often name the wrong type, so the picture itself decides.
+fn picture_mime(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
 }
 
 /// An artwork ID for the picture inside `song`, if it has one. The ID changes with the song,
@@ -368,6 +377,7 @@ fn scan(
         progress.unreadable_directories += u64::from(incomplete);
     }
     for ((artist, title), mut tracks) in grouped {
+        observe(progress)?;
         tracks.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
         let album_dir = tracks[0].2.parent().unwrap_or(root);
         let artwork_url = [

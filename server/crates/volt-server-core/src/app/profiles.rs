@@ -82,14 +82,17 @@ impl App {
         if PersonalizedItemRef::parse(id).is_some() {
             return self.ensure_item_age(actor, id);
         }
-        let kind = if self.library.repository().get_movie(id.parse()?)?.is_some() {
-            "movie"
-        } else if self.library.repository().get_series(id.parse()?)?.is_some() {
-            "series"
+        let repository = self.library.repository();
+        let item_ref = if repository.get_movie(id.parse()?)?.is_some() {
+            format!("movie:{id}")
+        } else if repository.get_series(id.parse()?)?.is_some() {
+            format!("series:{id}")
+        } else if let Some(season) = repository.get_season(id.parse()?)? {
+            format!("series:{}", season.series_id)
         } else {
-            "episode"
+            format!("episode:{id}")
         };
-        self.ensure_item_age(actor, &format!("{kind}:{id}"))
+        self.ensure_item_age(actor, &item_ref)
     }
     /// Refuses titles that `actor` cannot open, so that nobody can save the id of a
     /// title in a library that is hidden from them, or above their age rating.

@@ -36,7 +36,7 @@ export function RemindButton({profile,channel,program}:{profile:string;channel:L
       store(profile,saved ? existing : [...existing,{channelId:channel.id,channelName:channel.name,program}]);
       setError("");
     } catch {setError(t("This browser could not save the reminder."));}
-  }}>{saved ? t("Remove reminder") : t("Remind me")}</button><small className="reminder-help">{error || t("Volt shows reminders while this player is open.")}</small></>;
+  }}>{saved ? t("Remove reminder") : t("Remind me")}</button><small className="reminder-help">{error || t("VOLT shows reminders while this player is open.")}</small></>;
 }
 
 export function GuideReminderAlerts({profile}:{profile:string}) {

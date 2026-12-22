@@ -88,7 +88,7 @@ export function SignInPage() {
     }
     return (
       <FullPageMessage
-        title={t("Loading Volt")}
+        title={t("Loading VOLT")}
         body={t("Connecting to your server…")}
       />
     );
@@ -147,11 +147,11 @@ export function SignInPage() {
   return (
     <div className="sign-in-page">
       <form className="auth-card auth-card--server" onSubmit={onSubmit}>
-        <span className="eyebrow">{t("Volt Admin")}</span>
+        <span className="eyebrow">{t("VOLT Admin")}</span>
         <h1>{bootstrapAllowed ? t("Create the first owner") : t("Server sign in")}</h1>
         <p>
           {bootstrapAllowed
-            ? t("Welcome to Volt. Create your owner account to add libraries and set up your server.")
+            ? t("Welcome to VOLT. Create your owner account to add libraries and set up your server.")
             : t("Manage your libraries, accounts, and playback settings.")}
         </p>
         <label>
@@ -194,7 +194,7 @@ export function SignInPage() {
         </button>
         {bootstrapAllowed || changeRequired ? null : <SingleSignOnButton returnTo={destination} signInPath="/admin/"
           request={(query, variables) => expectGraphqlResult(client.mutation(query, variables).toPromise())}
-          appHelp={name => t("In a Volt app, open this page in your web browser instead to sign in with {name}.", { name })} />}
+          appHelp={name => t("In a VOLT app, open this page in your web browser instead to sign in with {name}.", { name })} />}
         {bootstrapAllowed || changeRequired ? null : <ForgotPasswordHelp />}
       </form>
     </div>

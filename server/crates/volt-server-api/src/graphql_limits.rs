@@ -17,20 +17,26 @@ const MAX_NESTING: usize = 64;
 const MAX_DEPTH: usize = 20;
 /// Fields in total, counting a fragment every time it is used.
 const MAX_FIELDS: usize = 2_000;
+/// Bytes of text, without the variables. The longest request of VOLT's own apps has about 3 KB.
+/// Reading a text takes many times its size in memory.
+const MAX_LENGTH: usize = 128 * 1024;
 
 const TOO_LARGE: &str = "This request asks for too much at once.";
 
 /// Whether `query` stays within the limits. Mistakes in it are left for the executor to report.
 pub(crate) fn within_limits(query: &str) -> bool {
-    if nesting(query) > MAX_NESTING {
+    if nesting(query) > MAX_NESTING || query.len() > MAX_LENGTH {
         return false;
     }
     let Ok(document) = async_graphql::parser::parse_query(query) else {
         return true;
     };
     let mut measured = HashMap::new();
-    document.operations.iter().all(|(_, operation)| {
-        let size = measure(&document, &operation.node.selection_set.node, &mut measured);
+    let operations = document.operations.iter().map(|(_, operation)| &operation.node.selection_set);
+    // Fragments that no operation uses are walked as well when the request is checked.
+    let fragments = document.fragments.values().map(|fragment| &fragment.node.selection_set);
+    operations.chain(fragments).all(|selection| {
+        let size = measure(&document, &selection.node, &mut measured, 0);
         size.depth <= MAX_DEPTH && size.fields <= MAX_FIELDS
     })
 }
@@ -71,16 +77,23 @@ fn measure<'a>(
     document: &'a ExecutableDocument,
     selection: &'a SelectionSet,
     measured: &mut HashMap<&'a str, Size>,
+    level: usize,
 ) -> Size {
+    // Thousands of fragments that each use the next one have few brackets inside each other,
+    // but following them all would exhaust the stack.
+    if level > MAX_NESTING {
+        return Size { depth: MAX_DEPTH + 1, fields: 0 };
+    }
+    let level = level + 1;
     let mut total = Size::default();
     for item in &selection.items {
         let size = match &item.node {
             Selection::Field(field) => {
-                let inner = measure(document, &field.node.selection_set.node, measured);
+                let inner = measure(document, &field.node.selection_set.node, measured, level);
                 Size { depth: inner.depth + 1, fields: inner.fields }
             }
             Selection::InlineFragment(fragment) => {
-                measure(document, &fragment.node.selection_set.node, measured)
+                measure(document, &fragment.node.selection_set.node, measured, level)
             }
             Selection::FragmentSpread(spread) => {
                 let name = spread.node.fragment_name.node.as_str();
@@ -90,8 +103,8 @@ fn measure<'a>(
                         // Counts as nothing while it is measured, so a fragment that uses
                         // itself ends here. The executor refuses those.
                         measured.insert(name, Size::default());
-                        let size =
-                            measure(document, &fragment.node.selection_set.node, measured);
+                        let selection = &fragment.node.selection_set.node;
+                        let size = measure(document, selection, measured, level);
                         // A chain of fragments is as costly to follow as fields in fields.
                         let size = Size { depth: size.depth + 1, ..size };
                         measured.insert(name, size);
@@ -155,11 +168,31 @@ mod tests {
         assert!(within_limits(&nested(MAX_DEPTH)));
         assert!(!within_limits(&nested(MAX_DEPTH + 1)));
         // Deep enough to exhaust the stack of anything that follows it.
+        assert_eq!(nesting(&nested(200_000)), 200_000);
         assert!(!within_limits(&nested(200_000)));
-        let list = format!("{{a(b:{}{})}}", "[".repeat(200_000), "]".repeat(200_000));
-        assert!(!within_limits(&list));
+        assert!(!within_limits(&nested(20_000)));
+        let list = |levels: usize| format!("{{a(b:{}{})}}", "[".repeat(levels), "]".repeat(levels));
+        assert!(within_limits(&list(MAX_NESTING - 2)));
+        assert!(!within_limits(&list(MAX_NESTING)));
+        assert!(!within_limits(&list(200_000)));
         // An unfinished request must not get further than a finished one.
-        assert!(!within_limits(&"{a".repeat(200_000)));
+        assert!(!within_limits(&"{a".repeat(20_000)));
+    }
+
+    #[test]
+    fn long_chains_of_fragments_are_refused() {
+        let chain = |start: &str, length: usize| {
+            let mut query = format!("{start} fragment f{length} on Query {{ __typename }}");
+            for level in 0..length {
+                query += &format!(" fragment f{level} on Query {{ ...f{} }}", level + 1);
+            }
+            query
+        };
+        assert!(within_limits(&chain("{ ...f0 }", 10)));
+        // With 3,000 in a row, whoever follows them needs a lot of stack.
+        assert!(chain("{ ...f0 }", 3_000).len() < MAX_LENGTH);
+        assert!(!within_limits(&chain("{ ...f0 }", 3_000)));
+        assert!(!within_limits(&chain("{ __typename }", 3_000)), "unused fragments count too");
     }
 
     #[test]
@@ -180,6 +213,52 @@ mod tests {
         let fields = |count: usize| (0..count).map(|i| format!("f{i}: id ")).collect::<String>();
         assert!(within_limits(&format!("{{ viewer {{ {} }} }}", fields(500))));
         assert!(!within_limits(&format!("{{ viewer {{ {} }} }}", fields(MAX_FIELDS))));
+        // Too long to be read at all.
+        let started = std::time::Instant::now();
+        assert!(!within_limits(&format!("{{ {} }}", fields(3_000_000))));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    /// Every GraphQL request in the source of the client that VOLT's apps share.
+    fn requests_of_the_apps() -> Vec<String> {
+        let mut folders =
+            vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../client/core/volt-client-core/src"))];
+        let mut requests = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    for text in source.split('"') {
+                        let text = text.trim_start_matches(['\\', '\r', '\n', ' ']);
+                        let starts = ["query ", "mutation ", "subscription "];
+                        if starts.iter().any(|start| text.starts_with(start)) && text.contains('{') {
+                            requests.push(text.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        requests
+    }
+
+    #[test]
+    fn requests_of_the_apps_are_well_within_the_limits() {
+        let requests = requests_of_the_apps();
+        assert!(requests.len() > 120, "only {} requests were found", requests.len());
+        let mut whole = 0;
+        for request in &requests {
+            // The few that the apps put together from pieces are checked with the others in
+            // `television`, which sends what the apps send.
+            if async_graphql::parser::parse_query(request).is_ok() {
+                whole += 1;
+                assert!(request.len() * 10 < MAX_LENGTH, "too close to the limit: {request}");
+            }
+            assert!(within_limits(request), "{request}");
+        }
+        assert!(whole > 120, "only {whole} whole requests were found");
     }
 
     #[test]

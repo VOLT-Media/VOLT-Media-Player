@@ -171,7 +171,7 @@ fn authenticated_actor(
 
 fn collection_error(error: anyhow::Error, context: &'static str) -> Response {
     let message = error.to_string();
-    if message == "collection not found" {
+    if message == "collection not found" || message == "title not found" {
         return StatusCode::NOT_FOUND.into_response();
     }
     if message == "forbidden" {

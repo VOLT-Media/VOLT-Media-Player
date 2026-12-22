@@ -51,7 +51,7 @@ export function ForgotPasswordHelp({ Button = LinkButton }: { Button?: HelpButto
 
 /** What an authenticator app reads from the setup QR code. */
 export function authenticatorLink(secret: string, username: string): string {
-  return `otpauth://totp/${encodeURIComponent(`Volt:${username}`)}?secret=${secret}&issuer=Volt`;
+  return `otpauth://totp/${encodeURIComponent(`VOLT:${username}`)}?secret=${secret}&issuer=VOLT`;
 }
 
 /** A setup key in groups of four, for typing by hand. */
@@ -85,7 +85,7 @@ export function OwnerSetupElsewhere({ path, onRetry }: { path: "/player/" | "/ad
     <section className="auth-card auth-card--server" aria-labelledby="owner-setup-title">
       <span className="eyebrow">{t("First-time setup")}</span>
       <h1 id="owner-setup-title">{t("Finish setup on the server")}</h1>
-      <p>{t("This server is new and has no owner yet. To keep strangers from claiming it, the first account can only be created on the computer Volt runs on.")}</p>
+      <p>{t("This server is new and has no owner yet. To keep strangers from claiming it, the first account can only be created on the computer VOLT runs on.")}</p>
       <ol className="owner-setup-steps">
         <li>{rich("On that computer, open {address}", { address: <strong>{`${protocol}//localhost${port ? `:${port}` : ""}${path}`}</strong> })}</li>
         <li>{t("No screen on it? Run this there, type a password, press Enter, then Ctrl+D:")}

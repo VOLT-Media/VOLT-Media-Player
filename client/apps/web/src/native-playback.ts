@@ -23,7 +23,7 @@ export async function waitForNativePlaylist(url: string, signal: AbortSignal): P
     }
     if (signal.aborted) break;
     if (status && ![404, 408, 429, 502, 503, 504].includes(status)) {
-      throw new Error(`Volt could not prepare this stream (HTTP ${status}). Please reopen the title.`);
+      throw new Error(`VOLT could not prepare this stream (HTTP ${status}). Please reopen the title.`);
     }
     if (Date.now() >= deadline) {
       throw new Error("The stream took too long to start. Please try again or choose a lower quality.");

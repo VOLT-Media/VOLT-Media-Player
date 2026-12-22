@@ -1,4 +1,4 @@
-import { locale, msg, t } from "@volt/web-foundation";
+import { formatTime, formatWeekday, locale, msg, t } from "@volt/web-foundation";
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "urql";
@@ -52,8 +52,7 @@ function dayLabel(value: number | string): string {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000);
   if (days === 0) return t("Today");
   if (days === 1) return t("Yesterday");
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
+  return formatWeekday(date);
 }
 
 function groupByDay(entries: Entry[]): Array<{ day: string; entries: Entry[] }> {
@@ -71,7 +70,7 @@ function ActivityRow({ entry }: { entry: Entry }) {
   const at = new Date(Number(entry.occurredAtMs));
   const origin = origins[entry.origin];
   return <li className="activity-entry">
-    <time dateTime={at.toISOString()}>{at.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" })}</time>
+    <time dateTime={at.toISOString()}>{formatTime(at)}</time>
     <div>
       <p>{activitySentence(entry)}{" "}
         {entry.outcome === "FAILED" && <StatusChip tone="bad">{t("Didn’t work")}</StatusChip>}

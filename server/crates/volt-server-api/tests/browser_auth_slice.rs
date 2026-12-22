@@ -393,6 +393,37 @@ async fn graphql_endpoint_emits_explicit_cors_headers_for_allowed_dev_origin_cas
         .to_ascii_lowercase();
     assert!(allow_headers.contains("content-type"));
     assert!(allow_headers.contains("authorization"));
+
+    // Some addresses are used with other methods than the browser's plain ones, which
+    // browsers only send after asking.
+    for (address, method) in [
+        ("/artwork/items/1/primary", "PUT"),
+        ("/Playlists/1/Items", "DELETE"),
+        ("/graphql", "GET"),
+    ] {
+        for (origin, allowed) in [("http://localhost:5173", true), ("https://example.com", false)] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method("OPTIONS")
+                        .uri(address)
+                        .header(ORIGIN, origin)
+                        .header(ACCESS_CONTROL_REQUEST_METHOD, method)
+                        .header(ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+                        .body(Body::empty())?,
+                )
+                .await?;
+            let methods = response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_METHODS)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            assert!(methods.split(',').any(|name| name.trim() == method), "{method}: {methods}");
+            let origin_is_allowed = response.headers().contains_key(ACCESS_CONTROL_ALLOW_ORIGIN);
+            assert_eq!(origin_is_allowed, allowed, "{method} {address} from {origin}");
+        }
+    }
     Ok(())
 }
 

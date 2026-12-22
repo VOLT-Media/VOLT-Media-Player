@@ -102,7 +102,7 @@ export function AddLibraryDialog({ accessToken, onClose, onAdd, initialType = "m
             }} />
             <strong>{t(label)}</strong><small>{help ? t(help) : t("Keep the type it has now")}</small></label>; })}</div>
         </fieldset>
-        <p className="field-help">{isYouTube ? t("You can also save individual YouTube links once the library is added.") : t("Volt looks through the folder and everything inside it.")}</p>
+        <p className="field-help">{isYouTube ? t("You can also save individual YouTube links once the library is added.") : t("VOLT looks through the folder and everything inside it.")}</p>
         {draft.paths.map((path, index) => {
           const folderId = folderIds[index];
           const number = draft.paths.length > 1 ? index + 1 : null;
@@ -134,7 +134,7 @@ export function AddLibraryDialog({ accessToken, onClose, onAdd, initialType = "m
             />}
           </div>;
         })}
-        <p id="library-folder-help" className="field-help">{t("Browse for the folder, or type its full path on the computer running Volt. Your files are never moved or changed.")}</p>
+        <p id="library-folder-help" className="field-help">{t("Browse for the folder, or type its full path on the computer running VOLT. Your files are never moved or changed.")}</p>
         <div><button className="secondary-button" type="button" onClick={() => {
           const id = nextFolderId.current++;
           setDraft(previous => ({ ...previous, paths: [...previous.paths, ""] }));
@@ -170,7 +170,7 @@ export function DeleteLibraryDialog({ name, onClose, onDelete }: {
     aria-describedby="delete-library-description"
     onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}>
     <h2 id="delete-library-title">{t("Delete library?")}</h2>
-    <p className="muted-copy" id="delete-library-description">{rich("Volt will remove {name} and its entries from the catalog. The original media files will stay in their folders.", { name: <strong>{name}</strong> })}</p>
+    <p className="muted-copy" id="delete-library-description">{rich("VOLT will remove {name} and its entries from the catalog. The original media files will stay in their folders.", { name: <strong>{name}</strong> })}</p>
     {error && <div className="error-card" role="alert">{error}</div>}
     <div className="dialog-actions">
       <button ref={cancelButton} className="secondary-button" type="button" onClick={onClose} disabled={pending}>{t("Cancel")}</button>

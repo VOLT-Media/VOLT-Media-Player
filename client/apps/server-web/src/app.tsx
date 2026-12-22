@@ -111,7 +111,7 @@ function ProtectedShell({
 
   const defaultRoute = firstAllowedAdminRoute(auth);
   if (!defaultRoute) {
-    return <main className="admin-access-message"><FullPageMessage title={t("Server settings")} body={t("An administrator account is needed to manage this server.")} /><a className="secondary-button" href="/player/">{t("Back to Volt")}</a></main>;
+    return <main className="admin-access-message"><FullPageMessage title={t("Server settings")} body={t("An administrator account is needed to manage this server.")} /><a className="secondary-button" href="/player/">{t("Back to VOLT")}</a></main>;
   }
 
   if (location.pathname.replace(/\/$/, "") === ADMIN_SETUP_ROUTE && isAdmin(auth)) return <SetupPage auth={auth} />;

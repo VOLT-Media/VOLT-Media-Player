@@ -533,7 +533,7 @@ fn public_system_info(
     };
     Ok(PublicSystemInfoResponse {
         local_address: local_address(state.app.config().listen_addr, headers),
-        server_name: SYSTEM_PING_SERVER_NAME,
+        server_name: volt_server_core::clients::model::DEFAULT_SERVER_NAME,
         version: volt_server_core::updates::CURRENT_VERSION,
         product_name: SYSTEM_PRODUCT_NAME,
         operating_system: "",

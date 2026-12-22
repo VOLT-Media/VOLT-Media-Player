@@ -571,7 +571,7 @@ fn playback_info(
     payload: Option<PlaybackStartPayload>,
     media_source: Option<MediaSourceSummary>,
     token: Option<&str>,
-    show_folders: bool,
+    show_file_details: bool,
 ) -> PlaybackInfoResponse {
     let technical_details = media_source
         .as_ref()
@@ -617,7 +617,7 @@ fn playback_info(
             protocol: "File",
             id: source_id,
             path: media_source.as_ref().map(|source| {
-                if show_folders {
+                if show_file_details {
                     source.path.clone()
                 } else {
                     // Apps read the name and the kind of file from this.
@@ -629,11 +629,19 @@ fn playback_info(
             container: technical_details
                 .and_then(|details| details.container.as_deref())
                 .map(container_extension),
-            size: media_source.as_ref().map(|source| source.file_size_bytes),
-            is_remote: false,
-            e_tag: media_source
+            size: media_source
                 .as_ref()
-                .map(|source| source.source_signature_value.clone()),
+                .filter(|_| show_file_details)
+                .map(|source| source.file_size_bytes),
+            is_remote: false,
+            // The signature itself holds the size of the file.
+            e_tag: media_source.as_ref().map(|source| {
+                if show_file_details {
+                    source.source_signature_value.clone()
+                } else {
+                    crate::images_compat::image_tag(&source.source_signature_value)
+                }
+            }),
             run_time_ticks: technical_details.and_then(|details| {
                 details
                     .duration_ms

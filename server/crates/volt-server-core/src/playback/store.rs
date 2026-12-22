@@ -75,6 +75,7 @@ mod worker_generation_tests {
 use std::path::PathBuf;
 
 use anyhow::Result;
+use volt_model::common::time::TimestampMs;
 use volt_model::identity::ids::{
     DeviceId, LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId, UserId,
 };
@@ -1405,8 +1406,11 @@ impl PlaybackStore {
         })
     }
 
+    /// How many people are watching this way right now. Left out are the ones whose player
+    /// went quiet, although their session stays open so that it can carry on.
     pub(crate) fn active_session_count_for_method(&self, method: PlaybackMethod) -> Result<u64> {
         let datastore = self.datastore.clone();
+        let heard_from_after = TimestampMs::now().0.saturating_sub(super::SILENT_AFTER_MS);
         wait_for_sql(async move {
             let count = SqlRuntime::fetch_optional(
                 datastore.read_exec(),
@@ -1415,8 +1419,12 @@ impl PlaybackStore {
                   FROM playback_sessions
                  WHERE stopped_at_ms IS NULL
                    AND mode = {}
+                   AND last_heartbeat_at_ms > {}
                 ",
-                &[SqlArg::Text(method.as_str().to_string())],
+                &[
+                    SqlArg::Text(method.as_str().to_string()),
+                    SqlArg::I64(i64_from_u64(heard_from_after, "heard_from_after")?),
+                ],
             )
             .await?
             .as_ref()

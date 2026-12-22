@@ -187,7 +187,7 @@ where
                 .collect();
             context.bookmarks = self
                 .playback
-                .recent_bookmarks(user_id, u32::MAX)?
+                .started_bookmarks(user_id, u32::MAX)?
                 .into_iter()
                 .map(|item| (item.item_id.clone(), item))
                 .collect();
@@ -572,6 +572,14 @@ where
         }
 
         let terms = search_terms(&normalized_query);
+        // Someone typed only an apostrophe, which is left out of the comparison.
+        if terms.is_empty() && !normalized_query.is_empty() {
+            return Ok(PlayerSearchResults {
+                query: normalized_query,
+                libraries: Vec::new(),
+                total_count: 0,
+            });
+        }
         let mut libraries = Vec::new();
         let mut total_count = 0;
         for library in self.libraries(visible_roots)? {

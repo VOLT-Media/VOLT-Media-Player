@@ -1166,7 +1166,7 @@ async fn web_fallback_handler(
             || approved_client_for_headers(&state.app, &headers)
                 .is_some_and(|client| crate::television::television_platform(&client.platform)))
     {
-        return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Volt</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to Volt</a></body>")).into_response();
+        return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>VOLT</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to VOLT</a></body>")).into_response();
     }
     let Some(web_assets) = state.web_assets.as_ref() else {
         return graphql_playground(State(state)).await;

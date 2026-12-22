@@ -340,7 +340,7 @@ impl FacetNameFilters {
         let normalized = name.to_ascii_lowercase();
         self.search_term
             .as_deref()
-            .is_none_or(|term| fold(name).contains(term))
+            .is_none_or(|term| !term.is_empty() && fold(name).contains(term))
             && self
                 .name_starts_with
                 .as_deref()

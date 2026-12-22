@@ -69,7 +69,7 @@ export class BrowserTransportAdapter {
           : `HTTP_${response.status}`;
       return {
         data: null,
-        errors: [{ message: `Volt server returned HTTP ${response.status}`, extensions: { code } }],
+        errors: [{ message: `VOLT server returned HTTP ${response.status}`, extensions: { code } }],
       };
     }
   }
@@ -88,7 +88,7 @@ export class BrowserTransportAdapter {
       headers: normalized?.clientToken ? { [CLIENT_TOKEN_HEADER]: normalized.clientToken } : {},
     });
     if (!response.ok) {
-      throw new Error(`Not a Volt server: ${this.endpoint} (HTTP ${response.status})`);
+      throw new Error(`Not a VOLT server: ${this.endpoint} (HTTP ${response.status})`);
     }
     return await response.json();
   }
