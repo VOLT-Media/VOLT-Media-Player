@@ -22,6 +22,7 @@ import { useTvSeek } from "./tv-seek";
 import { SeekThumbnail, chapterSkipAction } from "./seek-preview";
 import { BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
 import {
+  useContext,
   CSSProperties,
   FormEvent,
   MouseEvent as ReactMouseEvent,
@@ -92,7 +93,7 @@ import {
   isMusicLibrary,
 } from "@volt/web-foundation";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
-import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
+import { ArtworkAccessToken, useArtworkUrl, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
 import { BrowseSkeleton } from "./loading";
 import { ExpandableTitles, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection, type RichTitle } from "./title-preview";
 import { DiscoveryShelves, DiscoveryTypePage, CollectionsPage, reportInteraction } from "./recommendations";
@@ -1973,8 +1974,7 @@ function ModernWatchPlaybackSurface({
 
       <div className={`watch-video-stage${firstFrameFor !== playable.playableRef ? " is-loading" : ""}`}>
         {firstFrameFor !== playable.playableRef && (playable.backdropUrl || playable.posterUrl) ? (
-          <div className="watch-loading-art" aria-hidden="true"
-            style={{ backgroundImage: `url("${resolvePlaybackAssetUrl(playable.backdropUrl || playable.posterUrl || "")}")` }} />
+          <WatchLoadingArt url={playable.backdropUrl || playable.posterUrl} />
         ) : null}
         <video
           {...videoBindings}
@@ -2101,11 +2101,11 @@ function ModernWatchPlaybackSurface({
             <span className="watch-loading" role="status" aria-label="Buffering" /> : null}
           {terminalErrorMessage || surfaceError ? (
             <div className="error-card watch-center-error">{terminalErrorMessage ?? surfaceError}
-              {tvControls && <button type="button" onClick={() => {
+              <button type="button" onClick={() => {
                 setSurfaceError(null);
                 void runtime.loadWatch(playable.playableRef, "resume", controller.qualityPreference)
                   .catch(error => setSurfaceError(String(error)));
-              }}>Retry playback</button>}
+              }}>Retry playback</button>
             </div>
           ) : null}
         </div>
@@ -2170,7 +2170,7 @@ function ModernWatchPlaybackSurface({
             const open = event.currentTarget.open; setSettingsOpen(open); runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current);
             if (!open) scheduleChromeHide();
             // A remote has no pointer: move focus into the menu it just opened.
-            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.querySelector<HTMLElement>(".watch-controls-inline select:not([disabled]), .watch-controls-inline button")?.focus({ preventScroll: true })); }
+            else if (tvControls) { const menu = event.currentTarget; window.requestAnimationFrame(() => menu.open && menu.querySelector<HTMLElement>(".watch-controls-inline select:not([disabled]), .watch-controls-inline button")?.focus({ preventScroll: true })); }
           }}>
             <summary aria-label="Playback settings" title="Playback settings"><PlayerIcon name="settings" /></summary>
             <div className="watch-controls-inline">
@@ -2408,6 +2408,12 @@ export function ModernWatchRail({ remote = false, bufferedPercent, chapters, cur
       onBlur={() => { if (!dragging.current) commit(); }}
       onKeyUp={event => { if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(event.key)) commit(); }} />}
   </div>;
+}
+
+function WatchLoadingArt({ url }: { url?: string | null }) {
+  const src = useArtworkUrl(url, useContext(ArtworkAccessToken));
+  return <div className="watch-loading-art" aria-hidden="true"
+    style={src ? { backgroundImage: `url("${resolvePlaybackAssetUrl(src)}")` } : undefined} />;
 }
 
 function WatchPlayGlyph() {

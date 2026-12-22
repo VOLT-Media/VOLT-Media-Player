@@ -21,6 +21,10 @@ use volt_server_core::authz::model::ActorContext;
 
 use crate::schema::{ApiState, is_remote_request, request_actor};
 
+mod device_profile;
+
+use device_profile::ClientDeviceProfile;
+
 const TICKS_PER_MILLISECOND: i64 = 10_000;
 const TICKS_PER_MILLISECOND_U64: u64 = 10_000;
 const DEFAULT_BITRATE_TEST_SIZE_BYTES: usize = 102_400;
@@ -84,6 +88,8 @@ pub(crate) struct PlaybackInfoBody {
     max_audio_channels: Option<i64>,
     #[serde(alias = "StartTimeTicks")]
     start_time_ticks: Option<i64>,
+    #[serde(alias = "DeviceProfile")]
+    device_profile: Option<ClientDeviceProfile>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -130,6 +136,8 @@ pub(crate) struct OpenLiveStreamBody {
     max_audio_channels: Option<i64>,
     #[serde(alias = "StartTimeTicks")]
     start_time_ticks: Option<i64>,
+    #[serde(alias = "DeviceProfile")]
+    device_profile: Option<ClientDeviceProfile>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -194,7 +202,9 @@ struct MediaSourceInfoResponse {
     has_segments: bool,
 }
 
+#[derive(Default)]
 struct EffectivePlaybackInfo {
+    device_profile: Option<ClientDeviceProfile>,
     max_streaming_bitrate: Option<u64>,
     audio_stream_index: Option<u32>,
     subtitle_stream_index: Option<u32>,
@@ -584,7 +594,9 @@ fn playback_info(
             path: media_source.as_ref().map(|source| source.path.clone()),
             name: source_name,
             source_type: "Default",
-            container: technical_details.and_then(|details| details.container.clone()),
+            container: technical_details
+                .and_then(|details| details.container.as_deref())
+                .map(container_extension),
             size: media_source.as_ref().map(|source| source.file_size_bytes),
             is_remote: false,
             e_tag: media_source
@@ -658,13 +670,40 @@ fn media_streams(
     streams
 }
 
+/// Apps compare this with the file extensions in their own profile.
+fn container_extension(container: &str) -> String {
+    if container.eq_ignore_ascii_case("matroska") {
+        "mkv".to_string()
+    } else {
+        container.to_string()
+    }
+}
+
+fn video_range(details: &MediaSourceTechnicalDetails) -> (&'static str, &'static str) {
+    if details.video_dovi_profile.is_some() {
+        return ("HDR", "DOVI");
+    }
+    match details.video_color_range_type.as_deref() {
+        Some("hdr10") => ("HDR", "HDR10"),
+        Some("hdr10_plus") => ("HDR", "HDR10Plus"),
+        Some("hlg") => ("HDR", "HLG"),
+        Some("sdr") => ("SDR", "SDR"),
+        _ => ("Unknown", "Unknown"),
+    }
+}
+
 fn video_stream(details: &MediaSourceTechnicalDetails) -> serde_json::Value {
+    let (video_range, video_range_type) = video_range(details);
+    let level = details
+        .video_level
+        .as_deref()
+        .and_then(|level| level.trim().parse::<f64>().ok());
     serde_json::json!({
         "Type": "Video",
         "Index": 0,
         "Codec": details.video_codec,
         "Profile": details.video_profile,
-        "Level": details.video_level,
+        "Level": level,
         "Width": details.width,
         "Height": details.height,
         "AverageFrameRate": details.frame_rate,
@@ -680,7 +719,8 @@ fn video_stream(details: &MediaSourceTechnicalDetails) -> serde_json::Value {
         "ColorSpace": details.video_color_space,
         "ColorTransfer": details.video_color_transfer,
         "ColorPrimaries": details.video_color_primaries,
-        "VideoRange": details.video_color_range_type,
+        "VideoRange": video_range,
+        "VideoRangeType": video_range_type,
         "DvProfile": details.video_dovi_profile,
         "DvLevel": details.video_dovi_level,
         "DvBlSignalCompatibilityId": details.video_dovi_bl_signal_compatibility_id,
@@ -829,12 +869,16 @@ fn effective_playback_info(
     let body = body.unwrap_or_default();
     Ok(EffectivePlaybackInfo {
         max_streaming_bitrate: optional_u64(
-            query.max_streaming_bitrate.or(body.max_streaming_bitrate),
+            query
+                .max_streaming_bitrate
+                .or(body.max_streaming_bitrate)
+                .or_else(|| profile_bitrate(body.device_profile.as_ref())),
         )?,
-        audio_stream_index: optional_u32(query.audio_stream_index.or(body.audio_stream_index))?,
-        subtitle_stream_index: optional_u32(
+        audio_stream_index: stream_index(query.audio_stream_index.or(body.audio_stream_index))?,
+        subtitle_stream_index: stream_index(
             query.subtitle_stream_index.or(body.subtitle_stream_index),
         )?,
+        device_profile: body.device_profile,
         media_source_id: query.media_source_id.or(body.media_source_id),
         enable_direct_play: query
             .enable_direct_play
@@ -862,7 +906,7 @@ fn effective_playback_info(
 }
 
 fn playback_profile(options: &EffectivePlaybackInfo) -> PlaybackProfile {
-    PlaybackProfile {
+    let mut profile = PlaybackProfile {
         browser_family: "Jellyfin".to_string(),
         browser_version: None,
         supported_direct_play_containers: if options.enable_direct_play
@@ -925,7 +969,17 @@ fn playback_profile(options: &EffectivePlaybackInfo) -> PlaybackProfile {
         max_bitrate_bps: options.max_streaming_bitrate,
         bandwidth_hint_bps: options.max_streaming_bitrate,
         supports_hls_fmp4: options.enable_transcoding || options.enable_direct_stream,
+    };
+    if let Some(device_profile) = &options.device_profile {
+        device_profile.apply(&mut profile);
     }
+    profile
+}
+
+fn profile_bitrate(device_profile: Option<&ClientDeviceProfile>) -> Option<i64> {
+    device_profile?
+        .max_streaming_bitrate
+        .filter(|bitrate| *bitrate > 0)
 }
 
 fn effective_live_stream_info(
@@ -934,12 +988,16 @@ fn effective_live_stream_info(
 ) -> std::result::Result<EffectivePlaybackInfo, Response> {
     Ok(EffectivePlaybackInfo {
         max_streaming_bitrate: optional_u64(
-            query.max_streaming_bitrate.or(body.max_streaming_bitrate),
+            query
+                .max_streaming_bitrate
+                .or(body.max_streaming_bitrate)
+                .or_else(|| profile_bitrate(body.device_profile.as_ref())),
         )?,
-        audio_stream_index: optional_u32(query.audio_stream_index.or(body.audio_stream_index))?,
-        subtitle_stream_index: optional_u32(
+        audio_stream_index: stream_index(query.audio_stream_index.or(body.audio_stream_index))?,
+        subtitle_stream_index: stream_index(
             query.subtitle_stream_index.or(body.subtitle_stream_index),
         )?,
+        device_profile: body.device_profile.clone(),
         media_source_id: query
             .media_source_id
             .clone()
@@ -952,6 +1010,11 @@ fn effective_live_stream_info(
         max_audio_channels: optional_u32(query.max_audio_channels.or(body.max_audio_channels))?,
         start_position_ms: optional_ticks_to_ms(query.start_time_ticks.or(body.start_time_ticks))?,
     })
+}
+
+/// Apps send -1 for "no track", for example when subtitles are off.
+fn stream_index(value: Option<i64>) -> std::result::Result<Option<u32>, Response> {
+    optional_u32(value.filter(|index| *index != -1))
 }
 
 fn optional_u32(value: Option<i64>) -> std::result::Result<Option<u32>, Response> {

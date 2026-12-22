@@ -505,7 +505,12 @@ fn copy_video_supports_source(
     if codec == "h264"
         && (!matches!(details.video_bit_depth, None | Some(8))
             || normalize_text(details.video_profile.as_deref())
-                .is_some_and(|value| !matches!(value.as_str(), "baseline" | "main" | "high")))
+                .is_some_and(|value| {
+                    !matches!(
+                        canonical_codec_profile("h264", &value),
+                        "baseline" | "main" | "high"
+                    )
+                }))
     {
         return false;
     }
@@ -840,10 +845,13 @@ fn canonical_container(value: &str) -> &str {
 }
 
 fn canonical_codec_profile<'a>(codec: &str, value: &'a str) -> &'a str {
-    if codec == "hevc" && value.eq_ignore_ascii_case("main 10") {
-        "main10"
-    } else {
-        value
+    // The constrained and progressive H.264 profiles are subsets of the plain ones, so
+    // anything that plays the plain profile plays them. Most phone video is one of these.
+    match (codec, value.to_ascii_lowercase().as_str()) {
+        ("hevc", "main 10") => "main10",
+        ("h264", "constrained baseline") => "baseline",
+        ("h264", "constrained high" | "progressive high") => "high",
+        _ => value,
     }
 }
 
@@ -1257,6 +1265,32 @@ mod tests {
             ),
             HlsOutputVideoCodec::H264
         );
+    }
+
+    #[test]
+    fn constrained_h264_plays_wherever_the_plain_profile_does() {
+        let mut profile = playback_profile(&["h264"]);
+        profile.supported_direct_play_containers = vec!["mkv".to_string()];
+        profile.supported_video_codecs[0].profiles =
+            vec!["baseline".to_string(), "high".to_string()];
+        let direct = |video_profile: &str, bit_depth: u32| {
+            let mut details = h264_sdr_details(24.0, bit_depth);
+            details.video_profile = Some(video_profile.to_string());
+            is_direct_file_compatible(
+                &source_record(),
+                &details,
+                &profile,
+                details.audio_tracks.first(),
+                false,
+                u64::MAX,
+            )
+        };
+
+        assert!(direct("Constrained Baseline", 8));
+        assert!(direct("Constrained High", 8));
+        assert!(direct("High", 8));
+        assert!(!direct("Main", 8));
+        assert!(!direct("High 10", 10));
     }
 
     #[test]
