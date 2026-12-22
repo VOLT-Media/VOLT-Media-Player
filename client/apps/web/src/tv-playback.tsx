@@ -317,7 +317,7 @@ export function TelevisionTracksPanel({ trackOptions, selectedAudio, selectedSub
     <TrackOption group="subtitles" checked={selectedSubtitle === null} name="Off" onChoose={() => onSubtitle(null)} />
     {subtitles.map((track, index) => {
       const { name, detail } = televisionSubtitleLabel(track, index);
-      const unavailable = track.status !== "READY" && !track.requiresTranscode;
+      const unavailable = track.status === "UNAVAILABLE" && !track.requiresTranscode;
       return <TrackOption key={track.streamIndex} group="subtitles" checked={selectedSubtitle === track.streamIndex}
         disabled={unavailable} name={name} detail={detail} onChoose={() => onSubtitle(track.streamIndex)} />;
     })}

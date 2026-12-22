@@ -1247,9 +1247,21 @@ where
                     title: track.title.clone(),
                 })
                 .collect::<Vec<_>>();
-            let subtitle_tracks = self
+            let mut subtitle_tracks = self
                 .artifacts
                 .subtitle_tracks_for_source(source, &details)?;
+            // A text subtitle the viewer asked for is worth waiting for.
+            if let Some(waiting) = subtitle_tracks.iter().find(|track| {
+                Some(track.stream_index) == selected_subtitle_track_index
+                    && track.status == PlaybackSubtitleTrackStatus::Pending
+                    && !track.requires_transcode
+            }) {
+                self.artifacts
+                    .prepare_subtitle(source.id, waiting.stream_index)?;
+                subtitle_tracks = self
+                    .artifacts
+                    .subtitle_tracks_for_source(source, &details)?;
+            }
             let selected_audio_track = decision::prefer_playable_audio_track(
                 &details.audio_tracks,
                 choose_audio_track(&details.audio_tracks, selected_audio_track_index)?,

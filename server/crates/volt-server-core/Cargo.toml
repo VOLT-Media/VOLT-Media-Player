@@ -47,6 +47,8 @@ volt-plugin-host = { path = "../volt-plugin-host" }
 x509-parser.workspace = true
 zstd.workspace = true
 lofty = "0.22"
+encoding_rs = "0.8"
+chardetng = "1"
 
 [dev-dependencies]
 axum.workspace = true

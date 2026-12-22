@@ -204,6 +204,19 @@ fn store_library_repository(app: &App) -> Result<StoreLibraryRepository> {
     Err(anyhow::anyhow!("app datastore is not configured"))
 }
 
+/// One runtime for all direct database work. A pooled PostgreSQL connection stops answering once
+/// the runtime that opened it is gone, so a runtime per call would break the next test step.
+fn sql_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("test database runtime")
+    });
+    &RUNTIME
+}
+
 fn wait_for_sql<T, Fut>(future: Fut) -> Result<T>
 where
     T: Send + 'static,
@@ -213,19 +226,13 @@ where
         let thread = std::thread::Builder::new().name("volt-test-sql-runtime".to_string());
         return thread
             .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
+                sql_runtime().block_on(future)
             })?
             .join()
             .map_err(|_| anyhow::anyhow!("sql runtime thread panicked"))?;
     }
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
+    sql_runtime().block_on(future)
 }
 
 fn create_media_file(root: &Path, relative_path: &str, bytes: &[u8]) -> Result<()> {

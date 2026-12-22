@@ -2287,7 +2287,7 @@ function ModernWatchPlaybackSurface({
                   <option value="">Off</option>
                   {trackOptions?.subtitleTracks?.map((track) => (
                     <option
-                      disabled={track.status !== "READY" && !track.requiresTranscode}
+                      disabled={track.status === "UNAVAILABLE" && !track.requiresTranscode}
                       key={track.streamIndex}
                       value={track.streamIndex}
                     >

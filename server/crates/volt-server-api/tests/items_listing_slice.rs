@@ -71,6 +71,10 @@ impl Server {
                 std::fs::create_dir_all(path.parent().expect("media folder"))?;
                 std::fs::write(&path, path.display().to_string())?;
             }
+            std::fs::write(
+                folder.join("Arrival (2016).en.srt"),
+                "1\n00:00:01,000 --> 00:00:02,000\nHello\n",
+            )?;
             let root = app.add_library_root(
                 &actor,
                 AddLibraryRoot {
@@ -383,6 +387,12 @@ async fn plays_the_original_file_when_the_app_can() -> Result<()> {
     let source = &info["MediaSources"][0];
     assert_eq!(source["SupportsDirectPlay"], true);
     assert_eq!(source["Container"], "mkv");
+    let subtitle = &source["MediaStreams"][2];
+    assert_eq!(subtitle["Type"], "Subtitle");
+    assert!(
+        subtitle["DeliveryUrl"].is_string(),
+        "a subtitle file is ready the first time the video plays: {subtitle}"
+    );
     assert_eq!(source["MediaStreams"][0]["Level"], 30.0);
     assert_eq!(source["MediaStreams"][0]["VideoRangeType"], "SDR");
 

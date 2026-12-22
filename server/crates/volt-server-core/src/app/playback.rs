@@ -17,7 +17,8 @@ use volt_model::playback::{
     capability::PlaybackCapability,
     model::{
         EndPlaybackSessionInput, PingPlaybackSessionInput, PlaybackBookmark, PlaybackDecision,
-        PlaybackDecisionInput, PlaybackItemKind, PlaybackProgressInput, SeekPlaybackInput,
+        PlaybackDecisionInput, PlaybackItemKind, PlaybackProgressInput,
+        PlaybackSubtitleTrackStatus, SeekPlaybackInput,
         StartPlaybackForPlayableInput, StartPlaybackInput,
     },
     session::{
@@ -27,6 +28,7 @@ use volt_model::playback::{
     },
 };
 
+use crate::artifacts::jobs::DERIVE_PENDING_SUBTITLES_JOB_ID;
 use crate::artifacts::model::SubtitleArtifactSummary;
 use crate::artifacts::service::ExternalSubtitleUpload;
 use crate::audit::model::{
@@ -712,14 +714,28 @@ impl App {
         // Merged versions can carry sources from other libraries; only offer the
         // ones this actor may play.
         let item_root = item.library_root_id;
-        self.playback
-            .playback_decision_for_item(actor, input, item, &|source| {
-                source.library_root_id == item_root
-                    || self
-                        .authz
-                        .can_play_library(actor, source.library_root_id)
-                        .is_ok()
-            })
+        let decision =
+            self.playback
+                .playback_decision_for_item(actor, input, item, &|source| {
+                    source.library_root_id == item_root
+                        || self
+                            .authz
+                            .can_play_library(actor, source.library_root_id)
+                            .is_ok()
+                })?;
+        if decision
+            .subtitle_tracks
+            .iter()
+            .any(|track| track.status == PlaybackSubtitleTrackStatus::Pending)
+            && let Err(error) = self.jobs.run_job_now(
+                &ActionContext::system(),
+                &ActorContext::system(),
+                DERIVE_PENDING_SUBTITLES_JOB_ID,
+            )
+        {
+            tracing::warn!(%error, "failed to start preparing subtitles");
+        }
+        Ok(decision)
     }
 
     pub fn start_playback_with_action(
