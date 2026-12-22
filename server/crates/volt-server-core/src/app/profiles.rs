@@ -196,6 +196,14 @@ impl App {
         }
         let pin_changed = !matches!(pin, PinChange::Keep);
         let settings = self.identity.set_profile_settings(user_id, age, pin, rule)?;
+        // Changing a PIN locks the account everywhere. The device it was changed on just
+        // proved who is using it, so it stays unlocked instead of dropping them out.
+        if pin_changed
+            && actor.user_id() == Some(user_id)
+            && let Some(device_id) = actor.device_id()
+        {
+            self.identity.unlock_profile(user_id, device_id)?;
+        }
         let event=self.audit.record_event(action,"identity.profile_settings_updated",&serde_json::json!({"userId":user_id,"ageGroup":age,"pinEnabled":settings.pin_enabled}),AuditInsertRow {
             category:AuditCategory::Identity,action:"set_account_profile".into(),outcome:AuditOutcome::Succeeded,origin:action.origin,actor:AuditActorRef::from_actor(actor),resource:Some(AuditResourceRef{kind:"user".into(),id:user_id.to_string()}),target:None,
             summary_json:serde_json::json!({"age_group":age.as_str(),"pin_enabled":settings.pin_enabled,"pin_changed":pin_changed,"maximum_uk_age":settings.rule.maximum,"hide_unrated":settings.rule.hide_unrated}),

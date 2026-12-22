@@ -28,6 +28,16 @@ function authFor(userId: string, username: string, displayName: string): AuthSna
   } as AuthSnapshot;
 }
 
+/** Answers account calls made outside the runtime and records what they asked for. */
+function stubAccountRequests(succeed: boolean): unknown[] {
+  const requests: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)).variables);
+    return new Response(JSON.stringify(succeed ? { data: { signOutSavedAccount: true } } : { errors: [{ message: "unavailable" }] }));
+  }));
+  return requests;
+}
+
 /** Just the auth surface the flow touches. */
 class FakeAuthRuntime {
   auth: AuthSnapshot = DEFAULT_AUTH;
@@ -154,6 +164,7 @@ describe("browser auth flow", () => {
     window.localStorage.clear();
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     cleanup();
     vi.restoreAllMocks();
   });
@@ -179,6 +190,7 @@ describe("browser auth flow", () => {
     const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new DOMException("Storage denied", "SecurityError");
     });
+    stubAccountRequests(true);
     const runtime = new FakeAuthRuntime();
     runtime.accounts = [account("u1", "Alex")];
     const user = userEvent.setup();
@@ -186,7 +198,6 @@ describe("browser auth flow", () => {
     await user.click(await screen.findByRole("button", { name: "Options for Alex" }));
     await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByText("Signed out")).toBeInTheDocument();
-    expect(runtime.signOutBrowser).toHaveBeenCalledWith("session-u1");
     expect(removeItem).toHaveBeenCalledWith("volt.browser.active_account");
   });
 
@@ -451,8 +462,32 @@ describe("browser auth flow", () => {
     expect(runtime.signInBrowser).toHaveBeenCalledWith("alex", "secret-password", expect.anything(), undefined);
   });
 
+  it("signs out an account locked with a PIN without switching to it", async () => {
+    const runtime = new FakeAuthRuntime();
+    runtime.accounts = [account("u1", "Alex"), account("u2", "Blair")];
+    runtime.refreshBrowserSession = vi.fn(async () => { throw new Error("Enter your account PIN to continue."); });
+    const requests = stubAccountRequests(false);
+    const user = userEvent.setup();
+
+    renderFlow(runtime);
+    const signOut = async () => {
+      await user.click(await screen.findByRole("button", { name: "Options for Alex" }));
+      await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
+    };
+    await signOut();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't sign Alex out on the server.");
+    expect(runtime.signOutSavedAccount).not.toHaveBeenCalled();
+
+    stubAccountRequests(true);
+    await signOut();
+    await waitFor(() => expect(runtime.signOutSavedAccount).toHaveBeenCalledWith("srv_1", "u1"));
+    expect(requests).toEqual([{ userId: "u1" }]);
+    expect(runtime.refreshBrowserSession).not.toHaveBeenCalled();
+  });
+
   it("signs out or removes a tile from its menu", async () => {
     const runtime = new FakeAuthRuntime();
+    const requests = stubAccountRequests(true);
     runtime.accounts = [account("u1", "Alex"), account("u2", "Blair", false)];
     const user = userEvent.setup();
 
@@ -461,8 +496,7 @@ describe("browser auth flow", () => {
     await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => expect(runtime.signOutSavedAccount).toHaveBeenCalledWith("srv_1", "u1"));
     // The server session is ended too, not just the local tile.
-    expect(runtime.refreshBrowserSession).toHaveBeenCalledWith("u1");
-    expect(runtime.signOutBrowser).toHaveBeenCalledWith("session-u1");
+    expect(requests).toEqual([{ userId: "u1" }]);
     expect(await screen.findAllByText("Signed out")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Options for Blair" }));

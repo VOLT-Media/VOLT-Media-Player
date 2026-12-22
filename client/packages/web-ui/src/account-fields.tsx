@@ -43,6 +43,24 @@ export function ForgotPasswordHelp() {
   );
 }
 
+/** The way back in without the authenticator app. Only the server computer can turn it off. */
+export function TwoStepHelp() {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="forgot-password">
+      <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+        Can't get a code?
+      </button>
+      <div id={id} hidden={!open} className="forgot-password__help">
+        <p>Use one of the <strong>recovery codes</strong> you saved when you turned on two-step verification. Each one works once.</p>
+        <p>No recovery codes left? Open a terminal on the server computer and run this, then sign in with just your password:</p>
+        <code>volt users clear-two-step --username YOUR_NAME</code>
+      </div>
+    </div>
+  );
+}
+
 /** Shown on every device but the server itself until the server has an owner. */
 export function OwnerSetupElsewhere({ path, onRetry }: { path: "/player/" | "/admin/"; onRetry: () => void }) {
   const { protocol, port } = window.location;

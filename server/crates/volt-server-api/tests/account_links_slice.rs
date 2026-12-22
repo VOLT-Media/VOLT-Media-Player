@@ -16,9 +16,11 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 use volt_model::identity::access::{AssignableRole, GlobalEntitlement};
 use volt_server_api::build_router;
+use volt_server_core::audit::model::ActionContext;
 use volt_server_core::identity::model::{
     CreateUserCommand, GrantGlobalEntitlementCommand, IdentityAuthError,
 };
+use volt_server_core::identity::profile::{AgeGroup, PinChange};
 use volt_server_core::library::commands::AddLibraryRoot;
 use volt_server_core::{App, AppConfig};
 
@@ -717,5 +719,118 @@ async fn only_the_server_computer_is_offered_owner_setup() -> Result<()> {
             "{peer:?}: {body}"
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_saved_account_locked_with_a_pin_can_be_signed_out_without_touching_the_one_in_use()
+-> Result<()> {
+    const SIGN_OUT: &str = "mutation Out($user:String!){signOutSavedAccount(userId:$user)}";
+    let server = Server::new()?;
+    let sam = server.create_user("sam", AssignableRole::User)?;
+    let alex = server.create_user("alex", AssignableRole::User)?;
+    let sam_in = sign_in(&server, HOME, "sam", "first-password").await?;
+    let alex_in = sign_in(&server, HOME, "alex", "first-password").await?;
+    server.app.set_account_profile_with_action(
+        &ActionContext::system(),
+        &server.app.system_actor(),
+        sam.parse()?,
+        AgeGroup::Adult,
+        PinChange::Set("2468".into()),
+    )?;
+    let cookies = format!("{}; {}", sam_in.cookie_header(), alex_in.cookie_header());
+    let bearer = format!("Bearer {}", access_token(&alex_in));
+    let send = async |cookies: &str, user: &str| {
+        server
+            .send(
+                HOME,
+                &[
+                    ("x-volt-client", &server.owner_client),
+                    (AUTHORIZATION.as_str(), &bearer),
+                    (COOKIE.as_str(), cookies),
+                ],
+                SIGN_OUT,
+                json!({ "user": user }),
+            )
+            .await
+    };
+
+    // Another account's cookie filed under Sam's name ends nothing.
+    let forged = alex_in.cookie_header().replace(&alex, &sam);
+    let refused = send(&forged, &sam).await?;
+    assert_eq!(refused.body["data"]["signOutSavedAccount"], false);
+    assert_eq!(live_sessions(&server, &alex)?, 1);
+
+    let ended = send(&cookies, &sam).await?;
+    assert_eq!(
+        ended.body["data"]["signOutSavedAccount"], true,
+        "{}",
+        ended.body
+    );
+    assert!(ended.cookies.iter().any(|cookie| {
+        cookie.starts_with(&format!("volt_refresh_token.{sam}=;")) && cookie.contains("Max-Age=0")
+    }));
+    assert!(!ended.cookies.iter().any(|cookie| cookie.contains(&alex)));
+    assert_eq!(live_sessions(&server, &sam)?, 0);
+    assert_eq!(live_sessions(&server, &alex)?, 1);
+
+    let again = send(&cookies, &sam).await?;
+    assert_eq!(again.body["data"]["signOutSavedAccount"], false);
+    Ok(())
+}
+
+fn live_sessions(server: &Server, user: &str) -> Result<usize> {
+    let user_id = user.parse()?;
+    Ok(server
+        .app
+        .sessions(&server.app.system_actor())?
+        .into_iter()
+        .filter(|session| session.user_id == user_id && !session.revoked)
+        .count())
+}
+
+#[tokio::test]
+async fn setting_your_own_pin_keeps_the_device_you_set_it_on_unlocked() -> Result<()> {
+    const SET_PIN: &str =
+        "mutation Pin($input:SetAccountProfileInput!){setAccountProfile(input:$input){pinEnabled}}";
+    const VIEWER: &str = "{viewer{username}}";
+    const REFRESH: &str = "mutation{refreshBrowserSession{viewer{username}}}";
+    let server = Server::new()?;
+    let elsewhere = sign_in(&server, HOME, "owner", "secret-password").await?;
+    let owner = server.as_owner("{viewer{id}}", json!({})).await?;
+    let saved = server
+        .as_owner(
+            SET_PIN,
+            json!({ "input": {
+                "userId": owner.body["data"]["viewer"]["id"],
+                "ageGroup": "ADULT",
+                "newPin": "1357",
+            }}),
+        )
+        .await?;
+    assert_eq!(
+        saved.body["data"]["setAccountProfile"]["pinEnabled"], true,
+        "{}",
+        saved.body
+    );
+    let here = server.as_owner(VIEWER, json!({})).await?;
+    assert_eq!(
+        here.body["data"]["viewer"]["username"], "owner",
+        "{}",
+        here.body
+    );
+
+    let locked = server
+        .send(
+            HOME,
+            &[
+                ("x-volt-client", &server.owner_client),
+                (COOKIE.as_str(), &elsewhere.cookie_header()),
+            ],
+            REFRESH,
+            json!({}),
+        )
+        .await?;
+    assert_eq!(locked.code(), "PIN_REQUIRED", "{}", locked.body);
     Ok(())
 }

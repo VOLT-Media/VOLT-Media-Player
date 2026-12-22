@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { ForgotPasswordHelp, PasswordField } from "@volt/web-ui";
+import { ForgotPasswordHelp, PasswordField, TwoStepHelp } from "@volt/web-ui";
 
 import { BrowserTransportAdapter } from "../runtime/adapters";
 import { PASSWORD_MIN_LENGTH, passwordProblem, passwordStrength, validateNewAccount } from "./session";
@@ -119,6 +119,7 @@ export function SignInForm({
       ) : null}
       {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
       {factorRequired && <label>Authenticator or recovery code<input autoFocus autoComplete="one-time-code" required maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)} /></label>}
+      {factorRequired ? <TwoStepHelp /> : null}
       {pinRequired ? <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label> : null}
       {localError ?? error ? <div className="error-card" role="alert">{localError ?? error}</div> : null}
       <button className="primary-button" disabled={busy || changing} type="submit">
