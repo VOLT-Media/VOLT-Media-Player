@@ -29,11 +29,6 @@ impl LibraryQuery {
         crate::music::albums(ctx).await
     }
 
-    /// Games from every Games library the viewer may play.
-    async fn games(&self, ctx: &Context<'_>) -> Result<Vec<crate::games::Game>> {
-        crate::games::games(ctx).await
-    }
-
     async fn library_event_history(
         &self,
         ctx: &Context<'_>,

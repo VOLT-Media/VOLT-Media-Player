@@ -63,7 +63,7 @@ fn player_library_kind_from_collection_type(value: &str) -> Option<PlayerLibrary
     match value {
         "movies" => Some(PlayerLibraryKind::Movies),
         "tvshows" => Some(PlayerLibraryKind::Series),
-        "youtube" | "other" | "mixed" | "homevideos" | "music" | "games" | "boxsets" | "books" => {
+        "youtube" | "other" | "mixed" | "homevideos" | "music" | "boxsets" | "books" => {
             Some(PlayerLibraryKind::Mixed)
         }
         _ => None,
@@ -199,6 +199,11 @@ where
         );
 
         for root in visible_roots.as_slice() {
+            if root.collection_type.as_deref()
+                == Some(crate::library::service::RETIRED_GAMES_COLLECTION_TYPE)
+            {
+                continue;
+            }
             let movie_count = self.library.repository().count_movies(&[root.id])?;
             let series_count = self.library.repository().count_series(&[root.id])?;
             let kind = if let Some(kind) = root

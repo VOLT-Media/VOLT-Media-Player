@@ -277,10 +277,6 @@ pub fn build_router(app: Arc<App>) -> Router {
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
         .route(
-            "/media/games/{ticket}/{asset}",
-            get(crate::games::file).head(crate::games::file),
-        )
-        .route(
             "/media/live-tv/{ticket}/{file}",
             get(crate::live_tv::stream),
         )
