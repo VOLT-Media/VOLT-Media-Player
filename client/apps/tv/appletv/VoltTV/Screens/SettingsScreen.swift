@@ -10,8 +10,8 @@ struct SettingsScreen: View {
         Form {
             Section("Account") {
                 LabeledContent("Signed in as", value: model.account?.displayName ?? "")
-                Button("Switch account", action: model.showAccounts)
-                Button("Sign out") { leaving = true }
+                Button(action: model.showAccounts) { label("Switch account") }
+                Button { leaving = true } label: { label("Sign out") }
             }
             Section("Playback") {
                 Picker("Picture quality on this Apple TV", selection: $model.quality) {
@@ -21,7 +21,7 @@ struct SettingsScreen: View {
                     Text("As the file suggests").tag("")
                     languages
                 }
-                Toggle("Skip intros by themselves", isOn: Binding(get: { choices.skipIntrosAlways }, set: { model.update(["skipIntros": $0 ? "always" : "ask"]) }))
+                Toggle(isOn: Binding(get: { choices.skipIntrosAlways }, set: { model.update(["skipIntros": $0 ? "always" : "ask"]) })) { label("Skip intros by themselves") }
             }
             Section("Subtitles") {
                 Picker("Show subtitles", selection: saved("subtitleMode", choices.mode.rawValue)) {
@@ -46,7 +46,7 @@ struct SettingsScreen: View {
             }
             Section("Server") {
                 LabeledContent(model.serverName, value: model.saved.origin?.absoluteString ?? "")
-                Button("Use another server", action: model.changeServer)
+                Button(action: model.changeServer) { label("Use another server") }
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
             }
         }
@@ -57,6 +57,9 @@ struct SettingsScreen: View {
             Button("Cancel", role: .cancel) {}
         }
     }
+
+    /// The app's own color can't be read on the white of a selected row.
+    private func label(_ text: String) -> some View { Text(text).foregroundStyle(Color.primary) }
 
     private var languages: some View {
         ForEach(Language.offered, id: \.self) { Text(Language.name($0) ?? $0).tag($0) }

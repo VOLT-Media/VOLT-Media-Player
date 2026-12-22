@@ -193,7 +193,7 @@ def helper(volt, notes, port):
             if self.path in ("/channel-1.ts", "/channel-2.ts"):
                 return self.broadcast(self.path[1:])
             self.answer(lambda: volt.graphql(
-                "{ activePlaybackSessions { session { playableRef selectedMethod state positionMs isPaused } } }"))
+                "{ activePlaybackSessions { session { id playableRef selectedMethod state positionMs isPaused } } }"))
     return Handler
 
 

@@ -1320,6 +1320,10 @@ async fn hls_master_manifest_response(
     if !access.subtitle_renditions.is_empty() {
         attributes.push("SUBTITLES=\"subs\"".to_string());
     }
+    // Unless told otherwise, Apple's player offers closed captions that may not exist.
+    if query.subtitles.as_deref() == Some("off") {
+        attributes.push("CLOSED-CAPTIONS=NONE".to_string());
+    }
 
     let mut manifest_lines = vec!["#EXTM3U".to_string(), "#EXT-X-VERSION:7".to_string()];
     manifest_lines.extend(

@@ -7,7 +7,13 @@ final class RemoteTests: XCTestCase {
     private let remote = XCUIRemote.shared
     private let server = "http://127.0.0.1:7199"
 
-    override func setUp() async throws { continueAfterFailure = false }
+    /// Left open by tests that closed the app while it was playing.
+    private var earlier: Set<String> = []
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        earlier = Set(try allSessions().map(\.id))
+    }
 
     override func tearDown() async throws { screenshot("end") }
 
@@ -139,9 +145,10 @@ final class RemoteTests: XCTestCase {
         screenshot("episodes")
         remote.press(.select)
         let first = try session(where: { !$0.paused })
-        let skip = app.buttons["Skip intro"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        let skip = app.descendants(matching: .any)["Skip intro"].firstMatch
+        let offered = skip.waitForExistence(timeout: 10)
         screenshot("intro")
+        XCTAssertTrue(offered, "no Skip intro among: \(app.debugDescription.replacingOccurrences(of: "\n", with: " | "))")
         remote.press(.select)
         let skipped = try session(where: { $0.position >= 20_000 }, timeout: 30)
         XCTAssertEqual(skipped.ref, first.ref)
@@ -217,13 +224,20 @@ final class RemoteTests: XCTestCase {
     private func press(_ first: XCUIRemote.Button, _ second: XCUIRemote.Button? = nil, until element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) is not on the screen")
         for step in 0..<24 {
-            if element.hasFocus { return }
+            if focused(element) { return }
             let level = second != nil && step > 0 && app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex
                 .contains { abs($0.frame.midY - element.frame.midY) < 60 }
             remote.press(level ? second! : first)
             usleep(300_000)
         }
-        XCTAssertTrue(element.hasFocus, "\(element) could not be reached")
+        XCTAssertTrue(focused(element), "\(element) could not be reached")
+    }
+
+    /// In a list, the row has the focus and not the button in it.
+    private func focused(_ element: XCUIElement) -> Bool {
+        if element.hasFocus { return true }
+        let middle = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        return app.cells.matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex.contains { $0.frame.contains(middle) }
     }
 
     private func type(_ text: String, into field: XCUIElement) {
@@ -249,12 +263,14 @@ final class RemoteTests: XCTestCase {
     // MARK: What the server sees
 
     private struct Unseen: Error, CustomStringConvertible { let description: String }
-    private struct Session { let ref: String; let method: String; let position: Int; let paused: Bool }
+    private struct Session { let id: String; let ref: String; let method: String; let position: Int; let paused: Bool }
 
-    private func sessions() throws -> [Session] {
+    private func sessions() throws -> [Session] { try allSessions().filter { !earlier.contains($0.id) } }
+
+    private func allSessions() throws -> [Session] {
         let answer = try JSONSerialization.jsonObject(with: ask("sessions")) as? [String: Any]
         return (answer?["activePlaybackSessions"] as? [[String: Any]] ?? []).compactMap { $0["session"] as? [String: Any] }.map {
-            Session(ref: $0["playableRef"] as? String ?? "", method: $0["selectedMethod"] as? String ?? "",
+            Session(id: $0["id"] as? String ?? "", ref: $0["playableRef"] as? String ?? "", method: $0["selectedMethod"] as? String ?? "",
                     position: $0["positionMs"] as? Int ?? 0, paused: $0["isPaused"] as? Bool ?? false)
         }
     }
