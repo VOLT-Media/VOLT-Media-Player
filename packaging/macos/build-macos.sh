@@ -45,6 +45,7 @@ stage="$work/dmg"
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
+find "$repo" -maxdepth 1 -name 'LICENSE*' -exec cp {} "$stage/" \;
 dmg="$output/Volt-Player-$version-macOS-universal.dmg"
 hdiutil create -volname "VOLT Player" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
 if [[ -n "$identity" ]]; then sign "$dmg"; fi
@@ -60,6 +61,8 @@ mkdir -p "$server/resources" "$server/tools/meilisearch"
 install -m 0755 "$repo/target/universal/volt" "$server/volt"
 cp -R "$repo/resources/web" "$server/resources/web"
 cp -R "$repo/resources/media-fixtures" "$server/resources/media-fixtures"
+cp "$repo/resources/web/THIRD-PARTY-NOTICES.txt" "$server/"
+find "$repo" -maxdepth 1 -name 'LICENSE*' -exec cp {} "$server/" \;
 python3 -I "$repo/tools/fetch-meilisearch.py" macos-aarch64 "$server/tools/meilisearch"
 python3 -I "$repo/tools/fetch-meilisearch.py" macos-x86_64 "$server/tools/meilisearch"
 cat > "$server/start-volt-server.command" <<'SH'

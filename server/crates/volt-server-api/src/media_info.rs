@@ -19,7 +19,7 @@ use volt_model::playback::model::{
 use volt_model::playback::session::PlaybackStartPayload;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 const TICKS_PER_MILLISECOND: i64 = 10_000;
 const TICKS_PER_MILLISECOND_U64: u64 = 10_000;
@@ -1005,7 +1005,7 @@ fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());

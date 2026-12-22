@@ -30,6 +30,31 @@ function CopyFolder([string]$Source, [string]$Destination) {
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
     Get-ChildItem -LiteralPath $Source -Force | Copy-Item -Destination $Destination -Recurse -Force
 }
+# Each package carries VOLT's licence, its third-party notices and the .NET notices.
+function AddLicenses([string]$Destination, [string]$Project) {
+    $notices = 'resources/web/THIRD-PARTY-NOTICES.txt'
+    if ($Project -eq 'server') {
+        if (!(Test-Path $notices)) { throw "Missing $notices. Run cargo xtask web build first." }
+        Copy-Item -LiteralPath $notices -Destination $Destination
+    }
+    Get-ChildItem -Path $repo -File -Filter 'LICENSE*' | Copy-Item -Destination $Destination
+    $folder = Join-Path $Destination 'licenses'
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $dotnet = Split-Path (Get-Command dotnet).Source
+    Copy-Item -LiteralPath (Join-Path $dotnet 'LICENSE.txt') -Destination (Join-Path $folder 'dotnet-license.txt')
+    Copy-Item -LiteralPath (Join-Path $dotnet 'ThirdPartyNotices.txt') -Destination (Join-Path $folder 'dotnet-third-party-notices.txt')
+    if ($Project -eq 'player') {
+        [xml]$csproj = Get-Content -LiteralPath 'client/apps/windows-web/Volt.Windows.csproj' -Raw
+        $version = ($csproj.Project.ItemGroup.PackageReference | Where-Object Include -eq 'Microsoft.Web.WebView2').Version
+        $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget/packages' }
+        $webview = Join-Path $packages "microsoft.web.webview2/$version"
+        Copy-Item -LiteralPath (Join-Path $webview 'LICENSE.txt') -Destination (Join-Path $folder 'webview2-license.txt')
+        Copy-Item -LiteralPath (Join-Path $webview 'NOTICE.txt') -Destination (Join-Path $folder 'webview2-notice.txt')
+    }
+}
+function SignFiles([string]$Folder, [string[]]$Names) {
+    & (Join-Path $repo 'packaging/windows/sign.ps1') @($Names | ForEach-Object { Join-Path $Folder $_ })
+}
 function ZipFolder([string]$Folder) {
     Compress-Archive -LiteralPath $Folder -DestinationPath "$Folder.zip" -CompressionLevel Fastest
 }
@@ -39,6 +64,8 @@ try {
         $destination = Join-Path $output 'Volt-Windows-Client'
         & ./client/apps/windows-web/build.ps1 -OutputDirectory $destination -Version $Version
         if (!(Test-Path -LiteralPath (Join-Path $destination 'Volt.exe'))) { throw 'Missing Windows player' }
+        AddLicenses $destination 'player'
+        SignFiles $destination @('Volt.exe', 'Volt.dll')
         ZipFolder $destination
     }
     if ($Target -contains 'WindowsServer') {
@@ -113,9 +140,12 @@ Optional: Volt_Server.exe --port 7071 --data-dir "D:\Volt data"
 volt.exe is also included for normal CLI/server operation.
 If FFmpeg/FFprobe are not bundled, configure them in Server Settings before
 scanning/transcoding. Windows firewall access for LAN clients needs the owner's
-usual network approval. The package is unsigned, not an installed Windows service.
+usual network approval. This is a portable app, not an installed Windows service.
+Licences are in THIRD-PARTY-NOTICES.txt and the licenses folder.
 '@
         $readme | Set-Content (Join-Path $destination 'Read me.txt')
+        AddLicenses $destination 'server'
+        SignFiles $destination @('Volt_Server.exe', 'volt.exe')
         ZipFolder $destination
     }
     if (($Target -contains 'AndroidMobile') -or ($Target -contains 'AndroidTV')) {

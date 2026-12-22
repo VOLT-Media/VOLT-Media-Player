@@ -1,0 +1,26 @@
+/* Subtitles sit inside the picture and move out of the way of the controls. */
+.volt-subtitles {
+  position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: space-between; padding: 4% 6%;
+  font-size: var(--subtitle-size, 32px);
+}
+.volt-subtitles-top, .volt-subtitles-bottom { display: grid; justify-items: center; gap: .2em; transition: transform 180ms ease; }
+.volt-subtitles[data-position="raised"] .volt-subtitles-bottom { margin-bottom: 12%; }
+/* The black bar below a wide picture already leaves room for part of the controls. */
+.volt-subtitles[data-controls] .volt-subtitles-bottom { transform: translateY(min(0px, calc(var(--subtitle-bar, 0px) - var(--subtitle-lift, 96px)))); }
+.volt-subtitles[data-controls] .volt-subtitles-top { transform: translateY(max(0px, calc(72px - var(--subtitle-bar, 0px)))); }
+.watch-tv .volt-subtitles { --subtitle-lift: 15vw; }
+
+.volt-subtitle {
+  margin: 0; max-width: 100%; text-align: center; text-wrap: balance; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: Inter, "Noto Sans", "Segoe UI", Roboto, sans-serif; font-weight: 600; line-height: 1.3; color: #fff;
+}
+.volt-subtitle-line { display: block; }
+.volt-subtitle[data-color="yellow"] { color: #ffe45c; }
+.volt-subtitle[data-color="cyan"] { color: #7ef0ec; }
+.volt-subtitle[data-background="outline"] {
+  text-shadow: 0 0 .08em #000, .05em .05em .05em #000, -.05em .05em .05em #000, .05em -.05em .05em #000, -.05em -.05em .05em #000, 0 .08em .25em #000c;
+}
+.volt-subtitle:is([data-background="shade"], [data-background="solid"]) { padding: .1em .5em; border-radius: .2em; background: #000000a6; }
+.volt-subtitle[data-background="solid"] { background: #000; }
+@media (prefers-reduced-motion: reduce) { .volt-subtitles > div { transition: none; } }

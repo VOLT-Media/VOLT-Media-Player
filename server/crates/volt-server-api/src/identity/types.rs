@@ -169,10 +169,14 @@ impl SessionType {
         let actor = request_actor(ctx);
         let device = api
             .app
-            .devices(actor)
-            .map_err(|error| async_graphql::Error::new(error.to_string()))?
-            .into_iter()
-            .find(|device| device.id == device_id);
+            .session_device(
+                actor,
+                self.user_id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+                device_id,
+            )
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(device.map(DeviceType::from))
     }
 }

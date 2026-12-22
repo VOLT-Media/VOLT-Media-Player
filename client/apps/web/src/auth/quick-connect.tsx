@@ -8,7 +8,7 @@ import { BrowserTransportAdapter } from "../runtime/adapters";
 // without typing a password with the remote.
 
 export const QUICK_CONNECT_ROUTE = "/player/link";
-const SESSION_HINT_KEY = "volt.browser.session_hint";
+export const SESSION_HINT_KEY = "volt.browser.session_hint";
 const POLL_MS = 3_000;
 
 export type QuickConnectRequest = {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { activeSkippableSegment, loadMediaSegments, SkipSegmentButton, type MediaSegment } from "./skip-segments";
+import { chapterSegments, activeSkippableSegment, loadMediaSegments, SkipSegmentButton, type MediaSegment } from "./skip-segments";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -43,4 +43,18 @@ describe("skip segments", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip credits" }));
     expect(onSeek).toHaveBeenCalledWith(1_320_000);
   });
+});
+
+it("reads intros and credits from chapters that are named and have a known end", () => {
+  expect(chapterSegments([
+    { title: "Recap", startPositionMs: 0, endPositionMs: 5000 },
+    { title: "Intro", startPositionMs: 5000, endPositionMs: 9000 },
+    { title: "Chapter 1", startPositionMs: 9000, endPositionMs: 15000 },
+    { title: "Credits", startPositionMs: 15000, endPositionMs: null },
+    { title: "End Credits", startPositionMs: 16000, endPositionMs: 20000 },
+  ])).toEqual([
+    { type: "Recap", startMs: 0, endMs: 5000 },
+    { type: "Intro", startMs: 5000, endMs: 9000 },
+    { type: "Outro", startMs: 16000, endMs: 20000 },
+  ]);
 });

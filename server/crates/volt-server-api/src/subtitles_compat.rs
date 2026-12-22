@@ -11,7 +11,7 @@ use volt_model::identity::ids::MediaSourceId;
 use volt_server_core::app::UploadSubtitleInput;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request};
 
 const DEFAULT_SUBTITLE_SEGMENT_LENGTH_SECS: u64 = 30;
 const TICKS_PER_SECOND: u64 = 10_000_000;
@@ -510,7 +510,7 @@ fn authenticated_actor(
     else {
         return Err(StatusCode::UNAUTHORIZED.into_response());
     };
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = state
         .app
         .authenticate_access_token(&access_token, request_is_remote)

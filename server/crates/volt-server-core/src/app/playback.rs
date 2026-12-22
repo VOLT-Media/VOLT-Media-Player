@@ -3,7 +3,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
 use volt_model::events::envelope::EventEnvelope;
-use volt_model::identity::ids::{LibraryId, MediaSourceId, PlaybackSessionId, StreamLeaseId};
+use volt_model::identity::ids::{
+    LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId,
+};
 use volt_model::identity::ids::{EpisodeId, MovieId};
 use volt_model::library::{
     LibraryItemKind,
@@ -998,6 +1000,26 @@ impl App {
         )?;
         self.event_bus.publish_committed(event)?;
         Ok(session)
+    }
+
+    /// The person behind a session that is still signed in, with today's
+    /// permissions. For work that outlives a request, such as a cast.
+    pub fn actor_for_active_session(
+        &self,
+        session_id: SessionId,
+        request_is_remote: bool,
+    ) -> Result<ActorContext> {
+        self.identity
+            .actor_for_active_session(session_id, request_is_remote)
+    }
+
+    /// Whether a TV that isn't a Volt client (an AirPlay or Chromecast receiver)
+    /// may fetch this lease's stream. Unknown leases answer `false`.
+    pub fn lease_allows_receiver(&self, lease_id: &StreamLeaseId) -> bool {
+        self.playback
+            .lease_allows_receiver(lease_id)
+            .inspect_err(|error| tracing::warn!(%error, "failed to check receiver access"))
+            .unwrap_or(false)
     }
 
     pub fn lease_file_access(

@@ -1722,7 +1722,7 @@ fn periodic_hydration_preserves_movie_identity_when_provider_title_changes() -> 
         repository.apply_probe_success(candidate.media_source.id, &stub_technical_details())?;
         let original = repository
             .resolve_movie_candidate(candidate.id, &smg_movie_metadata("Original", Some(2026)))?;
-        assert_eq!(repository.queue_metadata_hydration()?, 1);
+        assert_eq!(repository.queue_metadata_hydration("", 0)?, 1);
         assert_eq!(repository.list_pending_metadata_candidates(10)?.len(), 1);
         let updated = repository.resolve_movie_candidate(
             candidate.id,

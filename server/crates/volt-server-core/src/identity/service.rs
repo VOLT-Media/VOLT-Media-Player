@@ -54,10 +54,12 @@ mod password_change;
 #[error("Change your temporary password to continue.")]
 pub struct PasswordChangeRequired;
 mod events;
+mod account_links;
 mod quick_connect;
 mod tokens;
 
 use self::tokens::{refresh_token_hash, refresh_token_id, verify_refresh_token};
+pub(crate) use self::account_links::NewAccountLink;
 pub(crate) use self::tokens::{hash_secret, verify_secret};
 use crate::identity::profile::{AgeGroup, PinChange, ProfileError, ProfileSettings};
 
@@ -83,6 +85,9 @@ struct SignInActionCommit {
 
 impl IdentityService {
     pub fn profile_settings(&self,user:UserId)->Result<ProfileSettings> {self.store.profile_settings(user)}
+    pub(crate) fn unlock_profile(&self, user: UserId, device: volt_model::identity::ids::DeviceId) -> Result<()> {
+        self.store.activate_profile(user, device, None)
+    }
     pub(crate) fn set_profile_settings(&self,user:UserId,age:AgeGroup,pin:PinChange,rule:Option<super::profile::ViewingRule>)->Result<ProfileSettings>{self.store.set_profile_settings(user,age,pin,rule)}
     pub fn ensure_profile_unlocked(&self,user:UserId,device:volt_model::identity::ids::DeviceId)->Result<()> {
         if self.store.must_change_password(user)? { return Err(PasswordChangeRequired.into()); }
@@ -444,9 +449,9 @@ impl IdentityService {
         let credential = self
             .store
             .password_credential_for_user(owner)?
-            .ok_or_else(|| anyhow!("invalid current password"))?;
+            .ok_or_else(|| anyhow!("Invalid current password."))?;
         verify_secret(password, &credential.password_hash)
-            .map_err(|_| anyhow!("invalid current password"))?;
+            .map_err(|_| anyhow!("Invalid current password."))?;
         Ok(super::persistence::VerifiedOwner {
             user_id: owner,
             session_id: session.id,
@@ -1006,6 +1011,23 @@ impl IdentityService {
         Ok(commit)
     }
 
+    /// The session a refresh token belongs to, for ending it. Unlike a refresh this
+    /// needs no account PIN: whoever holds the token may always give it up.
+    pub fn session_for_refresh_token(&self, refresh_token: &str) -> Result<Option<SessionSummary>> {
+        let Ok(token_id) = refresh_token_id(refresh_token) else {
+            return Ok(None);
+        };
+        let Some(stored) = self.store.load_refresh_token(&token_id)? else {
+            return Ok(None);
+        };
+        if verify_refresh_token(refresh_token, &stored.token_hash).is_err() {
+            return Ok(None);
+        }
+        Ok(self
+            .find_session(stored.session_id)?
+            .filter(|session| !session.revoked))
+    }
+
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>> {
         Ok(self
             .store
@@ -1259,7 +1281,15 @@ impl IdentityService {
         command: UpdateUserNameCommand,
     ) -> Result<ActionCommit<UserAccount>> {
         let mut stored = self.required_user(command.user_id)?;
-        stored.user.username = normalize_non_empty(&command.username, "username")?;
+        let username = validate_username(&command.username)?;
+        if self
+            .store
+            .find_user_by_username(&username)?
+            .is_some_and(|(other, _)| other.user.id != command.user_id)
+        {
+            return Err(AccountValidationError::UsernameTaken.into());
+        }
+        stored.user.username = username;
         let account = stored.account();
         let store = self.store.clone();
         let action_context = action_context.clone();
@@ -1660,7 +1690,7 @@ impl IdentityService {
             .cached_or_stored_password_credential(user_id)?
             .ok_or_else(|| anyhow!("password hash not found"))?;
         verify_secret(&command.current_password, &current_credential.password_hash)
-            .map_err(|_| anyhow!("invalid current password"))?;
+            .map_err(|_| anyhow!("Invalid current password."))?;
         let stored_session = self
             .store
             .load_session(current_session.id)?
@@ -1724,7 +1754,7 @@ impl IdentityService {
             .cached_or_stored_password_credential(user_id)?
             .ok_or_else(|| anyhow!("password hash not found"))?;
         verify_secret(&command.current_password, &current_credential.password_hash)
-            .map_err(|_| anyhow!("invalid current password"))?;
+            .map_err(|_| anyhow!("Invalid current password."))?;
         let stored_session = self
             .store
             .load_session(current_session.id)?

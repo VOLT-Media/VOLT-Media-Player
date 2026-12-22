@@ -18,7 +18,9 @@ use crate::library::record::{
     EpisodeRecord, IngestCandidateWithSourceRecord, LibraryRootRecord, MediaSourceRecord,
     MetadataExternalRefRecord, MovieRecord, SeasonRecord, SeriesRecord,
 };
-use crate::metadata::model::{ResolvedEpisodeMetadata, ResolvedMovieMetadata};
+use crate::metadata::model::{
+    CandidateContext, ResolvedEpisodeMetadata, ResolvedMovieMetadata, TitleOverride, TitlePin,
+};
 
 pub trait LibraryRepository: Send + Sync {
     fn list_roots(&self) -> Result<Vec<LibraryRootRecord>>;
@@ -110,7 +112,62 @@ pub trait LibraryRepository: Send + Sync {
         root_id: Option<LibraryId>,
         filter: &IngestCandidateFilter,
     ) -> Result<u64>;
-    fn queue_metadata_hydration(&self) -> Result<u64> { Ok(0) }
+    /// Queues every title for a refresh, except those `skip_provider` supplied after
+    /// `fresh_since_ms`.
+    fn queue_metadata_hydration(&self, _skip_provider: &str, _fresh_since_ms: u64) -> Result<u64> {
+        Ok(0)
+    }
+    /// What is already known about each file's title, in the same order.
+    fn candidate_contexts(
+        &self,
+        candidates: &[IngestCandidateWithSourceRecord],
+    ) -> Result<Vec<CandidateContext>> {
+        Ok(vec![CandidateContext::default(); candidates.len()])
+    }
+    /// The files that belong to a movie or series.
+    fn list_title_candidates(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+    ) -> Result<Vec<IngestCandidateWithSourceRecord>> {
+        Ok(Vec::new())
+    }
+    /// The match and edits an admin made to a title.
+    fn title_override(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+    ) -> Result<TitleOverride> {
+        Ok(TitleOverride::default())
+    }
+    /// Drops a title's current match and edits, optionally pins a new match, and queues
+    /// its files.
+    fn reset_title(
+        &self,
+        _owner_kind: LibraryItemKind,
+        _owner_id: &str,
+        _pin: Option<TitlePin>,
+    ) -> Result<()> {
+        anyhow::bail!("this library does not support changing a match")
+    }
+    /// Resolves a file into a known movie when it does not belong to one yet.
+    fn resolve_movie_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedMovieMetadata,
+        _title: Option<MovieId>,
+    ) -> Result<MovieRecord> {
+        self.resolve_movie_candidate(candidate_id, metadata)
+    }
+    /// Resolves a file into a known series when it does not belong to one yet.
+    fn resolve_episode_candidate_into(
+        &self,
+        candidate_id: IngestCandidateId,
+        metadata: &ResolvedEpisodeMetadata,
+        _series: Option<SeriesId>,
+    ) -> Result<EpisodeRecord> {
+        self.resolve_episode_candidate(candidate_id, metadata)
+    }
     fn list_pending_metadata_candidates(
         &self,
         limit: u32,

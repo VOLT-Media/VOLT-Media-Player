@@ -25,7 +25,7 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Dashboard", "Statistics", "Watching now", "Watch history", "Activity log", "Libraries", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "General", "Playback & encoding", "Remote access", "Tasks", "Backups", "My account",
+      "Dashboard", "Statistics", "Watching now", "Watch history", "Activity log", "Libraries", "Titles & artwork", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "General", "Playback & encoding", "Remote access", "Tasks", "Backups", "About & updates", "My account",
     ]);
     expect(within(nav).getAllByRole("group").map(group => group.getAttribute("aria-labelledby"))).toEqual([
       "nav-home", "nav-activity", "nav-media", "nav-people", "nav-server",
@@ -46,7 +46,7 @@ describe("server navigation", () => {
   it("retains entitlement restrictions and does not show empty groups", () => {
     render(<MemoryRouter><AdminNavigation auth={auth("user", ["library_admin"])} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation");
-    expect(within(nav).getAllByRole("link")).toHaveLength(2);
+    expect(within(nav).getAllByRole("link")).toHaveLength(3);
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
     expect(screen.queryByText("People")).not.toBeInTheDocument();
     expect(screen.queryByText("Activity")).not.toBeInTheDocument();
@@ -66,6 +66,11 @@ describe("server navigation", () => {
     expect(screen.queryByRole("link", { name: /Holiday home/ })).not.toBeInTheDocument();
     expect(current).toHaveFocus();
     saved.links = [];
+  });
+
+  it("marks the updates page when a newer version exists", () => {
+    render(<MemoryRouter><AdminNavigation auth={auth()} onSignOut={() => {}} updateAvailable /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "About & updates Update" })).toHaveAttribute("href", "/admin/about");
   });
 
   it("sign out remains reachable with the keyboard", async () => {

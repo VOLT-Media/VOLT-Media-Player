@@ -24,6 +24,7 @@ on:
       - .dockerignore
       - Dockerfile
       - packaging/**
+      - xtask/src/licenses.rs
       - tools/fetch-meilisearch.py
       - tools/package-platforms.ps1
       - client/apps/android-web/build.gradle
@@ -41,6 +42,7 @@ env:
   NODE_VERSION: "22"
   DOTNET_VERSION: "10.0.x"
   WIX_VERSION: "5.0.2"
+  SIGN_VERSION: "1.1.5"
 
 jobs:
   version:
@@ -87,6 +89,9 @@ jobs:
           fi
           android_code=$(( (major * 10000 + minor * 100 + patch) * 100 + suffix ))
           numeric="$major.$minor.$patch"
+          if [[ "$draft_release" == true ]] && ! compgen -G 'LICENSE*' > /dev/null; then
+            echo "::error::Add VOLT's licence file to the repository root before tagging a release"; exit 1
+          fi
           if [[ "$numeric" != "$cargo_version" ]]; then
             echo "::warning::Version $version differs from the Cargo workspace version $cargo_version"
           fi
@@ -128,9 +133,19 @@ jobs:
     name: Windows (ZIP, MSI, EXE)
     needs: [version, web]
     runs-on: windows-latest
+    # Only tagged builds can use the real signing identity: Azure trusts this environment.
+    environment: ${{ needs.version.outputs.draft_release == 'true' && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       NUMERIC: ${{ needs.version.outputs.numeric }}
+      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+      AZURE_KEY_VAULT_URL: ${{ vars.AZURE_KEY_VAULT_URL }}
+      AZURE_KEY_VAULT_CERTIFICATE: ${{ vars.AZURE_KEY_VAULT_CERTIFICATE }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -147,10 +162,38 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows
+      - name: Choose the signing method
+        id: signing
+        shell: bash
+        env:
+          DRAFT_RELEASE: ${{ needs.version.outputs.draft_release }}
+        run: |
+          if [[ "$DRAFT_RELEASE" != true ]]; then mode=test
+          elif [[ -n "$ARTIFACT_SIGNING_ENDPOINT" ]]; then mode=artifact-signing
+          elif [[ -n "$AZURE_KEY_VAULT_URL" ]]; then mode=key-vault
+          else
+            mode=none
+            echo "::warning::Windows packages are NOT signed. See docs/release/README.md to set up signing."
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "VOLT_SIGN_MODE=$mode" >> "$GITHUB_ENV"
+      - name: Install Sign CLI
+        if: steps.signing.outputs.mode == 'artifact-signing' || steps.signing.outputs.mode == 'key-vault'
+        run: dotnet tool install --global sign --version $env:SIGN_VERSION
       - name: Build server
         env:
+          VOLT_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          VOLT_TMDB_API_KEY: ${{ secrets.VOLT_TMDB_API_KEY }}
         run: cargo build --release --locked --package volt
+      # Sign in after the long build, because the login is short-lived.
+      - name: Sign in to Azure
+        if: steps.signing.outputs.mode == 'artifact-signing' || steps.signing.outputs.mode == 'key-vault'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Package portable ZIPs
         shell: pwsh
         run: |
@@ -220,7 +263,9 @@ jobs:
           key: macos
       - name: Build universal server
         env:
+          VOLT_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           VOLT_SMG_REGISTRATION_SECRET: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET }}
+          VOLT_TMDB_API_KEY: ${{ secrets.VOLT_TMDB_API_KEY }}
         run: |
           cargo build --release --locked --package volt --target aarch64-apple-darwin
           cargo build --release --locked --package volt --target x86_64-apple-darwin
@@ -339,6 +384,8 @@ jobs:
           apk=$(ls "$GITHUB_WORKSPACE"/dist/android/Volt-Android-TV-*.apk)
           "$aapt2" dump badging "$apk" | tee badging.txt | grep -E "^(package|leanback-launchable-activity|uses-feature)"
           grep -q "leanback-launchable-activity" badging.txt
+          unzip -p "$apk" assets/THIRD-PARTY-NOTICES.txt | tee notices.txt | sed -n '1,40p'
+          grep -q "androidx.media3:media3-exoplayer:" notices.txt
           grep -q "package: name='app.volt.media.tv'" badging.txt
       - uses: actions/upload-artifact@v7
         with:
@@ -369,10 +416,13 @@ jobs:
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
+          build-args: VOLT_RELEASE_VERSION=${{ needs.version.outputs.version }}
           load: true
           tags: volt:smoke
-          # Only pass the secret when it is set; an empty one is rejected as invalid.
-          secrets: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+          # Only pass the secrets that are set; an empty one is rejected as invalid.
+          secrets: |
+            ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+            ${{ secrets.VOLT_TMDB_API_KEY != '' && format('tmdb_key={0}', secrets.VOLT_TMDB_API_KEY) || '' }}
           cache-from: type=gha,scope=docker-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=docker-${{ matrix.arch }}
       - name: Smoke test the image
@@ -380,7 +430,8 @@ jobs:
           docker run -d --name volt -p 7070:7070 volt:smoke
           for attempt in $(seq 1 60); do
             if curl -fsS -o /dev/null http://127.0.0.1:7070/player/; then
-              echo "Container served /player/"; docker logs volt 2>&1 | tail -n 20; exit 0
+              echo "Container served /player/"; docker logs volt 2>&1 | tail -n 20
+              docker exec volt test -s /app/licenses/THIRD-PARTY-NOTICES.txt; exit 0
             fi
             sleep 1
           done
@@ -399,9 +450,12 @@ jobs:
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
+          build-args: VOLT_RELEASE_VERSION=${{ needs.version.outputs.version }}
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
-          # Only pass the secret when it is set; an empty one is rejected as invalid.
-          secrets: ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+          # Only pass the secrets that are set; an empty one is rejected as invalid.
+          secrets: |
+            ${{ secrets.VOLT_SMG_REGISTRATION_SECRET != '' && format('smg_secret={0}', secrets.VOLT_SMG_REGISTRATION_SECRET) || '' }}
+            ${{ secrets.VOLT_TMDB_API_KEY != '' && format('tmdb_key={0}', secrets.VOLT_TMDB_API_KEY) || '' }}
           cache-from: type=gha,scope=docker-${{ matrix.arch }}
       - name: Record digest
         if: needs.version.outputs.push_image == 'true'

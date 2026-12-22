@@ -1,18 +1,19 @@
-import { BrowserTransportAdapter } from "../runtime/adapters";
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
-import { isTelevision } from "../device";
+import { OwnerSetupElsewhere } from "@volt/web-ui";
+import { AuthCard, NewAccountForm, SignInForm } from "./forms";
+import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
+  ADMIN_LIBRARY_ROUTE,
   PLAYER_ROOT_ROUTE,
   browserDeviceId,
-  normalizeAuthSnapshot,
 } from "@volt/web-foundation";
 import type { AuthSnapshot, OwnerBootstrapStatus, VoltRuntimeLike } from "../runtime/module";
 import {
   LOCAL_SERVER_ID,
-  PASSWORD_MIN_LENGTH,
   browserClientDevice,
   errorMessage,
   initials,
@@ -22,10 +23,9 @@ import {
   parseHandshake,
   parseSavedAccounts,
   parseServerIdentity,
-  passwordStrength,
   pollDelayMs,
   readActiveAccount,
-  validateNewAccount,
+  rememberSignedInAccount,
   writeActiveAccount,
   type ClientAuthorizationRequest,
   type HandshakeAuthorization,
@@ -37,10 +37,14 @@ import {
 // Connect step: the flow starts at the handshake and walks through
 // approval → owner setup | account selector → sign in / create account.
 
+const SIGN_OUT_SAVED_ACCOUNT = "mutation SignOutSavedAccount($userId:String!){signOutSavedAccount(userId:$userId)}";
+
 type Stage =
   | { kind: "loading" }
   | { kind: "approval"; request: ClientAuthorizationRequest; waiting: boolean }
   | { kind: "owner-setup" }
+  | { kind: "owner-setup-elsewhere" }
+  | { kind: "owner-ready" }
   | { kind: "accounts" }
   | { kind: "pin"; account: SavedAccount }
   | { kind: "sign-in"; username: string; notice: string | null }
@@ -54,7 +58,15 @@ type ServerInfo = {
   accountCreationAllowed: boolean;
 };
 
-export type AuthFlowLocationState = { from?: string; switchAccount?: boolean } | null;
+export type AuthFlowLocationState = {
+  from?: string;
+  switchAccount?: boolean;
+  /** Opens the sign-in form for this account, e.g. after its password was reset. */
+  username?: string;
+  notice?: string;
+  /** Set while the owner is being created, so the welcome survives the sign-in. */
+  ownerSetup?: boolean;
+} | null;
 
 export function AuthFlow({
   runtime,
@@ -68,8 +80,13 @@ export function AuthFlow({
   const locationState = location.state as AuthFlowLocationState;
   const switchAccount = locationState?.switchAccount === true;
   const destination = locationState?.from ?? PLAYER_ROOT_ROUTE;
+  const requestedUsername = locationState?.username ?? null;
+  const requestedNotice = locationState?.notice ?? null;
   const device = useMemo(() => browserClientDevice(), []);
-  const [stage, setStage] = useState<Stage>({ kind: "loading" });
+  const television = isTelevision(navigator.userAgent);
+  // Signing in rebuilds the page around the new account, so this can't be component state.
+  const ownerWelcome = locationState?.ownerSetup === true && auth.is_authenticated;
+  const [stage, setStage] = useState<Stage>(ownerWelcome ? { kind: "owner-ready" } : { kind: "loading" });
   const [server, setServer] = useState<ServerInfo>({
     serverId: readActiveAccount()?.serverId ?? LOCAL_SERVER_ID,
     name: null,
@@ -84,7 +101,7 @@ export function AuthFlow({
   const pollAttempt = useRef(0);
   const mounted = useRef(true);
   const currentUserId = !profileLocked && auth.is_authenticated ? auth.viewer?.profile.id ?? null : null;
-  const settled = auth.is_authenticated && !switchAccount && operation === null;
+  const settled = auth.is_authenticated && !switchAccount && operation === null && !ownerWelcome;
 
   useEffect(() => {
     mounted.current = true;
@@ -108,7 +125,7 @@ export function AuthFlow({
   );
 
   const beginApproval = useCallback(
-    async (current: HandshakeAuthorization, probe: () => Promise<void>) => {
+    async (current: HandshakeAuthorization, probe: () => Promise<void>, ownerSetupRequired = false) => {
       if (!runtime.requestClientAuthorization || !runtime.clientAuthorizationStatus) {
         setStage({
           kind: "unavailable",
@@ -140,6 +157,11 @@ export function AuthFlow({
         await probe();
         return;
       }
+      if (ownerSetupRequired) {
+        // There is nobody to approve this device until the server has an owner.
+        setStage({ kind: "owner-setup-elsewhere" });
+        return;
+      }
       pollAttempt.current = 0;
       setStage({ kind: "approval", request, waiting: request.state === "PENDING" });
     },
@@ -161,7 +183,7 @@ export function AuthFlow({
     }
     try {
       if (handshake && handshake.clientAuthorization !== "approved") {
-        await beginApproval(handshake.clientAuthorization, probe);
+        await beginApproval(handshake.clientAuthorization, probe, handshake.ownerSetupRequired === true);
         return;
       }
       let identity = null;
@@ -190,14 +212,22 @@ export function AuthFlow({
         accountCreationAllowed: identity?.accountCreationAllowed === true,
       });
       if (ownerSetupRequired) {
-        setStage({ kind: "owner-setup" });
+        // Only the server computer may create the owner; say so before the form is filled in.
+        const status = (await runtime.loadOwnerBootstrapStatus()) as {
+          ownerBootstrapStatus?: OwnerBootstrapStatus;
+        } | null;
+        if (!mounted.current) return;
+        setStage({ kind: status?.ownerBootstrapStatus?.allowed === false ? "owner-setup-elsewhere" : "owner-setup" });
         return;
       }
       const saved = await loadAccounts(serverId);
       if (!mounted.current) return;
+      if (requestedUsername) {
+        setStage({ kind: "sign-in", username: requestedUsername, notice: requestedNotice });
+        return;
+      }
       // TVs start with code / QR sign-in: typing a password with a remote is slow.
-      const tv = typeof navigator !== "undefined" && isTelevision(navigator.userAgent);
-      setStage(saved.length > 0 ? { kind: "accounts" } : tv ? { kind: "quick-connect" } : { kind: "sign-in", username: "", notice: null });
+      setStage(saved.length > 0 ? { kind: "accounts" } : television ? { kind: "quick-connect" } : { kind: "sign-in", username: "", notice: null });
     } catch (caught) {
       if (!mounted.current) return;
       if (isClientNotAuthorized(caught)) {
@@ -206,10 +236,10 @@ export function AuthFlow({
       }
       setStage({ kind: "unavailable", message: errorMessage(caught) });
     }
-  }, [beginApproval, device, loadAccounts, runtime]);
+  }, [beginApproval, device, loadAccounts, requestedNotice, requestedUsername, runtime, television]);
 
   useEffect(() => {
-    if (settled || opening.current) return;
+    if (settled || ownerWelcome || opening.current) return;
     opening.current = true;
     void (async () => {
       try {
@@ -224,6 +254,14 @@ export function AuthFlow({
     })();
     // The flow runs once per mount; later transitions are explicit.
   }, []);
+
+  // Once the previous account is locked the request to switch is done. Left in place,
+  // it would lock the account that signs in next.
+  useEffect(() => {
+    if (switchAccount && !auth.is_authenticated) {
+      navigate(location.pathname, { replace: true, state: { ...locationState, switchAccount: false } });
+    }
+  }, [auth.is_authenticated, switchAccount]);
 
   // Poll while waiting for an admin: 3 s backing off to 15 s.
   useEffect(() => {
@@ -264,26 +302,7 @@ export function AuthFlow({
   }, [device, probe, runtime, stage]);
 
   const completeSignIn = useCallback(async () => {
-    const snapshot = normalizeAuthSnapshot(runtime.authSnapshot());
-    const viewer = snapshot.viewer;
-    if (!snapshot.is_authenticated || !viewer) {
-      throw new Error("Browser session did not reach an authenticated state.");
-    }
-    const account: SavedAccount = {
-      serverId: server.serverId,
-      userId: viewer.profile.id,
-      username: viewer.profile.username,
-      displayName: viewer.profile.display_name,
-      avatarUrl: null,
-      lastUsedAtMs: 0,
-      signedIn: true,
-    };
-    try {
-      await runtime.rememberAccount?.(account);
-    } catch (caught) {
-      console.warn("Failed to remember browser account", caught);
-    }
-    writeActiveAccount({ serverId: server.serverId, userId: viewer.profile.id });
+    await rememberSignedInAccount(runtime, server.serverId);
     navigate(destination, { replace: true });
   }, [destination, navigate, runtime, server.serverId]);
 
@@ -343,33 +362,18 @@ export function AuthFlow({
 
   const signOutAccount = (account: SavedAccount, removeFromDevice: boolean) => {
     void run(removeFromDevice ? "Removing account…" : "Signing out…", async () => {
-      const previousUserId = currentUserId;
       if (account.userId === currentUserId) {
         await runtime.signOutBrowser(auth.session?.id ?? null);
       } else if (account.signedIn) {
-        // End the server session too, not just the local tile: resume that
-        // account's cookie, sign it out, then return to whoever was active.
-        let revocationFailure: unknown = null;
+        // End the server session too, not just the local tile. The server reads this
+        // browser's own cookie for the account, so nobody is switched and an account
+        // locked with a PIN can be signed out. If it fails the server may still honour
+        // that cookie, so keep the tile and let the user try again.
         try {
-          await runtime.refreshBrowserSession(account.userId);
-          const snapshot = normalizeAuthSnapshot(runtime.authSnapshot());
-          await runtime.signOutBrowser(snapshot.session?.id ?? null);
+          await accountRequest(SIGN_OUT_SAVED_ACCOUNT, { userId: account.userId });
         } catch (caught) {
-          revocationFailure = caught;
-        }
-        if (previousUserId) {
-          await runtime.refreshBrowserSession(previousUserId).catch(() => undefined);
-        }
-        // A session that has already ended is fine to forget. Any other failure
-        // means the server may still honour this browser's cookie for the account,
-        // so keep the tile and let the user try again.
-        if (revocationFailure !== null) {
-          const failure = revocationFailure as { code?: string; status?: number } | null;
-          const ended = failure?.code === "UNAUTHENTICATED" || failure?.status === 401 ||
-            /invalid refresh token|refresh token.*(?:expired|revoked)|session.*(?:expired|revoked)|refresh cookie is missing|HTTP 401/i.test(errorMessage(revocationFailure));
-          if (!ended) {
-            throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
-          }
+          if (isClientNotAuthorized(caught)) throw caught;
+          throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
         }
       }
       if (removeFromDevice) {
@@ -442,11 +446,32 @@ export function AuthFlow({
           error={error}
           onSubmit={(input) =>
             run("Creating owner…", async () => {
+              navigate(location.pathname, { replace: true, state: { ...locationState, ownerSetup: true } });
               await runtime.bootstrapOwnerBrowser(input.username, input.displayName, input.password, device);
-              await completeSignIn();
+              await rememberSignedInAccount(runtime, server.serverId);
+              setStage({ kind: "owner-ready" });
             })
           }
         />
+      ) : null}
+      {stage.kind === "owner-setup-elsewhere" ? (
+        <OwnerSetupElsewhere path="/player/" onRetry={() => void probe()} />
+      ) : null}
+      {stage.kind === "owner-ready" ? (
+        <AuthCard
+          eyebrow="All set"
+          title={`Welcome, ${auth.viewer?.profile.display_name ?? "owner"}`}
+          body={television
+            ? "Your server is ready. Add your first library from a phone or computer, and it will show up here."
+            : "Your server is ready. Next, tell Volt where your films, shows and music are kept."}
+        >
+          {television
+            ? <ServerFact label="Server settings" value={`${window.location.host}/admin`} />
+            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>Add your first library</a>}
+          <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
+            {television ? "Start using Volt" : "I'll do this later"}
+          </button>
+        </AuthCard>
       ) : null}
       {stage.kind === "pin" ? (
         <AuthCard eyebrow={serverLabel} title={`Unlock ${stage.account.displayName}`}>
@@ -454,7 +479,7 @@ export function AuthFlow({
             await runtime.refreshBrowserSession(stage.account.userId, pin); setPin(""); await completeSignIn();
           }); }}>
             <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>
-            <p>Forgot your PIN? Ask a server administrator to reset it.</p>
+            <p>Forgot your PIN? Ask the person who runs this server to make a new one on the Users page. On the server computer, <code>volt users clear-pin --username {stage.account.username}</code> removes it.</p>
             {error ? <div className="error-card" role="alert">{error}</div> : null}
             <button className="primary-button" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock account"}</button>
             <button className="link-button" type="button" disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>Back to accounts</button>
@@ -558,29 +583,6 @@ export function AuthFlow({
   );
 }
 
-function AuthCard({
-  eyebrow,
-  title,
-  body,
-  children,
-  wide = false,
-}: {
-  eyebrow: string;
-  title: string;
-  body?: ReactNode;
-  children?: ReactNode;
-  wide?: boolean;
-}) {
-  return (
-    <section className={`auth-card${wide ? " auth-card-wide" : ""}`} aria-labelledby="auth-flow-title">
-      <span className="eyebrow">{eyebrow}</span>
-      <h1 id="auth-flow-title">{title}</h1>
-      {body ? <p>{body}</p> : null}
-      {children}
-    </section>
-  );
-}
-
 function ApprovalCard({
   request,
   waiting,
@@ -637,7 +639,7 @@ function ApprovalCard({
       <ServerFact label="Server" value={host} />
       <ol className="approval-steps">
         <li>
-          Open <strong>Volt admin → Clients</strong> and approve code <strong>{code}</strong>
+          Ask the owner to open <strong>Server settings → Devices</strong> and approve code <strong>{code}</strong>
         </li>
         <li>
           or run <code>volt clients approve {code}</code> on the server.
@@ -699,7 +701,34 @@ function AccountSelector({
   onDone: (() => void) | null;
 }) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menu = useRef<HTMLLIElement>(null);
   const now = Date.now();
+  useEffect(() => {
+    if (!menuFor) return;
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const outside = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setMenuFor(null);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menuFor]);
+  // Escape, or Back on a TV remote, closes the menu and returns to its button.
+  const menuKeys = (event: ReactKeyboardEvent<HTMLLIElement>) => {
+    if (!menuFor) return;
+    if (event.key === "Escape" || isTelevisionBackKey(event.nativeEvent)) {
+      event.preventDefault();
+      event.stopPropagation();
+      menu.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+      setMenuFor(null);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = items[(items.indexOf(document.activeElement as HTMLElement) + step + items.length) % items.length];
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    }
+  };
   return (
     <section className="account-selector" aria-labelledby="auth-flow-title">
       <span className="eyebrow">{serverLabel}</span>
@@ -709,7 +738,7 @@ function AccountSelector({
           const current = account.userId === currentUserId;
           const menuOpen = menuFor === account.userId;
           return (
-            <li key={account.userId} className="account-tile-wrap">
+            <li key={account.userId} className="account-tile-wrap" ref={menuOpen ? menu : undefined} onKeyDown={menuOpen ? menuKeys : undefined}>
               <button
                 type="button"
                 className={`account-tile${current ? " current" : ""}`}
@@ -799,211 +828,3 @@ function avatarTone(userId: string): number {
   for (const character of userId) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   return hash % 6;
 }
-
-function SignInForm({
-  initialUsername,
-  notice,
-  busy,
-  error,
-  accountCreationAllowed,
-  onBack,
-  onCreateAccount,
-  onQuickConnect,
-  onSubmit,
-}: {
-  initialUsername: string;
-  notice: string | null;
-  busy: boolean;
-  error: string | null;
-  accountCreationAllowed: boolean;
-  onBack: (() => void) | null;
-  onCreateAccount: () => void;
-  onQuickConnect?: () => void;
-  onSubmit: (username: string, password: string, pin?: string, twoFactorCode?:string) => Promise<void>;
-}) {
-  const [username, setUsername] = useState(initialUsername);
-  const [password, setPassword] = useState("");
-  const [pin, setPin] = useState("");
-  const [pinRequired, setPinRequired] = useState(false);
-  const [factorRequired,setFactorRequired] = useState(false);
-  const [changeRequired,setChangeRequired] = useState(false);
-  const [newPassword,setNewPassword] = useState("");
-  const [confirmation,setConfirmation] = useState("");
-  const [changing,setChanging] = useState(false);
-  const [changed,setChanged] = useState(false);
-  useEffect(()=>{if(error && /password.change.required|change your (?:temporary )?password|password (?:must|needs to) be changed/i.test(error)){setChangeRequired(true);setChanged(false);}},[error]);
-  const [factor,setFactor] = useState("");
-  useEffect(() => {if(error && /authenticator|recovery code|two.factor/i.test(error)) setFactorRequired(true);},[error]);
-  useEffect(() => { if (error && /PIN/i.test(error)) setPinRequired(true); }, [error]);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const prefilled = initialUsername.length > 0;
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!username.trim()) return setLocalError("Username is required.");
-    if (!password) return setLocalError("Password is required.");
-    setLocalError(null);
-    if(changeRequired) {
-      if (newPassword !== confirmation) return setLocalError("The new passwords do not match.");
-      setChanging(true);
-      try {
-        const transport=new BrowserTransportAdapter(window.location.origin);
-        const result=await transport.execute({query:"mutation CompleteRequiredPasswordChange($username:String!,$currentPassword:String!,$newPassword:String!,$authenticatorCode:String){completeRequiredPasswordChange(username:$username,currentPassword:$currentPassword,newPassword:$newPassword,authenticatorCode:$authenticatorCode)}",variables:{username:username.trim(),currentPassword:password,newPassword,authenticatorCode:factor || null}}) as {data?:{completeRequiredPasswordChange:boolean};errors?:Array<{message?:string;extensions?:{code?:string}}>};
-        if(!result.data?.completeRequiredPasswordChange) {
-          const error=result.errors?.[0];
-          if(/TWO_FACTOR/.test(error?.extensions?.code ?? "")) setFactorRequired(true);
-          throw new Error(error?.message || "The new password could not be saved.");
-        }
-        setPassword(newPassword);setNewPassword("");setConfirmation("");setChangeRequired(false);setFactor("");setChanged(true);
-        if(!factorRequired && !factor) await onSubmit(username.trim(),newPassword,pin || undefined);
-      } catch(reason) {setLocalError(reason instanceof Error ? reason.message : "The new password could not be saved.");}
-      finally {setChanging(false);}
-      return;
-    }
-    await onSubmit(username.trim(), password, pin || undefined, factor || undefined);
-  };
-
-  return (
-    <form className="auth-card" onSubmit={(event) => void submit(event)} aria-labelledby="auth-flow-title">
-      <span className="eyebrow">Volt</span>
-      <h1 id="auth-flow-title">{prefilled ? `Welcome back` : "Sign in"}</h1>
-      <p>{notice ?? "Use the same Volt username and password on every device connected to this server."}</p>
-      <label>
-        Username
-        <input
-          value={username}
-          autoComplete="username"
-          autoCapitalize="none"
-          spellCheck={false}
-          autoFocus={!prefilled}
-          onChange={(event) => setUsername(event.target.value)}
-        />
-      </label>
-      <label>
-        Password
-        <input
-          type="password"
-          value={password}
-          autoComplete="current-password"
-          autoFocus={prefilled}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      {changeRequired && <><label>New password<input type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label><label>Confirm new password<input type="password" autoComplete="new-password" required value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label></>}
-      {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
-      {factorRequired && <label>Authenticator or recovery code<input autoFocus autoComplete="one-time-code" required maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)} /></label>}
-      {pinRequired ? <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label> : null}
-      {localError ?? error ? <div className="error-card" role="alert">{localError ?? error}</div> : null}
-      <button className="primary-button" disabled={busy || changing} type="submit">
-        {changing ? "Saving…" : changeRequired ? "Change password" : busy ? "Signing in…" : "Sign in"}
-      </button>
-      <div className="auth-links">
-        {onBack ? (
-          <button type="button" className="link-button" onClick={onBack}>
-            Back to accounts
-          </button>
-        ) : null}
-        {accountCreationAllowed ? (
-          <button type="button" className="link-button" onClick={onCreateAccount}>
-            Create account
-          </button>
-        ) : null}
-        {onQuickConnect ? (
-          <button type="button" className="link-button" onClick={onQuickConnect}>
-            Use a code from your phone instead
-          </button>
-        ) : null}
-      </div>
-    </form>
-  );
-}
-
-type NewAccountInput = { displayName: string; username: string; password: string };
-
-function NewAccountForm({
-  eyebrow,
-  title,
-  body,
-  submitLabel,
-  busyLabel,
-  busy,
-  error,
-  onBack,
-  onSubmit,
-}: {
-  eyebrow: string;
-  title: string;
-  body: string;
-  submitLabel: string;
-  busyLabel: string;
-  busy: boolean;
-  error: string | null;
-  onBack?: () => void;
-  onSubmit: (input: NewAccountInput) => Promise<void>;
-}) {
-  const [displayName, setDisplayName] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-  const strength = passwordStrength(password);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const problem = validateNewAccount({ displayName, username, password, confirmPassword });
-    setLocalError(problem);
-    if (problem) return;
-    await onSubmit({ displayName: displayName.trim(), username: username.trim(), password });
-  };
-
-  return (
-    <form className="auth-card" onSubmit={(event) => void submit(event)} aria-labelledby="auth-flow-title">
-      <span className="eyebrow">{eyebrow}</span>
-      <h1 id="auth-flow-title">{title}</h1>
-      <p>{body}</p>
-      <label>
-        Display name
-        <input value={displayName} autoComplete="name" onChange={(event) => setDisplayName(event.target.value)} />
-      </label>
-      <label>
-        Username
-        <input value={username} autoComplete="username" onChange={(event) => setUsername(event.target.value)} />
-      </label>
-      <label>
-        Password
-        <input
-          type="password"
-          value={password}
-          autoComplete="new-password"
-          aria-describedby="password-strength"
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      <div className={`password-strength score-${password ? strength.score : 0}`} id="password-strength">
-        <span aria-hidden="true" />
-        <small>{password ? strength.label : `At least ${PASSWORD_MIN_LENGTH} characters`}</small>
-      </div>
-      <label>
-        Confirm password
-        <input
-          type="password"
-          value={confirmPassword}
-          autoComplete="new-password"
-          onChange={(event) => setConfirmPassword(event.target.value)}
-        />
-      </label>
-      {localError ?? error ? <div className="error-card" role="alert">{localError ?? error}</div> : null}
-      <button className="primary-button" disabled={busy} type="submit">
-        {busy ? busyLabel : submitLabel}
-      </button>
-      {onBack ? (
-        <div className="auth-links">
-          <button type="button" className="link-button" onClick={onBack}>
-            Back
-          </button>
-        </div>
-      ) : null}
-    </form>
-  );
-}
-

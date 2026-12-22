@@ -35,8 +35,8 @@ use volt_model::personalization::{
 };
 use volt_model::playback::model::PlaybackItemKind;
 use volt_model::player::{
-    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSearchResults,
-    PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
+    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
+    PlayerSearchResults, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
 };
 use volt_model::search::{
     SearchHit, SearchInput, SearchOwnerKind, SearchResult, SearchSection, SearchSectionKind,
@@ -128,6 +128,7 @@ use crate::search::runtime::SearchRuntime;
 use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
+mod account_links;
 mod administration;
 pub use administration::ServerLink;
 mod api_keys;
@@ -146,6 +147,7 @@ mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -232,6 +234,10 @@ pub struct App {
     metadata_status_store: crate::metadata::smg::SmgEnrollmentStore,
     backups: crate::backups::BackupService,
     restart: watch::Sender<bool>,
+    tmdb: Arc<crate::metadata::tmdb::TmdbMetadataProvider>,
+    people: crate::metadata::people::PeopleService,
+    artwork: crate::metadata::artwork_cache::ArtworkCache,
+    updates: crate::updates::UpdateService,
 }
 
 fn log_metadata_provider_status(
@@ -356,11 +362,30 @@ impl App {
         log_metadata_provider_status(&config, &metadata_status_store);
         // The metadata provider owns blocking HTTP clients; construct them outside
         // Tokio's async context (also required by reqwest's debug runtime checks).
-        let metadata_provider = tokio::task::spawn_blocking(move || {
-            SmgMetadataProvider::from_config(&provider_config, enrollment_store)
-        }).await??.map(|provider| {
-            Arc::new(provider) as Arc<dyn crate::metadata::service::MetadataEnrichmentProvider>
-        });
+        let title_store = crate::metadata::title_store::TitleStore::new(datastore.datastore());
+        let credential_store = title_store.clone();
+        let (smg, tmdb, artwork) = tokio::task::spawn_blocking(move || {
+            let artwork = crate::metadata::artwork_cache::ArtworkCache::new(&provider_config)?;
+            let tmdb = crate::metadata::tmdb::TmdbMetadataProvider::new(
+                &provider_config,
+                crate::metadata::tmdb::TmdbCredentials::load(credential_store)?,
+                artwork.clone(),
+            )?;
+            let smg = SmgMetadataProvider::from_config(&provider_config, enrollment_store)?;
+            anyhow::Ok((smg, Arc::new(tmdb), artwork))
+        })
+        .await??;
+        let mut providers = Vec::<Arc<dyn crate::metadata::service::MetadataEnrichmentProvider>>::new();
+        if let Some(smg) = smg {
+            providers.push(Arc::new(smg));
+        }
+        providers.push(tmdb.clone());
+        let people = crate::metadata::people::PeopleService::new(
+            &config,
+            title_store,
+            tmdb.clone(),
+            artwork.clone(),
+        );
         let hardware_acceleration = HardwareAccelerationService::from_config_with_store(
             &config,
             datastore.hardware_acceleration_store(),
@@ -409,6 +434,7 @@ impl App {
                 None,
             )?;
         }
+        let updates = crate::updates::UpdateService::new(configuration.clone());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -427,7 +453,9 @@ impl App {
             identity,
             devices,
             clients,
-            metadata: MetadataService::with_provider(library_repository.clone(), metadata_provider).with_local_video(&config),
+            metadata: MetadataService::with_providers(library_repository.clone(), providers)
+                .with_local_video(&config)
+                .with_artwork(artwork.clone()),
             personalization,
             notifications: NotificationService::default(),
             playback,
@@ -446,6 +474,10 @@ impl App {
             metadata_status_store,
             backups,
             restart: watch::Sender::new(false),
+            tmdb,
+            people,
+            artwork,
+            updates,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -518,6 +550,7 @@ impl App {
         shutdown: watch::Receiver<bool>,
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
+        handles.push(self.updates.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
@@ -1265,6 +1298,18 @@ impl App {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?
             .playable_for_watch(VisiblePlayerRoots::new(&roots), playable_ref, user_id)
+    }
+
+    /// Titles of a collection or playlist that `actor` can open, at most `limit` of them.
+    pub fn player_saved_titles(
+        &self,
+        actor: &ActorContext,
+        item_ids: &[String],
+        limit: usize,
+    ) -> Result<Vec<PlayerSavedTitle>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?
+            .saved_titles(VisiblePlayerRoots::new(&roots), item_ids, limit)
     }
 
     pub fn managed_library_root_paths(
@@ -2990,6 +3035,10 @@ impl App {
             None,
         )?;
         self.jobs.register_job(crate::metadata::jobs::register_metadata_hydration_job(self.metadata.clone(), self.jobs.clone()), None)?;
+        self.jobs.register_job(
+            crate::metadata::people::register_refresh_credits_job(self.people.clone(), self.jobs.clone()),
+            None,
+        )?;
         for root in self.library.roots()? {
             self.register_library_scan_job(&root)?;
         }
@@ -3086,6 +3135,11 @@ fn merge_live_streaming_snapshot(
     }
 }
 
+mod titles;
+pub use titles::{
+    AdminTitle, MetadataSources, PersonDetails, PersonTitleDetails, TitleDetailsUpdate,
+    locked_field_names,
+};
 mod trailers;
 
 pub(crate) mod live_tv;

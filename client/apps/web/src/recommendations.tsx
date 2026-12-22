@@ -268,19 +268,6 @@ function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;ki
   </section></section>;
 }
 
-type Collection = {id:string;name:string;items:{itemId:string;playable?:{playableRef:string;title:string;displayTitle:string;posterUrl?:string}|null}[]};
-export function CollectionsPage({runtime}: {runtime:VoltRuntimeLike}) {
-  const [collections,setCollections]=useState<Collection[]|null>(null);
-  const [error,setError]=useState(false);
-  useEffect(()=>{let active=true;void runtime.loadCollections().then(result=>{if(active)setCollections((result as {collections:Collection[]}).collections);}).catch(()=>{if(active)setError(true);});return()=>{active=false;};},[runtime]);
-  return <section className="detail-stack"><h1>Collections</h1>
-    {error?<p role="alert">Collections couldn’t load. Reload this page to retry.</p>:collections ? collections.length ? collections.map(collection=><section key={collection.id}><h2>{collection.name}</h2>
-      <div className="catalog-grid">{collection.items.map(({itemId,playable})=>playable?<Link className="browse-title" key={itemId} to={`/player/watch/${encodeURIComponent(playable.playableRef)}`}><div className="collection-poster"><BrowseArtwork url={playable.posterUrl} title={playable.title} /></div><div className="browse-caption"><strong>{playable.displayTitle}</strong></div></Link>:null)}</div>
-      {!collection.items.some(i=>i.playable)?<p>No playable titles in this collection yet.</p>:null}
-    </section>):<p>Your saved collections will appear here.</p>:<BrowseSkeleton label="Loading collections" />}
-  </section>;
-}
-
 /** Fire-and-forget observations. Durable storage and learning belong exclusively to Volt. */
 export function reportInteraction(runtime: VoltRuntimeLike, event: Record<string, unknown>) {
   if (!runtime.recordRecommendationInteractions) return;

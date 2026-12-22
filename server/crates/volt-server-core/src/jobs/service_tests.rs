@@ -221,6 +221,42 @@ fn execution_error_recovery_terminalizes_runs_and_releases_concurrency() -> anyh
     Ok(())
 }
 
+#[tokio::test]
+async fn jobs_may_block_and_a_panicking_job_is_recorded_as_failed() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let service = jobs_service(temp.path())?;
+    for (id, executor, state) in [
+        (
+            "test.blocking",
+            Arc::new(BlockingExecutor) as Arc<dyn JobExecutor>,
+            JobRunState::Succeeded,
+        ),
+        ("test.panic", Arc::new(PanickingExecutor), JobRunState::Failed),
+    ] {
+        let owner = JobOwner {
+            kind: JobOwnerKind::FirstParty,
+            owner_id: "volt-core".to_string(),
+            family_key: id.to_string(),
+        };
+        register_job(
+            &service,
+            JobRegistration::new(id, id, owner, JobSchedule::Manual),
+            executor,
+        )?;
+        service.run_job_now(&ActionContext::system(), &ActorContext::system(), id)?;
+        let run = service
+            .claim_next_queued_run()?
+            .ok_or_else(|| anyhow!("queued run was not claimed"))?;
+        service.execute_claimed_run(run.clone()).await;
+        let run = service
+            .get_run(&run.id)?
+            .ok_or_else(|| anyhow!("run missing"))?;
+        assert_eq!(run.state, state, "{id}: {:?}", run.error_code);
+    }
+    assert_eq!(service.inner.store.count_running_runs()?, 0);
+    Ok(())
+}
+
 fn count_audit_rows(service: &JobsService) -> anyhow::Result<u64> {
     service
         .inner
@@ -285,5 +321,25 @@ impl JobExecutor for NoopExecutor {
         Ok(JobExecutionOutcome::succeeded(json!({
             "message": "executor completed"
         })))
+    }
+}
+
+/// Creates a blocking HTTP client, which is not allowed on an async worker.
+#[derive(Debug)]
+struct BlockingExecutor;
+
+impl JobExecutor for BlockingExecutor {
+    fn execute(&self, _context: &super::JobRunContext) -> anyhow::Result<JobExecutionOutcome> {
+        reqwest::blocking::Client::builder().build()?;
+        Ok(JobExecutionOutcome::succeeded(json!({})))
+    }
+}
+
+#[derive(Debug)]
+struct PanickingExecutor;
+
+impl JobExecutor for PanickingExecutor {
+    fn execute(&self, _context: &super::JobRunContext) -> anyhow::Result<JobExecutionOutcome> {
+        panic!("test panic")
     }
 }

@@ -41,8 +41,9 @@ pub(super) fn outside_failed(advice: Advice) -> RemoteAccessCheck {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeReply {
-    /// The request looks like it came from this computer itself.
-    pub looks_local: bool,
+    /// The proxy didn't say who it was visiting for, so the proxy itself looks like the
+    /// visitor.
+    pub visitor_hidden: bool,
     pub https: bool,
 }
 
@@ -356,13 +357,14 @@ impl RemoteAccessService {
             OUTSIDE_TITLE,
             format!("{url} opens this server with a trusted certificate."),
         )];
-        checks.push(if reply.looks_local {
-            // VOLT trusts this computer more than others, so this one is a real risk.
+        checks.push(if reply.visitor_hidden {
+            // VOLT trusts this computer and the home network more than the internet, and
+            // the proxy is on one of them, so this one is a real risk.
             RemoteAccessCheck::failed(
                 "proxy",
                 PROXY_TITLE,
                 Advice::new(
-                    "Your proxy hides who is visiting, so VOLT treats strangers as if they were sitting at this computer.",
+                    "Your proxy hides who is visiting, so VOLT treats strangers as if they were in your home.",
                     "Make the proxy send the X-Forwarded-For header with the visitor's address. Don't share the address until this is fixed.",
                 ),
             )

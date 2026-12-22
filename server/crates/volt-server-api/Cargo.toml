@@ -36,9 +36,11 @@ volt-server-core = { path = "../volt-server-core" }
 rcgen.workspace = true
 reqwest.workspace = true
 sqlx.workspace = true
+tokio-tungstenite = "0.28"
 tempfile.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 tracing-subscriber.workspace = true
 tower.workspace = true
+volt-server-core = { path = "../volt-server-core", features = ["cast-simulator"] }
 volt-client-core = { path = "../../../client/core/volt-client-core" }

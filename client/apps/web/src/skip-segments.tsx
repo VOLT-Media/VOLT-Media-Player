@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { PlayerChapter } from "./runtime/module";
 
 // "Skip intro" / "Skip credits" from the server's Jellyfin-compatible media
 // segments (chapters or audio shared between episodes of a season).
@@ -6,6 +7,17 @@ import { useEffect, useRef, useState } from "react";
 export type MediaSegment = { type: "Intro" | "Outro" | "Recap" | "Preview" | "Commercial" | "Unknown"; startMs: number; endMs: number };
 
 const TICKS_PER_MS = 10_000;
+const CHAPTER_TYPES: Record<string, MediaSegment["type"]> = {
+  intro: "Intro", opening: "Intro", recap: "Recap", credits: "Outro", "end credits": "Outro",
+};
+
+/** Files that name their chapters need no detection. */
+export function chapterSegments(chapters: PlayerChapter[]): MediaSegment[] {
+  return chapters.flatMap(({ title, startPositionMs, endPositionMs }) => {
+    const type = CHAPTER_TYPES[title?.trim().toLowerCase() ?? ""];
+    return type && endPositionMs !== null ? [{ type, startMs: startPositionMs, endMs: endPositionMs }] : [];
+  });
+}
 /** Hide the button in the last second of a segment: it would only flash. */
 const END_GRACE_MS = 1_000;
 /** A season's first request starts detection; ask once more a bit later. */
@@ -54,11 +66,12 @@ const LABELS: Record<MediaSegment["type"], string> = {
   Intro: "Skip intro", Outro: "Skip credits", Recap: "Skip recap", Preview: "Skip preview", Commercial: "Skip ad", Unknown: "Skip",
 };
 
-export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, onSeek, onPlayNext, autoFocus = false }: {
+export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, nextLabel = "Next episode", onSeek, onPlayNext, autoFocus = false }: {
   segments: MediaSegment[];
   positionMs: number;
   durationMs: number | null;
   hasNext: boolean;
+  nextLabel?: string;
   onSeek: (positionMs: number) => void;
   onPlayNext: () => void;
   /** TVs: give the button focus so OK skips. */
@@ -73,7 +86,7 @@ export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, o
   if (!segment) return null;
   // Credits that run to the end: go straight to the next episode when there is one.
   const runsToEnd = durationMs !== null && segment.endMs >= durationMs - 2_000;
-  const label = segment.type === "Outro" && runsToEnd && hasNext ? "Next episode" : LABELS[segment.type];
+  const label = segment.type === "Outro" && runsToEnd && hasNext ? nextLabel : LABELS[segment.type];
   return (
     <button
       ref={button}

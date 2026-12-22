@@ -8,6 +8,7 @@ import { isAdmin } from "../permissions";
 import { useHandleGraphqlError, useSessionClient } from "../session";
 import { AdminSkeleton, EmptyCatalogState, PageSection, Panel } from "../ui";
 import { AddPersonDialog } from "./add-person-dialog";
+import { InviteButton, UserInvitesPanel } from "./user-invites";
 import { UserDetails, roleLabel, seesNoLibraries, type SessionRecord, type UserRecord } from "./user-details";
 
 export { MyAccountPage } from "./my-account-page";
@@ -99,7 +100,7 @@ export function UsersPage({ auth, startAdding = false }: { auth: AuthSnapshot; s
 
   return (
     <PageSection title="Users" description="Who can use this server, and what each person can see and do."
-      actions={isAdmin(auth) && <button className="primary-button" type="button" onClick={() => { setNotice(""); setAdding(true); }}>+ Add person</button>}>
+      actions={<><InviteButton />{isAdmin(auth) && <button className="primary-button" type="button" onClick={() => { setNotice(""); setAdding(true); }}>+ Add person</button>}</>}>
       {[usersResult.error, sessionsResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
       {notice && <div className="notice-card" role="status">{notice}</div>}
       {adding && <AddPersonDialog onClose={() => setAdding(false)} onAdded={person => {
@@ -108,6 +109,7 @@ export function UsersPage({ auth, startAdding = false }: { auth: AuthSnapshot; s
         setNotice(`${person.displayName} can now sign in as ${person.username}.`);
       }} />}
 
+      <UserInvitesPanel />
       {usersResult.fetching && !usersResult.data ? <AdminSkeleton label="Loading accounts…" /> : usersResult.data && <div className="manage-users-layout">
         <aside className="manage-users-rail">
           <Panel title={users.length === 1 ? "1 person" : `${users.length} people`}>

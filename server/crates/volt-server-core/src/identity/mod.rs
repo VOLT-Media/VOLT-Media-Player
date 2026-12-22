@@ -1,3 +1,4 @@
+pub mod links;
 pub mod model;
 pub mod profile;
 mod profile_store;

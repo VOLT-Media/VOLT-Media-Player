@@ -7,17 +7,18 @@ import {AuthenticatorPanel} from "./authenticator-panel";
 afterEach(()=>{cleanup();vi.clearAllMocks();mocks.enabled=false;});
 it("shows setup and recovery codes only during enrolment and requires an authenticator proof",async()=>{
   mocks.mutation.mockImplementation(async q=>q.includes("BeginAuthenticator") ? {data:{beginAuthenticator:{secret:"EXAMPLE",recoveryCodes:["RECOVERY-EXAMPLE"]}}} : {data:{confirmAuthenticator:true}});
-  render(<AuthenticatorPanel owner/>);
+  render(<AuthenticatorPanel owner username="dana"/>);
   fireEvent.change(screen.getByLabelText("Current password for two-step verification"),{target:{value:"fixture-password"}});
   fireEvent.click(screen.getByRole("button",{name:"Set up authenticator"}));
   expect(await screen.findByText("RECOVERY-EXAMPLE")).toBeVisible();
+  expect(screen.getByRole("img",{name:"QR code for your authenticator app"}).querySelector("svg")).not.toBeNull();
   fireEvent.change(screen.getByLabelText("Six-digit authenticator code"),{target:{value:"123456"}});
   expect(screen.getByRole("button",{name:"Verify and enable"})).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button",{name:"Verify and enable"}));
   await waitFor(()=>expect(mocks.mutation).toHaveBeenLastCalledWith(expect.stringContaining("ConfirmAuthenticator"),{currentPassword:"fixture-password",code:"123456"}));
   await screen.findByText(/Other sessions were signed out/);
-  expect(screen.queryByText("EXAMPLE")).toBeNull();
+  expect(screen.queryByText("EXAM PLE")).toBeNull();
 });
 it("requires explicit confirmation to disable a previously enrolled account",async()=>{
   mocks.enabled=true;mocks.mutation.mockResolvedValue({data:{disableAuthenticator:true}});

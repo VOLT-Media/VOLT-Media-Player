@@ -11,6 +11,7 @@ import { canManageOperations } from "../permissions";
 import { DashboardSummary } from "./dashboard-summary";
 import { useDomainVersion, useReexecuteOnInvalidation } from "../invalidation";
 import { useHandleGraphqlError } from "../session";
+import { UpdateNotice } from "../updates";
 import {
   EmptyCatalogState,
   KeyValueList,
@@ -308,6 +309,7 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   ];
   return (
     <PageSection title="Dashboard" description="What’s happening on your server right now." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
+      <UpdateNotice />
       <DashboardSummary auth={auth} problems={problems} />
       <StreamingAnalytics hours={hours} canStop={canManageOperations(auth)} systemUploadPoints={histories.resourceHistory.points}>
         <>

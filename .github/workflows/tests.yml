@@ -121,7 +121,8 @@ jobs:
 
   browser:
     name: Browser
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for the newer Ubuntu behind ubuntu-latest yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

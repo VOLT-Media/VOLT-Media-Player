@@ -19,7 +19,59 @@ if (!developmentSigned && !signed && gradle.startParameter.taskNames.any { it.to
     throw new GradleException('Configure Volt Android release signing in volt-signing.properties or the VOLT_ANDROID_* signing environment variables.')
 }
 
+/** Lists the libraries in one app build, with their licences, as an asset inside the app. */
+abstract class ThirdPartyNotices extends DefaultTask {
+    // Every library group we ship. A new one fails the build until its licence is checked.
+    static final Map<String, String> LICENSES = [
+        'androidx'                  : 'Apache-2.0',
+        'com.google.code.findbugs'  : 'Apache-2.0',
+        'com.google.errorprone'     : 'Apache-2.0',
+        'com.google.guava'          : 'Apache-2.0',
+        'com.google.j2objc'         : 'Apache-2.0',
+        'org.checkerframework'      : 'MIT',
+        'org.jetbrains'             : 'Apache-2.0',
+        'org.jspecify'              : 'Apache-2.0',
+    ]
+    @Input abstract SetProperty<String> getLibraries()
+    @InputFiles @PathSensitive(PathSensitivity.NAME_ONLY) abstract ConfigurableFileCollection getLicenseTexts()
+    @InputFiles @PathSensitive(PathSensitivity.NAME_ONLY) abstract ConfigurableFileCollection getAppLicense()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction void write() {
+        def lines = ['VOLT third-party notices', '', 'This app includes these libraries. Each one stays under its own licence.', '']
+        libraries.get().toSorted().each { library ->
+            def group = library.split(':')[0]
+            def license = LICENSES.find { group == it.key || group.startsWith(it.key + '.') }?.value
+            if (license == null) throw new GradleException("Check the licence of $library and add its group to ThirdPartyNotices in build.gradle.")
+            lines << "$library ($license)".toString()
+        }
+        licenseTexts.files.toSorted { it.name }.each { lines.addAll(['', '=' * 80, it.name - '.txt', '=' * 80, '', it.getText('UTF-8')]) }
+        def folder = outputDirectory.get().asFile
+        new File(folder, 'THIRD-PARTY-NOTICES.txt').setText(lines.join('\n'), 'UTF-8')
+        appLicense.files.each { new File(folder, it.name).bytes = it.bytes }
+    }
+}
+
 androidComponents {
+    onVariants(selector().all()) { variant ->
+        def notices = tasks.register("write${variant.name.capitalize()}ThirdPartyNotices", ThirdPartyNotices) {
+            libraries.set(variant.runtimeConfiguration.incoming.resolutionResult.rootComponent.map { root ->
+                def found = [] as Set<String>
+                def visited = [] as Set
+                def pending = [root]
+                while (pending) {
+                    def component = pending.pop()
+                    if (!visited.add(component.id)) continue
+                    if (component.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) found << component.id.displayName
+                    component.dependencies.each { if (it instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult) pending << it.selected }
+                }
+                found
+            })
+            licenseTexts.from(rootProject.file('../../../packaging/licenses/texts/Apache-2.0.txt'), rootProject.file('../../../packaging/licenses/texts/MIT.txt'))
+            appLicense.from(fileTree(rootProject.file('../../..')) { include 'LICENSE*' })
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(notices) { it.outputDirectory }
+    }
     onVariants(selector().withFlavor('device', 'television').withBuildType('release')) { variant ->
         variant.manifestPlaceholders.put('voltTvReleaseBuildId', tvReleaseBuildId ?: UUID.randomUUID().toString())
     }
