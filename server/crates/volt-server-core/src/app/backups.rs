@@ -312,7 +312,7 @@ impl App {
         self.identity
             .confirm_owner_password(actor, password)
             .map_err(|error| match error.to_string().as_str() {
-                "invalid current password" => anyhow!("That password is not right."),
+                "Invalid current password." => anyhow!("That password is not right."),
                 _ => error,
             })
     }
