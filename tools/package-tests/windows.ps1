@@ -127,10 +127,15 @@ foreach ($kind in 'msi', 'exe') {
         $entries = Entries 'VOLT Server'
         Check ($entries.Count -eq 1) "one VOLT Server is installed after the upgrade ($($entries.DisplayVersion -join ', '))"
         Check ($entries[0].DisplayVersion -notlike '0.0.1*') 'the new version is the installed one'
-        Start-Sleep -Seconds 5
-        $back = (Running $folder).ProcessName -contains 'volt'
-        Check $back 'the server is running again by itself after the upgrade'
-        if (!$back) { Running $folder | Stop-Process -Force; Open-Server $folder }
+        # Windows checks new programs before their first start, which can take a while here.
+        for ($i = 0; $i -lt 60 -and !($back = (Running $folder).ProcessName -contains 'volt'); $i++) { Start-Sleep -Seconds 1 }
+        Check $back "the server is running again by itself after the upgrade ($i s)"
+        if (!$back) {
+            Running $folder | Format-Table Id, ProcessName, StartTime, Path | Out-Host
+            Get-Content "$data\server.log" -Tail 20 -ErrorAction SilentlyContinue | Out-Host
+            Running $folder | Stop-Process -Force
+            Open-Server $folder
+        }
         Server 'verify'
     }
     Remove 'VOLT Server' $folder $kind
