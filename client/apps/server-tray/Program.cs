@@ -12,9 +12,6 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // A separate hidden console contains only this tray and its child. Never
-        // attach to another server's console or send a machine-wide signal.
-        NativeConsole.CreateOwnedConsole();
         if (args.Length == 2 && args[0] == "--test-child")
             return SelfTest.RunChild(args[1]);
         if (args.Length == 2 && args[0] == "--self-test")
@@ -93,13 +90,13 @@ internal sealed class ServerProcess : IDisposable
         log = new StreamWriter(logPath, append: true) { AutoFlush = true };
         var info = new ProcessStartInfo(executable)
         {
-            UseShellExecute = false, CreateNoWindow = false,
-            // Stopping the server must not reach anything else in this console. An installer
-            // that is closing VOLT joins it, and would be stopped halfway through the update.
-            CreateNewProcessGroup = true,
+            UseShellExecute = false,
+            // The server gets a console without a window, and its own group in it, so that it can
+            // be asked to stop. A console window, even a hidden one, is closed by an installer that
+            // updates VOLT, and closing it ends everything in that console, the installer included.
+            CreateNoWindow = true, CreateNewProcessGroup = true,
             WorkingDirectory = directory,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         if (environment != null) foreach (var pair in environment) info.Environment[pair.Key] = pair.Value;
@@ -115,7 +112,7 @@ internal sealed class ServerProcess : IDisposable
     {
         var owned = child;
         if (owned == null || owned.HasExited) return true;
-        if (!NativeConsole.SignalBreak(owned.Id)) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
+        if (!NativeConsole.SignalBreak(owned.Id) && !owned.HasExited) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
         try { await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; } // Never force-kill database work or unrelated processes.
     }
@@ -293,30 +290,35 @@ internal static class NativeConsole
 {
     internal delegate bool Handler(uint signal);
     private static readonly Handler IgnoreOwnSignal = _ => true;
+    private static readonly object gate = new();
     [DllImport("kernel32.dll")] private static extern bool AllocConsole();
     [DllImport("kernel32.dll")] private static extern bool FreeConsole();
-    [DllImport("kernel32.dll")] private static extern bool AttachConsole(uint processId);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AttachConsole(uint processId);
     [DllImport("kernel32.dll")] private static extern IntPtr GetConsoleWindow();
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("kernel32.dll")] internal static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);
-    internal static void CreateOwnedConsole()
+    /// <summary>Asks one server, and nothing else, to finish and stop.</summary>
+    internal static bool SignalBreak(int server)
     {
-        // The test child must share the tray's console, just like volt.exe.
-        if (Environment.GetCommandLineArgs().Contains("--test-child"))
+        lock (gate)
         {
-            // WinExe test children do not automatically inherit a console.
-            // Attach only to this test process's own parent; normal volt.exe is
-            // a console executable and inherits the private console directly.
-            AttachConsole(0xffffffff);
-            return;
+            FreeConsole();
+            if (!AttachConsole((uint)server)) return false;
+            try
+            {
+                SetConsoleCtrlHandler(IgnoreOwnSignal, true);
+                return GenerateConsoleCtrlEvent(1, (uint)server);
+            }
+            finally { FreeConsole(); }
         }
-        FreeConsole();
-        if (!AllocConsole()) throw new InvalidOperationException("Could not create Volt's private control console.");
-        ShowWindow(GetConsoleWindow(), 0);
-        SetConsoleCtrlHandler(IgnoreOwnSignal, true);
     }
-    internal static bool SignalBreak(int processGroup) => GenerateConsoleCtrlEvent(1, (uint)processGroup);
+    /// <summary>The test child is this windowed program, which gets no console the way volt.exe does.</summary>
+    internal static void CreateForTestChild()
+    {
+        if (!AllocConsole()) throw new InvalidOperationException("Could not create the test console.");
+        ShowWindow(GetConsoleWindow(), 0);
+    }
 }
 
 internal static class SelfTest
@@ -361,6 +363,7 @@ internal static class SelfTest
 
     internal static int RunChild(string directory)
     {
+        NativeConsole.CreateForTestChild();
         using var stopped = new ManualResetEventSlim();
         NativeConsole.Handler handler = signal => { if (signal == 1) { stopped.Set(); return true; } return false; };
         NativeConsole.SetConsoleCtrlHandler(handler, true);

@@ -44,6 +44,12 @@ function Setup([string]$File, [string[]]$Extra = @()) {
     }
     # 3010 asks for a restart of Windows, which an app like this should never need.
     Check ($process.ExitCode -eq 0) "$(Split-Path $File -Leaf) installs (exit code $($process.ExitCode))"
+    if ($process.ExitCode -ne 0) {
+        Select-String -Path $log -Pattern 'restart ?manager|RmShutdown|shut ?down|clos|in use|error|cancel' | Select-Object -Last 40 | ForEach-Object { $_.Line } | Out-Host
+        Get-Content $log -Tail 25 | Out-Host
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
+            Where-Object ProviderName -match 'RestartManager|MsiInstaller|Application Error|\.NET' | Format-List TimeCreated, ProviderName, Message | Out-Host
+    }
 }
 function Remove([string]$Product, [string]$Folder, [string]$Kind) {
     if ($Kind -eq 'msi') {
