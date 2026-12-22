@@ -1,5 +1,6 @@
 package app.volt.media;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -455,6 +456,8 @@ public final class PlayerActivity extends Activity {
         return super.onKeyUp(key, event);
     }
 
+    // Android 13 and later use the callback registered in onCreate.
+    @SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() { handleBack(); }
 
     private boolean isTelevision() {
