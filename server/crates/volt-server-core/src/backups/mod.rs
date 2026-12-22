@@ -26,6 +26,10 @@ const CORE_ROOTS: [&str; 3] = ["user-images", "branding", "item-images"];
 const ARTWORK_ROOTS: [&str; 3] = ["artwork", "local-thumbnails", "channel-avatars"];
 /// Installed Kodi add-ons and their settings.
 const KODI_ROOT: &str = "kodi";
+/// Remote access settings. Its certificates and account keys are left out,
+/// because VOLT gets new ones by itself.
+const REMOTE_ACCESS_ROOT: &str = "remote-access";
+const REMOTE_ACCESS_SETTINGS: &str = "settings.json";
 
 const DATABASE_ENTRY: &str = "database.sqlite3";
 const MANIFEST_ENTRY: &str = "manifest.json";
@@ -47,7 +51,10 @@ fn live_root(database: &Path, root: &str) -> PathBuf {
 }
 
 fn is_known_root(root: &str) -> bool {
-    root == KODI_ROOT || CORE_ROOTS.contains(&root) || ARTWORK_ROOTS.contains(&root)
+    root == KODI_ROOT
+        || root == REMOTE_ACCESS_ROOT
+        || CORE_ROOTS.contains(&root)
+        || ARTWORK_ROOTS.contains(&root)
 }
 
 /// The SQLite file this server uses, or `None` for PostgreSQL and in-memory servers.

@@ -210,6 +210,8 @@ async fn a_downloaded_backup_restores_into_an_empty_server() -> Result<()> {
         b"add-on settings",
     )?;
     write(old.root.join("volt.volt-plugins/logs/kodi.log"), b"noise")?;
+    write(old.root.join("remote-access/settings.json"), b"{}")?;
+    write(old.root.join("remote-access/certificate.pem"), b"key")?;
 
     let backup = old.make_backup()?;
     let archive = old.download(&backup).await?;
@@ -275,7 +277,12 @@ async fn a_downloaded_backup_restores_into_an_empty_server() -> Result<()> {
         read("volt.volt-plugins/userdata/settings.xml").as_deref(),
         Some(&b"add-on settings"[..])
     );
+    assert_eq!(
+        read("remote-access/settings.json").as_deref(),
+        Some(&b"{}"[..])
+    );
     for gone in [
+        "remote-access/certificate.pem",
         "user-images/z/profile.png",
         "artwork/.unfinished/poster.webp",
         "volt.volt-plugins/logs/kodi.log",

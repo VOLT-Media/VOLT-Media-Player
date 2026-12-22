@@ -24,8 +24,8 @@ use volt_model::common::time::TimestampMs;
 use super::model::{BackupEntry, BackupManifest, RestoreResult};
 use super::service::{WorkDir, connect};
 use super::{
-    ARTWORK_ROOTS, BackupService, CORE_ROOTS, DATABASE_ENTRY, KODI_ROOT, archive, data_dir,
-    live_root, run_database_work, sqlite_database_path,
+    ARTWORK_ROOTS, BackupService, CORE_ROOTS, DATABASE_ENTRY, KODI_ROOT, REMOTE_ACCESS_ROOT,
+    archive, data_dir, live_root, run_database_work, sqlite_database_path,
 };
 use crate::config::AppConfig;
 use crate::persistence::migrations::{MigrationMode, MigrationPlan};
@@ -77,6 +77,10 @@ impl BackupService {
         roots.push(KODI_ROOT);
         if manifest.includes_artwork {
             roots.extend(ARTWORK_ROOTS);
+        }
+        // Backups from before remote access existed leave the current settings alone.
+        if staging.0.join("files").join(REMOTE_ACCESS_ROOT).is_dir() {
+            roots.push(REMOTE_ACCESS_ROOT);
         }
         for root in &roots {
             fs::create_dir_all(staging.0.join("files").join(root))?;

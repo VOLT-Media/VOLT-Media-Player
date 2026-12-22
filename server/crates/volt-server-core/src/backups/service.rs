@@ -19,8 +19,8 @@ use super::model::{
     BackupTrigger,
 };
 use super::{
-    ARTWORK_ROOTS, BACKUP_EXTENSION, CORE_ROOTS, DATABASE_ENTRY, KODI_ROOT, data_dir, live_root,
-    run_database_work,
+    ARTWORK_ROOTS, BACKUP_EXTENSION, CORE_ROOTS, DATABASE_ENTRY, KODI_ROOT, REMOTE_ACCESS_ROOT,
+    REMOTE_ACCESS_SETTINGS, data_dir, live_root, run_database_work,
 };
 use crate::clients::model::{DEFAULT_SERVER_NAME, SERVER_VERSION};
 use crate::configuration::service::ConfigurationService;
@@ -491,6 +491,12 @@ fn archive_roots(database: &Path, include_artwork: bool, work: &Path) -> Result<
                 || (name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit()))
         },
         extra,
+    });
+    roots.push(ArchiveRoot {
+        name: REMOTE_ACCESS_ROOT,
+        path: live_root(database, REMOTE_ACCESS_ROOT),
+        skip: |name| name != REMOTE_ACCESS_SETTINGS,
+        extra: Vec::new(),
     });
     Ok(roots)
 }
