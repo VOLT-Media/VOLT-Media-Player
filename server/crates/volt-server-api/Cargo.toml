@@ -32,6 +32,7 @@ uuid = { workspace = true, features = ["v4", "v8"] }
 sha2.workspace = true
 percent-encoding = "2"
 volt-model = { path = "../../../shared/crates/volt-model" }
+volt-plugin-api = { path = "../volt-plugin-api" }
 volt-server-core = { path = "../volt-server-core" }
 
 [dev-dependencies]
@@ -48,3 +49,4 @@ tracing-subscriber.workspace = true
 tower.workspace = true
 volt-server-core = { path = "../volt-server-core", features = ["cast-simulator"] }
 volt-client-core = { path = "../../../client/core/volt-client-core" }
+volt-test-support = { path = "../../../shared/crates/volt-test-support" }

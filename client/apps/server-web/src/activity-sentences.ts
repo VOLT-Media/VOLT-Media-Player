@@ -114,17 +114,6 @@ const phrases: Record<string, Phrase> = {
   add_collection_items: [msg("{who} added titles to the collection {name}."), msg("add titles to the collection {name}")],
   remove_collection_items: [msg("{who} removed titles from the collection {name}."), msg("remove titles from the collection {name}")],
 
-  approve_title_request: [msg("{who} approved the request for {title}."), msg("approve the request for {title}")],
-  decline_title_request: [msg("{who} declined the request for {title}."), msg("decline the request for {title}")],
-  send_title_request: [msg("{who} sent the request for {title} again."), msg("send the request for {title} again")],
-  finish_title_request: [msg("{who} marked the request for {title} as added."), msg("mark the request for {title} as added")],
-  remove_title_request: [msg("{who} removed the request for {title}."), msg("remove the request for {title}")],
-  allow_title_requests: [msg("{who} turned on requests for movies and shows."), msg("turn on requests for movies and shows")],
-  stop_title_requests: [msg("{who} turned off requests for movies and shows."), msg("turn off requests for movies and shows")],
-  set_title_requests: [msg("{who} changed whether people can ask for movies and shows."), msg("change whether people can ask for movies and shows")],
-  link_request_service: [msg("{who} linked {title}."), msg("link {title}")],
-  unlink_request_service: [msg("{who} unlinked {title}."), msg("unlink {title}")],
-
   // Watching
   start_playback: [msg("{who} started {title}."), msg("start {title}")],
   end_playback_session: [msg("{who} finished {title}."), msg("finish {title}")],

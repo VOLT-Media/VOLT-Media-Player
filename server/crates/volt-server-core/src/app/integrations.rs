@@ -17,7 +17,7 @@ impl App {
     /// Called by the web server once it knows where it listens.
     pub fn set_http_port(&self, port: u16) {
         self.integrations.webhooks().set_own_port(port);
-        self.requests.set_own_port(port);
+        self.plugin_runtime.set_own_port(port);
     }
 
     pub fn webhooks(&self, actor: &ActorContext) -> Result<Vec<Webhook>> {
@@ -144,7 +144,7 @@ impl App {
         self.ensure_owner(actor)
     }
 
-    fn record_integration_change(
+    pub(super) fn record_integration_change(
         &self,
         context: &ActionContext,
         actor: &ActorContext,

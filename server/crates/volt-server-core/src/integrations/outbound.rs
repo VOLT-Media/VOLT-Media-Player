@@ -168,6 +168,10 @@ impl Destination {
             .any(|address| address.port() == port && address.ip().to_canonical().is_loopback())
     }
 
+    pub fn is_on_the_internet(&self) -> bool {
+        self.addresses.iter().any(|address| reach(address.ip()) == Reach::Internet)
+    }
+
     /// Sends one request. The error is a sentence for the person who set it up.
     pub async fn post(&self, headers: &[(&str, String)], body: String) -> Result<Answer> {
         let response = self

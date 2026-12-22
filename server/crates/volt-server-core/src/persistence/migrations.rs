@@ -198,6 +198,6 @@ mod catalog_tests {
         assert_eq!(keys[49], "0050_integrations");
         assert_eq!(keys[50], "0051_offline_downloads");
         assert_eq!(keys[51], "0052_playback_version_choices");
-        assert_eq!(keys[52], "0053_title_requests");
+        assert_eq!(keys[52], "0053_plugins");
     }
 }

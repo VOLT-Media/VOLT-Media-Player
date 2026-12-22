@@ -67,6 +67,7 @@ required-features = ["cast-simulator"]
 axum.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+volt-test-support = { path = "../../../shared/crates/volt-test-support" }
 
 [build-dependencies]
 blake3.workspace = true

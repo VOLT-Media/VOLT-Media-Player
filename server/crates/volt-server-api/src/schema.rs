@@ -180,7 +180,7 @@ pub struct QueryRoot(
     crate::updates::UpdatesQuery,
     crate::downloads::DownloadsQuery,
     crate::integrations::IntegrationsQuery,
-    crate::requests::RequestsQuery,
+    crate::plugins::PluginsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -208,7 +208,7 @@ pub struct MutationRoot(
     crate::updates::UpdatesMutation,
     crate::downloads::DownloadsMutation,
     crate::integrations::IntegrationsMutation,
-    crate::requests::RequestsMutation,
+    crate::plugins::PluginsMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -350,6 +350,12 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         .route(
             "/api/volt/backups/upload",
             axum::routing::post(crate::backups::upload),
+        )
+        .merge(
+            Router::new()
+                .route("/api/volt/plugins/inspect", axum::routing::post(crate::plugins::inspect))
+                .route("/api/volt/plugins/install", axum::routing::post(crate::plugins::install))
+                .layer(axum::extract::DefaultBodyLimit::max(crate::plugins::MAX_UPLOAD_BYTES)),
         )
         .route(
             "/media/live-tv/{ticket}/{file}",

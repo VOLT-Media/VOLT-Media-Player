@@ -35,7 +35,6 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   { label: msg("Media"), pages: [
     { to: "/admin/library", label: msg("Libraries"), allowed: canManageLibrary },
     { to: "/admin/titles", label: msg("Titles & artwork"), allowed: canManageLibrary },
-    { to: "/admin/requests", label: msg("Requests"), allowed: isAdmin },
     { to: "/admin/tv-guide", label: msg("Live TV & DVR"), allowed: isAdmin },
     { to: "/admin/kodi", label: msg("Kodi add-ons"), allowed: isAdmin },
   ] },

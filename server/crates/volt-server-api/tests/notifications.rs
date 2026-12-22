@@ -164,7 +164,7 @@ async fn new_episodes_reach_the_inbox_and_the_phone() -> Result<()> {
         assert_eq!(inbox["hearsServerProblems"], true);
         assert_eq!(
             inbox["preferences"],
-            json!({ "newEpisodes": "following", "newMovies": false, "recordings": true, "serverProblems": true, "requests": true })
+            json!({ "newEpisodes": "following", "newMovies": false, "recordings": true, "serverProblems": true, "plugins": true })
         );
         assert_eq!(server.get(INBOX, &member).await?.1["hearsServerProblems"], false);
         assert_eq!(server.get("/api/volt/server-problems", &member).await?.0, StatusCode::FORBIDDEN);

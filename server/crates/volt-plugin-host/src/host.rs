@@ -1,7 +1,4 @@
-use anyhow::Result;
-
 use crate::registry::PluginRegistry;
-use crate::runtime::PluginRuntime;
 
 #[derive(Debug, Default)]
 pub struct PluginHost {
@@ -15,13 +12,5 @@ impl PluginHost {
 
     pub fn manifests(&self) -> &[volt_plugin_api::manifest::PluginManifest] {
         self.registry.manifests()
-    }
-
-    pub fn invoke(
-        &self,
-        runtime: &dyn PluginRuntime,
-        call: volt_plugin_api::protocol::HostCall,
-    ) -> Result<volt_plugin_api::protocol::GuestCall> {
-        runtime.call(call)
     }
 }

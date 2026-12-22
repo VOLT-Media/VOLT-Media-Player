@@ -15,7 +15,7 @@ use super::model::{
     DeviceOwner, EpisodeAlerts, Notification, NotificationKind, NotificationPreferences,
     SeriesAlerts, WebPushSubscription,
 };
-use super::store::NotificationStore;
+use super::store::{Draft, DraftText, NotificationStore};
 use super::web_push::{Message, Outcome, WebPushSender, checked_address};
 use crate::AppConfig;
 use crate::authz::model::ActorContext;
@@ -36,6 +36,19 @@ const PUSH_KEY_NAME: &str = "web_push_key";
 const PER_APP_REQUEST: usize = 20;
 const WEB_PUSH: &str = "web_push";
 const APP: &str = "app";
+
+/// Something a plugin has to say.
+#[derive(Debug, Clone)]
+pub(crate) struct PluginMessage {
+    pub to: Vec<String>,
+    /// A newer message with the same key replaces this one.
+    pub key: String,
+    pub title: String,
+    pub body: String,
+    pub link: String,
+    /// The title whose picture to show.
+    pub item: Option<String>,
+}
 
 #[derive(Clone)]
 pub struct NotificationService {
@@ -307,6 +320,39 @@ impl NotificationService {
         failure.map_or(Ok(notifications), Err)
     }
 
+    /// Passes a plugin's message on to the people who want to hear from plugins.
+    pub(crate) fn send_from_plugin(&self, plugin: &str, message: PluginMessage) -> Result<()> {
+        let now_ms = TimestampMs::now().0;
+        let mut drafts = Vec::new();
+        for user in &message.to {
+            let user: UserId = user.parse()?;
+            if self.identity.find_user(user)?.is_none() || !self.preferences(user)?.plugins {
+                continue;
+            }
+            drafts.push(Draft {
+                user_id: user,
+                kind: NotificationKind::Plugin,
+                group_key: plugin_group(plugin, &message.key),
+                text: DraftText::Fixed {
+                    title: message.title.clone(),
+                    body: message.body.clone(),
+                    link: message.link.clone(),
+                    item: message.item.clone(),
+                },
+                library_id: None,
+            });
+        }
+        self.store.save(drafts, None, now_ms)
+    }
+
+    pub(crate) fn settle_plugin_message(&self, plugin: &str, key: &str) -> Result<()> {
+        self.store.settle(plugin_group(plugin, key), None, TimestampMs::now().0)
+    }
+
+    pub(crate) fn forget_plugin(&self, plugin: &str) -> Result<()> {
+        self.store.remove_plugin(plugin)
+    }
+
     /// Whether `actor` may know about a title: it is in one of their libraries and their
     /// viewing rule allows it.
     pub(crate) fn may_see(
@@ -341,6 +387,10 @@ impl NotificationService {
         };
         Ok(ContentFilter::new(rule, &self.config).allows(poster.as_deref()))
     }
+}
+
+fn plugin_group(plugin: &str, key: &str) -> String {
+    format!("plugin:{plugin}:{key}")
 }
 
 fn hashed(secret: &str) -> String {

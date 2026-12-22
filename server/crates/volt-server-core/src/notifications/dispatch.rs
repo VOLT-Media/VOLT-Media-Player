@@ -9,30 +9,21 @@ use volt_model::identity::ids::LibraryId;
 use volt_model::server_events::{
     AddedTitle, AddedTitleKind, LIBRARY_TITLES_ADDED_TOPIC, LibraryTitlesAdded,
     RECORDING_COMPLETED_TOPIC, RECORDING_FAILED_TOPIC, RecordingFinished,
-    RequestedTitle, SERVER_PROBLEM_CLEARED_TOPIC, SERVER_PROBLEM_RAISED_TOPIC, ServerProblem,
-    ServerProblemCode, TITLE_REQUEST_ARRIVED_TOPIC, TITLE_REQUEST_DECIDED_TOPIC,
-    TITLE_REQUEST_SEND_FAILED_TOPIC, TITLE_REQUEST_WITHDRAWN_TOPIC, TITLE_REQUESTED_TOPIC,
-    TitleRequestArrived, TitleRequestDecided, TitleRequestSendFailed, TitleRequestWithdrawn,
-    TitleRequested,
+    SERVER_PROBLEM_CLEARED_TOPIC, SERVER_PROBLEM_RAISED_TOPIC, ServerProblem, ServerProblemCode,
 };
 
 use super::model::{EpisodeAlerts, NotificationKind, NotificationPreferences};
 use super::service::NotificationService;
 use super::store::{Draft, DraftText};
-use super::wording::{self, TitleLine};
+use super::wording::TitleLine;
 use crate::authz::model::ActorContext;
 
-const TOPICS: [&str; 10] = [
+const TOPICS: [&str; 5] = [
     LIBRARY_TITLES_ADDED_TOPIC,
     RECORDING_COMPLETED_TOPIC,
     RECORDING_FAILED_TOPIC,
     SERVER_PROBLEM_RAISED_TOPIC,
     SERVER_PROBLEM_CLEARED_TOPIC,
-    TITLE_REQUESTED_TOPIC,
-    TITLE_REQUEST_WITHDRAWN_TOPIC,
-    TITLE_REQUEST_DECIDED_TOPIC,
-    TITLE_REQUEST_SEND_FAILED_TOPIC,
-    TITLE_REQUEST_ARRIVED_TOPIC,
 ];
 const EVENTS_PER_READ: u32 = 50;
 
@@ -91,34 +82,6 @@ impl NotificationService {
             SERVER_PROBLEM_RAISED_TOPIC => decode(event)
                 .map(|problem| self.problem(&problem, audience))
                 .unwrap_or_default(),
-            TITLE_REQUESTED_TOPIC => match decode(event) {
-                Some(asked) => self.new_request(asked, audience)?,
-                None => Vec::new(),
-            },
-            TITLE_REQUEST_WITHDRAWN_TOPIC => {
-                if let Some(TitleRequestWithdrawn { request }) = decode(event) {
-                    self.store.settle(owner_group(&request), None, now_ms)?;
-                }
-                Vec::new()
-            }
-            TITLE_REQUEST_DECIDED_TOPIC => match decode::<TitleRequestDecided>(event) {
-                Some(decided) => {
-                    self.store.settle(owner_group(&decided.request), None, now_ms)?;
-                    self.decided_request(decided, audience)?
-                }
-                None => Vec::new(),
-            },
-            TITLE_REQUEST_SEND_FAILED_TOPIC => match decode(event) {
-                Some(failed) => self.unsent_request(failed, audience)?,
-                None => Vec::new(),
-            },
-            TITLE_REQUEST_ARRIVED_TOPIC => match decode::<TitleRequestArrived>(event) {
-                Some(arrived) => {
-                    self.store.settle(owner_group(&arrived.request), None, now_ms)?;
-                    arrived_request(arrived, audience)
-                }
-                None => Vec::new(),
-            },
             _ => {
                 if let Some(problem) = decode::<ServerProblem>(event) {
                     return self
@@ -217,72 +180,6 @@ impl NotificationService {
         Ok(drafts)
     }
 
-    /// A message for the server owner, who alone answers requests.
-    fn for_owner(
-        &self,
-        request: &RequestedTitle,
-        title: String,
-        body: String,
-        audience: &Audience,
-    ) -> Result<Vec<Draft>> {
-        let Some(owner) = self.identity.owner_user_id()? else {
-            return Ok(Vec::new());
-        };
-        let text =
-            DraftText::Fixed { title, body, link: "/admin/requests".to_string(), item: None };
-        Ok(request_drafts(&[owner.to_string()], owner_group(request), text, None, audience))
-    }
-
-    fn new_request(&self, asked: TitleRequested, audience: &Audience) -> Result<Vec<Draft>> {
-        let owner = self.identity.owner_user_id()?.map(|owner| owner.to_string());
-        if owner.as_ref() == Some(&asked.user_id) {
-            return Ok(Vec::new());
-        }
-        let name = self
-            .identity
-            .find_user(asked.user_id.parse()?)?
-            .map_or_else(|| "Somebody".to_string(), |user| user.profile.display_name);
-        let title = wording::named(&asked.request.title, asked.request.year);
-        self.for_owner(
-            &asked.request,
-            format!("{name} asks for {title}"),
-            "Approve or decline it on the Requests page.".to_string(),
-            audience,
-        )
-    }
-
-    fn unsent_request(
-        &self,
-        failed: TitleRequestSendFailed,
-        audience: &Audience,
-    ) -> Result<Vec<Draft>> {
-        let title = format!("{} didn’t get {}", failed.service, failed.request.title);
-        self.for_owner(&failed.request, title, failed.message, audience)
-    }
-
-    fn decided_request(
-        &self,
-        decided: TitleRequestDecided,
-        audience: &Audience,
-    ) -> Result<Vec<Draft>> {
-        let title = &decided.request.title;
-        let (title, body) = if decided.approved {
-            (format!("Approved: {title}"), "You will hear when it is ready to watch.".to_string())
-        } else {
-            let reason = decided.reason.filter(|reason| !reason.is_empty());
-            (
-                format!("Declined: {title}"),
-                reason.unwrap_or_else(|| "The server owner won’t add it.".to_string()),
-            )
-        };
-        // The owner doesn't need to hear about their own answer.
-        let owner = self.identity.owner_user_id()?.map(|owner| owner.to_string());
-        let people: Vec<_> =
-            decided.user_ids.into_iter().filter(|user| Some(user) != owner.as_ref()).collect();
-        let text = DraftText::Fixed { title, body, link: "/player/requests".to_string(), item: None };
-        Ok(request_drafts(&people, request_group(&decided.request), text, None, audience))
-    }
-
     fn problem(&self, problem: &ServerProblem, audience: &Audience) -> Vec<Draft> {
         audience
             .members()
@@ -350,45 +247,6 @@ fn finished_recording(recording: RecordingFinished, audience: &Audience) -> Vec<
             )
         })
         .collect()
-}
-
-fn arrived_request(arrived: TitleRequestArrived, audience: &Audience) -> Vec<Draft> {
-    let RequestedTitle { title, year, .. } = &arrived.request;
-    let text = DraftText::Fixed {
-        title: format!("Your request is here: {title}"),
-        body: format!("{} is ready to watch.", wording::named(title, *year)),
-        link: match &arrived.item_ref {
-            Some(item) => format!("/player/open/{item}"),
-            None => "/player/requests".to_string(),
-        },
-        item: arrived.item_ref.clone(),
-    };
-    let library = arrived.library_root_id.and_then(|library| library.parse().ok());
-    request_drafts(&arrived.user_ids, request_group(&arrived.request), text, library, audience)
-}
-
-fn request_drafts(
-    people: &[String],
-    group: String,
-    text: DraftText,
-    library: Option<LibraryId>,
-    audience: &Audience,
-) -> Vec<Draft> {
-    audience
-        .members()
-        .filter(|(_, user, preferences)| preferences.requests && people.contains(user))
-        .filter_map(|(actor, ..)| {
-            draft(actor, NotificationKind::Request, group.clone(), text.clone(), library)
-        })
-        .collect()
-}
-
-fn request_group(request: &RequestedTitle) -> String {
-    format!("request:{}", request.request_id)
-}
-
-fn owner_group(request: &RequestedTitle) -> String {
-    format!("request-owner:{}", request.request_id)
 }
 
 fn problem_group(problem: &ServerProblem) -> String {

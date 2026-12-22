@@ -41,7 +41,6 @@ pub use config::AppConfig;
 
 pub mod media_segments;
 pub mod remote_access;
-pub mod requests;
 pub mod remote_subtitles;
 pub mod trailers;
 
