@@ -213,7 +213,7 @@ describe("being controlled", () => {
     const launch = { remoteLaunch: { positionMs: 90_000, audio: 2, subtitle: 3 } };
     const view = render(<MemoryRouter initialEntries={[{ pathname: "/", state: launch }]}><RemoteReceiver signedIn /><Player /></MemoryRouter>);
 
-    const report = () => (send.mock.calls.filter(([message]) => message.MessageType === "VoltPlayerState").at(-1)![0].Data as { playing?: NowPlaying });
+    const report = () => (send.mock.calls.filter(([message]) => message.MessageType === "VoltPlayerState").at(-1)![0].Data as { playing?: NowPlaying; volume?: number | null });
     expect(report().playing).toMatchObject({ playableRef: "movie:i1", positionMs: 30_000, subtitleTracks: [{ index: 3, label: "ENG" }] });
     // The other device's position and tracks are taken over, once.
     await waitFor(() => expect(runtime.seekTo).toHaveBeenCalledExactlyOnceWith(90_000));
@@ -234,6 +234,11 @@ describe("being controlled", () => {
     expect(runtime.setSubtitleTrack).toHaveBeenLastCalledWith(null);
     say("Playstate", { Command: "Stop" });
     expect(onExit).toHaveBeenCalledOnce();
+
+    expect(report()).toMatchObject({ volume: 0.3 });
+    video.dataset.nativeVideo = "true";
+    view.rerender(<MemoryRouter><RemoteReceiver signedIn /><Player key="native" /></MemoryRouter>);
+    expect(report()).toMatchObject({ volume: null });
 
     view.rerender(<MemoryRouter><RemoteReceiver signedIn /></MemoryRouter>);
     expect(report().playing).toBeUndefined();

@@ -23,7 +23,7 @@ const MESSAGE_MS = 8_000;
 /** Navigation state of a title that another device started here. */
 export type RemoteLaunch = { positionMs: number | null; audio: number | null; /** −1: off. null: this screen's own setting. */ subtitle: number | null };
 
-type PlayerReport = { volume: number; muted: boolean; playing: NowPlaying };
+type PlayerReport = { /** null: this player has no volume of its own. */ volume: number | null; muted: boolean; playing: NowPlaying };
 type PlayerControls = {
   report: () => PlayerReport;
   perform: (command: string, argument: number | null) => void;
@@ -165,7 +165,8 @@ export function useRemotePlayer({ playable, controller, runtime, video, start, o
   const tracks = controller.playback ?? controller.decision;
 
   const report = useEffectEvent((): PlayerReport => ({
-    volume: video?.volume ?? 1,
+    // The Android TV app's native player leaves the volume to the TV itself.
+    volume: video && !video.dataset.nativeVideo ? video.volume : null,
     muted: video?.muted ?? false,
     playing: {
       itemId: playable.itemId,
