@@ -22,6 +22,7 @@ export type AdminPageLink = { to: string; label: string; allowed: (auth: AuthSna
 export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   { label: "Home", pages: [
     { to: "/admin/operations", label: "Dashboard", allowed: canReadOperations },
+    { to: "/admin/statistics", label: "Statistics", allowed: canReadOperations },
   ] },
   { label: "Activity", pages: [
     { to: "/admin/watching", label: "Watching now", allowed: canReadOperations },
@@ -38,7 +39,9 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
     { to: "/admin/clients", label: "Devices", allowed: canManageUsers },
   ] },
   { label: "Server", pages: [
+    { to: "/admin/settings", label: "General", allowed: isAdmin },
     { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: canReadOperations },
+    { to: "/admin/tasks", label: "Tasks", allowed: canReadOperations },
   ] },
 ];
 
