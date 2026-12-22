@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE_EXTENSIONS = {
     ".swift", ".plist", ".entitlements", ".pbxproj", ".xcscheme",
-    ".xcconfig", ".json", ".png", ".md",
+    ".xcconfig", ".json", ".png", ".md", ".ttf",
 }
 
 

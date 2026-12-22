@@ -13,13 +13,14 @@ internal sealed class PlayerWindow : Form
     private readonly bool configureOnStart;
     private WebView2 browser = CreateBrowser();
     private readonly VoltTitleBar titleBar;
-    private readonly Button chooseServer = new() { Text = "Change server…", AutoSize = true };
-    private readonly Button openPlayer = new() { Text = "Retry", AutoSize = true };
+    private readonly Button chooseServer = new PillButton("Change server…", primary: false);
+    private readonly Button openPlayer = new PillButton("Retry", primary: true);
     private readonly Panel statusPanel = new() { Dock = DockStyle.Fill };
     private readonly Label statusMessage = new()
     {
-        Dock = DockStyle.Fill,
-        Padding = new Padding(20),
+        Anchor = AnchorStyles.None,
+        AutoSize = true,
+        Font = new Font("Segoe UI", 11),
         TextAlign = ContentAlignment.MiddleCenter,
     };
     private Uri? playerUrl;
@@ -55,11 +56,20 @@ internal sealed class PlayerWindow : Form
         chooseServer.Click += async (_, _) => await SelectServerAsync();
         openPlayer.Click += async (_, _) => await OpenPlayerAsync();
         browser.KeyDown += BrowserKeyDown;
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(12) };
-        actions.Controls.Add(chooseServer);
+        var actions = new FlowLayoutPanel { Anchor = AnchorStyles.None, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         actions.Controls.Add(openPlayer);
-        statusPanel.Controls.Add(statusMessage);
-        statusPanel.Controls.Add(actions);
+        actions.Controls.Add(chooseServer);
+        statusMessage.MaximumSize = new Size(LogicalToDeviceUnits(520), 0);
+        statusMessage.Margin = new Padding(0, 0, 0, LogicalToDeviceUnits(16));
+        var status = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        status.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        status.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        status.RowStyles.Add(new RowStyle());
+        status.RowStyles.Add(new RowStyle());
+        status.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        status.Controls.Add(statusMessage, 0, 1);
+        status.Controls.Add(actions, 0, 2);
+        statusPanel.Controls.Add(status);
         Controls.Add(browser);
         Controls.Add(statusPanel);
         Controls.Add(titleBar);
@@ -462,14 +472,6 @@ internal sealed class PlayerWindow : Form
         openPlayer.Enabled = playerUrl is not null && !openingPlayer;
     }
 
-    private enum FrameAttribute
-    {
-        UseImmersiveDarkMode = 20,
-    }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr window, FrameAttribute attribute, in int value, int size);
-
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -485,17 +487,11 @@ internal sealed class PlayerWindow : Form
 
     private void ApplyWindowColors()
     {
-        var highContrast = SystemInformation.HighContrast;
-        var surface = highContrast ? SystemColors.Window : Color.FromArgb(11, 12, 18);
-        BackColor = surface;
-        statusMessage.ForeColor = highContrast ? SystemColors.WindowText : Color.WhiteSmoke;
+        BackColor = VoltLook.Ink;
+        statusMessage.ForeColor = VoltLook.Paper;
         if (!replaceBrowserOnRetry)
-            browser.DefaultBackgroundColor = surface;
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
-        {
-            int dark = highContrast ? 0 : 1;
-            DwmSetWindowAttribute(Handle, FrameAttribute.UseImmersiveDarkMode, dark, sizeof(int));
-        }
+            browser.DefaultBackgroundColor = VoltLook.Ink;
+        VoltLook.ApplyFrame(this);
     }
 
     private void SetFullscreen(bool fullscreen)
