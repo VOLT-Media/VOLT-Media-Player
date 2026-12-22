@@ -7,6 +7,8 @@
 #root .admin-rail .nav-group-label { display:block; margin:0 0 2px; padding:0 14px; color:var(--fog); font:500 11px/1.45 var(--font-mono); letter-spacing:.045em; text-transform:uppercase; }
 #root .admin-rail .nav-group .nav-link { min-height:36px; padding:5px 14px; }
 #root .admin-rail .nav-group--account { padding-top:8px; border-top:1px solid var(--steel); }
+.admin-rail-footer summary,
+.admin-rail-footer button { white-space:nowrap; }
 .admin-connection-error { grid-column:1/-1; padding:8px 12px; color:var(--spark); overflow-wrap:anywhere; }
 .server-switcher { position:relative; }
 .server-switcher-current,.server-switcher-list a { display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:8px 12px; box-sizing:border-box; text-align:left; color:var(--paper); text-decoration:none; background:var(--graphite); border:1px solid var(--steel); border-radius:12px; }
@@ -27,7 +29,6 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 #root .admin-dialog--wide { width:min(720px,calc(100vw - 32px)); }
 @media(max-width:720px) {
   .server-switcher { margin-bottom:16px; }
-  #root .app-shell .overview-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #root .admin-rail .nav-groups { gap:14px; }
   #root .admin-rail .nav-group { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #root .admin-rail .nav-group-label { grid-column:1/-1; }
@@ -190,6 +191,7 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 .settings-list small { color:var(--fog); font-size:12px; }
 .secret-value { width:100%; box-sizing:border-box; font-family:var(--font-mono); }
 @media(max-width:900px) {
+  #root .app-shell .overview-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .statistics-totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .statistics-grid { grid-template-columns:minmax(0,1fr); }
 }

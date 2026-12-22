@@ -62,15 +62,23 @@ impl Server {
             },
             request_is_remote: false,
         })?;
-        self.app.authenticate_access_token(&session.access_token, false)
+        self.app
+            .authenticate_access_token(&session.access_token, false)
     }
 
-    async fn run(&self, actor: &ActorContext, query: &str, variables: Value) -> async_graphql::Response {
+    async fn run(
+        &self,
+        actor: &ActorContext,
+        query: &str,
+        variables: Value,
+    ) -> async_graphql::Response {
         self.schema
             .execute(
                 Request::new(query)
                     .variables(Variables::from_json(variables))
-                    .data(RequestActor { actor: actor.clone() }),
+                    .data(RequestActor {
+                        actor: actor.clone(),
+                    }),
             )
             .await
     }
@@ -83,7 +91,10 @@ impl Server {
 
     async fn refused(&self, actor: &ActorContext, query: &str, variables: Value) -> String {
         let response = self.run(actor, query, variables).await;
-        assert!(!response.errors.is_empty(), "expected {query} to be refused");
+        assert!(
+            !response.errors.is_empty(),
+            "expected {query} to be refused"
+        );
         response.errors[0].message.clone()
     }
 }
@@ -109,7 +120,8 @@ async fn new_people_can_watch_everything_unless_the_admin_picks_libraries() -> R
     let films = server.library("Films")?;
     server.library("Private")?;
 
-    let input = json!({ "input": { "username": "sam", "displayName": "Sam", "password": PASSWORD } });
+    let input =
+        json!({ "input": { "username": "sam", "displayName": "Sam", "password": PASSWORD } });
     let sam = server.ok(&owner, CREATE, input).await?;
     assert_eq!(sam["createUser"]["libraryAccess"]["allLibraries"], true);
     assert_eq!(visible(&server, "sam")?, ["Films", "Private"]);
@@ -118,7 +130,10 @@ async fn new_people_can_watch_everything_unless_the_admin_picks_libraries() -> R
         "libraryAccess": { "allLibraries": false, "libraryIds": [films] } } });
     let kid = server.ok(&owner, CREATE, input).await?;
     let kid_id = kid["createUser"]["id"].as_str().unwrap().to_string();
-    assert_eq!(kid["createUser"]["libraryAccess"]["libraryIds"], json!([films]));
+    assert_eq!(
+        kid["createUser"]["libraryAccess"]["libraryIds"],
+        json!([films])
+    );
     assert_eq!(visible(&server, "kid")?, ["Films"]);
 
     // Libraries added later reach people with full access only.
@@ -126,9 +141,21 @@ async fn new_people_can_watch_everything_unless_the_admin_picks_libraries() -> R
     assert_eq!(visible(&server, "sam")?, ["Films", "Later", "Private"]);
     assert_eq!(visible(&server, "kid")?, ["Films"]);
 
-    server.ok(&owner, SET_ACCESS, json!({ "id": kid_id, "access": { "allLibraries": false } })).await?;
+    server
+        .ok(
+            &owner,
+            SET_ACCESS,
+            json!({ "id": kid_id, "access": { "allLibraries": false } }),
+        )
+        .await?;
     assert!(visible(&server, "kid")?.is_empty());
-    server.ok(&owner, SET_ACCESS, json!({ "id": kid_id, "access": { "allLibraries": true } })).await?;
+    server
+        .ok(
+            &owner,
+            SET_ACCESS,
+            json!({ "id": kid_id, "access": { "allLibraries": true } }),
+        )
+        .await?;
     assert_eq!(visible(&server, "kid")?.len(), 3);
     Ok(())
 }
@@ -137,21 +164,43 @@ async fn new_people_can_watch_everything_unless_the_admin_picks_libraries() -> R
 async fn library_sharing_needs_permission_and_real_libraries() -> Result<()> {
     let server = Server::new()?;
     let owner = server.actor("owner")?;
-    let input = json!({ "input": { "username": "sam", "displayName": "Sam", "password": PASSWORD } });
-    let sam = server.ok(&owner, CREATE, input).await?["createUser"]["id"].as_str().unwrap().to_string();
+    let input =
+        json!({ "input": { "username": "sam", "displayName": "Sam", "password": PASSWORD } });
+    let sam = server.ok(&owner, CREATE, input).await?["createUser"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let sam_actor = server.actor("sam")?;
     let everything = json!({ "id": sam, "access": { "allLibraries": true } });
     server.refused(&sam_actor, SET_ACCESS, everything).await;
-    server.refused(&sam_actor, "query($id: String!) { userLibraryAccess(userId: $id) { allLibraries } }", json!({ "id": sam })).await;
+    server
+        .refused(
+            &sam_actor,
+            "query($id: String!) { userLibraryAccess(userId: $id) { allLibraries } }",
+            json!({ "id": sam }),
+        )
+        .await;
 
-    let unknown = json!({ "allLibraries": false, "libraryIds": ["00000000-0000-4000-8000-000000000000"] });
-    server.refused(&owner, SET_ACCESS, json!({ "id": sam, "access": unknown })).await;
+    let unknown =
+        json!({ "allLibraries": false, "libraryIds": ["00000000-0000-4000-8000-000000000000"] });
+    server
+        .refused(&owner, SET_ACCESS, json!({ "id": sam, "access": unknown }))
+        .await;
     let input = json!({ "input": { "username": "ghost", "displayName": "Ghost", "password": PASSWORD, "libraryAccess": unknown } });
     server.refused(&owner, CREATE, input).await;
-    assert!(server.actor("ghost").is_err(), "a refused choice must not leave an account behind");
+    assert!(
+        server.actor("ghost").is_err(),
+        "a refused choice must not leave an account behind"
+    );
 
     let owner_id = server.app.owner_user_id()?.unwrap().to_string();
-    let message = server.refused(&owner, SET_ACCESS, json!({ "id": owner_id, "access": { "allLibraries": false } })).await;
+    let message = server
+        .refused(
+            &owner,
+            SET_ACCESS,
+            json!({ "id": owner_id, "access": { "allLibraries": false } }),
+        )
+        .await;
     assert!(message.contains("Administrators"), "{message}");
     Ok(())
 }
@@ -169,11 +218,25 @@ async fn accounts_can_be_removed_but_never_the_owner() -> Result<()> {
     let sam_actor = server.actor("sam")?;
     let owner_id = server.app.owner_user_id()?.unwrap().to_string();
     const DELETE: &str = "mutation($id: String!) { deleteUser(userId: $id) }";
-    server.refused(&sam_actor, DELETE, json!({ "id": owner_id })).await;
-    server.refused(&owner, DELETE, json!({ "id": owner_id })).await;
-    assert_eq!(server.ok(&owner, DELETE, json!({ "id": sam.id.to_string() })).await?["deleteUser"], true);
+    server
+        .refused(&sam_actor, DELETE, json!({ "id": owner_id }))
+        .await;
+    server
+        .refused(&owner, DELETE, json!({ "id": owner_id }))
+        .await;
+    assert_eq!(
+        server
+            .ok(&owner, DELETE, json!({ "id": sam.id.to_string() }))
+            .await?["deleteUser"],
+        true
+    );
     assert!(server.actor("sam").is_err());
-    assert_eq!(server.ok(&owner, DELETE, json!({ "id": sam.id.to_string() })).await?["deleteUser"], false);
+    assert_eq!(
+        server
+            .ok(&owner, DELETE, json!({ "id": sam.id.to_string() }))
+            .await?["deleteUser"],
+        false
+    );
     Ok(())
 }
 
@@ -190,32 +253,86 @@ async fn server_name_links_and_api_keys_are_kept_for_administrators() -> Result<
     let sam = server.actor("sam")?;
 
     const RENAME: &str = "mutation($name: String!) { setServerName(name: $name) }";
-    assert_eq!(server.ok(&owner, RENAME, json!({ "name": " Living room " })).await?["setServerName"], "Living room");
-    server.refused(&owner, RENAME, json!({ "name": "  " })).await;
-    server.refused(&sam, RENAME, json!({ "name": "Mine" })).await;
+    assert_eq!(
+        server
+            .ok(&owner, RENAME, json!({ "name": " Living room " }))
+            .await?["setServerName"],
+        "Living room"
+    );
+    server
+        .refused(&owner, RENAME, json!({ "name": "  " }))
+        .await;
+    server
+        .refused(&sam, RENAME, json!({ "name": "Mine" }))
+        .await;
 
-    const SAVE: &str = "mutation($links: [ServerLinkInput!]!) { saveServerLinks(links: $links) { name url } }";
+    const SAVE: &str =
+        "mutation($links: [ServerLinkInput!]!) { saveServerLinks(links: $links) { name url } }";
     let links = json!({ "links": [{ "name": "Cabin", "url": "10.0.0.5:7070/admin" }] });
     let saved = server.ok(&owner, SAVE, links.clone()).await?;
-    assert_eq!(saved["saveServerLinks"], json!([{ "name": "Cabin", "url": "http://10.0.0.5:7070" }]));
-    assert_eq!(server.ok(&owner, "{ serverLinks { name url } }", json!({})).await?["serverLinks"], saved["saveServerLinks"]);
-    server.refused(&sam, "{ serverLinks { url } }", json!({})).await;
+    assert_eq!(
+        saved["saveServerLinks"],
+        json!([{ "name": "Cabin", "url": "http://10.0.0.5:7070" }])
+    );
+    assert_eq!(
+        server
+            .ok(&owner, "{ serverLinks { name url } }", json!({}))
+            .await?["serverLinks"],
+        saved["saveServerLinks"]
+    );
+    server
+        .refused(&sam, "{ serverLinks { url } }", json!({}))
+        .await;
     server.refused(&sam, SAVE, links).await;
-    assert!(server.app.configuration_override(&sam, "volt-server-links").is_err());
+    assert!(
+        server
+            .app
+            .configuration_override(&sam, "volt-server-links")
+            .is_err()
+    );
     let twice = json!({ "links": [{ "name": "A", "url": "http://nas" }, { "name": "B", "url": "http://nas/" }] });
     server.refused(&owner, SAVE, twice).await;
 
-    let created = server.ok(&owner, "mutation { createApiKey(appName: \"Requests\") { accessToken key { id hint } } }", json!({})).await?;
+    let created = server
+        .ok(
+            &owner,
+            "mutation { createApiKey(appName: \"Requests\") { accessToken key { id hint } } }",
+            json!({}),
+        )
+        .await?;
     let token = created["createApiKey"]["accessToken"].as_str().unwrap();
     assert!(token.ends_with(created["createApiKey"]["key"]["hint"].as_str().unwrap()));
     server.refused(&sam, "{ apiKeys { id } }", json!({})).await;
     let id = created["createApiKey"]["key"]["id"].clone();
-    server.ok(&owner, "mutation($id: String!) { revokeApiKey(id: $id) }", json!({ "id": id })).await?;
-    assert_eq!(server.ok(&owner, "{ apiKeys { id } }", json!({})).await?["apiKeys"], json!([]));
+    server
+        .ok(
+            &owner,
+            "mutation($id: String!) { revokeApiKey(id: $id) }",
+            json!({ "id": id }),
+        )
+        .await?;
+    assert_eq!(
+        server.ok(&owner, "{ apiKeys { id } }", json!({})).await?["apiKeys"],
+        json!([])
+    );
 
-    let statistics = server.ok(&owner, "{ playStatistics(days: 7, utcOffsetMinutes: 60) }", json!({})).await?;
-    assert_eq!(statistics["playStatistics"]["days"].as_array().unwrap().len(), 7);
+    let statistics = server
+        .ok(
+            &owner,
+            "{ playStatistics(days: 7, utcOffsetMinutes: 60) }",
+            json!({}),
+        )
+        .await?;
+    assert_eq!(
+        statistics["playStatistics"]["days"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
     server.refused(&sam, "{ playStatistics }", json!({})).await;
-    server.refused(&owner, "{ playStatistics(days: 0) }", json!({})).await;
+    server
+        .refused(&owner, "{ playStatistics(days: 0) }", json!({}))
+        .await;
     Ok(())
 }
