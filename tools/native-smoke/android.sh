@@ -7,9 +7,16 @@ activity="$package/app.volt.media.PlayerActivity"; log="$out/$flavor.log"
 mkdir -p "$out"
 python3 "$here/smoke_server.py" --port 7199 --log "$log" & server=$!
 finish() {
+  local result=$?
   adb exec-out screencap -p > "$out/$flavor-last.png" || true
   adb logcat -d > "$out/$flavor-logcat.txt" || true
   adb shell dumpsys activity exit-info "$package" > "$out/$flavor-exits.txt" || true
+  if [[ $result != 0 ]]; then
+    echo "== Why Android last ended the app, and any crash"
+    grep -m3 "reason=" "$out/$flavor-exits.txt" || true
+    grep -A20 -E "FATAL EXCEPTION|Fatal signal|ANR in|am_crash" "$out/$flavor-logcat.txt" | head -80 || true
+    grep -E "ActivityManager.*(Killing|died|$package)|ActivityTaskManager.*$package" "$out/$flavor-logcat.txt" | tail -30 || true
+  fi
   kill $server
 }
 trap finish EXIT
@@ -105,6 +112,7 @@ if [[ $flavor == mobile ]]; then
   restart_server() { kill $server; wait $server 2> /dev/null || true; python3 "$here/smoke_server.py" --port 7199 --log "$log" "$@" & server=$!; }
   tap() { # tap <text>: press the first thing on the screen with this text
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      alive "looking for '$1'"
       adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
       bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
       read -r x1 y1 x2 y2 <<< "$bounds" || true
