@@ -1,5 +1,9 @@
 import "./account-fields.css";
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, useState, type ButtonHTMLAttributes, type ComponentType, type InputHTMLAttributes, type ReactNode } from "react";
+
+type HelpButton = ComponentType<Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "className">>;
+
+const LinkButton: HelpButton = props => <button {...props} type="button" className="link-button" />;
 
 /** A password box that can be shown while typing, for long passwords and remotes. */
 export function PasswordField({ label, hint, ...input }: {
@@ -25,14 +29,14 @@ export function PasswordField({ label, hint, ...input }: {
 }
 
 /** Volt sends no email, so a forgotten password goes through whoever runs the server. */
-export function ForgotPasswordHelp() {
+export function ForgotPasswordHelp({ Button = LinkButton }: { Button?: HelpButton }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
     <div className="forgot-password">
-      <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+      <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
         Forgot your password?
-      </button>
+      </Button>
       <div id={id} hidden={!open} className="forgot-password__help">
         <p>Ask the person who runs this server for a <strong>password reset link</strong>. They can make one on the Users page in the server settings.</p>
         <p>If you run this server, open a terminal on the server computer and run:</p>
@@ -54,14 +58,14 @@ export function spacedKey(secret: string): string {
 }
 
 /** The way back in without the authenticator app. */
-export function TwoStepHelp() {
+export function TwoStepHelp({ Button = LinkButton }: { Button?: HelpButton }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
     <div className="forgot-password">
-      <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+      <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
         Can't get a code?
-      </button>
+      </Button>
       <div id={id} hidden={!open} className="forgot-password__help">
         <p>Use one of the <strong>recovery codes</strong> you saved when you turned on two-step verification. Each one works once.</p>
         <p>No recovery codes left? Ask the person who runs this server to turn off your two-step sign-in on the Users page.</p>

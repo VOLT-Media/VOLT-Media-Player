@@ -1,7 +1,7 @@
 .studio-transport {
   --mt-surface: var(--surface-raised, var(--bg-panel-strong, #171920));
   --mt-accent: var(--primary, #62d6d3);
-  color: var(--text, #f4f5f8);
+  color: var(--text, var(--paper));
   background: var(--mt-surface);
   box-sizing: border-box;
   min-width: 0;
@@ -15,20 +15,20 @@
 }
 .studio-transport .mt-action:hover:enabled { background: color-mix(in srgb, currentColor 9%, transparent); }
 .studio-transport .mt-action:disabled, .studio-transport input:disabled { opacity: .35; cursor: default; }
-.studio-transport :focus-visible { outline: 2px solid var(--mt-accent); outline-offset: 2px; }
+.studio-transport :focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
 .studio-transport .mt-action[aria-pressed=true] { color: var(--mt-accent); }
 .studio-transport .mt-like[aria-pressed=true] svg { fill: currentColor; }
 .studio-transport .mt-action svg { width: 18px; height: 18px; }
-.studio-transport .mt-action.mt-play { width: 42px; height: 42px; background: var(--mt-accent); color: var(--on-primary, #081719); }
+.studio-transport .mt-action.mt-play { width: 42px; height: 42px; background: var(--mt-accent); color: var(--on-primary, var(--ink)); }
 .studio-transport .mt-play:hover:enabled { background: color-mix(in srgb, var(--mt-accent) 85%, white); }
 .mt-repeat-one { position: relative; }
 .mt-repeat-one::after { content: '1'; position: absolute; font: 700 8px/1 monospace; }
-.mt-cover { grid-area: cover; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 7px; }
+.mt-cover { grid-area: cover; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); }
 .mt-cover > *, .mt-cover img, .mt-cover picture { display: block; width: 100%; height: 100%; object-fit: cover; }
 .mt-identity { grid-area: identity; min-width: 0; }
 .mt-identity strong, .mt-identity small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mt-identity strong { font-size: .93rem; }
-.mt-identity small { color: var(--muted); font-size: .78rem; }
+.mt-identity strong { font-size: .93em; }
+.mt-identity small { color: var(--muted); font-size: .78em; }
 .mt-like { grid-area: like; }
 .mt-header { display: none; grid-area: heading; }
 .mt-controls, .mt-tools, .mt-volume, .mt-timeline { display: flex; align-items: center; justify-content: center; min-width: 0; }
@@ -37,7 +37,7 @@
 .mt-tools > small { color: var(--mt-accent); text-align: right; }
 .mt-badge { text-transform: uppercase; letter-spacing: .045em; }
 .mt-tools small, .mt-timeline time, .mt-timeline small, .mt-header span {
-  font: 500 .67rem/1.4 var(--font-mono, 'JetBrains Mono', monospace); font-variant-numeric: tabular-nums;
+  font: 500 .67em/1.4 var(--font-mono, 'JetBrains Mono', monospace); font-variant-numeric: tabular-nums;
 }
 .mt-timeline { grid-area: timeline; gap: .55rem; color: var(--muted); }
 .mt-timeline small { display: none; }
@@ -51,17 +51,17 @@
   border-top: 1px solid var(--line);
 }
 .music-studio:has(.mt-dock) { padding-bottom: 90px; }
-.mt-lyrics { position: absolute; z-index: 2; right: 1rem; bottom: calc(100% + 6px); width: min(390px,90vw); max-height: 50vh; overflow: auto; padding: 1rem; border-radius: 12px; background: var(--mt-surface); border: 1px solid var(--line); }
+.mt-lyrics { position: absolute; z-index: 2; right: 1rem; bottom: calc(100% + 6px); width: min(390px,90vw); max-height: 50vh; overflow: auto; padding: 1rem; border-radius: var(--radius-md); background: var(--mt-surface); border: 1px solid var(--line); }
 .mt-lyrics h3 { margin: 0; }
 .mt-lyrics p { white-space: pre-line; }
 .mt-floating, .mt-mini {
   position: fixed; z-index: 24; right: max(16px,env(safe-area-inset-right)); bottom: max(16px,env(safe-area-inset-bottom));
   display: grid; grid-template-columns: 42px minmax(0,1fr) auto auto; align-items: center; gap: 8px;
-  width: min(360px,calc(100vw - 32px)); padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px;
+  width: min(360px,calc(100vw - 32px)); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md);
   box-shadow: 0 8px 32px #0004;
 }
 .mt-floating > .mt-cover, .mt-floating .mt-identity, .mt-mini .mt-cover, .mt-mini .mt-identity { grid-area: auto; }
-.mt-floating a { color: var(--mt-accent); font-size: .78rem; }
+.mt-floating a { color: var(--mt-accent); font-size: .78em; }
 @media (min-width: 701px) and (max-width: 900px) {
   .mt-dock { grid-template-columns: 40px minmax(68px,1fr) 32px minmax(175px,1.2fr) minmax(155px,1fr); gap: 0 4px; }
   .mt-dock .mt-tools > small { display: none; }
@@ -76,8 +76,8 @@
     min-height: 100dvh;
   }
   .mt-dock .mt-header { display: block; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; }
-  .mt-dock .mt-cover { width: min(100%,50dvh); justify-self: center; border-radius: 15px; }
-  .mt-dock .mt-identity strong { font-size: 1.35rem; }
+  .mt-dock .mt-cover { width: min(100%,50dvh); justify-self: center; border-radius: var(--radius-md); }
+  .mt-dock .mt-identity strong { font-size: 1.35em; }
   .mt-dock .mt-timeline { flex-wrap: wrap; justify-content: space-between; gap: 0; }
   .mt-dock .mt-timeline input { flex: 1 0 100%; width: 100%; order: -1; }
   .mt-dock .mt-timeline small { display: block; }
@@ -99,9 +99,9 @@
   }
   .mt-full::backdrop { background: var(--bg); }
   .mt-full .mt-header { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
-  .mt-full .mt-cover { width: min(100%, max(140px,calc(100dvh - 335px)) ); height: auto; justify-self: center; border-radius: 16px; }
+  .mt-full .mt-cover { width: min(100%, max(140px,calc(100dvh - 335px)) ); height: auto; justify-self: center; border-radius: var(--radius-lg); }
   .mt-full .mt-identity strong { font-size: clamp(1.15rem,5vw,1.65rem); }
-  .mt-full .mt-identity small { font-size: .9rem; }
+  .mt-full .mt-identity small { font-size: .9em; }
   .mt-full .mt-controls { justify-content: space-between; }
   .mt-full .mt-action { min-width: 44px; min-height: 44px; }
   .studio-transport.mt-full .mt-action.mt-play { width: 64px; height: 64px; }

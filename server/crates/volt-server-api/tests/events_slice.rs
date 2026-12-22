@@ -227,7 +227,7 @@ async fn shared_event_subscription_documents_receive_live_events_case(
         admin_actor,
         ADMIN_EVENTS_SUBSCRIPTION,
     )));
-    let admin_next = tokio::spawn(async move { admin_stream.next().await });
+    let admin_next = listen(async move { admin_stream.next().await }).await;
 
     let mut invalidation_stream = Box::pin(schema.clone().execute_stream(graphql_request(
         &app,

@@ -113,7 +113,7 @@ export function StatisticsPage() {
         <StatTile label="People watching" value={statistics.users.length === 10 ? "10+" : statistics.users.length} />
         <StatTile label="Average per day" value={(statistics.totalPlays / days).toLocaleString([], { maximumFractionDigits: 1 })} hint="Plays" />
       </div>
-      {statistics.totalPlays === 0 ? <div className="library-empty"><div className="empty-state"><h3>Nothing played in this time</h3><p>Plays show up here as soon as somebody starts watching.</p></div></div> : <>
+      {statistics.totalPlays === 0 ? <div className="empty-note"><h3>Nothing played in this time</h3><p>Plays show up here as soon as somebody starts watching.</p></div> : <>
         <Panel title="Activity"><ActivityChart days={statistics.days} measure={measure} /></Panel>
         <div className="statistics-grid">
           <Ranking title="Most watched" entries={statistics.titles} measure={measure} viewers empty="No titles yet." />

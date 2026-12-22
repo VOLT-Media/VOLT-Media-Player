@@ -11,6 +11,7 @@ import "../../../packages/web-ui/src/product.css";
 
 import "./admin-workspace.css";
 import "./server-pages.css";
+import "../../../packages/web-ui/src/controls.css";
 
 initializeAppearance();
 

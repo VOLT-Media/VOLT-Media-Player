@@ -11,9 +11,6 @@
 
 .episode-card-next-up {
   border-color: rgba(var(--tint-rgb), 0.32);
-  box-shadow:
-    0 0 0 1px rgba(var(--tint-rgb), 0.12),
-    0 18px 42px rgba(2, 7, 15, 0.22);
 }
 
 .library-chip-row {
@@ -28,9 +25,9 @@
   gap: 0.2rem;
   min-width: 11rem;
   padding: 0.9rem 1rem;
-  border-radius: 1rem;
-  border: 1px solid rgba(118, 172, 255, 0.16);
-  background: linear-gradient(180deg, rgba(14, 28, 54, 0.94), rgba(9, 18, 36, 0.9));
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--steel);
+  background: var(--graphite);
   color: var(--text);
   text-decoration: none;
 }
@@ -46,8 +43,8 @@
   height: 0.42rem;
   margin-top: 0.35rem;
   overflow: hidden;
-  border-radius: 999px;
-  background: rgba(148, 180, 255, 0.12);
+  border-radius: var(--radius-pill);
+  background: var(--graphite);
 }
 
 .progress-meter-fill {
@@ -684,7 +681,7 @@
 .discovery-shelves > .expandable-shelf { min-width: 0; }
 .discovery-shelves .browse-shelf { margin: 0; }
 
-.collection-poster { aspect-ratio: 2 / 3; background: #102028; overflow: hidden; border-radius: 8px; display: grid; place-items: center; }
+.collection-poster { aspect-ratio: 2 / 3; background: var(--graphite); overflow: hidden; border-radius: var(--radius-sm); display: grid; place-items: center; }
 .collection-poster img { width: 100%; height: 100%; object-fit: cover; }
 .collection-poster .browse-artwork { width: 100%; height: 100%; border-radius: 0; }
 
@@ -694,7 +691,7 @@
 .remote-subtitles summary { cursor: pointer; padding: 0.4rem 0; }
 .remote-subtitles-form { display: flex; gap: 0.5rem; align-items: center; }
 .remote-subtitles-results { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 16rem; overflow-y: auto; }
-.remote-subtitles-results button { display: grid; gap: 0.15rem; width: 100%; text-align: left; padding: 0.5rem; background: transparent; color: inherit; border: 0; border-radius: 0.4rem; cursor: pointer; }
+.remote-subtitles-results button { display: grid; gap: 0.15rem; width: 100%; text-align: left; padding: 0.5rem; background: transparent; color: inherit; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .remote-subtitles-results button:hover, .remote-subtitles-results button:focus-visible { background: rgba(255, 255, 255, 0.1); }
 .remote-subtitles-name { overflow-wrap: anywhere; }
 

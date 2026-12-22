@@ -13,13 +13,13 @@
 .person-page { display: grid; gap: 32px; padding: 24px clamp(20px, 2.8vw, 56px) 64px; }
 .person-page > .back-link { justify-self: start; }
 .person-header { display: grid; grid-template-columns: clamp(150px, 15vw, 230px) minmax(0, 1fr); gap: clamp(20px, 3vw, 44px); align-items: start; }
-.person-photo .browse-artwork { width: 100%; aspect-ratio: 2 / 3; height: auto; border-radius: 12px; overflow: hidden; }
+.person-photo .browse-artwork { width: 100%; aspect-ratio: 2 / 3; height: auto; border-radius: var(--radius-md); overflow: hidden; }
 .person-header h1 { margin: 0 0 10px; font-size: clamp(1.7rem, 3.4vw, 3rem); line-height: 1.1; }
 .person-facts { margin: 0 0 16px; color: var(--muted); }
 .person-biography { max-width: 78ch; margin: 0 0 8px; line-height: 1.65; white-space: pre-line; }
 .person-biography.is-short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
 .person-page .text-button { padding: 6px 0; border: 0; color: var(--primary); background: transparent; font: inherit; cursor: pointer; }
-.person-page h2 { margin: 0 0 16px; font-size: 1.25rem; }
+.person-page h2 { margin: 0 0 16px; }
 .person-titles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; }
 .person-titles .browse-title { width: auto; min-width: 0; }
 .person-titles .browse-artwork { aspect-ratio: 2 / 3; height: auto; width: 100%; }
@@ -36,7 +36,7 @@
 [data-device="television"] .person-titles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 [data-device="television"] .person-card strong, [data-device="television"] .person-card small { font-size: max(12px, 20 * var(--tv-px)); }
 #root [data-device="television"] .person-card:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
-#root [data-device="television"] .person-card:is(:focus, :focus-visible) .browse-artwork { outline: 3px solid #5fd3d0; outline-offset: 4px; }
-#root [data-device="television"] .person-titles .browse-title:is(:focus, :focus-visible) { outline: 3px solid #5fd3d0; outline-offset: 3px; }
+#root [data-device="television"] .person-card:is(:focus, :focus-visible) .browse-artwork { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
+#root [data-device="television"] .person-titles .browse-title:is(:focus, :focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
 #root [data-device="television"] .browse-shell .person-titles .browse-title .browse-caption > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-device="television"] .cast-shelf [data-browse-rail] { padding-block: 8px; }

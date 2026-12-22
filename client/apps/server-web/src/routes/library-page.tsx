@@ -544,7 +544,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
         }} />}
 
       {rootSummariesResult.fetching && !rootSummariesResult.data ? <AdminSkeleton label="Loading library status…" />
-        : rootSummariesResult.data && summaries.length === 0 ? <div className="library-empty">
+        : rootSummariesResult.data && summaries.length === 0 ? <div className="empty-note">
           <EmptyCatalogState title="Add your first library" body="Pick a folder on this server and say what’s in it. VOLT finds the files and adds titles and artwork for you." />
           {libraryManage && <button className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>Choose a folder</button>}
         </div>
