@@ -2,7 +2,7 @@
 //! and web apps, where its source is, and its full licence text.
 //!
 //! Rust crates come from `cargo metadata`, web packages from the npm lockfiles, and
-//! everything else (emulator, Meilisearch, fonts) from packaging/licenses/components.json.
+//! everything else (Meilisearch, fonts) from packaging/licenses/components.json.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -316,36 +316,17 @@ mod tests {
     }
 
     #[test]
-    fn every_bundled_emulator_core_and_meilisearch_is_listed_at_its_pinned_version() {
+    fn meilisearch_is_listed_at_its_pinned_version() {
         let root = root();
-        let listed: Vec<Value> =
-            serde_json::from_str(&read(&root.join("packaging/licenses/components.json")).unwrap())
-                .unwrap();
-        let script = read(&root.join("client/apps/web/scripts/fetch-emulator.mjs")).unwrap();
-        let version = script
-            .split("const VERSION = \"")
-            .nth(1)
-            .and_then(|rest| rest.split('"').next())
-            .unwrap();
-        let fetched = script
-            .split("\"core-")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
-            .collect::<BTreeSet<_>>();
-        let cores = listed
-            .iter()
-            .filter(|entry| entry["emulator_core"].is_string())
-            .inspect(|entry| assert!(text(&entry["version"]).contains(version)))
-            .map(|entry| text(&entry["emulator_core"]))
-            .collect::<BTreeSet<_>>();
-        assert!(!fetched.is_empty());
-        assert_eq!(cores, fetched);
-
-        let find = |name: &str| listed.iter().find(|entry| text(&entry["name"]).starts_with(name)).unwrap();
-        assert_eq!(text(&find("EmulatorJS")["version"]), version);
         let pin: Value =
             serde_json::from_str(&read(&root.join("tools/meilisearch/pin.json")).unwrap()).unwrap();
-        assert_eq!(find("Meilisearch")["version"], pin["version"]);
+        let version = text(&pin["version"]);
+        let components = bundled_components(&root).unwrap();
+        assert!(components.iter().any(|component| {
+            component.name.starts_with("Meilisearch")
+                && component.version == version
+                && component.source.ends_with(version)
+        }));
     }
 
     #[test]

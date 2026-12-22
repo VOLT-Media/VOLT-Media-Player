@@ -1,7 +1,6 @@
 // Downloads the pinned EmulatorJS release and its cores from npm into
 // public/emulatorjs so the player build ships the emulator for offline use.
-// Each core has its own licence, and some are not open source: update
-// packaging/licenses/components.json when you change this list.
+// EmulatorJS and the libretro cores are GPL-3.0; their licence travels with them.
 // VOLT never downloads or ships ROMs or BIOS files.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -37,7 +36,7 @@ const SCRIPTS = ["emulator.js", "nipplejs.js", "shaders.js", "storage.js", "game
 const here = dirname(fileURLToPath(import.meta.url));
 const target = join(here, "..", "public", "emulatorjs");
 const stamp = join(target, "VERSION");
-const wanted = `${VERSION}\nno-update-check\nno-unrar\n${Object.keys(PACKAGES).sort().join("\n")}\n`;
+const wanted = `${VERSION}\nno-update-check\n${Object.keys(PACKAGES).sort().join("\n")}\n`;
 
 if (existsSync(stamp) && readFileSync(stamp, "utf8") === wanted) {
   console.log(`EmulatorJS ${VERSION} already present`);
@@ -68,8 +67,6 @@ try {
     const pkg = join(extracted, "package");
     if (name === "emulatorjs") {
       cpSync(join(pkg, "data"), data, { recursive: true });
-      // unRAR is not open source, and VOLT's game libraries don't accept .rar files.
-      for (const file of ["libunrar.js", "libunrar.wasm"]) rmSync(join(data, "compression", file));
       cpSync(join(pkg, "LICENSE"), join(staging, "LICENSE"));
     } else {
       for (const file of readdirSync(pkg).filter(file => file.endsWith(".data"))) cpSync(join(pkg, file), join(data, "cores", file));

@@ -63,7 +63,7 @@ Signing removes the "Unknown publisher" label. SmartScreen can still warn about 
 ## Licences and notices
 
 - `cargo xtask web build` writes `THIRD-PARTY-NOTICES.txt` with every Rust crate, web package and bundled program in the server and web apps. Run `cargo xtask licenses` to write it on its own.
-- Crates and web packages are found automatically. Programs that VOLT bundles in other ways, such as the emulator cores and Meilisearch, are listed in `packaging/licenses/components.json`. A test fails if a core or pinned version is missing there.
+- Crates and web packages are found automatically. Programs that VOLT bundles in other ways, such as Meilisearch, are listed in `packaging/licenses/components.json`. A test fails if the Meilisearch version there is out of date.
 - The Android apps carry their own list. The build stops when a new library group appears, so its licence gets checked.
 - VOLT's own `LICENSE` files are copied from the repository root into every package. Tagged builds stop if there is none.
 

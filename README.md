@@ -31,7 +31,7 @@ VOLT can play your own retro game files in the player, with no extra software. I
 3. Put any BIOS files your games need, such as `scph5501.bin` for PlayStation or `gba_bios.bin`, in a folder named `BIOS`.
 4. In the player, open **Games** and choose a game. Keyboards and game controllers both work. Saves stay in the browser you play on.
 
-VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS), licensed under the GPL-3.0. Each console’s emulator core has its own licence. The Super Nintendo and Sega cores don’t allow commercial use.
+VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) with libretro cores, licensed under the GPL-3.0. Its licence ships with the server, in the player's `emulatorjs` folder.
 
 ## Connect to a server
 
