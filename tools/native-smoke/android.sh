@@ -10,7 +10,16 @@ finish() { adb exec-out screencap -p > "$out/$flavor-last.png" || true
   adb logcat -d > "$out/$flavor-logcat.txt" || true; grep -E "VoltTemp|VoltMedia|AudioTrack|MediaSession|ForegroundService|AndroidRuntime|MediaCodec.*rror" "$out/$flavor-logcat.txt" | tail -60 || true; echo "-- end of life"; grep -E " [EF] |ActivityManager|libc|DEBUG|Zygote|am_|cr_|WindowManager|ActivityTaskManager" "$out/$flavor-logcat.txt" | grep -v VoltTemp | tail -80 || true; adb shell dumpsys activity exit-info "$package" | head -40 || true; adb shell dumpsys audio | grep -A12 -i "focus stack" || true; kill $server; }
 trap finish EXIT
 expect() { bash "$here/expect.sh" "$log" "$@"; }
-alive() { adb shell pidof "$package" > /dev/null || { echo "::error::$flavor: the app is not running after: $1"; exit 1; }; }
+alive() {
+  adb shell pidof "$package" > /dev/null && return
+  # WebView borrows fonts from Google Play services, which restarts itself on a new emulator
+  # and takes every app that uses it along. That is not the app's failure, so open it again.
+  if adb shell dumpsys activity exit-info "$package" | grep -m1 "reason=" | grep -q "DEPENDENCY DIED"; then
+    echo "::warning::$flavor: Android ended the app because Play services restarted; opening it again"
+    adb shell am start -W -n "$activity"; return
+  fi
+  echo "::error::$flavor: the app is not running after: $1"; exit 1
+}
 
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
