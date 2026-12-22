@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -47,6 +48,7 @@ public final class PlayerActivity extends Activity {
     private WebChromeClient.CustomViewCallback videoCallback;
     private Bitmap televisionPoster;
     private ValueCallback<Uri[]> fileCallback;
+    private boolean phoneFullscreen;
     private URI server;
 
     private static final int CHOOSE_FILE = 1;
@@ -198,10 +200,11 @@ public final class PlayerActivity extends Activity {
                 return true;
             }
         });
-        if (isTelevision()) {
-            nativeVideo = new NativeVideo(this, root, player);
-            player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
-        }
+        nativeVideo = new NativeVideo(this, root, player, new NativeVideo.Host() {
+            @Override public boolean isServerPage(String url) { return PlayerActivity.this.isServerPage(url); }
+            @Override public void setFullscreen(boolean active) { setPhoneFullscreen(active); }
+        }, isTelevision());
+        player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
         player.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d("VoltWeb", message.messageLevel() + " " + message.message());
@@ -264,7 +267,8 @@ public final class PlayerActivity extends Activity {
     private boolean isServerPage(String url) {
         try {
             URI target = URI.create(url);
-            return server.getHost().equalsIgnoreCase(target.getHost()) && port(server) == port(target);
+            return server.getScheme().equalsIgnoreCase(target.getScheme())
+                    && server.getHost().equalsIgnoreCase(target.getHost()) && port(server) == port(target);
         } catch (IllegalArgumentException e) { return false; }
     }
 
@@ -283,9 +287,37 @@ public final class PlayerActivity extends Activity {
         player.requestFocus();
     }
 
+    /**
+     * Native video sits beneath the page, so fullscreen hides the system bars around both
+     * instead of moving the page's element into its own view.
+     */
+    private void setPhoneFullscreen(boolean active) {
+        if (isTelevision() || phoneFullscreen == active) return;
+        phoneFullscreen = active;
+        setRequestedOrientation(active ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        applyPhoneFullscreen();
+    }
+
+    private void applyPhoneFullscreen() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (phoneFullscreen) controller.hide(WindowInsets.Type.systemBars());
+            else controller.show(WindowInsets.Type.systemBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(phoneFullscreen
+                    ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    : View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
     private void closePlayer() {
         finishFileChoice(null);
         hideVideo();
+        setPhoneFullscreen(false);
         if (nativeVideo != null) { nativeVideo.close(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
@@ -448,11 +480,15 @@ public final class PlayerActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) updateTelevisionWindow();
+        if (hasFocus && phoneFullscreen) applyPhoneFullscreen();
     }
 
     private void handleBack() {
         if (video != null) hideVideo();
-        else if (player == null) finish();
+        else if (phoneFullscreen) {
+            setPhoneFullscreen(false);
+            nativeVideo.fullscreenEnded();
+        } else if (player == null) finish();
         else {
             WebView current = player;
             // The shared player can consume Back to dismiss an overlay before traversing history.
@@ -479,7 +515,8 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onPause() {
         if (nativeVideo != null) nativeVideo.onPause();
-        if (player != null) player.onPause();
+        // A paused page could not follow along or start the next episode.
+        if (player != null && (nativeVideo == null || !nativeVideo.playsInBackground())) player.onPause();
         // Sign-in tokens change on every visit. Save now, or an app killed in the background signs out.
         CookieManager.getInstance().flush();
         super.onPause();

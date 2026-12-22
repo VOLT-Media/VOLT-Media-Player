@@ -5,6 +5,7 @@ import { resolveBrowserEndpoint, type AuthSnapshot } from "@volt/web-foundation"
 import { BrowserTransportAdapter } from "./runtime/adapters";
 import { MusicArtwork } from "./music-artwork";
 import { MusicTransport } from "./music-transport";
+import { useMusicMediaSession } from "./music-media-session";
 import "./music-studio.css";
 import { BrowseSkeleton } from "./loading";
 
