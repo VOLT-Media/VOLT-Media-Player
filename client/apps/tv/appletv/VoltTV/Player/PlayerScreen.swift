@@ -42,7 +42,7 @@ private struct PlayerStage: View {
         case .upNext(let episode): UpNext(episode: episode, play: model.playNext) { dismiss() }
         case .failed(let message):
             VStack(spacing: 30) {
-                Text("This can’t play right now").font(.title2.bold())
+                Text("Playback stopped").font(.title2.bold())
                 Text(message).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: 1000).accessibilityIdentifier("problem")
                 HStack(spacing: 24) {
                     Button("Try again", action: model.tryAgain).buttonStyle(ActionStyle(prominent: true))

@@ -401,7 +401,12 @@ final class PlayerModel {
                 // The server closed the stream, for example during a long pause. Carry on from the same place.
                 self.session = nil
                 self.open(self.playable?.displayTitle) { try await self.startStream(at: self.positionMs) }
-            } catch VoltError.signedOut { self?.leave(.signedOut) } catch VoltError.notApproved { self?.leave(.notApproved) } catch {}
+            } catch VoltError.signedOut { self?.leave(.signedOut) } catch VoltError.notApproved { self?.leave(.notApproved) } catch {
+                guard let reason = (error as? VoltError)?.administratorStop, let self, self.session?.session.id == session.session.id else { return }
+                self.session = nil
+                self.clearItem()
+                self.stage = .failed(reason)
+            }
         }
     }
 

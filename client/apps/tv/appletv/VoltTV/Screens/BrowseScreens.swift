@@ -69,6 +69,7 @@ struct SearchScreen: View {
     @Environment(AppModel.self) private var model
     @State private var text = ""
     @State private var results: SearchResults?
+    @State private var people: [PersonMatch] = []
     @State private var problem: String?
     @State private var page: Page?
 
@@ -77,10 +78,18 @@ struct SearchScreen: View {
             LazyVStack(alignment: .leading, spacing: 50) {
                 if let problem { Notice(title: "Search didn’t work", message: problem) }
                 else if let results {
-                    if results.totalCount == 0 { Notice(title: "No matches", message: "Nothing on your server matches “\(text)”. Check the spelling, or try fewer letters.") }
+                    if results.totalCount == 0 && people.isEmpty { Notice(title: "No matches", message: "Nothing on your server matches “\(text)”. Check the spelling, or try fewer letters.") }
                     ForEach(results.libraries.filter { !$0.items.isEmpty && $0.library.isMusic != true }) { group in
                         Shelf(title: group.library.name) {
                             ForEach(group.items) { TitleCardView(item: $0, library: group.library.slug, open: { page = $0 }) }
+                        }
+                    }
+                    if !people.isEmpty {
+                        Shelf(title: "People") {
+                            ForEach(people) { person in
+                                Card(shape: .person, title: person.name, subtitle: person.titleCount == 1 ? "1 title" : "\(person.titleCount) titles",
+                                     artwork: person.photoUrl) { page = .person(id: person.id) }
+                            }
                         }
                     }
                 }
@@ -88,15 +97,21 @@ struct SearchScreen: View {
             .padding(.vertical, 40)
         }
         .scrollClipDisabled()
-        .searchable(text: $text, prompt: "Movies and shows")
+        .searchable(text: $text, prompt: "Movies, shows and people")
         .navigationDestination(item: $page) { PageView(page: $0) }
         .task(id: "\(model.revision) \(text)") {
             let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !wanted.isEmpty else { results = nil; problem = nil; return }
+            guard !wanted.isEmpty else { results = nil; people = []; problem = nil; return }
             // Wait for a pause in the typing.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let client = model.client else { return }
-            do { results = try await client.search(wanted); problem = nil } catch { problem = model.report(error) ?? problem }
+            // Titles are what most people want, so trouble finding people must not hide them.
+            async let named = client.searchPeople(wanted)
+            do {
+                results = try await client.search(wanted)
+                people = (try? await named) ?? []
+                problem = nil
+            } catch { problem = model.report(error) ?? problem }
         }
     }
 }

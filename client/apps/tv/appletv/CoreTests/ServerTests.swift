@@ -141,6 +141,8 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(season?.episodes.compactMap(\.episodeNumber), [1, 2, 3])
         let target = try await client.playTarget(library: "shows", title: "night-train")
         XCTAssertEqual(target?.playableRef, season?.episodes.first?.playableRef)
+        let people = try await client.searchPeople("nobody")
+        XCTAssertTrue(people.isEmpty)
         let missing = try await client.title(library: "shows", title: "no-such-show")
         XCTAssertNil(missing)
         _ = try await client.credits(show.titleId)
@@ -233,6 +235,20 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(Double(cues[1].startMs), 4000, accuracy: 100)
         XCTAssertEqual(cues[1].lines, [[.init(text: "Line 2", italic: true), .init(text: " of the test")]])
         await client.end(session: start.session.id, positionMs: 0)
+    }
+
+    func testAnAdministratorStopsAStream() async throws {
+        let client = try await signedIn()
+        let films = try await client.library("films", offset: 0)
+        let ref = try XCTUnwrap(films.items.first { $0.title == "Extra Film 09" }?.playableRef)
+        let start = try await client.start(ref, profile: profile, audio: nil, subtitle: nil, positionMs: 0)
+        var stop = URLRequest(url: URL(string: "/stop?message=Bedtime", relativeTo: phone)!)
+        stop.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: stop)
+        do {
+            _ = try await client.report(session: start.session.id, positionMs: 1000, paused: false)
+            XCTFail("the stream went on")
+        } catch { XCTAssertEqual((error as? VoltError)?.administratorStop, "The person who runs this server stopped it and said: “Bedtime”") }
     }
 
     func testEpisodesFollowEachOther() async throws {

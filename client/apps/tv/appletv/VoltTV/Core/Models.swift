@@ -187,6 +187,13 @@ struct Credit: Codable, Hashable {
     let position: Int
 }
 
+struct PersonMatch: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let photoUrl: String?
+    let titleCount: Int
+}
+
 struct PersonDetail: Codable, Hashable {
     struct Title: Codable, Hashable, Identifiable {
         let itemKind: String

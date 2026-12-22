@@ -114,6 +114,10 @@ enum Queries {
     }
     """
 
+    static let searchPeople = """
+    query SearchPeople($query: String!) { searchPeople(query: $query, limit: 20) { id name photoUrl titleCount } }
+    """
+
     static let title = """
     query Title($librarySlug: String!, $titleSlug: String!) {
       playerTitle(librarySlug: $librarySlug, titleSlug: $titleSlug) {

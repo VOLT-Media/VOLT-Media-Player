@@ -8,6 +8,7 @@ waits until everything is ready to play, prints "ready", and runs until stopped.
 
     POST /approve?code=123456   on port + 1 approves a sign-in code, as a phone would
     POST /preferences?key=value on port + 1 changes the owner's player settings, as a phone would
+    POST /stop?message=text     on port + 1 stops everything that is playing, as an administrator would
     GET  /sessions              on port + 1 lists what is playing, as the server sees it
 
 Port + 1 is also the TV tuner, with two channels.
@@ -171,6 +172,10 @@ def helper(volt, notes, port):
                 self.answer(lambda: volt.graphql(
                     "mutation($i: SaveDisplayPreferencesInputType!) { saveDisplayPreferences(input: $i) { displayPreferencesId } }",
                     i={"displayPreferencesId": "volt-player", "client": "volt", "customPrefs": [{"key": k, "value": v} for k, v in asked.items()]}))
+            elif self.path.startswith("/stop"):
+                self.answer(lambda: [volt.graphql("mutation($s: String!, $m: String) { stopStream(playbackSessionId: $s, message: $m) }",
+                                                  s=entry["session"]["id"], m=asked.get("message"))
+                                     for entry in volt.graphql("{ activePlaybackSessions { session { id } } }")["activePlaybackSessions"]])
             else:
                 self.answer(lambda: volt.call(f"/QuickConnect/Authorize?code={asked.get('code', '')}", method="POST"))
 

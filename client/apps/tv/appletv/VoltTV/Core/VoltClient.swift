@@ -14,6 +14,13 @@ enum VoltError: Error, Equatable {
     case signedOut
     case server(message: String, code: String?)
 
+    /// What an administrator says when they end someone's stream. Trying again by itself would defy them.
+    var administratorStop: String? {
+        guard case .server(let message, _) = self, let start = message.range(of: "Stopped by the server administrator") else { return nil }
+        let note = message[start.upperBound...].drop { ": .".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note.isEmpty ? "The person who runs this server stopped it." : "The person who runs this server stopped it and said: “\(note)”"
+    }
+
     var code: String? { if case .server(_, let code) = self { return code } else { return nil } }
 }
 
@@ -30,6 +37,7 @@ extension VoltError: LocalizedError {
             case "TWO_FACTOR_INVALID": return "That two-step code isn’t right. Try the newest one."
             default: break
             }
+            if let administratorStop { return administratorStop }
             if message.lowercased().contains("invalid username or password") {
                 return "That username and password don’t match. Check both and try again."
             }

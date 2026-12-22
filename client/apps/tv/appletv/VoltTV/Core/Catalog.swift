@@ -20,6 +20,10 @@ extension VoltClient {
                         ["query": .string(text), "page": Self.page(offset), "favoritesOnly": .bool(favoritesOnly)])
     }
 
+    func searchPeople(_ text: String) async throws -> [PersonMatch] {
+        try await field("searchPeople", Queries.searchPeople, ["query": .string(text)])
+    }
+
     func title(library: String, title: String) async throws -> TitleDetail? {
         try await optionalField("playerTitle", Queries.title, ["librarySlug": .string(library), "titleSlug": .string(title)])
     }
