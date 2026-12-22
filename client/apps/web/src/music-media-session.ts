@@ -1,7 +1,11 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Album, Track } from "./music-page";
 
-type Controls = { onPrevious?: () => void; onNext?: () => void; onStop: () => void };
+type Controls = {
+  onPrevious?: () => void; onNext?: () => void; onStop: () => void;
+  /** Skip by some seconds. Audiobooks have these buttons; music has none. */
+  onSkip?: (seconds: number) => void;
+};
 
 const EVENTS = ["play", "playing", "pause", "seeked", "loadedmetadata", "durationchange", "ratechange", "ended"];
 
@@ -11,6 +15,7 @@ export function useMusicMediaSession(audio: RefObject<HTMLAudioElement | null>, 
   latest.current = controls;
   const canPrevious = Boolean(controls.onPrevious);
   const canNext = Boolean(controls.onNext);
+  const canSkip = Boolean(controls.onSkip);
 
   useEffect(() => {
     const session = navigator.mediaSession as MediaSession | undefined;
@@ -42,6 +47,8 @@ export function useMusicMediaSession(audio: RefObject<HTMLAudioElement | null>, 
       ["seekto", details => { if (details.seekTime != null) seek(details.seekTime); }],
       ["previoustrack", canPrevious ? () => latest.current.onPrevious?.() : null],
       ["nexttrack", canNext ? () => latest.current.onNext?.() : null],
+      ["seekbackward", canSkip ? details => latest.current.onSkip?.(-(details.seekOffset ?? 15)) : null],
+      ["seekforward", canSkip ? details => latest.current.onSkip?.(details.seekOffset ?? 30) : null],
       ["stop", () => latest.current.onStop()],
     ];
     const handle = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
@@ -56,5 +63,5 @@ export function useMusicMediaSession(audio: RefObject<HTMLAudioElement | null>, 
       session.metadata = null;
       session.playbackState = "none";
     };
-  }, [audio, track, album, playKey, canPrevious, canNext]);
+  }, [audio, track, album, playKey, canPrevious, canNext, canSkip]);
 }

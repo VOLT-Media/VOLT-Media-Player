@@ -90,6 +90,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "ownerBootstrapStatus"
                 | "playerLibraries"
                 | "musicAlbums"
+                | "books"
+                | "book"
                 | "liveTvRecordings"
                 | "titleCredits"
                 | "person"
@@ -145,6 +147,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "signInBrowser"
                 | "signInBrowserWithQuickConnect"
                 | "signInWithQuickConnect"
+                | "saveBookProgress"
+                | "forgetBookProgress"
                 | "refreshSession"
                 | "refreshBrowserSession"
                 | "signOut"
@@ -316,6 +320,10 @@ mod tests {
             personal::SET_USER_ITEM_RATING_MUTATION,
             // Sent by the web player itself rather than the shared client.
             "query { musicAlbums { id } }",
+            "query { books(started: true) { id } }",
+            "query { book(id: \"1\") { chapters { title } } }",
+            "mutation { saveBookProgress(input: {}) { updatedAtMs } }",
+            "mutation { forgetBookProgress(bookId: \"1\") }",
             "query { liveTvRecordings }",
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",

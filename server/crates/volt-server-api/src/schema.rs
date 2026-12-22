@@ -156,6 +156,7 @@ struct HlsSubtitleSegmentQuery {
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
     crate::backups::BackupsQuery,
+    crate::books::BookQuery,
     crate::live_tv::LiveTvQuery,
     EventsQuery,
     IdentityQuery,
@@ -186,6 +187,7 @@ pub struct QueryRoot(
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(
     crate::backups::BackupsMutation,
+    crate::books::BookMutation,
     crate::live_tv::LiveTvMutation,
     crate::trailers::TrailersMutation,
     IdentityMutation,
@@ -343,6 +345,11 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             ),
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
+        .route("/media/books/{ticket}/{asset}", get(crate::books::file))
+        .route(
+            "/media/books/{ticket}/{asset}/inside/{*name}",
+            get(crate::books::page),
+        )
         .route(
             "/api/volt/backups/download/{ticket}",
             get(crate::backups::download).head(crate::backups::download),
@@ -2632,12 +2639,14 @@ fn request_display(headers: &HeaderMap) -> crate::television::RequestDisplay {
 
 /// Top-level fields an operation may select at most once, because each one walks a
 /// whole library or hits the database for an unauthenticated caller.
-const SINGLE_USE_GRAPHQL_FIELDS: [&str; 7] = [
+const SINGLE_USE_GRAPHQL_FIELDS: [&str; 9] = [
     "accountLink",
     "acceptInvite",
     "acceptInviteBrowser",
     "resetPasswordWithLink",
     "musicAlbums",
+    "books",
+    "book",
     "clientAuthorizationStatus",
     "requestClientAuthorization",
 ];

@@ -242,7 +242,7 @@ where
                 PROBE_PENDING_SOURCES_JOB_ID,
             )?;
         }
-        if !matches!(root.collection_type.as_deref(), Some("music" | super::service::RETIRED_GAMES_COLLECTION_TYPE)) {
+        if !matches!(root.collection_type.as_deref(), Some("music" | crate::books::COLLECTION_TYPE | super::service::RETIRED_GAMES_COLLECTION_TYPE)) {
             self.jobs.run_job_now(
                 &ActionContext::system(),
                 &ActorContext::system(),

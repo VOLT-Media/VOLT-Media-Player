@@ -138,6 +138,7 @@ pub use setup_guide::{SetupGuide, SetupStep};
 mod api_keys;
 mod artifacts;
 mod backups;
+pub mod books;
 mod clients;
 mod collections;
 mod configuration;
@@ -150,6 +151,7 @@ mod library;
 mod notifications;
 mod playback;
 mod playlists;
+pub(crate) mod media_grants;
 pub mod music;
 mod recommendations;
 mod remote_access;
@@ -246,6 +248,7 @@ pub struct App {
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
     downloads: crate::downloads::OfflineDownloadService,
+    book_progress: crate::books::store::BookProgressStore,
     integrations: crate::integrations::IntegrationRuntime,
     single_sign_on: crate::single_sign_on::SingleSignOnService,
     server_events: crate::server_events::ServerEventsService,
@@ -453,6 +456,7 @@ impl App {
             playback.clone(),
             transcode.clone(),
         );
+        let book_progress = crate::books::store::BookProgressStore::new(datastore.datastore());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -519,6 +523,7 @@ impl App {
             artwork,
             updates,
             downloads,
+            book_progress,
             integrations,
             single_sign_on,
             server_events,

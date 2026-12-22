@@ -53,7 +53,7 @@ export function DashboardSummary({ auth, problems = [] }: { auth: AuthSnapshot; 
     ...(missing ? [{ text: plural(missing, "{count} file has gone missing.", "{count} files have gone missing."), to: "/admin/library", action: t("Review") }] : []),
   ];
   const steps = libraries && users ? [
-    { done: libraries.length > 0, label: t("Add a library"), help: t("Tell VOLT where your films, shows or music are."), to: "/admin/library?add=1" },
+    { done: libraries.length > 0, label: t("Add a library"), help: t("Tell VOLT where your films, shows, music or books are."), to: "/admin/library?add=1" },
     { done: users.length > 1, label: t("Add the people you share with"), help: t("Everyone gets their own history and list."), to: "/admin/users?add=1" },
   ] : [];
   const settingUp = steps.length > 0 && !steps[0]!.done;
