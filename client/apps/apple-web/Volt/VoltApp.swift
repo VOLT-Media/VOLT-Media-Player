@@ -7,10 +7,24 @@ struct VoltApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     #endif
 
+    init() {
+        Alerts.shared.start()
+    }
+
     var body: some Scene {
+        #if os(iOS)
         WindowGroup {
             PlayerWindow()
         }
+        .backgroundTask(.appRefresh(Alerts.backgroundTask)) {
+            await Alerts.shared.scheduleBackgroundCheck()
+            await Alerts.shared.check()
+        }
+        #else
+        WindowGroup {
+            PlayerWindow()
+        }
+        #endif
     }
 }
 
@@ -19,6 +33,7 @@ struct PlayerWindow: View {
     @AppStorage("voltServerAddress") private var savedAddress = ""
     @StateObject private var player = Player(websiteDataStore: .default())
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var editingServer = false
     @State private var showingDownloads = false
 
@@ -42,6 +57,10 @@ struct PlayerWindow: View {
                 if player?.video.isActive == true { player?.reload() }
                 showingDownloads = true
             }
+            player.uncoverPage = {
+                OfflinePlayer.shared.close()
+                showingDownloads = false
+            }
             #if DEBUG
             // Nothing can press buttons in a simulator, so tools/native-smoke asks this way.
             if let itemRef = UserDefaults.standard.string(forKey: "voltPlayDownload"),
@@ -59,6 +78,11 @@ struct PlayerWindow: View {
             startSavedServer()
         }
         .onAppear(perform: startSavedServer)
+        #if os(iOS)
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { Alerts.shared.scheduleBackgroundCheck() }
+        }
+        #endif
         .sheet(isPresented: $editingServer) {
             ServerForm(address: savedAddress, cancel: { editingServer = false }, connect: connect)
         }

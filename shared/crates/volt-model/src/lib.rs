@@ -15,3 +15,4 @@ pub mod player;
 pub mod playlists;
 pub mod plugins;
 pub mod search;
+pub mod server_events;

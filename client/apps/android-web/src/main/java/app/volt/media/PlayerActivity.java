@@ -45,6 +45,9 @@ public final class PlayerActivity extends Activity {
     private FrameLayout root;
     private WebView player;
     private NativeVideo nativeVideo;
+    private Alerts alerts;
+    /** The page of a pressed alert, until the player opens it. */
+    private String requestedLink;
     private View video;
     private WebChromeClient.CustomViewCallback videoCallback;
     private Bitmap televisionPoster;
@@ -71,12 +74,29 @@ public final class PlayerActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
+        // Android restores the last intent with the app, long after the alert was pressed.
+        if (state == null) requestedLink = Alerts.checkedLink(getIntent().getStringExtra(Alerts.LINK));
         String saved = getPreferences(MODE_PRIVATE).getString("server", "");
         try {
             openServer(parseServer(saved));
         } catch (IllegalArgumentException e) {
             showSetup(saved, "");
         }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String link = Alerts.checkedLink(intent.getStringExtra(Alerts.LINK));
+        if (link == null) return;
+        if (player == null) { requestedLink = link; return; }
+        String path = org.json.JSONObject.quote(link);
+        // The page moves there by itself when it can, without loading again.
+        player.evaluateJavascript("window.__voltOpenAlert ? window.__voltOpenAlert(" + path + ") : location.assign(" + path + ")", null);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == Alerts.REQUEST_PERMISSION && alerts != null) alerts.finishEnabling();
     }
 
     static URI parseServer(String input) {
@@ -268,6 +288,13 @@ public final class PlayerActivity extends Activity {
         player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
         detachDownloads = OfflineTitles.attach(this, player, server.getScheme() + "://" + server.getRawAuthority());
         root.postDelayed(offerDownloads, SLOW_SERVER_MS);
+        if (!isTelevision()) {
+            WebView page = player;
+            alerts = new Alerts(this, this::isServerPage, state -> page.evaluateJavascript(
+                    "window.__voltAlertsChanged && window.__voltAlertsChanged('" + state + "')", null));
+            alerts.serverOpened();
+            player.addJavascriptInterface(alerts, Alerts.JS_NAME);
+        }
         player.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d("VoltWeb", message.messageLevel() + " " + message.message());
@@ -312,7 +339,8 @@ public final class PlayerActivity extends Activity {
         root.addView(player);
         updateTelevisionWindow();
         player.requestFocus();
-        player.loadUrl(server.toString());
+        player.loadUrl(requestedLink == null ? server.toString() : server.resolve(requestedLink).toString());
+        requestedLink = null;
     }
 
     private void offerDownloads() {

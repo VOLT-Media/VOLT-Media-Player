@@ -336,7 +336,7 @@ final class OfflinePlayer: NSObject, AVPlayerViewControllerDelegate {
         }
     }
 
-    private func close() {
+    func close() {
         let shown = controller
         end()
         shown?.dismiss(animated: true)

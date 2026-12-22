@@ -7,7 +7,6 @@ use volt_model::library::MediaSourceAvailability;
 use volt_model::playback::model::PlaybackProfile;
 
 use super::App;
-use super::playback::{WATCHED_COMPLETION_DENOMINATOR, WATCHED_COMPLETION_NUMERATOR};
 use crate::audit::model::ActionContext;
 use crate::authz::model::ActorContext;
 use crate::downloads::{OfflineDownloadRecord, PrepareRequest, PreparedFile};
@@ -351,11 +350,8 @@ impl App {
             let age_ms = device_now_ms.saturating_sub(watched_at_ms);
             let watched_at_ms = now_ms.saturating_sub(age_ms);
             if watched_at_ms > known_at_ms {
-                let finished = entry.duration_ms.is_some_and(|duration_ms| {
-                    duration_ms > 0
-                        && position_ms.saturating_mul(WATCHED_COMPLETION_DENOMINATOR)
-                            >= duration_ms.saturating_mul(WATCHED_COMPLETION_NUMERATOR)
-                });
+                let finished =
+                    crate::integrations::reached_the_end(position_ms, entry.duration_ms);
                 let position_ms = if finished {
                     self.set_user_item_played_with_action(
                         action_context,

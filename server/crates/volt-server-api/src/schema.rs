@@ -179,6 +179,7 @@ pub struct QueryRoot(
     TitlesQuery,
     crate::updates::UpdatesQuery,
     crate::downloads::DownloadsQuery,
+    crate::integrations::IntegrationsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -205,6 +206,7 @@ pub struct MutationRoot(
     TitlesMutation,
     crate::updates::UpdatesMutation,
     crate::downloads::DownloadsMutation,
+    crate::integrations::IntegrationsMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -426,6 +428,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             "/api/volt/remote/targets/{target_id}/command",
             post(crate::remote::command_handler),
         )
+        .merge(crate::notifications::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_authorized_client,
@@ -443,6 +446,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         )
         .merge(crate::jellyfin_compat_routes::router())
         .merge(client_gated)
+        .merge(crate::notifications::feed_route())
         .route("/metrics", get(metrics_handler))
         .route("/operations", get(operations_compat_redirect_handler))
         .route("/playground", get(graphql_playground));
@@ -662,6 +666,7 @@ const RESTART_GRACE: Duration = Duration::from_secs(10);
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     app.remote_access_service().set_http_address(listen);
+    app.set_http_port(listen.port());
     let router = build_router_with(
         app.clone(),
         RouterOptions {

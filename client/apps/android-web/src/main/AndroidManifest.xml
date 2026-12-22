@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Alerts for new episodes, recordings and server problems, also after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:label="Volt" android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/volt_launcher_banner" android:allowBackup="false"
@@ -23,5 +26,7 @@
                 <action android:name="androidx.media3.session.MediaSessionService"/>
             </intent-filter>
         </service>
+        <service android:name=".AlertsJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
     </application>
 </manifest>

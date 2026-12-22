@@ -680,7 +680,7 @@ impl App {
     }
 
     /// Finds a title that `actor` may watch.
-    fn visible_title(&self, actor: &ActorContext, id: &str) -> Result<Option<(TitleKind, String)>> {
+    pub(super) fn visible_title(&self, actor: &ActorContext, id: &str) -> Result<Option<(TitleKind, String)>> {
         self.authz
             .ensure_authenticated(actor)
             .map_err(|error| anyhow!(error.to_string()))?;

@@ -10,6 +10,8 @@ import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
+import { InboxProvider, useInbox } from "./notifications/inbox";
+import { NOTIFICATIONS_ROUTE, NotificationsBell, NotificationsPage, OPEN_ROUTE, OpenTitlePage } from "./notifications/page";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
 import { ADDONS_ROUTE, AddonHomeShelves, AddonRoute } from "./addons";
@@ -386,7 +388,7 @@ function sectionTitle(pathname: string, search: string): string | null {
   const names: Record<string, string> = {
     [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: "Home", "/player/browse/movies": "Movies", "/player/browse/shows": "Shows",
     "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music",
-    "/player/live-tv": "Live TV", "/player/settings": "Settings",
+    "/player/live-tv": "Live TV", "/player/settings": "Settings", [NOTIFICATIONS_ROUTE]: "Notifications",
   };
   return names[path] ?? null;
 }
@@ -421,7 +423,8 @@ function ProtectedBrowseShell({
   }
 
   return (
-    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
+    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
@@ -449,6 +452,8 @@ function ProtectedBrowseShell({
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
+            <Route path={NOTIFICATIONS_ROUTE} element={<NotificationsPage />} />
+            <Route path={OPEN_ROUTE} element={<OpenTitlePage runtime={runtime} />} />
             <Route path={REMOTE_ROUTE} element={<RemotePage />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
             <Route
@@ -479,6 +484,7 @@ function ProtectedBrowseShell({
       {!isTelevision(navigator.userAgent) && <RemoteBar />}
       {homeRoute && isTelevision(navigator.userAgent) && <TelevisionHomeHints />}
     </div>
+    </InboxProvider>
   );
 }
 
@@ -533,6 +539,7 @@ function Sidebar({
     }
   }, [currentDestination, location.key]);
   const phone = usePhoneLayout();
+  const unread = useInbox()?.unread ?? 0;
   const television = isTelevision(navigator.userAgent);
   useEffect(() => {
     if (profileRef.current) profileRef.current.open = false;
@@ -626,6 +633,8 @@ function Sidebar({
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
     ...(showCollectionsLink ? [{ key: "collections", to: "/player/collections", label: "Collections", icon: "collections", current: section("/player/collections") } as const] : []),
     { key: "my-list", to: "/player/my-list", label: "My List", icon: "heart", current: section("/player/my-list") },
+    // Other layouts have a bell in the bar.
+    ...(television ? [{ key: "notifications", to: NOTIFICATIONS_ROUTE, label: unread ? `Notifications (${unread})` : "Notifications", icon: "bell", extra: true, current: path === NOTIFICATIONS_ROUTE } as const] : []),
     { key: "settings", to: "/player/settings", label: "Settings", icon: "settings", extra: true, current: path === "/player/settings" },
     ...(liveTvEnabled ? [{ key: "live-tv", to: "/player/live-tv", label: "Live TV", icon: "live", current: section("/player/live-tv") } as const] : []),
     // The desktop bar shows Server as an icon beside search instead; the TV menu and tablet rail keep it.
@@ -652,6 +661,7 @@ function Sidebar({
       <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
       {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
       {!television && <CastButton className="browse-cast-button" />}
+      {!television && <NotificationsBell />}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || television && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }}><summary aria-label="Account menu"><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? "Account"}</span></summary>

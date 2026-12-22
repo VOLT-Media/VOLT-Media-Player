@@ -145,11 +145,13 @@ mod profiles;
 mod external_videos;
 pub use external_videos::ExternalVideo;
 mod library;
+mod notifications;
 mod playback;
 mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+mod integrations;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -217,7 +219,6 @@ pub struct App {
     #[allow(dead_code)]
     personalization: PersonalizationService,
     recommendations: crate::recommendations::service::RecommendationService,
-    #[allow(dead_code)]
     notifications: NotificationService,
     playback: PlaybackService<StoreLibraryRepository>,
     #[allow(dead_code)]
@@ -242,6 +243,8 @@ pub struct App {
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
     downloads: crate::downloads::OfflineDownloadService,
+    integrations: crate::integrations::IntegrationRuntime,
+    server_events: crate::server_events::ServerEventsService,
 }
 
 fn log_metadata_provider_status(
@@ -450,6 +453,24 @@ impl App {
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
+        let server_events = crate::server_events::ServerEventsService::new(datastore.datastore(), event_bus.clone());
+        let integrations = crate::integrations::IntegrationRuntime::new(
+            datastore.datastore(),
+            event_bus.clone(),
+            crate::integrations::webhooks::WebhookService::new(
+                datastore.datastore(),
+                configuration.clone(),
+                config.listen_addr.port(),
+            ),
+            crate::integrations::trakt::TraktService::new(
+                &config,
+                datastore.datastore(),
+                configuration.clone(),
+                (*datastore.personalization_store()).clone(),
+                event_bus.clone(),
+            )?,
+        );
+        let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -468,7 +489,7 @@ impl App {
                 .with_local_video(&config)
                 .with_artwork(artwork.clone()),
             personalization,
-            notifications: NotificationService::default(),
+            notifications,
             playback,
             transcode,
             artifacts,
@@ -490,6 +511,8 @@ impl App {
             artwork,
             updates,
             downloads,
+            integrations,
+            server_events,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -544,7 +567,10 @@ impl App {
         let mut handles = Vec::new();
         handles.push(self.updates.spawn(shutdown.clone()));
         handles.push(self.downloads.spawn(shutdown.clone()));
-        handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
+        handles.extend(self.integrations.spawn(shutdown.clone()));
+        handles.extend(self.spawn_server_events(shutdown.clone()));
+        handles.extend(self.notifications.spawn(shutdown.clone()));
+        handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
         handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));

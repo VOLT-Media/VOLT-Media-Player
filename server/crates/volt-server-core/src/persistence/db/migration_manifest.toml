@@ -354,9 +354,23 @@ steps = [
 
 [[migration]]
 version = 49
+description = "notifications"
+steps = [
+  { kind = "sql", file = "migrations/0049_notifications.sql" },
+]
+
+[[migration]]
+version = 50
+description = "integrations"
+steps = [
+  { kind = "sql", file = "migrations/0050_integrations.sql" },
+]
+
+[[migration]]
+version = 51
 description = "offline downloads"
 steps = [
-  { kind = "sql", file = "migrations/0049_offline_downloads.sql" },
+  { kind = "sql", file = "migrations/0051_offline_downloads.sql" },
 ]
 
 [[baseline]]

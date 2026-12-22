@@ -1,5 +1,5 @@
 use super::{Channel, Program, SECTION, Settings, Source, channels, network, stream};
-use crate::{app::live_tv::edit_lock, configuration::service::ConfigurationService};
+use crate::{app::live_tv::edit_lock, configuration::service::ConfigurationService, server_events::ServerEventsService};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,6 +9,9 @@ use std::{
     time::Duration,
 };
 use tokio::{io::AsyncWriteExt, sync::watch, task::JoinSet};
+use volt_model::server_events::{
+    RECORDING_COMPLETED_TOPIC, RECORDING_FAILED_TOPIC, RecordingFinished,
+};
 
 const JOBS: &str = "volt-live-tv-recordings";
 fn now() -> i64 {
@@ -86,8 +89,16 @@ struct Job {
     expires_at: Option<i64>,
     status: Status,
     message: Option<String>,
+    /// The recording has ended and nobody has been told yet.
+    #[serde(default)]
+    unreported: bool,
 }
 impl Job {
+    fn end(&mut self, status: Status, message: Option<String>) {
+        self.status = status;
+        self.message = message;
+        self.unreported = true;
+    }
     fn public(&self) -> Value {
         json!({"id":self.id,"channelId":self.channel_id,"channelName":self.channel_name,"title":self.title,"startsAt":self.starts_at,"endsAt":self.ends_at,"status":self.status,"message":self.message})
     }
@@ -112,6 +123,11 @@ fn settings(store: &ConfigurationService) -> Result<Settings> {
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default())
+}
+/// Where recordings are saved, when Live TV recording is set up.
+pub(crate) fn recording_directory(store: &ConfigurationService) -> Result<Option<PathBuf>> {
+    let directory = settings(store)?.dvr.directory;
+    Ok((!directory.is_empty()).then(|| PathBuf::from(directory)))
 }
 pub(crate) fn list(store: &ConfigurationService, owner: &str, admin: bool) -> Result<Value> {
     Ok(Value::Array(
@@ -248,6 +264,7 @@ pub(crate) fn schedule(
                 .then(|| end.saturating_add(i64::from(config.dvr.retention_days) * 86_400_000)),
             status: Status::Scheduled,
             message: None,
+            unreported: false,
         };
         let reply = job.public();
         jobs.push(job);
@@ -362,11 +379,8 @@ fn finish(store: &ConfigurationService, id: &str, result: Result<()>) -> Result<
                 .context("Could not finalize recording")
         });
         match result {
-            Ok(()) => job.status = Status::Completed,
-            Err(error) => {
-                job.status = Status::Failed;
-                job.message = Some(error.to_string());
-            }
+            Ok(()) => job.end(Status::Completed, None),
+            Err(error) => job.end(Status::Failed, Some(error.to_string())),
         }
     }
     if job.status != Status::Completed {
@@ -380,6 +394,35 @@ fn remove_if_present(path: &Path) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.into()),
     }
+}
+/// Records how each recording ended. A crash in between records it again rather than never.
+pub(crate) fn report_finished(store: &ConfigurationService, events: &ServerEventsService) -> Result<()> {
+    let _guard = edit_lock();
+    let mut jobs = read(store)?;
+    let mut reported = false;
+    for job in jobs.iter_mut().filter(|job| job.unreported) {
+        let topic = if job.status == Status::Completed {
+            RECORDING_COMPLETED_TOPIC
+        } else {
+            RECORDING_FAILED_TOPIC
+        };
+        events.record(
+            topic,
+            &RecordingFinished {
+                recording_id: job.id.clone(),
+                owner_user_id: job.owner.clone(),
+                title: job.title.clone(),
+                channel_name: job.channel_name.clone(),
+                error: job.message.clone(),
+            },
+        )?;
+        job.unreported = false;
+        reported = true;
+    }
+    if reported {
+        save(store, &jobs)?;
+    }
+    Ok(())
 }
 struct Launch {
     job: Job,
@@ -408,8 +451,9 @@ fn tick(
             .sources
             .iter()
             .find(|s| s.id == job.source && s.kind != "kodi");
+        let owner = job.owner.clone();
         let authorized = || -> Result<bool> {
-            let owner = job.owner.parse()?;
+            let owner = owner.parse()?;
             Ok(identity
                 .find_user(owner)?
                 .is_some_and(|u| !u.profile.disabled && u.policy.playback_allowed)
@@ -427,11 +471,13 @@ fn tick(
         }
         if job.status == Status::Recording {
             if job.file("ts").is_file() {
-                job.status = Status::Completed;
+                job.end(Status::Completed, None);
             } else {
                 remove_if_present(&job.file("part"))?;
-                job.status = Status::Interrupted;
-                job.message = Some("Server stopped during recording".into());
+                job.end(
+                    Status::Interrupted,
+                    Some("Server stopped during recording".into()),
+                );
             }
             changed = true;
         }
@@ -469,10 +515,7 @@ fn tick(
                     slot,
                 });
             }
-            Err(error) => {
-                job.status = Status::Failed;
-                job.message = Some(error.to_string());
-            }
+            Err(error) => job.end(Status::Failed, Some(error.to_string())),
         }
         changed = true;
     }
@@ -485,6 +528,7 @@ fn tick(
 pub(crate) fn spawn(
     store: ConfigurationService,
     identity: crate::identity::service::IdentityService,
+    events: ServerEventsService,
     root: PathBuf,
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
@@ -518,6 +562,9 @@ pub(crate) fn spawn(
                             });
                         },
                         Err(error) => tracing::error!(%error, "DVR scheduler failed"),
+                    }
+                    if let Err(error) = report_finished(&store, &events) {
+                        tracing::error!(%error, "could not record how a recording ended");
                     }
                 }
             }
