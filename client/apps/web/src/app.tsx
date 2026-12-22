@@ -1132,8 +1132,8 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
           bookmark={television && title.resumeEntry?.resumable ? title.resumeEntry : title.bookmark}
           playableRef={television ? titlePlayback(title)?.ref ?? null : title.playableRef} /> : television ? undefined :
           title.nextUpEntry || title.resumeEntry ? <div className="inline-form">
-            {title.nextUpEntry ? <WatchLaunchLink className="primary-button" playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: "Play next"})}</WatchLaunchLink> : null}
-            {title.resumeEntry ? <WatchLaunchLink className={title.nextUpEntry ? "secondary-button" : "primary-button"} playableRef={title.resumeEntry.playableRef} startMode="resume">Resume</WatchLaunchLink> : null}
+            {title.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={title.resumeEntry.playableRef} startMode="resume">{episodePlayLabel(title.resumeEntry.playableRef, {title}).replace(/^Play/, "Resume")}</WatchLaunchLink> : null}
+            {title.nextUpEntry ? <WatchLaunchLink className={title.resumeEntry ? "secondary-button" : "primary-button"} playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: "Play next"})}</WatchLaunchLink> : null}
           </div> : undefined} /> : !error ? <EmptyCatalogState title="Title not found" body="This title is no longer available in your library." /> : null}
   </div>;
 }

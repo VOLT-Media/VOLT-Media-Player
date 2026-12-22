@@ -8,6 +8,11 @@ import type { VoltRuntimeLike } from "./runtime/module";
  * off mid-film still resumes close to where the viewer stopped. */
 export const PROGRESS_SAVE_INTERVAL_MS = 15_000;
 
+/** A bigger step than this between two updates means the viewer jumped. */
+const JUMP_MS = 5_000;
+/** How long to play on after a jump before saving, so quick corrections are not saved. */
+export const JUMP_SAVE_DELAY_MS = 2_000;
+
 const SAVABLE_PHASES = new Set<PlaybackControllerSnapshot["phase"]>(["playing", "paused", "seeking", "recovering"]);
 
 type SavedProgress = { sessionId: string; positionMs: number; paused: boolean };
@@ -46,6 +51,19 @@ export function usePlaybackProgressSaver(runtime: VoltRuntimeLike, controller: P
       window.removeEventListener("pagehide", save);
     };
   }, [save]);
+
+  // After a jump the saved position can be far off, so don't wait for the timer.
+  const position = controller.logicalPositionMs;
+  const previousPosition = useRef(position);
+  const jumpTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const jumped = Math.abs(position - previousPosition.current) > JUMP_MS;
+    previousPosition.current = position;
+    if (!jumped) return;
+    window.clearTimeout(jumpTimer.current);
+    jumpTimer.current = window.setTimeout(save, JUMP_SAVE_DELAY_MS);
+  }, [position, save]);
+  useEffect(() => () => window.clearTimeout(jumpTimer.current), []);
 
   // A pause is the most likely moment to walk away.
   useEffect(() => {
