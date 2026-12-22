@@ -776,7 +776,7 @@ pub(super) fn choose_audio_track<'a>(
         .or_else(|| tracks.first()))
 }
 
-/// Native players that pick the file's audio track themselves (MPV, Android ExoPlayer)
+/// Native players that pick the file's audio track themselves (MPV, Android ExoPlayer, Apple AVPlayer)
 /// should start on a track the device can output when the user picked none, so a
 /// TrueHD default with an AC3 companion still direct plays instead of transcoding.
 pub(super) fn prefer_playable_audio_track<'a>(
@@ -798,7 +798,7 @@ pub(super) fn prefer_playable_audio_track<'a>(
 }
 
 fn client_selects_file_audio(playback_profile: &PlaybackProfile) -> bool {
-    matches!(playback_profile.browser_family.as_str(), "volt_mpv" | "volt_exoplayer")
+    matches!(playback_profile.browser_family.as_str(), "volt_mpv" | "volt_exoplayer" | "volt_avplayer")
         && playback_profile.supports_native_audio_tracks == Some(true)
 }
 
@@ -1907,8 +1907,17 @@ mod tests {
             u64::MAX
         ));
         assert!(is_hls_copy_compatible(&details, &profile, Some(&other)));
-        profile.browser_family = "volt_mpv".into();
         profile.supports_native_audio_tracks = Some(true);
+        profile.browser_family = "volt_avplayer".into();
+        assert!(is_direct_file_compatible(
+            &source_record(),
+            &details,
+            &profile,
+            Some(&other),
+            false,
+            u64::MAX
+        ));
+        profile.browser_family = "volt_mpv".into();
         assert!(is_direct_file_compatible(
             &source_record(),
             &details,
