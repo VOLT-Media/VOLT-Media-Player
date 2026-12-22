@@ -161,6 +161,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "setUserItemFavorite"
                 | "setUserItemFavoriteForPlayable"
                 | "setUserItemPlayed"
+                | "setUserItemsPlayed"
                 | "setUserItemPlayedForPlayable"
                 | "setUserItemRating"
                 | "setUserItemRatingForPlayable"
