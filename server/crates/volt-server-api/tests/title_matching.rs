@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, ensure};
 use axum::body::{Body, to_bytes};
@@ -34,6 +34,15 @@ struct Tmdb {
     poster: Vec<u8>,
     other_poster: Vec<u8>,
     down: Arc<AtomicBool>,
+    load: Arc<Load>,
+}
+
+/// What the stand-in saw of the "Film N" titles.
+#[derive(Default)]
+struct Load {
+    now: AtomicUsize,
+    most: AtomicUsize,
+    refused: AtomicBool,
 }
 
 fn picture(color: &str, size: &str) -> Result<Vec<u8>> {
@@ -70,6 +79,17 @@ fn movie(id: i64) -> Option<Value> {
     }))
 }
 
+/// One of many made-up films. Their ids start with 9.
+fn film(number: &str) -> Value {
+    json!({
+        "id": format!("9{number}").parse::<i64>().unwrap_or_default(),
+        "title": format!("Film {number}"), "original_title": format!("Film {number}"),
+        "release_date": "2001-01-01", "overview": "One of many.",
+        "poster_path": format!("/film-{number}.jpg"), "vote_count": 10, "popularity": 1.0,
+        "images": {"posters": [], "backdrops": [], "logos": []}
+    })
+}
+
 fn show() -> Value {
     json!({
         "id": 2224, "name": "The Daily Desk", "original_name": "The Daily Desk",
@@ -100,6 +120,20 @@ async fn tmdb_api(
     }
     if tmdb.down.load(Ordering::SeqCst) {
         return StatusCode::BAD_REQUEST.into_response();
+    }
+    if let Some(id) = path.strip_prefix("movie/9") {
+        let load = &tmdb.load;
+        load.most
+            .fetch_max(load.now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        load.now.fetch_sub(1, Ordering::SeqCst);
+        if !load.refused.swap(true, Ordering::SeqCst) {
+            return (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "1")]).into_response();
+        }
+        return Json(film(id)).into_response();
+    }
+    if let Some(number) = query.get("query").and_then(|term| term.strip_prefix("Film ")) {
+        return Json(json!({"total_results": 1, "results": [film(number)]})).into_response();
     }
     let year = query.get("year").map(String::as_str);
     let term = query.get("query").map(|term| term.to_lowercase());
@@ -173,6 +207,7 @@ async fn start_tmdb(config: &mut AppConfig) -> Result<Tmdb> {
         poster: picture("red", "600x900")?,
         other_poster: picture("blue", "600x900")?,
         down: Arc::default(),
+        load: Arc::default(),
     };
     let router = Router::new()
         .route("/3/{*path}", get(tmdb_api))
@@ -360,6 +395,32 @@ impl Server {
         ensure!(status == StatusCode::OK, "{url}: {status}");
         Ok(bytes)
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn several_titles_are_matched_at_once_and_a_rate_limit_loses_none() -> Result<()> {
+    support::run_datastore_case(|mut config, root, _| async move {
+        let tmdb = start_tmdb(&mut config).await?;
+        let server = Server::start(config)?;
+        server.save_key().await?;
+        let files = (100..140)
+            .map(|number| format!("Film {number} (2001).mkv"))
+            .collect::<Vec<_>>();
+        let files = files.iter().map(String::as_str).collect::<Vec<_>>();
+        server.add_library(&root.join("films"), "movies", &files)?;
+
+        let titles = server.titles(false).await?;
+        assert_eq!(titles.len(), 40);
+        for title in &titles {
+            assert_eq!(title["provider"], "tmdb", "{title:#}");
+            assert_eq!(title["usesFileDetails"], false, "{title:#}");
+        }
+        assert!(tmdb.load.refused.load(Ordering::SeqCst));
+        let most = tmdb.load.most.load(Ordering::SeqCst);
+        assert!((2..=8).contains(&most), "{most} at once");
+        Ok(())
+    })
+    .await
 }
 
 const TITLE: &str = "kind id title sortTitle summary year genres posterUrl backgroundUrl provider
