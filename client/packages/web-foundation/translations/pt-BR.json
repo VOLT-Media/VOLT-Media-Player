@@ -2116,6 +2116,7 @@
   "That library either does not exist or isn’t visible to the current viewer.": "Essa biblioteca não existe ou não está visível para você.",
   "That media category does not exist.": "Essa categoria não existe.",
   "That part could not be loaded. Try again.": "Não foi possível carregar essa parte. Tente de novo.",
+  "That password is easy to guess. Choose a less common one.": "Essa senha é fácil de adivinhar. Escolha uma menos comum.",
   "That player route does not exist.": "Essa página não existe.",
   "That server is already in your list.": "Esse servidor já está na sua lista.",
   "That username and password don't match. Check both and try again.": "O nome de usuário e a senha não conferem. Verifique os dois e tente de novo.",
@@ -2231,6 +2232,7 @@
   "They used single sign-on, and that account isn’t connected to one here.": "A pessoa usou o login único, e essa conta não está conectada a nenhuma daqui.",
   "They’re signed out and can’t sign back in. Nothing is deleted.": "A sessão é encerrada e não é possível entrar de novo. Nada é excluído.",
   "Third-party notices": "Avisos de terceiros",
+  "This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.": "Esta conta já está conectada no número máximo de aparelhos permitido. Saia da conta em outro aparelho primeiro ou fale com quem administra o servidor.",
   "This add-on page could not open.": "Não foi possível abrir esta página do complemento.",
   "This address is not a Volt server.": "Este endereço não é um servidor Volt.",
   "This audiobook could not be opened. Check the connection and try again.": "Não foi possível abrir este audiolivro. Verifique a conexão e tente de novo.",
@@ -2333,6 +2335,14 @@
   "To sign in on a TV, scan the code on its screen with a phone that is already signed in.": "Para entrar em uma TV, escaneie o código na tela dela com um celular que já esteja conectado à sua conta.",
   "Today": "Hoje",
   "Tomorrow": "Amanhã",
+  "Too many failed sign-in attempts. Try again in {count} minutes.": {
+    "one": "Muitas tentativas de entrar sem sucesso. Tente de novo daqui a um minuto.",
+    "other": "Muitas tentativas de entrar sem sucesso. Tente de novo daqui a {count} minutos."
+  },
+  "Too many wrong passwords. Try again in {count} minutes.": {
+    "one": "Muitas senhas incorretas. Tente de novo daqui a um minuto.",
+    "other": "Muitas senhas incorretas. Tente de novo daqui a {count} minutos."
+  },
   "Top": "Em cima",
   "Top 10": "Top 10",
   "Top result": "Melhor resultado",

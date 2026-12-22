@@ -15,7 +15,9 @@ use volt_model::identity::policy::UserPolicy;
 use volt_model::identity::session::SessionAuthenticationPayload;
 use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
+use volt_server_core::identity::model::{
+    AccountValidationError, CreateUserCommand, DeviceRegistration, SignInCommand,
+};
 use volt_server_core::identity::service::library_access::UserLibraryAccess;
 
 use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
@@ -638,7 +640,7 @@ pub(crate) async fn create_user_by_name_handler(
         Ok(user) => user,
         Err(error) => {
             warn!(%error, "failed to create jellyfin-compatible user");
-            return StatusCode::BAD_REQUEST.into_response();
+            return account_error_response(&error, StatusCode::BAD_REQUEST);
         }
     };
     if let Err(error) = state.app.share_all_libraries(&actor, user.id) {
@@ -1137,15 +1139,6 @@ fn update_password_response(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    match state.app.user(&actor, user_id) {
-        Ok(Some(_)) => {}
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            warn!(%error, %user_id, "failed to load jellyfin-compatible user for password update");
-            return StatusCode::FORBIDDEN.into_response();
-        }
-    }
-
     if is_self {
         let current_password = match current_password {
             Some(current_password) => current_password,
@@ -1158,17 +1151,35 @@ fn update_password_response(
             Ok(_) => StatusCode::NO_CONTENT.into_response(),
             Err(error) => {
                 warn!(%error, %user_id, "failed to update jellyfin-compatible current user password");
-                StatusCode::FORBIDDEN.into_response()
+                account_error_response(&error, StatusCode::FORBIDDEN)
             }
         };
+    }
+
+    match state.app.user(&actor, user_id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            warn!(%error, %user_id, "failed to load jellyfin-compatible user for password update");
+            return StatusCode::FORBIDDEN.into_response();
+        }
     }
 
     match state.app.set_user_password(&actor, user_id, &new_password) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             warn!(%error, %user_id, "failed to update jellyfin-compatible user password");
-            StatusCode::FORBIDDEN.into_response()
+            account_error_response(&error, StatusCode::FORBIDDEN)
         }
+    }
+}
+
+/// Says what is wrong with a username or password the server refuses, and answers
+/// `otherwise` to anything else.
+pub(crate) fn account_error_response(error: &anyhow::Error, otherwise: StatusCode) -> Response {
+    match error.downcast_ref::<AccountValidationError>() {
+        Some(refused) => (StatusCode::BAD_REQUEST, refused.to_string()).into_response(),
+        None => otherwise.into_response(),
     }
 }
 

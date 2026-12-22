@@ -209,6 +209,13 @@ impl App {
         )
     }
 
+    /// Checks a reset link and the new password without using the link, so a refused
+    /// password does not approve the device.
+    pub fn validate_password_reset(&self, token: &str, new_password: &str) -> Result<()> {
+        self.usable_link(token, AccountLinkKind::PasswordReset)?;
+        self.identity.validate_password_reset(token, new_password)
+    }
+
     /// Sets a new password through a reset link and returns the username to sign in
     /// with. Two-factor codes and account PINs still apply at sign-in.
     pub fn reset_password_with_link(

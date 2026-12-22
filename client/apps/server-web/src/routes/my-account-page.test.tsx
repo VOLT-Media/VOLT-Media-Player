@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { AuthSnapshot } from "@volt/web-foundation";
 
 const candidates=vi.hoisted(()=>vi.fn());
-vi.mock("urql",()=>({useQuery:candidates}));
+vi.mock("urql",async importOriginal=>({...(await importOriginal<typeof import("urql")>()),useQuery:candidates}));
 candidates.mockReturnValue([{data:{users:[]}},vi.fn()]);
 const rotate = vi.fn(async () => ({}));
 const mutation = vi.fn(async (_query: string, _variables: unknown) => ({ data: { changeMyPassword: {} } }));
@@ -13,6 +13,7 @@ vi.mock("../session", () => ({
   useSessionClient: () => ({mutation: (q:string,v:unknown) => ({toPromise: () => mutation(q,v)})}),
 }));
 vi.mock("../invalidation", () => ({useInvalidation: () => ({invalidate: vi.fn()})}));
+import { CombinedError } from "urql";
 import { MyAccountPage } from "./my-account-page";
 import { historyCsv } from "./user-history-page";
 
@@ -31,6 +32,12 @@ it("requires matching passwords and confirms token rotation on the page",async (
   await user.type(screen.getByLabelText("Confirm new password"),"new password");
   await user.click(screen.getByRole("button",{name:"Change password"}));
   expect(mutation).toHaveBeenCalledWith(expect.any(String),{input:{currentPassword:"old password",newPassword:"new password"}});
+  mutation.mockResolvedValueOnce({ error: new CombinedError({ graphQLErrors: [{ message: "server words", extensions: { code: "PASSWORD_TOO_COMMON" } }] }) } as never);
+  await user.type(screen.getByLabelText("Current password"),"new password");
+  await user.type(screen.getByLabelText("New password",{exact:true}),"password1");
+  await user.type(screen.getByLabelText("Confirm new password"),"password1");
+  await user.click(screen.getByRole("button",{name:"Change password"}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("That password is easy to guess. Choose a less common one.");
   await user.click(screen.getByRole("button",{name:"Refresh this browser session"}));expect(rotate).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button",{name:"Confirm rotation"}));expect(rotate).toHaveBeenCalledOnce();
 });

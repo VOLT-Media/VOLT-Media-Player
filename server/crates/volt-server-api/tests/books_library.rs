@@ -154,10 +154,11 @@ async fn books_open_and_keep_their_place_on_every_device() -> Result<()> {
     let (status, headers, body) = browser.get(first).await?;
     assert_eq!((status, body.as_slice()), (StatusCode::OK, PAGE.as_bytes()));
     assert_eq!(headers["content-type"], "application/xhtml+xml");
-    let policy = headers["content-security-policy"].to_str()?;
+    let policy = headers["content-security-policy"].to_str()?.to_owned();
     assert!(policy.contains("default-src 'none'") && policy.contains("sandbox") && !policy.contains("script"));
     let (_, headers, _) = browser.get(opened["book"]["sections"][1]["url"].as_str().unwrap()).await?;
     assert_eq!(headers["content-type"], "text/html; charset=utf-8");
+    assert_eq!(headers["content-security-policy"].to_str()?, policy);
     let inside = first.split("/OPS/").next().unwrap();
     for hidden in ["OPS/script.js", "OPS/missing.xhtml", "../private.txt", "%2E%2E/private.txt"] {
         assert_eq!(browser.get(&format!("{inside}/{hidden}")).await?.0, StatusCode::NOT_FOUND, "{hidden}");

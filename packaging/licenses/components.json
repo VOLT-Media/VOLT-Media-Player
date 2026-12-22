@@ -60,5 +60,15 @@
       "pdfjs-openjpeg.txt",
       "pdfjs-qcms.txt"
     ]
+  },
+  {
+    "name": "zxcvbn password list",
+    "version": "4.4.2",
+    "license": "MIT",
+    "source": "https://github.com/dropbox/zxcvbn/tree/v4.4.2",
+    "note": "VOLT Server uses its list of common passwords to refuse easy ones.",
+    "texts": [
+      "zxcvbn.txt"
+    ]
   }
 ]

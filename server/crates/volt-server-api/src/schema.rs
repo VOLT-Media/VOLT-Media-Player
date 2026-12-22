@@ -22,7 +22,7 @@ use axum::http::StatusCode;
 use axum::http::Uri;
 use axum::http::header::{
     ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH,
-    CONTENT_RANGE, CONTENT_TYPE, RANGE,
+    CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, RANGE,
 };
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -305,7 +305,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         }
         None => {
             info!(
-                "Volt web app assets were not found; serving the GraphQL playground at /playground"
+                "Volt web app assets were not found; serving the API only"
             );
         }
     }
@@ -599,25 +599,9 @@ async fn receiver_artwork_handler(
     cached_artwork_handler(state, AxumPath((key, variant))).await
 }
 
-/// Browsers must never sniff a response into an active type, and an image opened
-/// directly as a page must not be able to run script on the server origin.
 async fn harden_response_headers(request: axum::extract::Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    let headers = response.headers_mut();
-    headers.insert(
-        HeaderName::from_static("x-content-type-options"),
-        HeaderValue::from_static("nosniff"),
-    );
-    let is_image = headers
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("image/"));
-    if is_image && !headers.contains_key("content-security-policy") {
-        headers.insert(
-            HeaderName::from_static("content-security-policy"),
-            HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"),
-        );
-    }
+    crate::page_security::harden(response.headers_mut());
     response
 }
 
@@ -882,7 +866,15 @@ async fn graphql_handler(
     )
 }
 
-async fn graphql_playground(State(state): State<ApiState>) -> Response {
+/// A page for developers that loads its scripts from other sites, so it opens only on
+/// the server computer itself.
+async fn graphql_playground(
+    State(state): State<ApiState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    if is_remote_request(peer_addr) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let started_at = Instant::now();
     let response = Html(playground_source(
         GraphQLPlaygroundConfig::new("/graphql").subscription_endpoint("/graphql"),
@@ -1174,7 +1166,7 @@ async fn web_fallback_handler(
         return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Volt</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to Volt</a></body>")).into_response();
     }
     let Some(web_assets) = state.web_assets.as_ref() else {
-        return graphql_playground(State(state)).await;
+        return StatusCode::NOT_FOUND.into_response();
     };
     if !matches!(method, Method::GET | Method::HEAD) {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
@@ -1194,6 +1186,11 @@ async fn web_fallback_handler(
         .essence_str()
         .to_string();
 
+    if content_type == "text/html" && requested_path.is_file() {
+        let television = app_assets.television_index_path.as_ref() == Some(&requested_path);
+        return serve_page(&requested_path, head_only, television).await;
+    }
+
     if wants_file {
         return serve_static_asset(requested_path, head_only, content_type).await;
     }
@@ -1202,17 +1199,14 @@ async fn web_fallback_handler(
         return serve_static_asset(requested_path, head_only, content_type).await;
     }
 
-    let index_path = app_assets
+    match app_assets
         .television_index_path
         .as_ref()
         .filter(|_| request_display(&headers).television)
-        .unwrap_or(&app_assets.index_path);
-    serve_static_asset(
-        index_path.clone(),
-        head_only,
-        "text/html; charset=utf-8".to_string(),
-    )
-    .await
+    {
+        Some(page) => serve_page(page, head_only, true).await,
+        None => serve_page(&app_assets.index_path, head_only, false).await,
+    }
 }
 
 async fn lease_file_get_handler(
@@ -2164,6 +2158,23 @@ fn next_hls_segment_path(path: &Path) -> Option<PathBuf> {
     let width = sequence.len();
     let next_sequence = sequence.parse::<u64>().ok()?.checked_add(1)?;
     Some(path.with_file_name(format!("segment_{next_sequence:0width$}.m4s")))
+}
+
+async fn serve_page(path: &Path, head_only: bool, television: bool) -> Response {
+    use crate::page_security::{Scripts, page_policy};
+    let Ok(page) = tokio::fs::read_to_string(path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let scripts = if television { Scripts::OlderTelevision } else { Scripts::Modern };
+    let policy = page_policy(&page, scripts);
+    let length = page.len();
+    let mut response = Response::new(if head_only { Body::empty() } else { Body::from(page) });
+    let headers = response.headers_mut();
+    let _ = insert_header(headers, CONTENT_TYPE, "text/html; charset=utf-8");
+    let _ = insert_header(headers, CONTENT_LENGTH, &length.to_string());
+    let _ = insert_header(headers, CACHE_CONTROL, "no-store");
+    let _ = insert_header(headers, CONTENT_SECURITY_POLICY, &policy);
+    response
 }
 
 async fn serve_static_asset(path: PathBuf, head_only: bool, content_type: String) -> Response {

@@ -1,3 +1,4 @@
+export * from "./account-errors";
 export * from "./browser";
 export * from "./identifiers";
 export * from "./format";

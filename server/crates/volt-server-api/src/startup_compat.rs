@@ -13,6 +13,7 @@ use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
 
 use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
+use crate::users::account_error_response;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -206,13 +207,22 @@ pub(crate) async fn user_post_handler(
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             warn!(%error, "failed to bootstrap owner from jellyfin-compatible startup user");
-            StatusCode::BAD_REQUEST.into_response()
+            account_error_response(&error, StatusCode::BAD_REQUEST)
         }
     }
 }
 
-pub(crate) async fn complete_handler() -> Response {
-    StatusCode::NO_CONTENT.into_response()
+/// Volt has nothing left to do here; like the other setup routes it only answers the
+/// server computer during setup, and administrators afterwards.
+pub(crate) async fn complete_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+) -> Response {
+    match first_setup_or_admin_actor(&state, &headers, peer_addr) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(response) => response,
+    }
 }
 
 fn update_existing_startup_user(
@@ -226,6 +236,10 @@ fn update_existing_startup_user(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(response) => return response,
     };
+    // Checked first, so that a refused password does not leave only the name changed.
+    if let Err(error) = state.app.check_new_password(password, username) {
+        return account_error_response(&error.into(), StatusCode::BAD_REQUEST);
+    }
     if !username.eq_ignore_ascii_case(&user.profile.username)
         && let Err(error) = state.app.set_user_name(actor, user.profile.id, username)
     {
@@ -239,7 +253,7 @@ fn update_existing_startup_user(
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             warn!(%error, "failed to update jellyfin-compatible startup user password");
-            StatusCode::BAD_REQUEST.into_response()
+            account_error_response(&error, StatusCode::BAD_REQUEST)
         }
     }
 }

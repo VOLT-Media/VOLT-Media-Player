@@ -7,7 +7,7 @@ use uuid::Uuid;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_server_core::clients::model::ClientAuthorizationRequestCommand;
 use volt_server_core::identity::links::{
-    AcceptInviteCommand, AccountLink, AccountLinkError, AccountLinkKind, AccountLinkPreview,
+    AcceptInviteCommand, AccountLink, AccountLinkKind, AccountLinkPreview,
     CreateInviteCommand, CreatedAccountLink, InviteLibraries,
 };
 use volt_server_core::identity::model::DeviceRegistration;
@@ -312,10 +312,8 @@ impl AccountLinksMutation {
         device: DeviceRegistrationInput,
     ) -> async_graphql::Result<String> {
         let app = &app_context(ctx).app;
-        let link = app.account_link_preview(&token).map_err(to_graphql_error)?;
-        if link.is_none_or(|link| link.kind != AccountLinkKind::PasswordReset) {
-            return Err(to_graphql_error(AccountLinkError::Unavailable));
-        }
+        app.validate_password_reset(&token, &new_password)
+            .map_err(to_graphql_error)?;
         approve_linked_device(ctx, &token, device)?;
         app.reset_password_with_link(
             request_action(ctx),

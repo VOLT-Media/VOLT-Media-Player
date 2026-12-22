@@ -4,7 +4,7 @@ import { ForgotPasswordHelp, PasswordField, TwoStepHelp } from "@volt/web-ui";
 
 import { BrowserTransportAdapter } from "../runtime/adapters";
 import { isTelevision } from "../device";
-import { PASSWORD_MIN_LENGTH, passwordProblem, passwordStrength, validateNewAccount } from "./session";
+import { PASSWORD_MIN_LENGTH, errorMessage, passwordProblem, passwordStrength, validateNewAccount } from "./session";
 
 /** A quieter way to go on. On a TV it is a full button, because a bare link is hard to spot with a remote. */
 export function OtherWayButton(props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "className">) {
@@ -90,11 +90,11 @@ export function SignInForm({
         if(!result.data?.completeRequiredPasswordChange) {
           const error=result.errors?.[0];
           if(/TWO_FACTOR/.test(error?.extensions?.code ?? "")) setFactorRequired(true);
-          throw new Error(error?.message || t("The new password could not be saved."));
+          throw Object.assign(new Error(error?.message || t("The new password could not be saved.")), { code: error?.extensions?.code });
         }
         setPassword(newPassword);setNewPassword("");setConfirmation("");setChangeRequired(false);setFactor("");setChanged(true);
         if(!factorRequired && !factor) await onSubmit(username.trim(),newPassword,pin || undefined);
-      } catch(reason) {setLocalError(reason instanceof Error ? reason.message : t("The new password could not be saved."));}
+      } catch(reason) {setLocalError(errorMessage(reason));}
       finally {setChanging(false);}
       return;
     }

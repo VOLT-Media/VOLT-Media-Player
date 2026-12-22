@@ -2116,6 +2116,7 @@
   "That library either does not exist or isn’t visible to the current viewer.": "Diese Bibliothek existiert nicht oder ist für dich nicht sichtbar.",
   "That media category does not exist.": "Diese Medienkategorie gibt es nicht.",
   "That part could not be loaded. Try again.": "Diese Stelle konnte nicht geladen werden. Versuche es erneut.",
+  "That password is easy to guess. Choose a less common one.": "Dieses Passwort ist leicht zu erraten. Wähle ein weniger verbreitetes.",
   "That player route does not exist.": "Diese Seite gibt es nicht.",
   "That server is already in your list.": "Dieser Server steht schon in deiner Liste.",
   "That username and password don't match. Check both and try again.": "Benutzername und Passwort passen nicht zusammen. Prüfe beides und versuch es noch einmal.",
@@ -2231,6 +2232,7 @@
   "They used single sign-on, and that account isn’t connected to one here.": "Die Person hat Single Sign-on verwendet, und dieses Konto ist hier mit keinem verbunden.",
   "They’re signed out and can’t sign back in. Nothing is deleted.": "Das Konto wird abgemeldet und kann sich nicht wieder anmelden. Nichts wird gelöscht.",
   "Third-party notices": "Hinweise zu Drittanbietern",
+  "This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.": "Dieses Konto ist schon auf so vielen Geräten angemeldet, wie erlaubt sind. Melde dich zuerst auf einem anderen Gerät ab oder frage die Person, die den Server betreibt.",
   "This add-on page could not open.": "Diese Add-on-Seite konnte nicht geöffnet werden.",
   "This address is not a Volt server.": "Diese Adresse ist kein Volt-Server.",
   "This audiobook could not be opened. Check the connection and try again.": "Dieses Hörbuch konnte nicht geöffnet werden. Prüfe die Verbindung und versuch es noch einmal.",
@@ -2333,6 +2335,14 @@
   "To sign in on a TV, scan the code on its screen with a phone that is already signed in.": "Um dich auf einem Fernseher anzumelden, scanne den Code auf seinem Bildschirm mit einem Handy, das schon angemeldet ist.",
   "Today": "Heute",
   "Tomorrow": "Morgen",
+  "Too many failed sign-in attempts. Try again in {count} minutes.": {
+    "one": "Zu viele fehlgeschlagene Anmeldeversuche. Versuche es in einer Minute noch einmal.",
+    "other": "Zu viele fehlgeschlagene Anmeldeversuche. Versuche es in {count} Minuten noch einmal."
+  },
+  "Too many wrong passwords. Try again in {count} minutes.": {
+    "one": "Zu viele falsche Passwörter. Versuche es in einer Minute noch einmal.",
+    "other": "Zu viele falsche Passwörter. Versuche es in {count} Minuten noch einmal."
+  },
   "Top": "Oben",
   "Top 10": "Top 10",
   "Top result": "Bestes Ergebnis",

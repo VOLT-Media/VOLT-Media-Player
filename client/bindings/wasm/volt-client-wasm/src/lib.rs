@@ -5197,6 +5197,7 @@ impl VoltRuntime {
                             | "INVALID_USERNAME"
                             | "USERNAME_TAKEN"
                             | "PASSWORD_TOO_SHORT"
+                            | "PASSWORD_TOO_COMMON"
                             | "CLIENT_STATE_CONFLICT"
                     )
                 )

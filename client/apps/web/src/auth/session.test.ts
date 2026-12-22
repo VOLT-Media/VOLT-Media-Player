@@ -1,3 +1,4 @@
+import { LANGUAGES, applyLanguage } from "@volt/web-foundation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -73,6 +74,35 @@ describe("browser auth session helpers", () => {
     const taken = Object.assign(new Error("username exists"), { code: "USERNAME_TAKEN" });
     expect(errorMessage(taken)).toBe("That username is already taken.");
     expect(errorMessage(new Error("plain"))).toBe("plain");
+  });
+
+  it("explains refused passwords and sign-ins in the shown language", async () => {
+    const common = Object.assign(new Error("server words"), { code: "PASSWORD_TOO_COMMON" });
+    const devices = new Error("This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.");
+    const refusals = [
+      common,
+      devices,
+      new Error("Too many failed sign-in attempts. Try again in a minute."),
+      new Error("Too many failed sign-in attempts. Try again in 32 minutes."),
+      new Error("Too many wrong passwords. Try again in a minute."),
+      new Error("Too many wrong passwords. Try again in 2 minutes."),
+    ];
+    const english = ["That password is easy to guess. Choose a less common one.", ...refusals.slice(1).map((error) => error.message)];
+    expect(refusals.map(errorMessage)).toEqual(english);
+    try {
+      for (const { code } of LANGUAGES.filter((language) => language.code !== "en")) {
+        await applyLanguage(code);
+        const shown = refusals.map(errorMessage);
+        shown.forEach((text, index) => {
+          expect(text).not.toBe(english[index]);
+          // The sign-in form reads "PIN" in an error as a request for one.
+          expect(text).not.toMatch(/PIN/i);
+        });
+        expect(shown[3]).toContain("32");
+      }
+    } finally {
+      await applyLanguage("en");
+    }
   });
 
   it("recognises client-authorisation failures", () => {
