@@ -20,11 +20,16 @@ use crate::metadata::model::{
 use crate::metadata::filename::split_movie_title_and_year;
 use crate::metadata::matching::{MatchCandidate, MatchSelection, pick_match, same_title};
 use crate::metadata::service::{MetadataEnrichmentProvider, smg_ref};
+use crate::parallel::map_concurrently;
 use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, StoreDatastore};
 
 pub(crate) const SMG_PROVIDER_KEY: &str = "smg";
 const SMG_BATCH_LIMIT: usize = 25;
+/// SMG publishes no request limit, so VOLT asks it for one batch at a time. Only the
+/// pictures of a batch are fetched and encoded side by side.
+const TITLES_AT_ONCE: usize = 8;
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
 const REENROLLMENT_COOLDOWN: Duration = Duration::from_secs(60);
 const GRAPHQL_PATH: &str = "/graphql";
 const REGISTRATION_PATH: &str = "/api/register-key";
@@ -565,6 +570,14 @@ impl SmgMetadataProvider {
                 .build()?;
             let response = client.execute(sign_request(request, &key)?)?;
             let status = response.status();
+            if attempt == 0 && status == StatusCode::TOO_MANY_REQUESTS {
+                let wait = parse_retry_after(response.headers().get(RETRY_AFTER))
+                    .unwrap_or(Duration::from_secs(1));
+                if wait <= MAX_RETRY_WAIT {
+                    std::thread::sleep(wait);
+                    continue;
+                }
+            }
             let text = response.text()?;
             let reason = text.to_ascii_lowercase();
             if attempt == 0
@@ -652,12 +665,12 @@ impl SmgMetadataProvider {
             query.push_str(" }");
             let payload = json!({ "query": query });
             let data = self.post_graphql_value(&payload)?;
-            for (index, id) in chunk.iter().enumerate() {
-                if let Some(movie) = data
-                    .get("m".to_string() + &index.to_string())
-                    .and_then(|value| value.get("movie"))
-                    .cloned()
-                {
+            let found = chunk.iter().enumerate().filter_map(|(index, id)| {
+                let movie = data.get(format!("m{index}"))?.get("movie")?;
+                Some((*id, movie))
+            }).collect::<Vec<_>>();
+            let movies = map_concurrently(&found, TITLES_AT_ONCE, |(id, movie)| -> Result<(i32, SmgMovie)> {
+                    let movie = (*movie).clone();
                     let mut recommendation_metadata = movie.clone();
                     if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
                     let mut movie: SmgMovie = serde_json::from_value(movie)?;
@@ -678,8 +691,11 @@ impl SmgMetadataProvider {
                     presentation["logoSelection"] = logo["logoSelection"].clone();
                     if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(movie.year); }
                     self.artwork_cache.save_presentation(&movie.poster_url, presentation)?;
-                    results.insert(*id, movie);
-                }
+                    Ok((*id, movie))
+            });
+            for movie in movies {
+                let (id, movie) = movie?;
+                results.insert(id, movie);
             }
         }
         Ok((results, request_count))
@@ -700,12 +716,12 @@ impl SmgMetadataProvider {
             query.push_str(" }");
             let payload = json!({ "query": query });
             let data = self.post_graphql_value(&payload)?;
-            for (index, id) in chunk.iter().enumerate() {
-                if let Some(series) = data
-                    .get("s".to_string() + &index.to_string())
-                    .and_then(|value| value.get("series"))
-                    .cloned()
-                {
+            let found = chunk.iter().enumerate().filter_map(|(index, id)| {
+                let series = data.get(format!("s{index}"))?.get("series")?;
+                Some((*id, series))
+            }).collect::<Vec<_>>();
+            let shows = map_concurrently(&found, TITLES_AT_ONCE, |(id, series)| -> Result<(i32, SmgSeries)> {
+                    let series = (*series).clone();
                     let mut recommendation_metadata = series.clone();
                     if let Some(object) = recommendation_metadata.as_object_mut() { object.remove("artworks"); object.remove("episodes"); }
                     let mut series: SmgSeries = serde_json::from_value(series)?;
@@ -726,8 +742,11 @@ impl SmgMetadataProvider {
                     presentation["logoSelection"] = logo["logoSelection"].clone();
                     if presentation["logoSelection"].is_object() { presentation["logoSelection"]["year"] = json!(series.year); }
                     self.artwork_cache.save_presentation(&series.poster_url, presentation)?;
-                    results.insert(*id, series);
-                }
+                    Ok((*id, series))
+            });
+            for series in shows {
+                let (id, series) = series?;
+                results.insert(id, series);
             }
         }
         Ok((results, request_count))
