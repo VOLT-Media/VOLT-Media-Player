@@ -163,7 +163,7 @@ describe("the sign-in button", () => {
     (window as { VoltNativeVideo?: unknown }).VoltNativeVideo = {};
     answers = [provider()];
     show();
-    expect(await screen.findByText(/choose “Use a code from your phone instead”/)).toBeInTheDocument();
+    expect(await screen.findByText(/choose “Use your phone instead”/)).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

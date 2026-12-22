@@ -921,7 +921,7 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     return () => { active = false; };
   }, [runtime, librarySlug, feature?.titleSlug]);
   if (!feature) return (
-    <section className="home-feature">
+    <section className="home-feature home-empty">
       <div className="home-feature-copy">
         <h2>Your library is empty</h2>
         {canManageLibrary
@@ -2847,8 +2847,8 @@ function stepPlaybackRate(currentRate: number, direction: -1 | 1): number {
 
 function EmptyCatalogState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="empty-state">
-      <strong>{title}</strong>
+    <div className="empty-note">
+      <h3>{title}</h3>
       <p>{body}</p>
     </div>
   );

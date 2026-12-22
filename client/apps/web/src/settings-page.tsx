@@ -21,7 +21,7 @@ export function initialQuality(profile?: string) {
 
 export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: AuthSnapshot }) {
   const [quality,setQuality] = useState(() => initialQuality(auth.viewer?.profile.id));
-  const [section,setSection] = useState(() => window.location.hash === "#notifications" ? "Notifications" : "Playback");
+  const [section,setSection] = useState(() => ({ "#notifications": "Notifications", "#account": "Account" })[window.location.hash] ?? "Playback");
   const [server, setServer] = useState<ServerIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);

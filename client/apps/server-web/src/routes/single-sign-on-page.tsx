@@ -129,7 +129,7 @@ function Status({ settings, onChanged }: { settings: SingleSignOnSettings | null
     <KeyValueList items={[{ label: "People connected", value: connectedAccounts }, { label: "Of those, without a VOLT password", value: accountsWithoutPassword }]} />
     {settings.enabled && connectedAccounts === 0 && <div className="attention-note">
       <p><strong>Try it yourself.</strong> Connect your own account in the player, under Settings and then Account. That proves everything works.</p>
-      <a className="secondary-button" href="/player/settings">Open player settings</a>
+      <a className="secondary-button" href="/player/settings#account">Open player settings</a>
     </div>}
     <div className="connection-actions">
       {settings.enabled && <button type="button" className="secondary-button" onClick={() => ask("off")}>Turn off</button>}

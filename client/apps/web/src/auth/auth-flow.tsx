@@ -4,8 +4,8 @@ import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
 import { ChangeServerButton } from "../television-app";
 import { OwnerSetupElsewhere, SingleSignOnButton } from "@volt/web-ui";
+import { AuthCard, NewAccountForm, OtherWayButton, SignInForm } from "./forms";
 import { singleSignOnAppHelp } from "./single-sign-on";
-import { AuthCard, NewAccountForm, SignInForm } from "./forms";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
@@ -406,12 +406,12 @@ export function AuthFlow({
         <span>VOLT</span>
       </div>
       {stage.kind === "loading" ? (
-        <AuthCard eyebrow="Volt" title="Connecting">
+        <AuthCard title="Connecting">
           <p role="status">Connecting to your server…</p>
         </AuthCard>
       ) : null}
       {stage.kind === "unavailable" ? (
-        <AuthCard eyebrow="Volt" title="Server unavailable">
+        <AuthCard title="Server unavailable">
           <div className="error-card" role="alert">{stage.message}</div>
           <button className="primary-button" type="button" onClick={() => { if (switchAccount && auth.is_authenticated) {
               void runtime.lockProfile?.().then(() => { setProfileLocked(true); writeActiveAccount(null); return probe(); }).catch(caught => setStage({ kind: "unavailable", message: errorMessage(caught) }));
@@ -485,7 +485,7 @@ export function AuthFlow({
             <p>Forgot your PIN? Ask the person who runs this server to make a new one on the Users page. On the server computer, <code>volt users clear-pin --username {stage.account.username}</code> removes it.</p>
             {error ? <div className="error-card" role="alert">{error}</div> : null}
             <button className="primary-button" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock account"}</button>
-            <button className="link-button" type="button" disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>Back to accounts</button>
+            <OtherWayButton disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>Back to accounts</OtherWayButton>
           </form>
         </AuthCard>
       ) : null}

@@ -3,4 +3,4 @@
 .single-sign-on small { color: var(--muted); line-height: 1.5; text-align: center; }
 .single-sign-on__or { display: flex; align-items: center; gap: 0.8rem; color: var(--muted); font-size: 0.85rem; }
 .single-sign-on__or::before, .single-sign-on__or::after { content: ""; flex: 1; height: 1px; background: var(--line, currentColor); opacity: 0.6; }
-.single-sign-on .secondary-button { display: grid; place-items: center; min-height: 48px; width: 100%; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
+.single-sign-on > .secondary-button { width: 100%; overflow-wrap: anywhere; }

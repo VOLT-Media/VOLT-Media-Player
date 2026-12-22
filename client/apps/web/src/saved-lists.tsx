@@ -218,7 +218,7 @@ export function CollectionsPage({ runtime, revision = 0 }: { runtime: VoltRuntim
             <ListCover list={list} /><div className="browse-caption"><strong>{list.name}</strong><span>{countLabel(list.itemIds.length)}</span></div>
           </Link>)}</div>
       </section>)
-      : <p className="saved-empty">Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.</p>}
+      : <div className="empty-note"><h2>No collections or playlists yet</h2><p>Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.</p></div>}
     {creating ? <SavedDialog label={`New ${creating}`} onClose={() => setCreating(null)}><h2>New {creating}</h2>
       <NameForm kind={creating} action="Create" onCancel={() => setCreating(null)} onSubmit={async name => {
         const made = await change(runtime, changes.create(creating, name, []));
@@ -316,7 +316,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
     <BackLink className="back-link" to={COLLECTIONS_ROUTE}>← Collections and playlists</BackLink>
     {failed === "load" && !loaded ? <div className="error-card" role="alert">This {kind} couldn’t load. <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
       : !loaded ? <BrowseSkeleton label={`Loading ${kind}`} rows={1} />
-      : !list ? <div className="saved-empty"><h1>{capitalised(kind)} not found</h1><p>It may have been deleted.</p></div>
+      : !list ? <div className="empty-note"><h1>{capitalised(kind)} not found</h1><p>It may have been deleted.</p></div>
       : <>
         <header className="saved-header"><div><h1>{list.name}</h1><p>{capitalised(kind)} · {countLabel(entries.length)}</p></div>
           <div className="saved-actions">
@@ -327,7 +327,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
           </div>
         </header>
         {failed === "save" ? <p role="alert" className="saved-error">That change couldn’t be saved, so the {kind} is as it was. Try again.</p> : null}
-        {!entries.length ? <p className="saved-empty">Nothing here yet. Open a {kind === "playlist" ? "movie or episode" : "movie or show"} and choose Add to.</p>
+        {!entries.length ? <div className="empty-note"><h2>Nothing here yet</h2><p>Open a {kind === "playlist" ? "movie or episode" : "movie or show"} and choose Add to.</p></div>
           : editing || kind === "playlist" ? <ol ref={rows} className={`saved-rows${editing ? " is-editing" : ""}`}>{(editing ? entries : shown).map((entry, index, all) => {
             const { title } = entry, target = title && entryTarget(list, kind, entry.key, title), name = title ? heading(title) : "Unavailable title";
             const copy = <><div className="saved-row-art"><BrowseArtwork url={title?.posterUrl} title={name} /></div>

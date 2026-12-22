@@ -24,9 +24,9 @@ const MINE = "query MySingleSignOn{mySingleSignOn{provider{name addresses} conne
 const CONNECT = "mutation ConnectSingleSignOn($currentPassword:String!,$address:String!){startSingleSignOnConnection(currentPassword:$currentPassword,address:$address)}";
 const DISCONNECT = "mutation DisconnectSingleSignOn($currentPassword:String!){disconnectMySingleSignOn(currentPassword:$currentPassword)}";
 
-const SETTINGS_ROUTE = "/player/settings";
+const SETTINGS_ROUTE = "/player/settings#account";
 
-export const singleSignOnAppHelp = (name: string) => `In a Volt app, choose “Use a code from your phone instead” and sign in with ${name} on that phone.`;
+export const singleSignOnAppHelp = (name: string) => `In a Volt app, choose “Use your phone instead” and sign in with ${name} on that phone.`;
 
 /** What the provider put in the address when it sent this browser back. */
 type Return = { state: string; code: string; issuer: string | null } | { refusal: string } | null;
@@ -113,9 +113,8 @@ export function SingleSignOnPage({ runtime, auth }: { runtime: VoltRuntimeLike; 
       <svg viewBox="0 0 28 42"><path d="M15 1H28L17 17H27L3 41L10 23H1Z" fill="currentColor" /></svg>
       <span>VOLT</span>
     </div>
-    {step.kind === "working" ? <AuthCard eyebrow="Volt" title={connecting ? "Connecting your account" : "Signing you in"}><p role="status">Checking with {name}…</p></AuthCard>
+    {step.kind === "working" ? <AuthCard title={connecting ? "Connecting your account" : "Signing you in"}><p role="status">Checking with {name}…</p></AuthCard>
       : step.kind === "asking" ? <form className="auth-card" onSubmit={submit} aria-labelledby="auth-flow-title">
-        <span className="eyebrow">Volt</span>
         <h1 id="auth-flow-title">One more step</h1>
         <p>{name} knows who you are. Your Volt account also asks for {needsPin && needsCode ? "a PIN and a code" : needsPin ? "a PIN" : "a code"}.</p>
         {needsPin && <label>Account PIN<input autoFocus={!pin} type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>}
@@ -124,12 +123,12 @@ export function SingleSignOnPage({ runtime, auth }: { runtime: VoltRuntimeLike; 
         {step.message && <div className="error-card" role="alert">{step.message}</div>}
         <button className="primary-button" type="submit">Sign in</button>
       </form>
-      : step.kind === "failed" ? <AuthCard eyebrow="Volt" title={connecting ? "Your account wasn't connected" : "You're not signed in"}>
+      : step.kind === "failed" ? <AuthCard title={connecting ? "Your account wasn't connected" : "You're not signed in"}>
         <div className="error-card" role="alert">{step.message}</div>
         {connecting ? <Link className="primary-button" to={SETTINGS_ROUTE} replace>Back to settings</Link> : <SignInAgain trip={trip} />}
       </AuthCard>
-      : auth.is_authenticated ? <AuthCard eyebrow="Volt" title="You're signed in"><Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>Open Volt</Link></AuthCard>
-      : <AuthCard eyebrow="Volt" title="Start again" body="This page only works on the way back from signing in somewhere else."><SignInAgain trip={trip} /></AuthCard>}
+      : auth.is_authenticated ? <AuthCard title="You're signed in"><Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>Open Volt</Link></AuthCard>
+      : <AuthCard title="Start again" body="This page only works on the way back from signing in somewhere else."><SignInAgain trip={trip} /></AuthCard>}
   </div>;
 }
 
