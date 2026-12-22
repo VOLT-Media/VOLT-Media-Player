@@ -256,12 +256,12 @@ private struct SubtitleOverlay: View {
 
     private func lines(_ cues: [SubtitleCue], _ style: PlayerPreferences) -> some View {
         VStack(spacing: 6) {
-            ForEach(Array(cues.flatMap(\.lines).enumerated()), id: \.offset) { _, line in line(line, style) }
+            ForEach(Array(cues.flatMap(\.lines).enumerated()), id: \.offset) { _, line in styled(line, style) }
         }
     }
 
     @ViewBuilder
-    private func line(_ runs: [SubtitleCue.Run], _ style: PlayerPreferences) -> some View {
+    private func styled(_ runs: [SubtitleCue.Run], _ style: PlayerPreferences) -> some View {
         let text = Text(runs.reduce(into: AttributedString()) { whole, run in
             var part = AttributedString(run.text)
             var font = Font.system(size: 52 * style.size.scale, weight: run.bold ? .heavy : .semibold)
