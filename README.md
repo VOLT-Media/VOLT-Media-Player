@@ -20,6 +20,8 @@ VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Ser
 3. Open **Libraries** and select **+ Add library**. Choose the media type, give the library a name, enter the path to its folder on the server PC and select **Add library**. VOLT starts scanning automatically.
 4. To watch your first movie or episode, right-click the tray icon and select **Open Volt player**. Sign in, open **Library**, choose a title and select **Play**.
 
+VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publisher" or "Windows protected your PC". If you downloaded VOLT from this repository's **Releases** page, select **More info**, then **Run anyway**.
+
 If the server package lacks FFmpeg and FFprobe, configure their locations in server settings before scanning your library or playing files that need transcoding.
 
 ## Connect to a server
@@ -68,3 +70,11 @@ A Chromecast fetches the video from the server, so the server must accept connec
 | `VOLT_CAST_DEVICES` | The server can’t find your Chromecast, for example in a Docker bridge network. List addresses: `Living Room=192.168.1.20, Bedroom=192.168.1.21`. |
 | `VOLT_CAST_BASE_URL` | The Chromecast can’t reach the server at the address the server picked. Set the address your TV should use, such as `http://192.168.1.50:7070`. Docker with a bridge network needs this. |
 | `VOLT_CAST_ENABLED` | Set to `false` to turn Chromecast off. |
+
+## Keep VOLT up to date
+
+Open **About & updates** in server settings to see your version and whether a newer one exists. The server asks GitHub for VOLT’s release list once a day and sends nothing about you or your library. You can switch this off on the same page. VOLT never installs an update by itself.
+
+## Licence
+
+VOLT is licensed under either the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer. The packages also include other people’s software under its own licences, listed in the `THIRD-PARTY-NOTICES.txt` that comes with each one.

@@ -12,6 +12,7 @@ type Props = {
   signOutError?: string | null;
   connection?: ConnectionSnapshot;
   server?: { name: string; version: string } | null;
+  updateAvailable?: boolean;
 };
 
 export type AdminPageLink = { to: string; label: string; allowed: (auth: AuthSnapshot) => boolean };
@@ -46,16 +47,17 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
     { to: "/admin/remote-access", label: "Remote access", allowed: isAdmin },
     { to: "/admin/tasks", label: "Tasks", allowed: canReadOperations },
     { to: "/admin/backups", label: "Backups", allowed: canManageBackups },
+    { to: "/admin/about", label: "About & updates", allowed: canReadOperations },
   ] },
 ];
 
-export function AdminNavigation({ auth, onSignOut, signOutError, connection, server }: Props) {
+export function AdminNavigation({ auth, onSignOut, signOutError, connection, server, updateAvailable }: Props) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const currentPath = location.pathname.replace(/\/$/, "");
-  const pageLink = (to: string, label: string) =>
+  const pageLink = (to: string, label: string, badge?: string) =>
     <Link key={to} to={to} onClick={() => setMenuOpen(false)} aria-current={currentPath === to ? "page" : undefined}
-      className={currentPath === to ? "nav-link current" : "nav-link"}>{label}</Link>;
+      className={currentPath === to ? "nav-link current" : "nav-link"}>{label}{badge && <> <span className="nav-badge">{badge}</span></>}</Link>;
   return <aside className="sidebar admin-rail" data-open={menuOpen} onKeyDown={event => {
     if (event.key === "Escape" && menuOpen) {
       setMenuOpen(false);
@@ -77,7 +79,7 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
           const id = `nav-${section.label.toLowerCase()}`;
           return <div className="nav-group" role="group" aria-labelledby={id} key={section.label}>
             <h2 className="nav-group-label" id={id}>{section.label}</h2>
-            {pages.map(page => pageLink(page.to, page.label))}
+            {pages.map(page => pageLink(page.to, page.label, page.to === "/admin/about" && updateAvailable ? "Update" : undefined))}
           </div>;
         })}
         <div className="nav-group nav-group--account">{pageLink("/admin/account", "My account")}</div>

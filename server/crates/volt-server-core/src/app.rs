@@ -147,6 +147,7 @@ mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -236,6 +237,7 @@ pub struct App {
     tmdb: Arc<crate::metadata::tmdb::TmdbMetadataProvider>,
     people: crate::metadata::people::PeopleService,
     artwork: crate::metadata::artwork_cache::ArtworkCache,
+    updates: crate::updates::UpdateService,
 }
 
 fn log_metadata_provider_status(
@@ -432,6 +434,7 @@ impl App {
                 None,
             )?;
         }
+        let updates = crate::updates::UpdateService::new(configuration.clone());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -474,6 +477,7 @@ impl App {
             tmdb,
             people,
             artwork,
+            updates,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -546,6 +550,7 @@ impl App {
         shutdown: watch::Receiver<bool>,
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
+        handles.push(self.updates.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));

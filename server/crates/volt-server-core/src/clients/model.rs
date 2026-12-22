@@ -205,7 +205,7 @@ pub struct ServerIdentity {
 }
 
 pub const DEFAULT_SERVER_NAME: &str = "Volt";
-pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const SERVER_VERSION: &str = crate::updates::CURRENT_VERSION;
 
 /// Normalises user-entered pairing codes: case-insensitive, separators optional.
 pub fn normalize_pairing_code(value: &str) -> Option<String> {

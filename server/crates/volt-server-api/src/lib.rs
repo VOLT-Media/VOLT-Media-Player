@@ -84,3 +84,5 @@ pub mod trailers;
 mod music;
 
 pub mod live_tv;
+
+mod updates;

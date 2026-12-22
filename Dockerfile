@@ -28,7 +28,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=volt-web-target \
-    cargo xtask web build
+    cargo xtask web build \
+ && mkdir /licenses \
+ && cp resources/web/THIRD-PARTY-NOTICES.txt /licenses/ \
+ && find . -maxdepth 1 -name 'LICENSE*' -exec cp {} /licenses/ \;
 
 # ---------------------------------------------------------------------------
 # Server binary, built natively for the target architecture.
@@ -40,11 +43,13 @@ WORKDIR /src
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 COPY . .
+# The version shown to users and compared by the update check. Empty uses Cargo.toml.
+ARG VOLT_RELEASE_VERSION=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=volt-server-target \
     --mount=type=secret,id=smg_secret,env=VOLT_SMG_REGISTRATION_SECRET \
     --mount=type=secret,id=tmdb_key,env=VOLT_TMDB_API_KEY \
-    cargo build --release --locked --package volt \
+    VOLT_RELEASE_VERSION="$VOLT_RELEASE_VERSION" cargo build --release --locked --package volt \
  && install -D -m 0755 target/release/volt /out/volt
 
 # ---------------------------------------------------------------------------
@@ -75,6 +80,7 @@ WORKDIR /app
 COPY --from=server /out/volt /app/volt
 COPY --from=meilisearch /out/tools /app/tools
 COPY --from=web /src/resources/web /app/resources/web
+COPY --from=web /licenses /app/licenses
 COPY resources/media-fixtures /app/resources/media-fixtures
 
 # Metadata uses the same SMG endpoint as the Windows server; set it empty to disable.
@@ -88,7 +94,8 @@ ENV VOLT_SMG_BASE_URL=https://smg.scryer.media/ \
     VOLT_MEDIA_FIXTURE_DIR=/app/resources/media-fixtures \
     VOLT_MEDIA_FFMPEG_PATH=/usr/bin/ffmpeg \
     VOLT_MEDIA_FFPROBE_PATH=/usr/bin/ffprobe \
-    VOLT_PLUGIN_PYTHON=/usr/bin/python3
+    VOLT_PLUGIN_PYTHON=/usr/bin/python3 \
+    VOLT_PACKAGE_KIND=docker
 
 USER volt
 VOLUME ["/data"]

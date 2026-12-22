@@ -1,3 +1,5 @@
+mod licenses;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
@@ -26,6 +28,8 @@ enum TaskCommand {
     Fmt,
     Check(CheckArgs),
     Dev,
+    /// Write THIRD-PARTY-NOTICES.txt for the server and web apps.
+    Licenses(LicensesArgs),
     MediaFixtures(MediaFixturesArgs),
     Release(ReleaseArgs),
     Serve(ForwardArgs),
@@ -60,6 +64,12 @@ struct MediaFixturesArgs {
 #[derive(Debug, Clone, Subcommand)]
 enum MediaFixturesCommand {
     Verify,
+}
+
+#[derive(Debug, Clone, Args)]
+struct LicensesArgs {
+    #[arg(long, default_value = "resources/web")]
+    output_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -110,6 +120,7 @@ fn main() -> Result<()> {
         TaskCommand::Fmt => fmt(&workspace_root),
         TaskCommand::Check(args) => check(&workspace_root, args),
         TaskCommand::Dev => dev(&workspace_root),
+        TaskCommand::Licenses(args) => licenses::write_notices(&workspace_root, &[args.output_dir]),
         TaskCommand::MediaFixtures(args) => media_fixtures(&workspace_root, args),
         TaskCommand::Release(args) => release(&workspace_root, args),
         TaskCommand::Serve(args) => serve(&workspace_root, args),
@@ -318,6 +329,9 @@ fn build_web_bundle(workspace_root: &Path) -> Result<()> {
         workspace_root.join("resources").join("web").join("admin"),
         "admin",
     )?;
+    // Shipped at the root for packages, and in the admin app for its About page.
+    let web_root = workspace_root.join("resources").join("web");
+    licenses::write_notices(workspace_root, &[web_root.clone(), web_root.join("admin")])?;
 
     println!(
         "built Volt web bundles into {}",

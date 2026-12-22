@@ -175,6 +175,7 @@ pub struct QueryRoot(
     PlaylistsQuery,
     crate::remote_access::RemoteAccessQuery,
     TitlesQuery,
+    crate::updates::UpdatesQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -199,6 +200,7 @@ pub struct MutationRoot(
     OperationsMutation,
     crate::remote_access::RemoteAccessMutation,
     TitlesMutation,
+    crate::updates::UpdatesMutation,
 );
 
 #[derive(MergedSubscription, Default)]

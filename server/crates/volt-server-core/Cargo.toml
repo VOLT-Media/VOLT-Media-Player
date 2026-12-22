@@ -28,6 +28,7 @@ parking_lot.workspace = true
 p256.workspace = true
 reqwest = { workspace = true, features = ["gzip"] }
 roxmltree = "0.20"
+semver = "1"
 rcgen.workspace = true
 serde.workspace = true
 serde_json.workspace = true
