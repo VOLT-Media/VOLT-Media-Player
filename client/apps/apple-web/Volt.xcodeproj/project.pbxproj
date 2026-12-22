@@ -96,7 +96,7 @@
 		A10000000000000000000061 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000071, A10000000000000000000072); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000062 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000073, A10000000000000000000074); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000063 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000075, A10000000000000000000076); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		A10000000000000000000071 = {isa = XCBuildConfiguration; buildSettings = { ENABLE_TESTABILITY = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A10000000000000000000071 = {isa = XCBuildConfiguration; buildSettings = { ENABLE_TESTABILITY = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		A10000000000000000000072 = {isa = XCBuildConfiguration; buildSettings = { SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
 		A10000000000000000000073 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Debug; };
 		A10000000000000000000074 = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000018; buildSettings = {}; name = Release; };

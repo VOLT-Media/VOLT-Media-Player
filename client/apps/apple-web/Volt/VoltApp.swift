@@ -23,7 +23,8 @@ struct PlayerWindow: View {
     @State private var showingDownloads = false
 
     var body: some View {
-        Group {
+        // One container, so that what is attached to it outlives the change from form to player.
+        ZStack {
             if player.hasServer {
                 PlayerScreen(player: player, video: player.video, openDownloads: { showingDownloads = true }) { editingServer = true }
             } else {
@@ -46,7 +47,7 @@ struct PlayerWindow: View {
             if let itemRef = UserDefaults.standard.string(forKey: "voltPlayDownload"),
                let item = Downloader.shared.downloads.visible.first(where: { $0.itemRef == itemRef }) {
                 showingDownloads = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { OfflinePlayer.shared.play(item.id) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { OfflinePlayer.shared.play(item.id) }
             }
             #endif
         }

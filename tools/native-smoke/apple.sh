@@ -68,9 +68,9 @@ for kind in iPhone iPad; do
   kill $server; wait $server 2>/dev/null || true
   # The short episode ends by itself, and the next one follows in the same player.
   xcrun simctl launch --terminate-running-process "$device" app.volt.media "${arguments[@]}" -voltPlayDownload episode:1
-  sleep 2; xcrun simctl io "$device" screenshot "$out/$kind-downloads.png" || true
+  sleep 5; xcrun simctl io "$device" screenshot "$out/$kind-downloads.png" || true
   sips -Z 1000 -s format jpeg "$out/$kind-downloads.png" --out /tmp/s.jpg > /dev/null; echo "SHOT $kind-downloads $(base64 -i /tmp/s.jpg | tr -d '\n')"
-  sleep 20; xcrun simctl io "$device" screenshot "$out/$kind-offline.png" || true
+  sleep 30; xcrun simctl io "$device" screenshot "$out/$kind-offline.png" || true
   sips -Z 1000 -s format jpeg "$out/$kind-offline.png" --out /tmp/s.jpg > /dev/null; echo "SHOT $kind-offline $(base64 -i /tmp/s.jpg | tr -d '\n')"
   serve "$kind-downloads" --downloads --append
   pages=$(grep -c "^page" "$log"); open_app $((pages + 1))
