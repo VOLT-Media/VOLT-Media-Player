@@ -212,7 +212,15 @@ where
             .compile_hls_worker_with_derived_requirements(&plan)?;
         let transcode_execution_path = (method == PlaybackMethod::HlsTranscode)
             .then_some(compiled_plan.execution_path.clone());
-        let compilation = compiled_plan.compilation;
+        let mut compilation = compiled_plan.compilation;
+        if method == PlaybackMethod::HlsRemux
+            && self
+                .artifacts
+                .ready_seek_artifact(lease.media_source_id)?
+                .is_some_and(|artifact| artifact.seek_points_ms.contains(&start_position_ms))
+        {
+            compilation.start_on_keyframe(start_position_ms);
+        }
         let (command_tx, command_rx) = mpsc::unbounded_channel();
         Ok(PreparedHlsWorker {
             capacity,
