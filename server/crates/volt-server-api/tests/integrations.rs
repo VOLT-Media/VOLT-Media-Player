@@ -1,6 +1,8 @@
 //! Webhooks and Trakt from the outside: a stand-in receiver, a stand-in Trakt, and a
 //! server that runs its real background work.
 
+#[path = "../../volt-server-core/tests/support/datastore.rs"]
+mod datastore_runtime;
 mod support;
 
 use std::net::SocketAddr;
@@ -16,6 +18,7 @@ use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
+use datastore_runtime::run_datastore_future;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -165,19 +168,25 @@ impl Server {
 
     /// The first column of the first row.
     async fn look_up(&self, sql: &'static str) -> Result<Option<String>> {
-        Ok(match datastore(&self.app)? {
-            StoreDatastore::Sqlite { pool, .. } => sqlx::query_scalar(sql).fetch_optional(&pool).await?,
-            StoreDatastore::Postgres { pool } => sqlx::query_scalar(sql).fetch_optional(&pool).await?,
+        let datastore = datastore(&self.app)?;
+        run_datastore_future(async move {
+            Ok(match datastore {
+                StoreDatastore::Sqlite { pool, .. } => sqlx::query_scalar(sql).fetch_optional(&pool).await?,
+                StoreDatastore::Postgres { pool } => sqlx::query_scalar(sql).fetch_optional(&pool).await?,
+            })
         })
     }
 
     async fn execute(&self, sql: String) -> Result<()> {
-        let sql = sqlx::AssertSqlSafe(sql);
-        match datastore(&self.app)? {
-            StoreDatastore::Sqlite { pool, .. } => drop(sqlx::query(sql).execute(&pool).await?),
-            StoreDatastore::Postgres { pool } => drop(sqlx::query(sql).execute(&pool).await?),
-        }
-        Ok(())
+        let datastore = datastore(&self.app)?;
+        run_datastore_future(async move {
+            let sql = sqlx::AssertSqlSafe(sql);
+            match datastore {
+                StoreDatastore::Sqlite { pool, .. } => drop(sqlx::query(sql).execute(&pool).await?),
+                StoreDatastore::Postgres { pool } => drop(sqlx::query(sql).execute(&pool).await?),
+            }
+            Ok(())
+        })
     }
 
     async fn start_playing(&self, playable: &str) -> Result<String> {
