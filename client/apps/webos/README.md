@@ -17,12 +17,14 @@ version comes from the root `Cargo.toml`.
 1. Create a free LG developer account at <https://webostv.developer.lge.com>.
 2. On the TV, install **Developer Mode** from the LG Content Store, sign in and switch
    **Dev Mode Status** and **Key Server** on.
-3. On a computer on the same network, in `client/apps/tv-launcher`:
+3. On a computer on the same network, install LG's command-line tools, which send apps
+   to a TV, and use them:
 
-       npx ares-setup-device        # add the TV: its IP address, port 9922, user prisoner
-       npx ares-novacom --device <name> --getkey
-       npx ares-install --device <name> <path to the .ipk>
-       npx ares-launch --device <name> app.volt.media.tv
+       npm install --global @webos-tools/cli
+       ares-setup-device        # add the TV: its IP address, port 9922, user prisoner
+       ares-novacom --device <name> --getkey
+       ares-install --device <name> <path to the .ipk>
+       ares-launch --device <name> app.volt.media.tv
 
 Developer Mode expires after a while and removes the app. Extend the time in the
 Developer Mode app before that happens.

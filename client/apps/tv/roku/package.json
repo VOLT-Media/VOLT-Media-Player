@@ -11,6 +11,10 @@
     "@rokucommunity/bslint": "0.8.50",
     "brighterscript": "0.73.10",
     "brs-node": "2.7.3",
-    "fflate": "0.8.2"
+    "fflate": "0.8.4"
+  },
+  "overrides": {
+    "decode-uri-component": "^0.5.1",
+    "plist": "^5.2.2"
   }
 }

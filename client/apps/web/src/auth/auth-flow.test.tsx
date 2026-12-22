@@ -73,7 +73,7 @@ class FakeAuthRuntime {
     pollAfterSeconds: 3,
     nextPollDelayMs: 5,
   }));
-  clientAuthorizationStatus = vi.fn(async () => ({
+  clientAuthorizationStatus = vi.fn(async (): Promise<unknown> => ({
     state: "PENDING",
     pairingCode: "K7P-4QX",
     pollAfterSeconds: 3,
