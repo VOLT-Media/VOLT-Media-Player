@@ -17,12 +17,14 @@ VOLT lets you stream your own movies, TV shows and music at home. Run **VOLT Ser
 
 1. Extract the entire server ZIP to a folder and open `Volt_Server.exe`. The server runs in the Windows notification area, near the clock.
 2. Right-click the VOLT icon and select **Open server settings**. On the first visit, choose a username and password and select **Create owner**.
-3. Open **Libraries** and select **+ Add library**. Choose the media type, give the library a name, enter the path to its folder on the server PC and select **Add library**. VOLT starts scanning automatically.
+3. VOLT takes you through the rest one step at a time: libraries, posters, watching away from home, people, and your TV or phone. You can skip any step and come back to it from the dashboard.
 4. To watch your first movie or episode, right-click the tray icon and select **Open Volt player**. Sign in, open **Library**, choose a title and select **Play**.
 
 VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publisher" or "Windows protected your PC". If you downloaded VOLT from this repository's **Releases** page, select **More info**, then **Run anyway**.
 
 VOLT reads and converts media with FFmpeg, which is included in the downloads. If server settings says that FFmpeg is missing, follow the steps shown there: until then, new files stay out of your libraries.
+
+The [setup guide](docs/setup-guide.md) explains each step and what to do when something doesn’t work.
 
 ## Run the server with Docker
 
@@ -38,7 +40,7 @@ Create the owner account from the computer Docker runs on. Type a password, pres
 docker exec -it volt /app/volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin
 ```
 
-Then open `http://SERVER_ADDRESS:7070/admin/`, sign in and add a library from the `/media` folder. To update, pull the new image, remove the container and run the first command again: everything VOLT keeps is in `volt-data`. If you use a folder instead of `volt-data`, user 10001 must be able to write to it.
+Then open `http://SERVER_ADDRESS:7070/admin/`, sign in and follow the setup. Your files are in the `/media` folder. To update, pull the new image, remove the container and run the first command again: everything VOLT keeps is in `volt-data`. If you use a folder instead of `volt-data`, user 10001 must be able to write to it.
 
 ## Connect to a server
 
@@ -78,6 +80,7 @@ Select the cast icon in the player or at the top of any page, then choose a scre
 | VOLT on a TV or another device | Open VOLT there and sign in to the same account. On a TV, the remote also has arrows and a keyboard. |
 | Chromecast, or a TV with Google Cast | The device is on the same home network as the VOLT server. The server finds it and sends the video itself, so this works in any browser, also on an iPhone. |
 | Apple TV, or a TV with AirPlay | On an Apple TV, you can use the [VOLT app](client/apps/tv/appletv/README.md), which you build yourself for now. To send from another device, play the title in Safari on an iPhone, iPad or Mac, then select the cast icon and **AirPlay**. |
+| Roku | Use the [VOLT app](client/apps/tv/roku/README.md), which you put on the Roku yourself for now. |
 
 A Chromecast fetches the video from the server, so the server must accept connections from your home network (it does by default in the Windows server and in Docker). Extra settings, as environment variables of the server:
 

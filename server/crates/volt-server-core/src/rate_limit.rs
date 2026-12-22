@@ -12,6 +12,8 @@ pub struct AbuseLimits {
     pub sign_in_failures: RateLimiter,
     /// Failed sign-ins written to the event and audit logs per minute.
     pub recorded_sign_in_failures: RateLimiter,
+    /// Trips to the single sign-on provider per device per minute.
+    pub single_sign_on_starts: RateLimiter,
     /// New client pairing requests per network address per minute.
     pub pairing_requests: RateLimiter,
     /// When each playback session last wrote a progress event.
@@ -57,6 +59,7 @@ impl Default for AbuseLimits {
         Self {
             sign_in_failures: RateLimiter::new(10, Duration::from_secs(60)),
             recorded_sign_in_failures: RateLimiter::new(120, Duration::from_secs(60)),
+            single_sign_on_starts: RateLimiter::new(20, Duration::from_secs(60)),
             pairing_requests: RateLimiter::new(20, Duration::from_secs(60)),
             progress_events: Coalescer::new(Duration::from_secs(10)),
         }

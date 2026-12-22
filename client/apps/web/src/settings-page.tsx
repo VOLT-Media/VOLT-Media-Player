@@ -21,7 +21,7 @@ export function initialQuality(profile?: string) {
 
 export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: AuthSnapshot }) {
   const [quality,setQuality] = useState(() => initialQuality(auth.viewer?.profile.id));
-  const [section,setSection] = useState(() => window.location.hash === "#notifications" ? "Notifications" : "Playback");
+  const [section,setSection] = useState(() => ({ "#notifications": "Notifications", "#account": "Account" })[window.location.hash] ?? "Playback");
   const [server, setServer] = useState<ServerIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -79,6 +79,6 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
       {playbackError && <p role="alert">{playbackError}</p>}</div>
       <PlayerPreferencesSettings runtime={runtime} /></section>
     <section id="preferences-Notifications" data-selected={section === "Notifications"} aria-labelledby="settings-notifications"><h2 id="settings-notifications">{t("Notifications")}</h2><NotificationSettings /></section>
-    <section id="preferences-Your-library" data-selected={section === "Your library"} aria-labelledby="settings-library"><h2 id="settings-library">{t("Your library")}</h2><div className="settings-group"><Link className="settings-row" to="/player/my-list">{t("My List")} <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/collections">{t("Collections")} <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/music">{t("Music")} <span aria-hidden="true">›</span></Link></div></section>
+    <section id="preferences-Your-library" data-selected={section === "Your library"} aria-labelledby="settings-library"><h2 id="settings-library">{t("Your library")}</h2><div className="settings-group"><Link className="settings-row" to="/player/my-list">{t("My List")} <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/collections">{t("Collections")} <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/music">{t("Music")} <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/books">{t("Books")} <span aria-hidden="true">›</span></Link></div></section>
   </div></section>;
 }

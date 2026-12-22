@@ -91,12 +91,12 @@ h3 { font-size: var(--subheading-size); line-height: 1.35; }
 .auth-card label, .panel label, .settings-form > label, .stack label, .dialog-fields label,
 .saved-name-form label, .tmdb-key-form label, .match-search label, .remote-address label,
 .remote-tracks label, .backup-schedule label, .epg-filters label, .connection-copy label, .tv-settings-card label:not(.tv-enable), .password-field label, .pairing-code-form label,
-.titles-filters > label, .activity-filters > label {
+.titles-filters > label, .activity-filters > label, .plugin-field > label {
   color: var(--fog); font: 600 var(--label-text)/1.4 var(--font-body);
 }
 /* A choice you tick is a sentence to read, not a field's name. */
 #root :is(.toggle-row, .choice-row, .settings-check, .checkbox-field, .download-choice, .remote-choice,
-  .remote-checkbox, .connection-checkbox, .connection-choices label, .encoding-option, .library-kind) {
+  .remote-checkbox, .connection-checkbox, .connection-choices label, .encoding-option, .library-kind, .plugin-tick) {
   color: var(--paper); font: 500 var(--control-text)/1.45 var(--font-body);
 }
 

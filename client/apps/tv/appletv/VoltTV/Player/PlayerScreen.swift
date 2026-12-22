@@ -65,10 +65,10 @@ private struct UpNext: View {
     var body: some View {
         HStack(spacing: 70) {
             Artwork(path: episode.backdropUrl ?? episode.posterUrl, name: episode.title, width: 700)
-                .frame(width: 700, height: 394).clipShape(RoundedRectangle(cornerRadius: 20))
+                .frame(width: 700, height: 394).clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
             VStack(alignment: .leading, spacing: 26) {
                 Text("Up next in \(seconds)").font(.callout).foregroundStyle(Theme.accent).monospacedDigit()
-                Text(episode.title).font(.title2.bold()).lineLimit(2)
+                Text(episode.title).font(Theme.title(44, relativeTo: .title2)).lineLimit(2)
                 Text(episode.subtitle ?? "").foregroundStyle(Theme.muted)
                 HStack(spacing: 24) {
                     Button("Play now", action: play).buttonStyle(ActionStyle(prominent: true)).focused($focused).accessibilityIdentifier("playNext")

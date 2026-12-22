@@ -122,6 +122,8 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 .setup-steps li > span { display:grid; gap:2px; }
 .setup-steps small { color:var(--fog); font-size:13px; }
 .setup-steps li[data-done=true] strong::before { content:"✓ "; color:var(--primary); }
+.setup-resume { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; color:var(--fog); }
+.setup-resume .row-actions { align-items:center; gap:16px; }
 .attention-list a { display:inline-flex; align-items:center; min-height:44px; color:var(--primary); font-weight:600; }
 .quick-actions { display:flex; flex-wrap:wrap; gap:10px; }
 .quick-actions a { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; box-sizing:border-box; color:var(--paper); font-weight:600; font-size:14px; text-decoration:none; border:1px solid var(--steel); border-radius:var(--radius-pill); background:var(--graphite); }

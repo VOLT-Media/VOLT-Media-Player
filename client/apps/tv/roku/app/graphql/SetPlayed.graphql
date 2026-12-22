@@ -1,0 +1,3 @@
+mutation SetPlayed($input: SetUserItemPlayedInputType!) {
+  setUserItemPlayed(input: $input) { itemRef isFavorite played }
+}

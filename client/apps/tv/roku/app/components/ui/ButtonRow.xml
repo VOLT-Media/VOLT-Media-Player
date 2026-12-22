@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Buttons beside or below each other. Keys that lead out of the row go on to the screen. -->
+<component name="ButtonRow" extends="Group">
+  <interface>
+    <!-- { id, text, look, chosen } for each. The focus stays with the same id when this changes. -->
+    <field id="buttons" type="array" onChange="Draw" />
+    <field id="vertical" type="boolean" value="false" />
+    <!-- How much space there is. Buttons that don't fit scroll into view. -->
+    <field id="room" type="float" value="1728" />
+    <field id="index" type="integer" value="0" onChange="Light" />
+    <!-- The id of the button someone pressed, or moved to. -->
+    <field id="pressed" type="string" alwaysNotify="true" />
+    <field id="moved" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/ButtonRow.brs" />
+</component>

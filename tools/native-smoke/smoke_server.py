@@ -153,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
     prepared = set()
     interrupted = False
     live_since = None
+    reopened = False
 
     def log_message(self, *_):
         pass
@@ -175,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/player/":
             known = "volt_smoke=1" in self.headers.get("Cookie", "")
             self.note(f"page cookie={'yes' if known else 'no'}")
+            Handler.reopened = Handler.reopened or known
             page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "false" if known else "true")
             self.reply(200, page.encode(), Cache_Control="no-store",
                        Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
@@ -242,7 +244,9 @@ class Handler(BaseHTTPRequestHandler):
         self.note(f"feed {question['token']} shown={','.join(question['shown'])}")
         alert = {"id": "alert-1", "kind": "new_episodes", "group": "series:1", "title": "New episode of Smoke",
                  "body": "Season 1, episode 2", "link": "/player/open/series:1"}
-        alerts = [] if alert["id"] in question["shown"] else [alert]
+        # Android may run the app's job as soon as alerts are on. An alert shown that early would be cleared
+        # when the test force-stops the app, and is rightly not shown again, so it waits for the reopening.
+        alerts = [alert] if self.reopened and alert["id"] not in question["shown"] else []
         self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
 
     def live(self, name):

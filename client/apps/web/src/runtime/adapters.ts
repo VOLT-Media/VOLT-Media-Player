@@ -40,9 +40,9 @@ export class BrowserTransportAdapter {
     const response = await fetch(`${this.endpoint}/graphql`, {
       method: "POST",
       credentials: "include",
-      // Lets the last watch position, or the release of a TV tuner, reach the
+      // Lets the last watch position or place in a book, or the release of a TV tuner, reach the
       // server when the tab is closing.
-      keepalive: /\b(reportPlaybackProgress|stopPlayback|stopLiveTv)\b/.test(normalized.query),
+      keepalive: /\b(reportPlaybackProgress|saveBookProgress|stopPlayback|stopLiveTv)\b/.test(normalized.query),
       headers: {
         "content-type": "application/json",
         ...(normalized.access_token

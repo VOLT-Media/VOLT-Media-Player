@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signs in with a phone, or with a username and password. -->
+<component name="SignInScreen" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/ui/typing.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/SignInScreen.brs" />
+</component>

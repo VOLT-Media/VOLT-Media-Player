@@ -7,6 +7,7 @@ import type { VoltRuntimeLike } from "../runtime/module";
 import { accountRequest } from "./account-request";
 import { AccountSecurity } from "./account-security";
 import { NewPasswordFields } from "./forms";
+import { NoPasswordNote, SingleSignOnSettings, useMySingleSignOn } from "./single-sign-on";
 import { useChange } from "./use-change";
 import { LOCAL_SERVER_ID, errorMessage, passwordProblem, readActiveAccount, rememberSignedInAccount, writeActiveAccount } from "./session";
 
@@ -27,15 +28,20 @@ const SIGN_OUT_EVERYWHERE = "mutation SignMeOutEverywhere($userId:String!){revok
 export function AccountSettings({ runtime, auth }: { runtime: VoltRuntimeLike; auth: AuthSnapshot }) {
   const [devicesVersion, setDevicesVersion] = useState(0);
   const profile = auth.viewer?.profile;
+  const television = isTelevision(navigator.userAgent);
+  const { mine, reload } = useMySingleSignOn(television ? null : auth.access_token);
   if (!profile) return null;
   // The server refuses account management from TV sign-ins, and passwords are slow to type there.
-  if (isTelevision(navigator.userAgent)) {
+  if (television) {
     return <p className="settings-note">{t("Use Volt on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.")}</p>;
   }
   return <>
     <NameForm runtime={runtime} auth={auth} />
-    <PasswordForm runtime={runtime} auth={auth} />
-    <AccountSecurity auth={auth} onSessionsEnded={() => setDevicesVersion(value => value + 1)} />
+    {mine?.hasPassword === false ? <NoPasswordNote mine={mine} /> : <>
+      <PasswordForm runtime={runtime} auth={auth} />
+      <AccountSecurity auth={auth} onSessionsEnded={() => setDevicesVersion(value => value + 1)} />
+    </>}
+    {mine && <SingleSignOnSettings auth={auth} mine={mine} reload={reload} />}
     <Devices key={devicesVersion} runtime={runtime} auth={auth} />
   </>;
 }

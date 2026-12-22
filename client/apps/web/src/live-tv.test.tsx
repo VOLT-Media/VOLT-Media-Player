@@ -223,7 +223,8 @@ it("opens current programmes fullscreen, steps channels and restores the guide c
   expect(dialog).toHaveTextContent("Up next · Weather");
   expect(video).not.toHaveAttribute("controls");
   await waitFor(() => expect(transport).toBeEnabled());
-  expect(transport).toHaveFocus();
+  // The focus follows just after the button can be used.
+  await waitFor(() => expect(transport).toHaveFocus());
   fireEvent.click(transport);
   expect(play).toHaveBeenCalledTimes(2);
 

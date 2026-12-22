@@ -1,0 +1,3 @@
+.browse-shell .plugin-page { margin: 0 auto; }
+.plugin-search-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 28px 0 0; color: var(--fog); }
+[data-device="television"] .plugin-search-offer { font-size: max(13px, 24 * var(--tv-px)); }

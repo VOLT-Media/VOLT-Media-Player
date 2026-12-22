@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application android:label="Volt" android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/volt_launcher_banner" android:allowBackup="false"
-        android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
+        android:usesCleartextTraffic="true" android:theme="@style/Volt">
         <activity android:name=".PlayerActivity" android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"

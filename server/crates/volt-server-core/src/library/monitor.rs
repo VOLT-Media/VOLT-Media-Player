@@ -132,6 +132,7 @@ fn fingerprint(paths: &[String], collection_type: Option<&str>) -> Result<u64> {
                 for file in listing.files {
                     let supported = match collection_type {
                         Some("music") => crate::app::music::is_audio(&file),
+                        Some(crate::books::COLLECTION_TYPE) => crate::books::scan::is_book(&file),
                         Some(super::service::RETIRED_GAMES_COLLECTION_TYPE) => false,
                         _ => super::scanner::filesystem::looks_like_video(&file),
                     };

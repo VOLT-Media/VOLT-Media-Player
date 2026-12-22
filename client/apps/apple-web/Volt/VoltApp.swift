@@ -40,6 +40,7 @@ struct PlayerWindow: View {
     var body: some View {
         // One container, so that what is attached to it outlives the change from form to player.
         ZStack {
+            Theme.background.ignoresSafeArea()
             if player.hasServer {
                 PlayerScreen(player: player, video: player.video, openDownloads: { showingDownloads = true }) { editingServer = true }
             } else {
@@ -49,6 +50,9 @@ struct PlayerWindow: View {
                 }
             }
         }
+        .foregroundStyle(Theme.text)
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
         #if os(iOS)
         .fullScreenCover(isPresented: $showingDownloads) { DownloadsView() }
         .onAppear {
@@ -84,7 +88,13 @@ struct PlayerWindow: View {
         }
         #endif
         .sheet(isPresented: $editingServer) {
-            ServerForm(address: savedAddress, cancel: { editingServer = false }, connect: connect)
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ServerForm(address: savedAddress, cancel: { editingServer = false }, connect: connect)
+            }
+            .foregroundStyle(Theme.text)
+            .tint(Theme.accent)
+            .preferredColorScheme(.dark)
         }
     }
 
@@ -113,30 +123,32 @@ private struct PlayerScreen: View {
         VStack(spacing: 0) {
             if !video.isFullscreen {
                 toolbar
-                Divider()
+                Theme.line.frame(height: 1)
             }
             ZStack {
                 if video.isActive { VideoSurface(surface: video.surface) }
                 WebSurface(webView: player.webView).id(ObjectIdentifier(player.webView))
                 if let error = player.error {
                     VStack(spacing: 16) {
-                        Text("Couldn’t open Volt").font(.title2)
-                        Text(error).foregroundStyle(.secondary)
-                        Button("Try again", action: player.reload)
+                        Text("Couldn’t open Volt").font(Theme.title(22, relativeTo: .title2))
+                        Text(error).foregroundStyle(Theme.muted)
+                        Button("Try again", action: player.reload).buttonStyle(PillStyle(prominent: true))
                         DownloadsButton(action: openDownloads)
-                        Button("Change server", action: editServer)
+                        Button("Change server", action: editServer).buttonStyle(PillStyle())
                     }
                     .multilineTextAlignment(.center)
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.regularMaterial)
+                    .background(Theme.background)
                 } else if player.isLoading {
                     VStack(spacing: 16) {
                         ProgressView("Opening Volt")
                         // Away from home an address can take a minute to fail, so don't wait for that.
                         DownloadsButton(action: openDownloads)
                     }
-                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(24)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line))
                 }
             }
             .ignoresSafeArea(edges: video.isFullscreen ? .all : [])
@@ -166,8 +178,10 @@ private struct PlayerScreen: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
+        .tint(Theme.text)
         .padding(.horizontal)
         .frame(height: 44)
+        .background(Theme.background)
     }
 }
 
@@ -178,36 +192,76 @@ private struct DownloadsButton: View {
 
     var body: some View {
         #if os(iOS)
-        if !Downloader.shared.downloads.visible.isEmpty { Button("Watch downloads", action: action) }
+        if !Downloader.shared.downloads.visible.isEmpty { Button("Watch downloads", action: action).buttonStyle(PillStyle()) }
         #endif
+    }
+}
+
+/// A button: cyan for the main action, quiet otherwise.
+struct PillStyle: ButtonStyle {
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration, prominent: prominent) }
+
+    private struct Pill: View {
+        let configuration: Configuration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.subheadline.weight(prominent ? .bold : .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .foregroundStyle(prominent ? Theme.background : Theme.text)
+                .background(fill, in: Capsule())
+                .overlay(Capsule().strokeBorder(prominent ? .clear : Theme.line))
+                .contentShape(Capsule())
+                .opacity(enabled ? 1 : 0.5)
+        }
+
+        private var fill: Color {
+            if prominent { return configuration.isPressed ? Theme.accentPressed : Theme.accent }
+            return configuration.isPressed ? Theme.line : Theme.surface
+        }
     }
 }
 
 private struct ServerForm: View {
     @State var address: String
+    @FocusState private var typing: Bool
     var cancel: (() -> Void)?
     var connect: (ServerAddress) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Connect to Volt").font(.title)
-            Text("Enter the address of your Volt server.").foregroundStyle(.secondary)
-            addressField
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(submit)
+            Text("Connect to Volt").font(Theme.title(26))
+            Text("Enter the address of your Volt server.").foregroundStyle(Theme.muted)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Server address").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+                addressField
+                    .textFieldStyle(.plain)
+                    .focused($typing)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(minHeight: 46)
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.fieldRadius))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.fieldRadius)
+                        .strokeBorder(typing ? Theme.accent : Theme.line, lineWidth: typing ? 2 : 1))
+                    .onSubmit(submit)
+            }
             if !address.isEmpty && ServerAddress(address) == nil {
                 Text("Enter the server address, including its port if needed. Servers outside your home network need https://.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.warning)
             }
-            HStack {
-                if let cancel {
-                    Button("Cancel", action: cancel)
-                }
-                Spacer()
+            HStack(spacing: 12) {
                 Button("Connect", action: submit)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PillStyle(prominent: true))
                     .disabled(ServerAddress(address) == nil)
+                if let cancel {
+                    Button("Cancel", action: cancel).buttonStyle(PillStyle())
+                }
             }
         }
         .padding(24)
@@ -218,7 +272,7 @@ private struct ServerForm: View {
     }
 
     private var addressField: some View {
-        let field = TextField("Server address", text: $address, prompt: Text("https://volt.example.com"))
+        let field = TextField("Server address", text: $address, prompt: Text(verbatim: "https://volt.example.com").foregroundColor(Theme.muted))
             .autocorrectionDisabled()
         #if os(iOS)
         return field.keyboardType(.URL).textInputAutocapitalization(.never)

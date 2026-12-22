@@ -68,7 +68,12 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.getByLabel("Confirm password").fill(ownerPassword);
   await page.getByRole("button", { name: "Create owner" }).click();
 
+  // A new owner is taken through setup, and can leave it for later.
+  await expect(page).toHaveURL(/\/admin\/setup$/);
+  await expect(page.getByRole("heading", { name: "Name your server" })).toBeVisible();
+  await page.getByRole("button", { name: "Finish later" }).click();
   await expect(page).toHaveURL(/\/admin\/operations$/);
+  await expect(page.getByRole("link", { name: "Continue setup" })).toBeVisible();
 
   await page.goto("/admin/library");
   await expect(page.getByRole("heading", { name: "Libraries", level: 1 })).toBeVisible();

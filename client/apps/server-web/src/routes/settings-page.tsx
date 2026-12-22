@@ -1,7 +1,8 @@
-import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "urql";
+
+import { ADMIN_SETUP_ROUTE, t } from "@volt/web-foundation";
 
 import { useAdminMutation } from "../admin-mutation";
 import { AdminDialog, ConfirmDialog } from "../dialog";
@@ -112,6 +113,7 @@ export function SettingsPage() {
     {result.error && <div className="error-card" role="alert">{result.error.message}</div>}
     {!result.data ? !result.error && <AdminSkeleton label={t("Loading settings…")} /> : <div className="settings-stack">
       <ServerNamePanel {...result.data.serverIdentity} />
+      <Panel title={t("Setup guide")}><p className="muted-copy">{t("Go through libraries, posters, remote access, people and devices again, one step at a time.")}</p><Link className="secondary-button settings-link" to={ADMIN_SETUP_ROUTE}>{t("Setup guide")}</Link></Panel>
       <OtherServersPanel />
       <Panel title={t("Who can join")}><p className="muted-copy">{t("Choose whether people can make their own account, and approve new devices.")}</p><Link className="secondary-button settings-link" to="/admin/clients">{t("Devices and access")}</Link></Panel>
       {result.data.viewer?.isOwner ? <ApiKeysPanel /> : <Panel title={t("Keys for other apps")}><p className="muted-copy">{t("Only the server owner can manage keys.")}</p></Panel>}

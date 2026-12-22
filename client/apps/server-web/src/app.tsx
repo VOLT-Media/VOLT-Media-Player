@@ -9,6 +9,7 @@ import {
   ADMIN_HARDWARE_ACCELERATION_ROUTE,
   ADMIN_LIBRARY_ROUTE,
   ADMIN_OPERATIONS_ROUTE,
+  ADMIN_SETUP_ROUTE,
   ADMIN_SIGN_IN_ROUTE,
   ADMIN_USERS_ROUTE,
   type AuthSnapshot,
@@ -38,7 +39,11 @@ import { OperationsPage } from "./routes/operations-page";
 import { SignInPage } from "./routes/sign-in-page";
 import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
+import { usePluginPages } from "./plugins";
+import { ADMIN_PLUGIN_ROUTE, ADMIN_PLUGINS_ROUTE, AdminPluginPage, PluginsPage } from "./routes/plugins-page";
 import { SettingsPage } from "./routes/settings-page";
+import { SetupPage } from "./routes/setup-page";
+import { ADMIN_SINGLE_SIGN_ON_ROUTE, SingleSignOnPage } from "./routes/single-sign-on-page";
 import { ADMIN_TRAKT_ROUTE, TraktPage } from "./routes/trakt-page";
 import { ADMIN_WEBHOOKS_ROUTE, WebhooksPage } from "./routes/webhooks-page";
 import { StatisticsPage } from "./routes/statistics-page";
@@ -109,6 +114,8 @@ function ProtectedShell({
     return <main className="admin-access-message"><FullPageMessage title={t("Server settings")} body={t("An administrator account is needed to manage this server.")} /><a className="secondary-button" href="/player/">{t("Back to Volt")}</a></main>;
   }
 
+  if (location.pathname.replace(/\/$/, "") === ADMIN_SETUP_ROUTE && isAdmin(auth)) return <SetupPage auth={auth} />;
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#server-content">{t("Skip to content")}</a>
@@ -127,6 +134,9 @@ function ProtectedShell({
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title={t("Watching now")} description={t("Everything playing on this server right now.")}><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_WEBHOOKS_ROUTE} element={isAdmin(auth) ? <WebhooksPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_SINGLE_SIGN_ON_ROUTE} element={isAdmin(auth) ? <SingleSignOnPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_PLUGINS_ROUTE} element={isAdmin(auth) ? <PluginsPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_PLUGIN_ROUTE} element={isAdmin(auth) ? <AdminPluginPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TRAKT_ROUTE} element={isAdmin(auth) ? <TraktPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TITLES_ROUTE} element={canManageLibrary(auth) ? <TitlesPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
@@ -202,7 +212,8 @@ function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: Connect
   useReexecuteOnInvalidation(["operations"], refreshIdentity);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [updates] = useUpdateStatus(!canReadOperations(auth));
-  return <AdminNavigation auth={auth} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection} signOutError={signOutError}
+  const pluginPages = usePluginPages(isAdmin(auth));
+  return <AdminNavigation auth={auth} pluginPages={pluginPages} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection} signOutError={signOutError}
     onSignOut={() => {
       setSignOutError(null);
       void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {

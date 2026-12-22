@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The screens people browse, with their names along the top. -->
+<component name="MainScreen" extends="Screen">
+
+  <script type="text/brightscript" uri="pkg:/components/screens/MainScreen.brs" />
+</component>

@@ -15,7 +15,7 @@ use crate::library::repository::LibraryRepository;
 use crate::metadata::model::{
     CandidateContext, EnrichmentOutcome, EpisodeSeed, MetadataResolutionReport, MetadataSeed,
     MovieSeed, ResolvedEpisodeMetadata, ResolvedExternalRef, ResolvedMetadata,
-    ResolvedMovieMetadata, ResolvedSeriesMetadata, TitleKind, TitleMatch, TitlePin, TitleRef,
+    ResolvedMovieMetadata, ResolvedSeriesMetadata, TitleKind, TitleMatch, TitlePin, TitleRef, WantedTitle,
 };
 
 /// Titles from TMDB are refreshed weekly. They change rarely and TMDB asks clients to
@@ -617,6 +617,11 @@ pub trait MetadataEnrichmentProvider: Send + Sync + std::fmt::Debug {
     }
 
     fn title_by_ref(&self, _kind: TitleKind, _reference: &TitleRef) -> Result<Option<TitleMatch>> {
+        Ok(None)
+    }
+
+    /// A title that need not be in any library. Saves nothing.
+    fn wanted_title(&self, _kind: TitleKind, _reference: &TitleRef) -> Result<Option<WantedTitle>> {
         Ok(None)
     }
 

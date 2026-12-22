@@ -216,7 +216,7 @@ describe("browser auth flow", () => {
   it("replaces a temporary password before retrying sign-in with the new credentials", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.signInBrowser.mockRejectedValueOnce(new Error("Change your temporary password to continue."));
-    const request=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
+    const request=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
     try {
       const user=userEvent.setup();
       renderFlow(runtime);
@@ -394,7 +394,7 @@ describe("browser auth flow", () => {
     await user.click(screen.getByRole("button", { name: "Create owner" }));
 
     expect(await screen.findByRole("heading", { name: "Welcome, Alex Owner" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add your first library" })).toHaveAttribute("href", "/admin/library");
+    expect(screen.getByRole("link", { name: "Set up your server" })).toHaveAttribute("href", "/admin/setup");
     await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { name: "Home for Alex Owner" })).toBeInTheDocument();
     expect(runtime.bootstrapOwnerBrowser).toHaveBeenCalledWith(

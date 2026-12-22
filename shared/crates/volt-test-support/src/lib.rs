@@ -16,3 +16,4 @@ pub fn init_tracing() {
             .try_init();
     });
 }
+pub mod plugin;

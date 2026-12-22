@@ -15,7 +15,7 @@ use volt_model::library::MetadataEnrichmentState;
 use crate::config::AppConfig;
 use crate::metadata::model::{
     EnrichmentOutcome, EpisodeSeed, MovieSeed, ResolvedEpisodeMetadata, ResolvedMovieMetadata,
-    ResolvedSeriesMetadata, TitleKind, TitleMatch, TitleRef,
+    ResolvedSeriesMetadata, TitleKind, TitleMatch, TitleRef, WantedTitle,
 };
 use crate::metadata::filename::split_movie_title_and_year;
 use crate::metadata::matching::{MatchCandidate, MatchSelection, pick_match, same_title};
@@ -890,6 +890,45 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
         Ok(self.fetch_summaries(kind, &[id])?.pop())
     }
 
+    fn wanted_title(&self, kind: TitleKind, reference: &TitleRef) -> Result<Option<WantedTitle>> {
+        let Some(id) = tvdb_reference(reference) else {
+            return Ok(None);
+        };
+        // Only movies carry their ids in other databases.
+        let other_ids = match kind {
+            TitleKind::Movie => "imdb_id tmdb_id",
+            TitleKind::Series => "",
+        };
+        let fields = format!(
+            "{SUMMARY_FIELDS} {other_ids} content_ratings {{ country age_rating certifications {{ value source }} }}"
+        );
+        let Some(title) = self.fetch_title_fields(kind, &[id], &fields)?.pop() else {
+            return Ok(None);
+        };
+        let Some(details) = summary(&title) else {
+            return Ok(None);
+        };
+        let mut references = vec![details.reference.clone()];
+        references.extend(
+            title["imdb_id"]
+                .as_str()
+                .and_then(non_empty)
+                .map(|value| TitleRef::new("imdb", value)),
+        );
+        references.extend(
+            title["tmdb_id"]
+                .as_i64()
+                .map(|value| TitleRef::new("tmdb", value.to_string())),
+        );
+        let ratings: Vec<SmgContentRating> =
+            serde_json::from_value(title["content_ratings"].clone()).unwrap_or_default();
+        Ok(Some(WantedTitle {
+            details,
+            references,
+            certificate: official_rating(&ratings),
+        }))
+    }
+
     fn artwork_options(
         &self,
         kind: TitleKind,
@@ -905,6 +944,20 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
             .transpose()?
             .unwrap_or_default())
     }
+}
+
+const SUMMARY_FIELDS: &str = "tvdb_id name year overview poster_url";
+
+fn summary(title: &Value) -> Option<TitleMatch> {
+    let text = |value: &Value| value.as_str().and_then(non_empty);
+    Some(TitleMatch {
+        reference: TitleRef::new("tvdb", title["tvdb_id"].as_i64()?.to_string()),
+        title: text(&title["name"])?,
+        original_title: None,
+        year: title["year"].as_u64().and_then(|year| u16::try_from(year).ok()),
+        overview: text(&title["overview"]),
+        poster_url: text(&title["poster_url"]),
+    })
 }
 
 fn tvdb_reference(reference: &TitleRef) -> Option<i32> {
@@ -949,20 +1002,10 @@ impl SmgMetadataProvider {
     }
 
     fn fetch_summaries(&self, kind: TitleKind, ids: &[i32]) -> Result<Vec<TitleMatch>> {
-        let text = |value: &Value| value.as_str().and_then(non_empty);
         Ok(self
-            .fetch_title_fields(kind, ids, "tvdb_id name year overview poster_url")?
+            .fetch_title_fields(kind, ids, SUMMARY_FIELDS)?
             .iter()
-            .filter_map(|title| {
-                Some(TitleMatch {
-                    reference: TitleRef::new("tvdb", title["tvdb_id"].as_i64()?.to_string()),
-                    title: text(&title["name"])?,
-                    original_title: None,
-                    year: title["year"].as_u64().and_then(|year| u16::try_from(year).ok()),
-                    overview: text(&title["overview"]),
-                    poster_url: text(&title["poster_url"]),
-                })
-            })
+            .filter_map(summary)
             .collect())
     }
 
@@ -1140,17 +1183,21 @@ struct SmgContentRating {
 #[derive(Debug, Clone, Deserialize)]
 struct SmgCertification { value: String }
 
+/// Prefers the local UK certificate; never inferred from genre, filename or US age guidance.
+fn official_rating(certifications: &[SmgContentRating]) -> Option<String> {
+    ["GB", "US"].iter().find_map(|country| {
+        let rating = certifications.iter().find(|rating| rating.country == *country)?;
+        rating.certifications.iter().find(|entry| !entry.value.trim().is_empty()).map(|entry| entry.value.clone())
+            .or_else(|| rating.age_rating.map(|age| age.to_string()))
+    })
+}
+
 fn title_presentation(year: Option<u16>, genres: &[String], ratings: &[SmgRating], fallback: Option<f64>, certifications: &[SmgContentRating]) -> Value {
     let ratings = ratings.iter().filter(|rating| rating.normalized.is_finite() && (0.0..=10.0).contains(&rating.normalized)).collect::<Vec<_>>();
     let combined = if ratings.is_empty() { fallback } else {
         Some(ratings.iter().map(|rating| rating.normalized).sum::<f64>() / ratings.len() as f64)
     };
-    // Prefer the local UK certificate; don't infer it from genre, filename or US age guidance.
-    let official = ["GB", "US"].iter().find_map(|country| {
-        let rating = certifications.iter().find(|rating| rating.country == *country)?;
-        rating.certifications.iter().find(|entry| !entry.value.trim().is_empty()).map(|entry| entry.value.clone())
-            .or_else(|| rating.age_rating.map(|age| age.to_string()))
-    });
+    let official = official_rating(certifications);
     json!({"year": year, "genres": genres, "combinedRating": combined, "ratings": ratings, "officialRating": official})
 }
 

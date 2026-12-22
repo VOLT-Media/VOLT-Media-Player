@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every title in one library, or in My List when no library is given. -->
+<component name="LibrarySection" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/shared/catalog.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/LibrarySection.brs" />
+</component>

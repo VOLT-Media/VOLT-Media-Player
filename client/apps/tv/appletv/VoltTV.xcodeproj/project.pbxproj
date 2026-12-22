@@ -4,10 +4,15 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-/* The app is every file in VoltTV/, and two files it shares with the iPhone and Mac app. */
+/* The app is every file in VoltTV/, and the files it shares with the iPhone and Mac app. */
 		B10000000000000000000001 = {isa = PBXBuildFile; fileRef = B10000000000000000000011; };
 		B10000000000000000000002 = {isa = PBXBuildFile; fileRef = B10000000000000000000012; };
 
+		B10000000000000000000003 = {isa = PBXBuildFile; fileRef = B10000000000000000000015; };
+		B10000000000000000000004 = {isa = PBXBuildFile; fileRef = B10000000000000000000016; };
+
+		B10000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 = {isa = PBXFileReference; lastKnownFileType = file; path = "Unbounded-ExtraBold.ttf"; sourceTree = "<group>"; };
 		B10000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeProfile.swift; sourceTree = "<group>"; };
 		B10000000000000000000013 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoltTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -27,12 +32,12 @@
 		};
 
 		B10000000000000000000031 = {isa = PBXGroup; children = (B10000000000000000000021, B10000000000000000000032, B10000000000000000000022, B10000000000000000000033); sourceTree = "<group>"; };
-		B10000000000000000000032 = {isa = PBXGroup; name = Shared; path = "../../apple-web/Volt"; children = (B10000000000000000000011, B10000000000000000000012); sourceTree = "<group>"; };
+		B10000000000000000000032 = {isa = PBXGroup; name = Shared; path = "../../apple-web/Volt"; children = (B10000000000000000000011, B10000000000000000000012, B10000000000000000000015, B10000000000000000000016); sourceTree = "<group>"; };
 		B10000000000000000000033 = {isa = PBXGroup; name = Products; children = (B10000000000000000000013, B10000000000000000000014); sourceTree = "<group>"; };
 
-		B10000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000002); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000001, B10000000000000000000002, B10000000000000000000003); runOnlyForDeploymentPostprocessing = 0; };
 		B10000000000000000000042 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		B10000000000000000000043 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000043 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
 		B10000000000000000000044 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B10000000000000000000045 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 

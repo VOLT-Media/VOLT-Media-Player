@@ -206,6 +206,23 @@ impl UserType {
             .map_err(super::mutation::to_graphql_error)
     }
 
+    /// The single sign-on account that is connected, if any. Requires permission to see users.
+    async fn single_sign_on_account(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        app_context(ctx)
+            .app
+            .user_single_sign_on(
+                request_actor(ctx),
+                self.id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+            )
+            .map(|account| account.map(|account| account.label))
+            .map_err(super::mutation::to_graphql_error)
+    }
+
     /// Which libraries this account can watch. Requires permission to see users.
     async fn library_access(
         &self,

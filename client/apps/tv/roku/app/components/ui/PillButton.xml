@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One pill, as wide as its words. ButtonRow moves the focus. -->
+<component name="PillButton" extends="Group">
+  <interface>
+    <field id="text" type="string" onChange="Draw" />
+    <!-- "main" for what most people want, "tab" and "choice" for one of several, or "". -->
+    <field id="look" type="string" onChange="Draw" />
+    <field id="chosen" type="boolean" value="false" onChange="Draw" />
+    <field id="lit" type="boolean" value="false" onChange="Draw" />
+    <!-- Set by the button. -->
+    <field id="size" type="float" value="0" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/PillButton.brs" />
+</component>

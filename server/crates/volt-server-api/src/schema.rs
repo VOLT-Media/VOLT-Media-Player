@@ -156,10 +156,12 @@ struct HlsSubtitleSegmentQuery {
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
     crate::backups::BackupsQuery,
+    crate::books::BookQuery,
     crate::live_tv::LiveTvQuery,
     EventsQuery,
     IdentityQuery,
     crate::identity::links::AccountLinksQuery,
+    crate::identity::single_sign_on::SingleSignOnQuery,
     ClientsQuery,
     crate::administration::AdministrationQuery,
     JobsQuery,
@@ -180,15 +182,18 @@ pub struct QueryRoot(
     crate::updates::UpdatesQuery,
     crate::downloads::DownloadsQuery,
     crate::integrations::IntegrationsQuery,
+    crate::plugins::PluginsQuery,
 );
 
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(
     crate::backups::BackupsMutation,
+    crate::books::BookMutation,
     crate::live_tv::LiveTvMutation,
     crate::trailers::TrailersMutation,
     IdentityMutation,
     crate::identity::links::AccountLinksMutation,
+    crate::identity::single_sign_on::SingleSignOnMutation,
     ClientsMutation,
     crate::administration::AdministrationMutation,
     JobsMutation,
@@ -207,6 +212,7 @@ pub struct MutationRoot(
     crate::updates::UpdatesMutation,
     crate::downloads::DownloadsMutation,
     crate::integrations::IntegrationsMutation,
+    crate::plugins::PluginsMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -341,6 +347,11 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             ),
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
+        .route("/media/books/{ticket}/{asset}", get(crate::books::file))
+        .route(
+            "/media/books/{ticket}/{asset}/inside/{*name}",
+            get(crate::books::page),
+        )
         .route(
             "/api/volt/backups/download/{ticket}",
             get(crate::backups::download).head(crate::backups::download),
@@ -348,6 +359,12 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         .route(
             "/api/volt/backups/upload",
             axum::routing::post(crate::backups::upload),
+        )
+        .merge(
+            Router::new()
+                .route("/api/volt/plugins/inspect", axum::routing::post(crate::plugins::inspect))
+                .route("/api/volt/plugins/install", axum::routing::post(crate::plugins::install))
+                .layer(axum::extract::DefaultBodyLimit::max(crate::plugins::MAX_UPLOAD_BYTES)),
         )
         .route(
             "/media/live-tv/{ticket}/{file}",
@@ -2029,7 +2046,12 @@ fn resolve_hls_lease(
 
 async fn serve_hls_segment_file(path: PathBuf, headers: HeaderMap, head_only: bool) -> Response {
     wait_for_hls_segment_file(&path).await;
-    serve_ranged_binary_file(path, "video/mp4", headers, head_only).await
+    let content_type = if path.extension().is_some_and(|extension| extension == "ts") {
+        "video/mp2t"
+    } else {
+        "video/mp4"
+    };
+    serve_ranged_binary_file(path, content_type, headers, head_only).await
 }
 
 async fn serve_ranged_binary_file(
@@ -2625,12 +2647,14 @@ fn request_display(headers: &HeaderMap) -> crate::television::RequestDisplay {
 
 /// Top-level fields an operation may select at most once, because each one walks a
 /// whole library or hits the database for an unauthenticated caller.
-const SINGLE_USE_GRAPHQL_FIELDS: [&str; 7] = [
+const SINGLE_USE_GRAPHQL_FIELDS: [&str; 9] = [
     "accountLink",
     "acceptInvite",
     "acceptInviteBrowser",
     "resetPasswordWithLink",
     "musicAlbums",
+    "books",
+    "book",
     "clientAuthorizationStatus",
     "requestClientAuthorization",
 ];

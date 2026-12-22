@@ -23,8 +23,7 @@ final class OfflineTitles {
     /** Offered wherever the server can't be reached. Null if there is nothing to watch. */
     static Button button(Activity activity) {
         if (Downloads.get(activity).visible().isEmpty()) return null;
-        Button button = new Button(activity);
-        button.setText("Watch downloads");
+        Button button = Look.button(activity, "Watch downloads", false);
         button.setOnClickListener(view -> activity.startActivity(new Intent(activity, DownloadsActivity.class)));
         return button;
     }

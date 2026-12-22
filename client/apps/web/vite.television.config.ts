@@ -9,8 +9,17 @@ import { collectLayoutRules, televisionCss } from "./tv/television-css.mjs";
 const layoutModule = "virtual:volt-television-layout";
 
 /** The same player for the browsers in 2020 to 2023 TVs. Run through tv/build.mjs. */
-export default mergeConfig(base, {
+export default mergeConfig({
+  ...base,
+  // Televisions play audiobooks but show no book pages, so they need no PDF reader.
+  plugins: base.plugins?.filter(plugin => !(plugin && "name" in plugin && plugin.name === "volt-pdf-support")),
+}, {
   plugins: [{
+    name: "volt-no-pdf-reader",
+    enforce: "pre",
+    resolveId: (id: string) => id === "./pdf-pages" ? "\0volt-no-pdf-reader" : undefined,
+    load: (id: string) => id === "\0volt-no-pdf-reader" ? "export default () => null;" : undefined,
+  }, {
     name: "volt-older-television",
     enforce: "pre",
     resolveId: (id: string) => id === layoutModule ? `\0${layoutModule}` : undefined,

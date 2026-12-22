@@ -1,7 +1,7 @@
 import { t } from "@volt/web-foundation";
 /** The server's notifications API. */
 
-export type NotificationKind = "new_episodes" | "new_movies" | "recording" | "server_problem";
+export type NotificationKind = "new_episodes" | "new_movies" | "recording" | "server_problem" | "plugin";
 
 export type InboxNotification = {
   id: string;
@@ -19,6 +19,8 @@ export type NotificationPreferences = {
   newMovies: boolean;
   recordings: boolean;
   serverProblems: boolean;
+  /** Messages from plugins the owner installed. */
+  plugins: boolean;
 };
 
 export type Inbox = {
@@ -26,6 +28,7 @@ export type Inbox = {
   preferences: NotificationPreferences;
   /** Only people who can see how the server is doing hear about its problems. */
   hearsServerProblems: boolean;
+  hearsPlugins: boolean;
   pushPublicKey: string;
   /** Whether alerts for this sign-in go to this browser, or to the VOLT app on this device. */
   browserRegistered: boolean;

@@ -4,6 +4,7 @@ pub mod artifacts;
 pub mod audit;
 pub mod authz;
 pub mod backups;
+pub mod books;
 pub mod casting;
 pub mod clients;
 pub mod collections;
@@ -33,6 +34,7 @@ pub mod runtime;
 pub mod rate_limit;
 pub mod safe_fs;
 pub mod search;
+pub mod single_sign_on;
 pub mod server_events;
 pub mod transcode;
 

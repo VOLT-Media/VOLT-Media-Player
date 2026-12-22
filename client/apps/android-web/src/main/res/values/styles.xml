@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VOLT's colours, the same as in web-ui/src/controls.css. Look.java has the buttons and fields. -->
+<resources>
+    <color name="ink">#0B0C12</color>
+    <color name="graphite">#16181F</color>
+    <color name="steel">#2A2D38</color>
+    <color name="fog">#A6AAB8</color>
+    <color name="paper">#F4F5F0</color>
+    <color name="cyan">#5FD3D0</color>
+    <color name="cyan_pressed">#589C95</color>
+    <color name="amber">#FFB547</color>
+
+    <style name="Volt" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/ink</item>
+        <item name="android:colorPrimaryDark">@color/ink</item>
+        <item name="android:colorAccent">@color/cyan</item>
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:textColorPrimary">@color/paper</item>
+        <item name="android:textColorSecondary">@color/fog</item>
+        <item name="android:alertDialogTheme">@style/VoltDialog</item>
+    </style>
+    <style name="VoltDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/cyan</item>
+        <item name="android:windowBackground">@drawable/dialog</item>
+        <item name="android:textColorPrimary">@color/paper</item>
+        <item name="android:textColorSecondary">@color/fog</item>
+    </style>
+</resources>

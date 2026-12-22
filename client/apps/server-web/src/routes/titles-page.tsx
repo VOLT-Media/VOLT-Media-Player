@@ -65,7 +65,7 @@ type Match = {
 
 type ArtworkOption = { slot: Slot; url: string; previewUrl: string; language: string | null; width: number | null; height: number | null };
 
-type Sources = {
+export type Sources = {
   smgConfigured: boolean;
   smgReady: boolean;
   smgMessage: string;
@@ -205,7 +205,7 @@ function Poster({ url: address, title }: { url: string | null; title: string }) 
   </span>;
 }
 
-function SourcesPanel({ canEdit }: { canEdit: boolean }) {
+export function SourcesPanel({ canEdit }: { canEdit: boolean }) {
   const client = useSessionClient();
   const [result, reload] = useQuery<{ metadataSources: Sources }>({ query: SOURCES_QUERY, requestPolicy: "network-only" });
   const [key, setKey] = useState("");

@@ -109,10 +109,10 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
   </AdminDialog>;
 }
 
-export function InviteButton() {
+export function InviteButton({ primary = false }: { primary?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="secondary-button" onClick={() => setOpen(true)}>{t("Invite with a link")}</button>
+    <button type="button" className={primary ? "primary-button" : "secondary-button"} onClick={() => setOpen(true)}>{t("Invite with a link")}</button>
     {open && <InviteDialog onClose={() => setOpen(false)} />}
   </>;
 }

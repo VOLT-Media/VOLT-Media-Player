@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What to carry on with and what is new. -->
+<component name="HomeSection" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/shared/catalog.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/backdrop.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/HomeSection.brs" />
+</component>

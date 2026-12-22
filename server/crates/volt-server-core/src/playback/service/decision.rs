@@ -152,6 +152,7 @@ pub(super) fn decision_for_source(
         && !tone_map_hdr_to_sdr
         && dolby_vision_compatible
         && is_hls_copy_video_compatible(details, playback_profile)
+        && !transport_stream_loses_picture(details, playback_profile)
         && (copy_audio || audio_conversion_ok)
         && !remote_bitrate_exceeded(
             actor.request_is_remote,
@@ -301,6 +302,7 @@ fn choose_transcode_output_video_codec(
         return HlsOutputVideoCodec::H264;
     }
     if preferences.allow_av1
+        && !super::native_vod::needs_transport_stream(playback_profile)
         && preferences.supports(HlsOutputVideoCodec::Av1)
         && playback_profile_supports_codec(playback_profile, HlsOutputVideoCodec::Av1)
     {
@@ -604,6 +606,16 @@ fn is_hls_copy_video_compatible(
             .as_deref(),
         Some("h264" | "hevc")
     ) && copy_video_supports_source(playback_profile, details)
+}
+
+/// Dolby Vision profile 5 has no ordinary picture underneath, and a transport stream
+/// drops the description a player needs to show it, which leaves green and purple.
+fn transport_stream_loses_picture(
+    details: &MediaSourceTechnicalDetails,
+    playback_profile: &PlaybackProfile,
+) -> bool {
+    super::native_vod::needs_transport_stream(playback_profile)
+        && details.video_dovi_profile == Some(5)
 }
 
 fn hls_copy_audio_supports_track(

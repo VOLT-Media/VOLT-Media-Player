@@ -161,6 +161,20 @@ impl IdentityStore {
         })
     }
 
+    /// Whether the account can be signed in to with a password.
+    pub(crate) fn has_password(&self, user: UserId) -> Result<bool> {
+        let db = self.datastore.clone();
+        wait_for_sql(async move {
+            let row = SqlRuntime::fetch_optional(
+                db.read_exec(),
+                "SELECT has_password FROM password_credentials WHERE user_id = {}",
+                &[SqlArg::Text(user.to_string())],
+            )
+            .await?;
+            Ok(row.map(|row| row.i64("has_password")).transpose()?.unwrap_or(0) != 0)
+        })
+    }
+
     pub fn find_user_by_id(&self, user_id: UserId) -> Result<Option<StoredUser>> {
         let datastore = self.datastore.clone();
         wait_for_sql(async move {
@@ -324,11 +338,11 @@ impl IdentityStore {
         self.verify_owner_in(tx, owner).await?;
         let updated = SqlRuntime::execute(SqlExec::Tx(tx), "
             UPDATE server_ownership SET user_id = {} WHERE singleton = 1 AND user_id = {}
-              AND EXISTS (SELECT 1 FROM users u JOIN password_credentials p ON p.user_id=u.user_id WHERE u.user_id = {} AND u.role = 'admin' AND u.disabled = {} AND p.must_change=0)
+              AND EXISTS (SELECT 1 FROM users u JOIN password_credentials p ON p.user_id=u.user_id WHERE u.user_id = {} AND u.role = 'admin' AND u.disabled = {} AND p.must_change=0 AND p.has_password=1)
         ", &[SqlArg::Text(recipient.to_string()), SqlArg::Text(owner.user_id.to_string()),
              SqlArg::Text(recipient.to_string()), SqlArg::Bool(false)]).await?;
         if updated != 1 {
-            bail!("Choose an enabled administrator.");
+            bail!("Choose an enabled administrator who has a VOLT password.");
         }
         Ok(())
     }
@@ -1106,7 +1120,7 @@ async fn update_password_tx(
         SqlExec::Tx(tx),
         "
         UPDATE password_credentials
-           SET password_hash = {}, updated_at_ms = {}, must_change = 0
+           SET password_hash = {}, updated_at_ms = {}, must_change = 0, has_password = 1
          WHERE user_id = {}
         ",
         &[

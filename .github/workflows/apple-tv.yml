@@ -10,6 +10,7 @@ on:
       - client/apps/tv/appletv/**
       - client/apps/apple-web/Volt/NativeProfile.swift
       - client/apps/apple-web/Volt/ServerAddress.swift
+      - client/apps/apple-web/Volt/Theme.swift
 
 permissions:
   contents: read

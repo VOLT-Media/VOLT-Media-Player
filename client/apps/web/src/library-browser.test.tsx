@@ -68,7 +68,8 @@ it("keeps showing the library when sorting is not available", async () => {
   const {titles, onFiltering} = show(null);
   expect(await screen.findByText(/Sorting and filters could not load/)).toBeVisible();
   expect(titles()).toEqual(["Arrival"]);
-  expect(onFiltering).toHaveBeenLastCalledWith(false);
+  // The page above hears of it just after the message is drawn.
+  await waitFor(() => expect(onFiltering).toHaveBeenLastCalledWith(false));
 });
 
 it("puts titles without the sorted value last and matches years, decades and ratings", () => {

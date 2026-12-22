@@ -132,10 +132,13 @@ use crate::transcode::service::TranscodeService;
 mod account_links;
 mod account_security;
 mod administration;
+mod setup_guide;
 pub use administration::{ServerLink, StoppedPlayback};
+pub use setup_guide::{SetupGuide, SetupStep};
 mod api_keys;
 mod artifacts;
 mod backups;
+pub mod books;
 mod clients;
 mod collections;
 mod configuration;
@@ -148,10 +151,13 @@ mod library;
 mod notifications;
 mod playback;
 mod playlists;
+pub(crate) mod media_grants;
 pub mod music;
 mod recommendations;
 mod remote_access;
 mod integrations;
+pub mod single_sign_on;
+mod plugins;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -230,6 +236,7 @@ pub struct App {
     jobs: JobsService,
     search: SearchService,
     plugins: PluginService,
+    plugin_runtime: crate::plugins::installed::PluginRuntime,
     configuration: ConfigurationService,
     remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
@@ -243,7 +250,9 @@ pub struct App {
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
     downloads: crate::downloads::OfflineDownloadService,
+    book_progress: crate::books::store::BookProgressStore,
     integrations: crate::integrations::IntegrationRuntime,
+    single_sign_on: crate::single_sign_on::SingleSignOnService,
     server_events: crate::server_events::ServerEventsService,
 }
 
@@ -449,6 +458,7 @@ impl App {
             playback.clone(),
             transcode.clone(),
         );
+        let book_progress = crate::books::store::BookProgressStore::new(datastore.datastore());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -470,7 +480,21 @@ impl App {
                 event_bus.clone(),
             )?,
         );
+        let single_sign_on = crate::single_sign_on::SingleSignOnService::new(
+            datastore.datastore(),
+            config.listen_addr.port(),
+        );
         let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
+        let metadata = MetadataService::with_providers(library_repository.clone(), providers)
+            .with_local_video(&config)
+            .with_artwork(artwork.clone());
+        let plugin_runtime = crate::plugins::installed::PluginRuntime::new(
+            datastore.datastore(),
+            identity.clone(),
+            notifications.clone(),
+            metadata.clone(),
+            config.listen_addr.port(),
+        )?;
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -485,9 +509,7 @@ impl App {
             identity,
             devices,
             clients,
-            metadata: MetadataService::with_providers(library_repository.clone(), providers)
-                .with_local_video(&config)
-                .with_artwork(artwork.clone()),
+            metadata,
             personalization,
             notifications,
             playback,
@@ -498,6 +520,7 @@ impl App {
             jobs,
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
+            plugin_runtime,
             configuration,
             remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
@@ -511,7 +534,9 @@ impl App {
             artwork,
             updates,
             downloads,
+            book_progress,
             integrations,
+            single_sign_on,
             server_events,
         };
         app.register_library_jobs()?;
@@ -570,6 +595,7 @@ impl App {
         handles.extend(self.integrations.spawn(shutdown.clone()));
         handles.extend(self.spawn_server_events(shutdown.clone()));
         handles.extend(self.notifications.spawn(shutdown.clone()));
+        handles.push(self.plugin_runtime.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
@@ -3289,7 +3315,7 @@ fn merge_live_streaming_snapshot(
     }
 }
 
-mod titles;
+pub(crate) mod titles;
 pub use titles::{
     AdminTitle, MetadataSources, PersonDetails, PersonTitleDetails, TitleDetailsUpdate,
     locked_field_names,
