@@ -110,6 +110,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "recommendations"
                 | "recommendationTarget"
                 | "playbackCapabilities"
+                | "playableVersions"
                 | "playbackBookmark"
                 | "playbackBookmarkForPlayable"
                 | "playbackDecision"
@@ -156,6 +157,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "cancelLiveTvRecording"
                 | "startPlayback"
                 | "startPlaybackForPlayable"
+                | "setPlayableVersion"
                 | "setPlaybackBookmarkPosition"
                 | "setPlaybackBookmarkPositionForPlayable"
                 | "seekPlaybackSession"
@@ -313,6 +315,8 @@ mod tests {
             "query { titleCredits(itemId: \"1\") { position } }",
             "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,
+            playback::PLAYABLE_VERSIONS_QUERY,
+            playback::SET_PLAYABLE_VERSION_MUTATION,
             playback::PLAYBACK_DECISION_FOR_PLAYABLE_QUERY,
             playback::ACTIVE_PLAYBACK_SESSIONS_FOR_PLAYABLE_QUERY,
             playback::START_PLAYBACK_FOR_PLAYABLE_MUTATION,

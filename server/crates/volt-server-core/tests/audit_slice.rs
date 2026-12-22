@@ -802,6 +802,7 @@ fn start_playback_with_action_writes_an_audit_row_case(
         &actor,
         &PlaybackDecisionInput {
             media_id: movie_id.clone(),
+            media_source_id: None,
             playback_profile: chromium_playback_profile(),
             selected_audio_track_index: None,
             selected_subtitle_track_index: None,

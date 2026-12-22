@@ -133,6 +133,8 @@ export type VoltRuntimeLike = {
   stopLiveTv?(sessionId: string): Promise<unknown>;
   prepareTrailer?(itemRef: string): Promise<{ prepareTrailer: { state: string; message?: string | null; streamUrl?: string | null; provider?: string | null } }>;
   loadTitleCredits?(itemId: string): Promise<{ titleCredits?: import("../people").TitleCredit[] | null }>;
+  loadPlayableVersions?(playableRef: string, quality: string): Promise<{ playableVersions?: import("../title-versions").PlayableVersion[] | null }>;
+  setPlayableVersion?(playableRef: string, mediaSourceId?: string | null): Promise<{ setPlayableVersion: boolean }>;
   loadPerson?(id: string): Promise<{ person?: import("../people").Person | null }>;
   lockProfile?(): Promise<boolean>;
   // Client authorisation and multi-account surface. Optional so older

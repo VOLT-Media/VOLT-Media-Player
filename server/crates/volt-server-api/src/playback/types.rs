@@ -1,10 +1,11 @@
 use async_graphql::{ComplexObject, Context, Enum, InputObject, Result, SimpleObject};
-use volt_model::identity::ids::{DeviceId, PlaybackSessionId, SessionId};
+use volt_model::identity::ids::{DeviceId, MediaSourceId, PlaybackSessionId, SessionId};
 use volt_model::playback::capability::PlaybackCapability;
 use volt_model::playback::model::{
     EndPlaybackSessionInput, PingPlaybackSessionInput, PlaybackAudioCodecSupport,
     PlaybackAudioTrackOption, PlaybackBookmark, PlaybackDecision, PlaybackDecisionInput,
-    PlaybackItemKind, PlaybackMethod, PlaybackProfile, PlaybackProgressInput, PlaybackReasonCode,
+    PlayableVersion, PlaybackItemKind, PlaybackMethod, PlaybackProfile, PlaybackProgressInput,
+    PlaybackReasonCode,
     PlaybackSubtitleRenderMode, PlaybackSubtitleTrackOption, PlaybackSubtitleTrackStatus,
     PlaybackTrackSwitchPolicy, PlaybackVideoCodecSupport, SeekPlaybackInput,
     StartPlaybackForPlayableInput, StartPlaybackInput, TranscodePlanSummary,
@@ -480,6 +481,7 @@ impl From<PlaybackProfileInputType> for PlaybackProfile {
 #[graphql(rename_fields = "camelCase")]
 pub struct PlaybackDecisionInputType {
     pub media_id: String,
+    pub media_source_id: Option<String>,
     pub playback_profile: PlaybackProfileInputType,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
@@ -489,30 +491,47 @@ pub struct PlaybackDecisionInputType {
 #[graphql(rename_fields = "camelCase")]
 pub struct PlaybackDecisionForPlayableInputType {
     pub playable_ref: String,
+    pub media_source_id: Option<String>,
     pub playback_profile: PlaybackProfileInputType,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
 }
 
-impl From<PlaybackDecisionInputType> for PlaybackDecisionInput {
-    fn from(value: PlaybackDecisionInputType) -> Self {
-        Self {
+pub(crate) fn version_id(value: Option<String>) -> async_graphql::Result<Option<MediaSourceId>> {
+    value
+        .map(|id| {
+            id.parse()
+                .map_err(|_| async_graphql::Error::new("mediaSourceId is not a valid id"))
+        })
+        .transpose()
+}
+
+impl TryFrom<PlaybackDecisionInputType> for PlaybackDecisionInput {
+    type Error = async_graphql::Error;
+
+    fn try_from(value: PlaybackDecisionInputType) -> Result<Self, Self::Error> {
+        Ok(Self {
             media_id: value.media_id,
+            media_source_id: version_id(value.media_source_id)?,
             playback_profile: value.playback_profile.into(),
             selected_audio_track_index: value.selected_audio_track_index,
             selected_subtitle_track_index: value.selected_subtitle_track_index,
-        }
+        })
     }
 }
 
 impl PlaybackDecisionForPlayableInputType {
-    pub(crate) fn into_decision_input(self, media_id: String) -> PlaybackDecisionInput {
-        PlaybackDecisionInput {
+    pub(crate) fn into_decision_input(
+        self,
+        media_id: String,
+    ) -> async_graphql::Result<PlaybackDecisionInput> {
+        Ok(PlaybackDecisionInput {
             media_id,
+            media_source_id: version_id(self.media_source_id)?,
             playback_profile: self.playback_profile.into(),
             selected_audio_track_index: self.selected_audio_track_index,
             selected_subtitle_track_index: self.selected_subtitle_track_index,
-        }
+        })
     }
 }
 
@@ -527,21 +546,25 @@ pub struct StartPlaybackInputType {
 #[graphql(rename_fields = "camelCase")]
 pub struct StartPlaybackForPlayableInputType {
     pub playable_ref: String,
+    pub media_source_id: Option<String>,
     pub playback_profile: PlaybackProfileInputType,
     pub selected_audio_track_index: Option<u32>,
     pub selected_subtitle_track_index: Option<u32>,
     pub start_position_ms: Option<u64>,
 }
 
-impl From<StartPlaybackForPlayableInputType> for StartPlaybackForPlayableInput {
-    fn from(value: StartPlaybackForPlayableInputType) -> Self {
-        Self {
+impl TryFrom<StartPlaybackForPlayableInputType> for StartPlaybackForPlayableInput {
+    type Error = async_graphql::Error;
+
+    fn try_from(value: StartPlaybackForPlayableInputType) -> Result<Self, Self::Error> {
+        Ok(Self {
             playable_ref: value.playable_ref,
+            media_source_id: version_id(value.media_source_id)?,
             playback_profile: value.playback_profile.into(),
             selected_audio_track_index: value.selected_audio_track_index,
             selected_subtitle_track_index: value.selected_subtitle_track_index,
             start_position_ms: value.start_position_ms,
-        }
+        })
     }
 }
 
@@ -800,6 +823,47 @@ impl From<TranscodePlanSummary> for TranscodePlanSummaryType {
             target_audio_sample_rate_hz: value.target_audio_sample_rate_hz,
             target_audio_channels: value.target_audio_channels,
             audio_mode: value.audio_mode,
+        }
+    }
+}
+
+/// One file of a movie or episode, and how it would play on the asking device.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(rename_fields = "camelCase")]
+pub struct PlayableVersionType {
+    pub media_source_id: String,
+    pub file_name: String,
+    pub edition: Option<String>,
+    pub file_size_bytes: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub bitrate_bps: Option<u64>,
+    pub video_codec: Option<String>,
+    pub media_features: Vec<String>,
+    pub method: PlaybackMethodType,
+    /// The viewer picked this version before.
+    pub is_chosen: bool,
+    /// Pressing Play now plays this version.
+    pub is_selected: bool,
+}
+
+impl From<PlayableVersion> for PlayableVersionType {
+    fn from(value: PlayableVersion) -> Self {
+        Self {
+            media_source_id: value.media_source_id.to_string(),
+            file_name: value.file_name,
+            edition: value.edition,
+            file_size_bytes: value.file_size_bytes,
+            width: value.width,
+            height: value.height,
+            duration_ms: value.duration_ms,
+            bitrate_bps: value.bitrate_bps,
+            video_codec: value.video_codec,
+            media_features: value.media_features,
+            method: value.method.into(),
+            is_chosen: value.is_chosen,
+            is_selected: value.is_selected,
         }
     }
 }

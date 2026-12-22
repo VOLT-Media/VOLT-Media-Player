@@ -757,11 +757,14 @@ fn prepare_title(
 
     let mut decide = PlaybackDecisionInput {
         media_id: playable.media_id.clone(),
+        media_source_id: None,
         playback_profile: device.playback_profile(),
         selected_audio_track_index: request.audio,
         selected_subtitle_track_index: request.subtitle,
     };
     let mut decision = app.playback_decision(&actor, &decide).map_err(refused)?;
+    // The tracks below are this file's, so stay on it.
+    decide.media_source_id = decision.media_source.as_ref().map(|source| source.media_source_id);
     if let Some(taste) = taste {
         let audio = taste.audio(&decision.audio_tracks);
         let subtitle = taste.subtitle(&decision.subtitle_tracks);

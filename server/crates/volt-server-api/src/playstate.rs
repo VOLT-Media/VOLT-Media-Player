@@ -307,6 +307,7 @@ fn playback_start_response(
         actor,
         &PlaybackDecisionInput {
             media_id: item_id.to_string(),
+            media_source_id: None,
             playback_profile: jellyfin_playback_profile(),
             selected_audio_track_index: audio_stream_index,
             selected_subtitle_track_index: subtitle_stream_index,

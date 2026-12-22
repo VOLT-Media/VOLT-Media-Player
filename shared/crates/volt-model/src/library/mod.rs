@@ -577,6 +577,22 @@ pub struct MediaSourceTechnicalDetails {
     pub chapters: Vec<MediaChapter>,
 }
 
+/// How sharp a picture is: 3 for 4K, 2 for 1080p, 1 for 720p, else 0. Widescreen films
+/// lose lines and older ones lose columns, so either side can qualify.
+pub fn resolution_tier(width: Option<u32>, height: Option<u32>) -> u8 {
+    let (width, height) = (width.unwrap_or(0), height.unwrap_or(0));
+    let (long, short) = (width.max(height), width.min(height));
+    [(3800, 2000), (1900, 1000), (1200, 700)]
+        .iter()
+        .position(|(min_long, min_short)| long >= *min_long || short >= *min_short)
+        .map_or(0, |index| 3 - index as u8)
+}
+
+/// The badge for a resolution: "4K", "1080p", "720p" or "SD".
+pub fn resolution_label(width: Option<u32>, height: Option<u32>) -> &'static str {
+    ["SD", "720p", "1080p", "4K"][usize::from(resolution_tier(width, height))]
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaSourceSummary {
     pub id: MediaSourceId,

@@ -26,6 +26,8 @@ pub(crate) struct VideoStreamQuery {
     container: Option<String>,
     #[serde(alias = "PlaySessionId")]
     play_session_id: Option<String>,
+    #[serde(alias = "MediaSourceId")]
+    media_source_id: Option<String>,
     #[serde(alias = "MaxStreamingBitrate")]
     max_streaming_bitrate: Option<i64>,
     #[serde(alias = "AudioStreamIndex")]
@@ -514,6 +516,9 @@ fn new_session_delivery_url(
             actor,
             &PlaybackDecisionInput {
                 media_id: item_id.to_string(),
+                media_source_id: state
+                    .app
+                    .version_of_item(item_id, query.media_source_id.as_deref()),
                 playback_profile: profile,
                 selected_audio_track_index: optional_u32(query.audio_stream_index)?,
                 selected_subtitle_track_index: optional_u32(query.subtitle_stream_index)?,

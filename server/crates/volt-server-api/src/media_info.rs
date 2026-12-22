@@ -350,6 +350,9 @@ async fn playback_info_response(
         Err(response) => return response,
     };
     let decision_input = PlaybackDecisionInput {
+        media_source_id: state
+            .app
+            .version_of_item(&item_id, options.media_source_id.as_deref()),
         media_id: item_id.clone(),
         playback_profile: playback_profile(&options),
         selected_audio_track_index: options.audio_stream_index,
@@ -455,6 +458,9 @@ async fn open_live_stream_response(
         Err(response) => return response,
     };
     let decision_input = PlaybackDecisionInput {
+        media_source_id: state
+            .app
+            .version_of_item(&item_id, options.media_source_id.as_deref()),
         media_id: item_id.clone(),
         playback_profile: playback_profile(&options),
         selected_audio_track_index: options.audio_stream_index,

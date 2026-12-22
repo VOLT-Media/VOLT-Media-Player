@@ -194,5 +194,6 @@ mod catalog_tests {
         assert_eq!(keys[45], "0046_account_links");
         assert_eq!(keys[46], "0047_title_matching");
         assert_eq!(keys[47], "0048_library_integrity");
+        assert_eq!(keys[48], "0049_playback_version_choices");
     }
 }

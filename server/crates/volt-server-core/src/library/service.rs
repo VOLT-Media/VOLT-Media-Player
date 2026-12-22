@@ -7,7 +7,8 @@ use anyhow::{Result, anyhow, bail};
 use volt_model::common::time::TimestampMs;
 use volt_model::identity::ids::{EpisodeId, LibraryId, MediaSourceId, MovieId};
 use volt_model::library::{
-    IngestCandidateSummary, LibraryItemKind, MediaSourceSummary, MetadataExternalRef,
+    IngestCandidateSummary, LibraryItemKind, MediaSourceSummary,
+    MediaSourceTechnicalDetails, MetadataExternalRef, resolution_label,
 };
 
 use crate::audit::model::{ActionCommit, ActionContext, AuditActorRef};
@@ -1221,6 +1222,39 @@ fn series_summary_from_record(
         poster_url: record.poster_url,
         metadata_complete: record.metadata_complete,
     }
+}
+
+/// The badges for a file: its resolution, HDR, Dolby Vision and Dolby Atmos.
+pub(crate) fn media_features(details: &MediaSourceTechnicalDetails) -> Vec<String> {
+    let mut features = Vec::new();
+    if details.width.is_some() {
+        features.push(resolution_label(details.width, details.height).into());
+    }
+    if details
+        .video_dovi_profile
+        .is_some_and(|profile| profile > 0)
+    {
+        features.push("Dolby Vision".into());
+    }
+    if details
+        .video_color_transfer
+        .as_deref()
+        .is_some_and(|transfer| matches!(transfer, "smpte2084" | "arib-std-b67"))
+        || details
+            .video_dovi_profile
+            .is_some_and(|profile| profile > 0)
+    {
+        features.push("HDR".into());
+    }
+    if details.audio_tracks.iter().any(|track| {
+        track.profile.as_deref().is_some_and(|profile| {
+            let profile = profile.to_ascii_lowercase();
+            profile.contains("atmos") || profile.contains("joc")
+        })
+    }) {
+        features.push("Dolby Atmos".into());
+    }
+    features
 }
 
 pub(crate) fn media_source_summary_from_record(

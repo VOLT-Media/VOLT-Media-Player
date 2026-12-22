@@ -6,7 +6,7 @@ use crate::playback::types::{
     PlaybackProgressInputType, PlaybackSeekPayloadType, PlaybackSessionType,
     PlaybackStartPayloadType, SeekPlaybackInputType,
     SetPlaybackBookmarkPositionForPlayableInputType, SetPlaybackBookmarkPositionInputType,
-    StartPlaybackForPlayableInputType, StartPlaybackInputType,
+    StartPlaybackForPlayableInputType, StartPlaybackInputType, version_id,
 };
 
 #[derive(Default)]
@@ -39,9 +39,24 @@ impl PlaybackMutation {
         let action = request_action(ctx);
         let payload = api
             .app
-            .start_playback_for_playable_with_action(action, actor, input.into())
+            .start_playback_for_playable_with_action(action, actor, input.try_into()?)
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(payload.map(Into::into))
+    }
+
+    /// Remembers the version to play. Without `mediaSourceId` the best one plays again.
+    async fn set_playable_version(
+        &self,
+        ctx: &Context<'_>,
+        playable_ref: String,
+        media_source_id: Option<String>,
+    ) -> async_graphql::Result<bool> {
+        let api = app_context(ctx);
+        let actor = request_actor(ctx);
+        let action = request_action(ctx);
+        api.app
+            .set_playable_version(action, actor, &playable_ref, version_id(media_source_id)?)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))
     }
 
     async fn set_playback_bookmark_position(
