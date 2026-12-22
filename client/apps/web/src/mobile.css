@@ -52,7 +52,7 @@
   .browse-shell .nav-link.current::after { display: none; }
   .browse-shell .nav-link[href="/player/my-list"] { display: none; }
   .browse-shell .page-wrap { padding: 16px 16px calc(88px + env(safe-area-inset-bottom)); }
-  .browse-side-rail { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); top: auto; bottom: 0; width: 100%; height: auto; gap: 0; padding: 5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); background: #181818f5; border-top: 1px solid #1d2b32; backdrop-filter: var(--volt-glass-filter); z-index: 30; }
+  .browse-side-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); top: auto; bottom: 0; width: 100%; height: auto; gap: 0; padding: 5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); background: #181818f5; border-top: 1px solid #1d2b32; backdrop-filter: var(--volt-glass-filter); z-index: 30; }
   .browse-side-rail a { width: 100%; min-width: 0; min-height: 54px; gap: 5px; border-radius: 0; }
   .browse-side-rail a[aria-current="page"] { background: transparent; color: var(--primary); }
   .browse-side-rail small { font-size: .625rem; }

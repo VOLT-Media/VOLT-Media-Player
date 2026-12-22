@@ -4,6 +4,8 @@ The native players load the connected server's `/player/` bundle. Changes to the
 
 The page drives a native player through `window.VoltNativeVideo` (`web/src/native-video.ts`). Phones and Apple devices also report features there, and `web/src/native-host.ts` then routes `navigator.mediaSession`, fullscreen, picture in picture and volume to the app. Page code should use those standard APIs and needs no checks for the host.
 
+The Android phone, iPhone and iPad apps also keep titles on the device. The page asks the server for them and hands them over through `window.VoltDownloads` (`web/src/downloads.ts`). The app fetches the files, also while it is closed, and has its own Downloads screen and player, because the page can't open without the server. What was watched stays with the app until the page has passed it on (`syncDownloads`). Without `window.VoltDownloads` the page shows no download buttons.
+
 | Target | Host | Build or launch |
 | --- | --- | --- |
 | Browser | Web player and Rust WASM binding | [Web instructions](web/README.md) |

@@ -138,10 +138,12 @@ export async function loadDownloadOptions(runtime: VoltRuntimeLike, itemRefs: st
 }
 
 /** Artwork the app can show without the server, small enough to keep with every title. */
-async function posterData(url: string | null | undefined): Promise<string | null> {
+async function posterData(url: string | null | undefined, token: string): Promise<string | null> {
   if (!url) return null;
   try {
-    const response = await fetch(url, { credentials: "include" });
+    // The server's own artwork needs the sign-in, and nobody else may get to see that.
+    const response = await fetch(url.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/original\//, "https://image.tmdb.org/t/p/w500/"),
+      url.startsWith("/artwork/local/") ? { headers: { Authorization: "Bearer " + token }, redirect: "error" } : { credentials: "omit" });
     if (!response.ok) return null;
     const picture = await createImageBitmap(await response.blob());
     const canvas = document.createElement("canvas");
@@ -159,7 +161,7 @@ export async function startDownloads(runtime: VoltRuntimeLike, itemRefs: string[
   const account = runtime.authSnapshot().viewer?.profile.id;
   if (!bridge || !account) return null;
   const profile = nativePlaybackProfile();
-  const poster = await posterData(posterUrl);
+  const poster = await posterData(posterUrl, session(runtime));
   let message: string | null = null;
   for (const group of groups(itemRefs)) {
     const { startDownloads: started } = await graphql<{ startDownloads: { downloads: unknown[]; message: string | null } }>(

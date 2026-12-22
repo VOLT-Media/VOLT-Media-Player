@@ -266,7 +266,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />
           <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
           {detail ? <WatchedButton runtime={runtime} itemRefs={[detail.titleRef]} played={!!detail.userData?.played} subject={title.title} /> : null}
-          {detail?.kind === "MOVIE" ? <DownloadButton runtime={runtime} itemRefs={[detail.titleRef]} subject={title.title} posterUrl={title.posterUrl} /> : null}
+          {detail?.kind === "MOVIE" ? <DownloadButton runtime={runtime} itemRefs={[detail.titleRef]} subject={title.title} posterUrl={title.posterUrl ?? detail.backdropUrl} /> : null}
           {detail && fullPage ? <RatingButton runtime={runtime} itemRef={detail.titleRef} rating={detail.userData?.personalRating} title={title.title} /> : null}
           {detail && fullPage ? <AddToButton runtime={runtime} itemRef={detail.titleRef} title={title.title} /> : null}
         </div>
@@ -289,7 +289,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
             {fullPage && seasonSlug ? <Link className="season-link" to={playerSeasonRoute(selected.librarySlug, selected.item.titleSlug, seasonSlug)}>Open season</Link> : null}
             {fullPage && visibleSeason?.episodes.length ? <WatchedButton key={visibleSeason.seasonSlug} runtime={runtime} whole="season"
               itemRefs={visibleSeason.episodes.map(episodeItemRef)} played={visibleSeason.episodes.every(episode => episode.userData?.played)} subject={visibleSeason.seasonTitle} /> : null}
-            {fullPage && visibleSeason?.episodes.length ? <DownloadButton key={`download:${visibleSeason.seasonSlug}`} runtime={runtime} whole="season"
+            {visibleSeason?.episodes.length ? <DownloadButton key={`download:${visibleSeason.seasonSlug}`} runtime={runtime} whole="season"
               itemRefs={visibleSeason.episodes.map(episodeItemRef)} subject={`${title.title}, ${visibleSeason.seasonTitle}`} posterUrl={title.posterUrl} /> : null}
           </div>
           {seasonError ? <div role="alert"><p>Couldn’t load these episodes.</p><button className="secondary-button" onClick={() => setSeasonRetry(value => value + 1)}>Try again</button></div> :

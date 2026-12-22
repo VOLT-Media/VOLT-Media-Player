@@ -7,7 +7,7 @@ import { isTelevision } from "./device";
 import { resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import type { VoltRuntimeLike } from "./runtime/module";
 
-export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" | "youtube" }) {
+export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" | "youtube" | "download" }) {
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
@@ -22,6 +22,7 @@ export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "
     server: "M3 3h18v7H3z M3 14h18v7H3z M6 6h1m-1 11h1",
     live: "M2 6h20v15H2z M8 1l4 5 4-5m-6 9 5 3-5 3z",
     youtube: "M2.5 8.5c0-2.5 1.2-3.5 3.5-3.6 4-.3 8-.3 12 0 2.3.1 3.5 1.1 3.5 3.6v7c0 2.5-1.2 3.5-3.5 3.6-4 .3-8 .3-12 0-2.3-.1-3.5-1.1-3.5-3.6Z M10 9v6l5-3Z",
+    download: "M12 3v12m0 0-5-5m5 5 5-5M4 20h16",
     search: "M21 21l-5-5M18 10a8 8 0 1 0-16 0 8 8 0 0 0 16 0Z",
   };
   return <svg data-icon={name} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;

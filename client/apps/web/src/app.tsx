@@ -428,6 +428,7 @@ function ProtectedBrowseShell({
         {liveTvEnabled || location.pathname === "/player/live-tv" ? <Link to="/player/live-tv" aria-current={location.pathname === "/player/live-tv" ? "page" : undefined} title="Live TV"><BrowseIcon name="live" /><small>Live TV</small></Link> : null}
         <Link to="/player/discover" aria-current={location.pathname === "/player/discover" && (!location.search || location.search.startsWith("?q=")) ? "page" : undefined} aria-label="Search titles" title="Search"><BrowseIcon name="search" /><small>Search</small></Link>
         <Link to="/player/my-list" aria-current={location.pathname === "/player/my-list" ? "page" : undefined} aria-label="Saved titles" title="My List"><BrowseIcon name="heart" /><small>My List</small></Link>
+        {downloadsBridge() ? <a href="#downloads" role="button" title="Downloads" onClick={event => { event.preventDefault(); downloadsBridge()?.open(); }}><BrowseIcon name="download" /><small>Downloads</small></a> : null}
       </nav>
       <main className="main-column" id="browse-content" tabIndex={-1}>
         <Header auth={auth} connection={connection} />
