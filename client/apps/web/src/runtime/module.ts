@@ -224,7 +224,7 @@ export type VoltRuntimeLike = {
     playableRef: string,
     personalRating?: number | null,
   ): Promise<{ setUserItemRatingForPlayable: UserItemData }>;
-  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string): Promise<unknown>;
+  loadWatch(playableRef: string, startMode: "resume" | "beginning", quality?: string, trackPreferences?: TrackPreferences): Promise<unknown>;
   togglePause(): void;
   beginScrub(positionMs: number): void;
   updateScrub(positionMs: number): void;
@@ -301,6 +301,13 @@ export type VoltRuntimeLike = {
   setPlayerShellIdle(): void;
   subscriptionsUrl(): string;
   dispose(): void;
+};
+
+/** Languages to start a title with. Codes may be two or three letters. */
+export type TrackPreferences = {
+  audioLanguage: string | null;
+  subtitleLanguage: string | null;
+  subtitleMode: "off" | "always" | "foreign";
 };
 
 export function normalizeFromWasm<T>(value: unknown): T {

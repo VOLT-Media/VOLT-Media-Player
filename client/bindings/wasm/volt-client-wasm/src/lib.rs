@@ -1,4 +1,5 @@
 mod playback_quality;
+mod track_preferences;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -272,6 +273,8 @@ struct PlaybackControllerState {
     snapshot: PlaybackControllerSnapshot,
     next_up_post_end: bool,
     next_up_countdown_deadline_ms: Option<u64>,
+    /// The viewer's languages, reused when the next episode starts on its own.
+    track_preferences: Value,
 }
 
 impl PlaybackControllerState {
@@ -2557,8 +2560,12 @@ impl VoltRuntime {
         playable_ref: String,
         start_mode: String,
         quality: Option<String>,
+        track_preferences: Option<JsValue>,
     ) -> Result<JsValue, JsValue> {
         let quality = quality.unwrap_or_else(|| "auto".to_owned());
+        if let Some(preferences) = track_preferences {
+            self.playback_controller.borrow_mut().track_preferences = js_to_json(preferences)?;
+        }
         if let Some(session_id) = self.controller_playback_session_id() {
             let current_position_ms = self
                 .playback_controller
@@ -2618,25 +2625,30 @@ impl VoltRuntime {
 
         let playback_profile = playback_quality::profile_for_quality(js_to_json(profile_probe?.await?)?, &quality)
             .map_err(js_error)?;
-        let selected_audio_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_audio_track_index;
-        let selected_subtitle_track_index = self
-            .playback_controller
-            .borrow()
-            .snapshot
-            .selected_subtitle_track_index;
-        let decision_envelope = js_to_json(
+        let mut decision_envelope = js_to_json(
             self.playback_decision(to_js_value(&json!({
                 "mediaId": playable_snapshot.media_id,
                 "playbackProfile": playback_profile.clone(),
-                "selectedAudioTrackIndex": selected_audio_track_index,
-                "selectedSubtitleTrackIndex": selected_subtitle_track_index,
             }))?)
             .await?,
         )?;
+        // The first answer lists the file's tracks. Ask again only when this viewer
+        // wants different ones, so playback starts once, on the right tracks.
+        let track_preferences = self.playback_controller.borrow().track_preferences.clone();
+        let (audio, subtitle) = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)
+            .map(|decision| track_preferences::preferred_tracks(decision, &track_preferences))
+            .unwrap_or_default();
+        if audio.is_some() || subtitle.is_some() {
+            decision_envelope = js_to_json(
+                self.playback_decision(to_js_value(&json!({
+                    "mediaId": playable_snapshot.media_id,
+                    "playbackProfile": playback_profile.clone(),
+                    "selectedAudioTrackIndex": audio,
+                    "selectedSubtitleTrackIndex": subtitle,
+                }))?)
+                .await?,
+            )?;
+        }
         let decision_snapshot = PlaybackDecisionSnapshot::from_graphql_data(&decision_envelope)
             .map_err(|error| js_error(error.to_string()))?;
         let decision = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)
@@ -3100,7 +3112,7 @@ impl VoltRuntime {
         }
 
         let quality = self.playback_controller.borrow().snapshot.quality_preference.clone();
-        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality))
+        self.load_watch(next_playable_ref, "beginning".to_owned(), Some(quality), None)
             .await
     }
 
