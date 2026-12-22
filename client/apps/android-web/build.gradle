@@ -36,6 +36,12 @@ android {
         versionCode Integer.parseInt((findProperty('voltVersionCode') ?: '1').toString())
         versionName((findProperty('voltVersionName') ?: '0.1.0').toString())
     }
+    lint {
+        // The launcher category is a per-flavor placeholder, which this check cannot read.
+        disable 'MissingLeanbackLauncher'
+        textReport true
+        textOutput file('stdout')
+    }
     flavorDimensions += 'device'
     productFlavors {
         mobile { dimension 'device'; manifestPlaceholders = [launcherCategory: 'android.intent.category.LAUNCHER'] }
