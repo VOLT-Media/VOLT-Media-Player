@@ -91,6 +91,7 @@ function Setup() {
   const [result, reload] = useQuery<{ singleSignOnSettings: SingleSignOnSettings | null }>({ query: SETTINGS, requestPolicy: "network-only" });
   useHandleGraphqlError(result.error);
   const [version, setVersion] = useState(0);
+  const top = useRef<HTMLDivElement>(null);
   if (!result.data) {
     return result.error ? <EmptyCatalogState title="Single sign-on settings couldn’t be loaded" body="Check the connection to the server and reload this page." /> : <AdminSkeleton label="Loading single sign-on settings…" />;
   }
@@ -98,8 +99,11 @@ function Setup() {
   const changed = () => {
     setVersion(version + 1);
     reload({ requestPolicy: "network-only" });
+    // The outcome and what to do next are above the long form.
+    top.current?.scrollIntoView?.({ block: "start" });
+    top.current?.focus({ preventScroll: true });
   };
-  return <div className="connections">
+  return <div className="connections" ref={top} tabIndex={-1} role="region" aria-label="Single sign-on setup">
     <Status settings={settings} onChanged={changed} />
     <SetupForm key={`${version}-${settings?.enabled}`} settings={settings} onSaved={changed} />
   </div>;
@@ -184,7 +188,7 @@ function SetupForm({ settings, onSaved }: { settings: SingleSignOnSettings | nul
     if (await run(SAVE, { input }, ["audit"])) onSaved();
   }
 
-  return <form className="connections" onSubmit={event => void submit(event)}>
+  return <form className="connections" onSubmit={event => void submit(event)} onChange={() => { if (error) setError(null); }}>
     <Panel title="1. Choose the service"><fieldset className="dialog-fields" disabled={busy}>
       <div className="connection-choices connection-choices--wrap" role="radiogroup" aria-label="Service">{SERVICES.map(option =>
         <label key={option.id} data-selected={option === service}><input type="radio" name="service" checked={option === service} onChange={() => choose(option)} />{option.label}</label>)}</div>
@@ -206,7 +210,7 @@ function SetupForm({ settings, onSaved }: { settings: SingleSignOnSettings | nul
       {!google && <label className="connection-checkbox"><input type="checkbox" checked={atHome} onChange={event => setAtHome(event.target.checked)} />This is a device at home</label>}
       <label>Client ID<input required value={clientId} maxLength={1000} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event => setClientId(event.target.value)} /></label>
       <PasswordField label="Client secret" value={secret} maxLength={1000} autoComplete="new-password" placeholder={settings?.hasClientSecret ? "Saved. Leave empty to keep it" : ""} onChange={event => setSecret(event.target.value)}
-        hint={<small>{google ? "Google always gives you one." : "Leave it empty if the service didn’t give you one."}</small>} />
+        hint={<small>{settings?.hasClientSecret ? "VOLT never shows the saved one again." : google ? "Google always gives you one." : "Leave it empty if the service didn’t give you one."}</small>} />
     </fieldset></Panel>
     <Panel title="4. Choose who gets in"><fieldset className="dialog-fields" disabled={busy}>
       <p className="muted-copy">People who already have an account here connect it themselves, in the player under Settings and then Account. PINs, two-step sign-in and away-from-home rules still apply to them.</p>
@@ -242,7 +246,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
       setCopied(true);
     } catch { /* It is selected, so the keyboard shortcut still works. */ }
   }
-  return <div><label htmlFor={id}>{label}</label><div className="connection-copy">
+  return <div className="connection-field"><label htmlFor={id}>{label}</label><div className="connection-copy">
     <input id={id} ref={field} readOnly value={value} onFocus={event => event.target.select()} />
     <button type="button" className="secondary-button" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</button>
   </div></div>;

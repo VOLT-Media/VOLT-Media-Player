@@ -17,6 +17,10 @@
 .connection-events legend { margin-bottom:4px; padding:0; color:var(--admin-muted); font-size:12px; }
 .connection-secret { display:flex; flex-wrap:wrap; gap:10px; }
 .connection-secret p { flex-basis:100%; margin:0; font-size:13px; line-height:1.5; }
+.attention-note + .connection-actions { margin-top:16px; }
+.connection-field { display:grid; gap:8px; }
+.connections .dialog-fields label > small,.connections .password-field small { color:var(--admin-muted); font-size:13px; font-weight:400; line-height:1.5; }
+.connections[tabindex="-1"]:focus { outline:none; }
 .connection-copy { display:flex; gap:8px; }
 .connection-copy input { flex:1; min-width:0; }
 .connection-history { gap:0; max-height:50vh; overflow:auto; }
