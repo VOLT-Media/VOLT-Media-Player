@@ -121,7 +121,8 @@ if [[ $flavor == mobile ]]; then
     echo "::error::'$1' is not playing"; cat "$out/$flavor-media-session.txt"; exit 1
   }
   adb shell am force-stop "$package"
-  adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+  # Android 13 and later ask for this.
+  adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true
   # The system otherwise explains full screen over the player, which takes the first presses.
   adb shell settings put secure immersive_mode_confirmations confirmed
   restart_server --downloads
