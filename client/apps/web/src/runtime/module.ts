@@ -238,6 +238,9 @@ export type VoltRuntimeLike = {
   recoverPlaybackLease(leaseId: string, positionMs: number): Promise<unknown>;
   setAutoplayNextEnabled(enabled: boolean): Promise<unknown>;
   dismissNextUpForCurrentPlayable(): void;
+  /** Follow a playlist: what plays after this title, or null for nothing. */
+  setQueuedNext(playableRef: string, entry: PlayerNextUpEntry | null): void;
+  clearQueuedNext(): void;
   playNextPlayable(trackPreferences?: TrackPreferences): Promise<unknown>;
   setAudioTrack(trackIndex?: number | null): Promise<unknown>;
   setSubtitleTrack(trackIndex?: number | null): Promise<unknown>;
@@ -325,7 +328,7 @@ export function invalidatesBrowse(event: RuntimeEvent): boolean {
 /** Calls that rotate the browser refresh cookie. */
 const SESSION_REFRESH_METHODS = new Set(["refreshBrowserSession", "maybeRestoreBrowserSession"]);
 /** Calls that must not trigger a renewal first: auth itself, and synchronous player bridges. */
-const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp)/;
+const SESSION_EXEMPT_METHOD = /^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession|maybeRestoreBrowserSession|bridge|dispose|authSnapshot|connectionSnapshot|playerShellSnapshot|playbackControllerSnapshot|subscriptionsUrl|setPlayerShell|showChrome|hideChrome|setChromePinned|togglePause|beginScrub|updateScrub|cancelScrub|dismissNextUp|setQueuedNext|clearQueuedNext)/;
 /** Renew this long before the access token expires, so a request never races the expiry. */
 export const SESSION_RENEW_MARGIN_MS = 5 * 60_000;
 

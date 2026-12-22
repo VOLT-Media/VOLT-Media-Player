@@ -2,6 +2,7 @@ import { CARD_DETAILS_HINT } from "./card-remote";
 import { BrowseHistory, useBrowseState } from "./browse-history";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 import { SyncPlayNavigator, useSyncPlayFollower, WatchTogetherPanel } from "./sync-play";
+import { playlistWatchRoute, usePlaylistQueue, type PlaylistQueue } from "./player/playlist";
 import { SkipSegmentButton, activeSkippableSegment, chapterSegments, useMediaSegments } from "./skip-segments";
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
@@ -1310,6 +1311,8 @@ function ModernWatchPage({
   // Outlive a single episode: both are about the whole sitting.
   const autoplayStreak = useRef(0);
   const [sleepTimer, setSleepTimer] = useState<SleepTimer>(null);
+  const entryId = searchParams.get("entry");
+  const queue = usePlaylistQueue(runtime, searchParams.get("playlist"), entryId, playableRef);
   const activeWatchLoadKey = `${location.key}:${playableRef}:${requestedStartMode}:${retryAttempt}`;
 
   useEffect(() => {
@@ -1409,7 +1412,8 @@ function ModernWatchPage({
   return (
     <div className="watch-shell">
       <ModernWatchPlaybackSurface
-        key={playable.playableRef}
+        key={`${playable.playableRef}:${entryId ?? ""}`}
+        queue={queue}
         backHref={backHref}
         controller={controller}
         loadError={loadError}
@@ -1418,9 +1422,16 @@ function ModernWatchPage({
         onSleepTimer={setSleepTimer}
         onBack={exitPlayback}
         onOpen={(nextPlayableRef) => navigate(playerWatchRoute(nextPlayableRef), { replace: true, state: watchLaunchState("resume") })}
+        onPrevious={() => {
+          const entry = queue?.previous;
+          const previousRef = queue ? entry?.playableRef : playable.previousPlayableRef;
+          if (previousRef) navigate(entry && queue ? playlistWatchRoute(queue.playlistId, entry.id, previousRef) : playerWatchRoute(previousRef),
+            { replace: true, state: watchLaunchState("resume") });
+        }}
         onPlayNext={(nextPlayableRef) => {
           adoptedNext.current = nextPlayableRef;
-          navigate(playerWatchRoute(nextPlayableRef), {
+          const entry = queue?.next?.playableRef === nextPlayableRef ? queue.next : null;
+          navigate(entry && queue ? playlistWatchRoute(queue.playlistId, entry.id, entry.playableRef) : playerWatchRoute(nextPlayableRef), {
             replace: true,
             state: watchLaunchState("beginning"),
           });
@@ -1440,7 +1451,9 @@ function ModernWatchPlaybackSurface({
   sleepTimer,
   onSleepTimer,
   onBack,
+  queue,
   onOpen,
+  onPrevious,
   onPlayNext,
   playable,
   runtime,
@@ -1455,7 +1468,10 @@ function ModernWatchPlaybackSurface({
   onBack: () => void;
   /** Opens another episode where the viewer left it. */
   onOpen: (playableRef: string) => void;
+  onPrevious: () => void;
   onPlayNext: (playableRef: string) => void;
+  /** The playlist being played, when there is one. */
+  queue: PlaylistQueue | null;
   playable: PlayerPlayable;
   runtime: VoltRuntimeLike;
 }) {
@@ -1723,14 +1739,13 @@ function ModernWatchPlaybackSurface({
   const openNext = useEffectEvent(() => {
     noteControlInteraction();
     if (nextUpEntry) {
-      void playNextFromController().catch(() => announce("The next episode could not be started. Try again."));
-    } else if (playable.nextPlayableRef) onOpen(playable.nextPlayableRef);
+      void playNextFromController().catch(() => announce(`The next ${neighbour} could not be started. Try again.`));
+    } else if (!queue && playable.nextPlayableRef) onOpen(playable.nextPlayableRef);
   });
-  const openPrevious = useEffectEvent(() => {
-    if (playable.previousPlayableRef) onOpen(playable.previousPlayableRef);
-  });
-  const hasNext = Boolean(nextUpEntry || playable.nextPlayableRef);
-  const hasPrevious = Boolean(playable.previousPlayableRef);
+  const openPrevious = onPrevious;
+  const hasNext = Boolean(nextUpEntry || (!queue && playable.nextPlayableRef));
+  const hasPrevious = Boolean(queue ? queue.previous : playable.previousPlayableRef);
+  const neighbour = queue ? "title" : "episode";
 
   const retryPlayback = useEffectEvent((quality?: string) => {
     if (quality) clearAutomaticQuality(runtime);
@@ -2179,7 +2194,7 @@ function ModernWatchPlaybackSurface({
       return;
     }
     autoplayStreak.current++;
-    void playNextFromController().catch(() => announce("The next episode could not be started. Try again."));
+    void playNextFromController().catch(() => announce(`The next ${neighbour} could not be started. Try again.`));
   }, [
     controller.autoplayNextCanceled,
     controller.autoplayNextEnabled,
@@ -2291,6 +2306,7 @@ function ModernWatchPlaybackSurface({
           positionMs={controller.logicalPositionMs}
           durationMs={controller.logicalRuntimeMs ?? null}
           hasNext={Boolean(nextUpEntry)}
+          nextLabel={`Next ${neighbour}`}
           autoFocus={tvControls}
           onSeek={positionMs => { noteControlInteraction(); void runtime.seekTo(positionMs); }}
           onPlayNext={() => { noteControlInteraction(); void playNextFromController(); }}
@@ -2298,13 +2314,13 @@ function ModernWatchPlaybackSurface({
         <div className="watch-center-overlay">
           {controller.nextUpVisible && nextUpEntry ? (
             <div className="watch-next-up-overlay" role="group" aria-label={stillWatching ? "Still watching?" : "Up next"}>
-              <span className="catalog-kicker">{stillWatching ? "Still watching?" : "Up next"}</span>
+              <span className="catalog-kicker">{stillWatching ? "Still watching?" : queue ? `Up next in ${queue.name}` : "Up next"}</span>
               <strong>{nextUpEntry.playableTitle}</strong>
-              <p>{nextUpEntry.title}</p>
+              {nextUpEntry.title && <p>{nextUpEntry.title}</p>}
               <p>
                 {stillWatching ? "Autoplay is waiting for you." : controller.autoplayNextEnabled
                   ? controller.autoplayNextCanceled
-                    ? "Autoplay canceled for this episode."
+                    ? `Autoplay canceled for this ${neighbour}.`
                     : nextUpCountdownSeconds !== null
                       ? `Playing next in ${nextUpCountdownSeconds}s`
                       : "Ready when you are."
@@ -2338,7 +2354,7 @@ function ModernWatchPlaybackSurface({
           ) : null}
           {centerControlsVisible && !tvControls && !terminalErrorMessage ? (
             <div className="watch-center-transport">
-              {(hasPrevious || hasNext) && <button aria-label="Previous episode" title="Previous episode" className="watch-center-button watch-center-button-small"
+              {(hasPrevious || hasNext) && <button aria-label={`Previous ${neighbour}`} title={`Previous ${neighbour}`} className="watch-center-button watch-center-button-small"
                 type="button" disabled={!hasPrevious} onClick={openPrevious}><PlayerIcon name="previous" /></button>}
               <button
                 aria-label="Rewind 10 seconds"
@@ -2365,7 +2381,7 @@ function ModernWatchPlaybackSurface({
                 <WatchSeekGlyph direction="forward" />
                 <span className="watch-center-button-caption">10</span>
               </button>
-              {(hasPrevious || hasNext) && <button aria-label="Next episode" title="Next episode" className="watch-center-button watch-center-button-small"
+              {(hasPrevious || hasNext) && <button aria-label={`Next ${neighbour}`} title={`Next ${neighbour}`} className="watch-center-button watch-center-button-small"
                 type="button" disabled={!hasNext} onClick={openNext}><PlayerIcon name="next" /></button>}
             </div>
           ) : null}
@@ -2441,10 +2457,10 @@ function ModernWatchPlaybackSurface({
               ).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
             </div>
             {tvControls && centerControlsVisible && <div className="watch-tv-transport">
-              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label="Previous episode" disabled={!hasPrevious}
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={`Previous ${neighbour}`} disabled={!hasPrevious}
                 onClick={openPrevious}><PlayerIcon name="previous" /></button>}
               {playButton}
-              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label="Next episode" disabled={!hasNext}
+              {(hasPrevious || hasNext) && <button className="watch-icon-button" type="button" aria-label={`Next ${neighbour}`} disabled={!hasNext}
                 onClick={openNext}><PlayerIcon name="next" /></button>}
             </div>}
             <div className="watch-action-cluster">
@@ -2496,7 +2512,7 @@ function ModernWatchPlaybackSurface({
                   noteControlInteraction(); onSleepTimer(sleepTimerFor(event.currentTarget.value));
                 }}>
                   <option value="">Off</option>
-                  {nextUpEntry && <option value="episode">End of this episode</option>}
+                  {nextUpEntry && <option value="episode">End of this {neighbour}</option>}
                   {[15, 30, 45, 60, 90].map(minutes => <option key={minutes} value={minutes}>In {minutes} minutes</option>)}
                 </select>
               </label>

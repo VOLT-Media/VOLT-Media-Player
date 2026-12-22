@@ -56,6 +56,7 @@ import type {
   PlayerLibrary,
   PlayerLibraryPage,
   PlayerPlayable,
+  PlayerNextUpEntry,
   PlayerSeasonDetail,
   PlayerShellSnapshot,
   PlayerTitleDetail,
@@ -1046,6 +1047,15 @@ class MockRuntime implements VoltRuntimeLike {
     };
     this.emit("playback_controller_changed");
   });
+
+  loadSavedList = vi.fn(async (..._request: unknown[]): Promise<any> => ({ playlist: null }));
+
+  setQueuedNext = vi.fn((_playableRef: string, entry: PlayerNextUpEntry | null) => {
+    this.playbackController = { ...this.playbackController, nextUpEntry: entry };
+    this.emit("playback_controller_changed");
+  });
+
+  clearQueuedNext = vi.fn();
 
   playNextPlayable = vi.fn(async () => {
     const nextPlayableRef = this.playbackController.nextUpEntry?.playableRef;
@@ -2969,6 +2979,30 @@ describe("Volt browser player", () => {
     expect(runtime.stopPlayback).not.toHaveBeenCalled();
     expect(runtime.playbackControllerSnapshot().playback?.session.id).toBe("playback:episode-2");
     expect(runtime.loadWatch.mock.calls.map(([ref]) => ref)).toEqual(["episode:episode-1", "episode:episode-2"]);
+  });
+
+  it("goes from one playlist entry to the next and keeps its place in the address", async () => {
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    const user = userEvent.setup();
+    const entry = (itemId: string, playableRef: string, title: string) => ({
+      itemId, playableRef, title, kind: "MOVIE", episodeTitle: null, subtitle: null, posterUrl: null, librarySlug: "films", titleSlug: itemId, seasonSlug: null,
+    });
+    runtime.loadSavedList.mockResolvedValue({ playlist: {
+      id: "p1", name: "Tonight", titles: [entry("m", "movie:movie-1", "Arrival"), entry("e", "episode:episode-2", "Hawk")],
+      items: [{ id: "one", itemId: "m" }, { id: "two", itemId: "e" }],
+    } });
+    renderApp(runtime, "/player/watch/movie:movie-1?playlist=p1&entry=one");
+
+    await screen.findByRole("heading", { level: 1, name: "Arrival" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next title" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Previous title" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next title" }));
+    await waitFor(() => expect(window.location.pathname + window.location.search)
+      .toBe("/player/watch/episode%3Aepisode-2?playlist=p1&entry=two"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next title" })).toBeDisabled());
+    await user.click(screen.getByRole("button", { name: "Previous title" }));
+    await waitFor(() => expect(window.location.search).toBe("?playlist=p1&entry=one"));
   });
 
   it("never shows next-up autoplay UI for movie playback", async () => {
