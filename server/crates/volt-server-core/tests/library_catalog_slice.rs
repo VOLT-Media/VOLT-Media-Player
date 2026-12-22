@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -73,7 +77,7 @@ where
         return Ok(());
     };
 
-    let admin_pool = wait_for_sql({
+    let admin_pool = run_datastore_future({
         let raw_url = raw_url.clone();
         async move {
             sqlx::PgPool::connect(&raw_url)
@@ -86,7 +90,7 @@ where
         uuid::Uuid::now_v7().simple()
     );
 
-    wait_for_sql({
+    run_datastore_future({
         let admin_pool = admin_pool.clone();
         let schema = schema.clone();
         async move {
@@ -105,7 +109,7 @@ where
         case(config, temp.path())
     })();
 
-    wait_for_sql({
+    run_datastore_future({
         let schema = schema.clone();
         async move {
             sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -204,37 +208,6 @@ fn store_library_repository(app: &App) -> Result<StoreLibraryRepository> {
     Err(anyhow::anyhow!("app datastore is not configured"))
 }
 
-/// One runtime for all direct database work. A pooled PostgreSQL connection stops answering once
-/// the runtime that opened it is gone, so a runtime per call would break the next test step.
-fn sql_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("test database runtime")
-    });
-    &RUNTIME
-}
-
-fn wait_for_sql<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-sql-runtime".to_string());
-        return thread
-            .spawn(move || {
-                sql_runtime().block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("sql runtime thread panicked"))?;
-    }
-
-    sql_runtime().block_on(future)
-}
-
 fn create_media_file(root: &Path, relative_path: &str, bytes: &[u8]) -> Result<()> {
     let path = root.join(relative_path);
     if let Some(parent) = path.parent() {
@@ -304,7 +277,7 @@ fn seed_existing_source(
         let pool = sqlite.pool().clone();
         let media_source_id_text_for_candidate = media_source_id_text.clone();
         let root_id_text_for_candidate = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -351,7 +324,7 @@ fn seed_existing_source(
         let pool = postgres.pool().clone();
         let media_source_id_text_for_candidate = media_source_id_text.clone();
         let root_id_text_for_candidate = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -452,7 +425,7 @@ fn seed_incomplete_movie_and_series(
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
         let root_id_text_for_series = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into movies (
                     movie_id, library_root_id, title, summary, release_year, metadata_complete, created_at_ms, updated_at_ms
@@ -478,7 +451,7 @@ fn seed_incomplete_movie_and_series(
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
         let root_id_text_for_series = root_id_text.clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into movies (
                     movie_id, library_root_id, title, summary, release_year, metadata_complete, created_at_ms, updated_at_ms
@@ -522,7 +495,7 @@ fn insert_episode_with_mismatched_season(app: &App, root_id: LibraryId) -> Resul
 
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into series (series_id, library_root_id, title, summary, metadata_complete, created_at_ms, updated_at_ms) values (?1, ?2, 'Series A', null, 1, ?3, ?3)",
             )
@@ -564,7 +537,7 @@ fn insert_episode_with_mismatched_season(app: &App, root_id: LibraryId) -> Resul
         })
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             sqlx::query(
                 "insert into series (series_id, library_root_id, title, summary, metadata_complete, created_at_ms, updated_at_ms) values ($1, $2, 'Series A', null, true, $3, $3)",
             )
@@ -619,7 +592,7 @@ fn insert_media_source_with_missing_movie_owner(app: &App, root_id: LibraryId) -
 
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             match sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,
@@ -648,7 +621,7 @@ fn insert_media_source_with_missing_movie_owner(app: &App, root_id: LibraryId) -
         })
     } else if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
-        wait_for_sql(async move {
+        run_datastore_future(async move {
             match sqlx::query(
                 "insert into media_sources (
                     media_source_id, library_root_id, owner_kind, owner_id, absolute_path, relative_path,

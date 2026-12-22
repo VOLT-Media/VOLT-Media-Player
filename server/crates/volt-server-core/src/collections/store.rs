@@ -66,12 +66,8 @@ impl CollectionStore {
                        collections.created_at_ms,
                        collections.updated_at_ms
                   FROM collections
-                 WHERE EXISTS (
-                       SELECT 1
-                         FROM collection_items
-                        WHERE collection_items.collection_id = collections.collection_id
-                          AND collection_items.item_id = {}
-                       )
+                 WHERE collections.collection_id IN (
+                       SELECT collection_id FROM collection_items WHERE item_id = {})
                  ORDER BY lower(collections.name) ASC,
                           collections.name ASC,
                           collections.collection_id ASC

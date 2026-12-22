@@ -1,6 +1,6 @@
 # Runs every automated test on each pull request:
 #
-#   server   the whole Rust workspace
+#   server   the whole Rust workspace, against SQLite and PostgreSQL
 #   player   type check and unit tests for the web player
 #   admin    type check and unit tests for server administration
 #   add-ons  the Kodi add-on worker
@@ -35,6 +35,19 @@ jobs:
     name: Server
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: volt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VOLT_TEST_POSTGRES_URL: postgres://postgres:volt@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - name: Install FFmpeg

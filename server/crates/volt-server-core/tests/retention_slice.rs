@@ -31,26 +31,12 @@ fn app_for_config(config: AppConfig, expected_engine: DatastoreEngine) -> Result
     Ok(app)
 }
 
-/// One runtime for all direct database work. A pooled PostgreSQL connection stops answering once
-/// the runtime that opened it is gone, so a runtime per call would break the next test step.
-fn sql_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("test database runtime")
-    });
-    &RUNTIME
-}
-
 fn retention_for_config(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<EventRetentionService> {
-    let datastore = sql_runtime().block_on(DatastoreAssembly::connect(
-            config.datastore_config(MigrationMode::Apply)?,
-        ))?;
+    let settings = config.datastore_config(MigrationMode::Apply)?;
+    let datastore = run_datastore_future(async move { DatastoreAssembly::connect(settings).await })?;
     assert_eq!(datastore.engine(), expected_engine);
     Ok(EventRetentionService::new(datastore.retention_store()))
 }

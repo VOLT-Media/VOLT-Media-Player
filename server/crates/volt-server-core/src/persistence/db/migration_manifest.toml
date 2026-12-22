@@ -345,10 +345,11 @@ steps = [
 ]
 
 [[migration]]
-version = 49
-description = "postgres owner integrity"
+version = 48
+description = "library integrity"
 steps = [
-  { kind = "sql", file = "migrations/0049_postgres_owner_integrity.postgres.sql", engine = "postgres" },
+  { kind = "sql", file = "migrations/0048_library_integrity.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0048_library_integrity.postgres.sql", engine = "postgres" },
 ]
 
 [[baseline]]
