@@ -12,6 +12,10 @@ use crate::persistence::migrations::assets::migration_key_from_version_and_desc;
 use crate::persistence::sql::blocking::wait_for_sql;
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx, StoreDatastore};
 
+/// How often, and how far apart, a reader looks whether earlier events have been saved.
+const SETTLE_CHECKS: u32 = 40;
+const SETTLE_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DatastoreInfo {
     pub engine: DatastoreEngine,
@@ -126,6 +130,81 @@ impl EventLogStore {
         topics: &[&str],
         limit: u32,
     ) -> Result<Vec<EventEnvelope>> {
+        self.list_events_between(after_sequence, i64::MAX, topics, limit)
+    }
+
+    /// For readers that remember how far they got and never look back. Only returns events
+    /// that no earlier event can still join. When another program takes long to save one,
+    /// there is nothing to read yet, and the reader has to ask again later.
+    pub fn list_settled_events_after_topics(
+        &self,
+        after_sequence: u64,
+        topics: &[&str],
+        limit: u32,
+    ) -> Result<Vec<EventEnvelope>> {
+        match self.settled_sequence()? {
+            Some(last) => self.list_events_between(after_sequence, last, topics, limit),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The last number below which no event can appear any more.
+    ///
+    /// PostgreSQL numbers an event when it is written, but shows it when its transaction
+    /// ends, so a later number can show first. The server writes its events one after
+    /// another, but the command line writes to the same database. A writer locks the table
+    /// before it takes a number and keeps the lock until it ends. Once everyone who held
+    /// the lock after a number was handed out is done, every event up to it is there.
+    fn settled_sequence(&self) -> Result<Option<i64>> {
+        if engine_for_datastore(&self.datastore) == DatastoreEngine::Sqlite {
+            // One writer at a time, so events show in the order of their numbers.
+            return Ok(Some(i64::MAX));
+        }
+        let event_log = self.clone();
+        // The number has to be read before the writers.
+        let last = wait_for_sql(async move { event_log.next_sequence().await })?.saturating_sub(1);
+        let last = i64::try_from(last)?;
+        let mut waiting_for = self.event_writers()?;
+        for _ in 0..SETTLE_CHECKS {
+            if waiting_for.is_empty() {
+                return Ok(Some(last));
+            }
+            std::thread::sleep(SETTLE_PAUSE);
+            let writing = self.event_writers()?;
+            waiting_for.retain(|writer| writing.contains(writer));
+        }
+        Ok(waiting_for.is_empty().then_some(last))
+    }
+
+    /// The transactions that may have written an event and have not ended.
+    fn event_writers(&self) -> Result<Vec<String>> {
+        let datastore = self.datastore.clone();
+        wait_for_sql(async move {
+            SqlRuntime::fetch_all(
+                datastore.read_exec(),
+                "SELECT virtualtransaction
+                   FROM pg_locks
+                  WHERE locktype = 'relation'
+                    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    AND relation = 'event_log'::regclass
+                    AND mode = 'RowExclusiveLock'
+                    AND granted",
+                &[],
+            )
+            .await?
+            .iter()
+            .map(|row| row.text("virtualtransaction"))
+            .collect()
+        })
+    }
+
+    fn list_events_between(
+        &self,
+        after_sequence: u64,
+        last_sequence: i64,
+        topics: &[&str],
+        limit: u32,
+    ) -> Result<Vec<EventEnvelope>> {
         if topics.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
@@ -140,12 +219,14 @@ impl EventLogStore {
             "SELECT sequence, event_id, topic, occurred_at_ms, correlation_id, payload_json
                FROM event_log
               WHERE sequence > {{}}
+                AND sequence <= {{}}
                 AND topic IN ({topic_placeholders})
               ORDER BY sequence ASC
               LIMIT {{}}"
         );
-        let mut args = Vec::with_capacity(topics.len() + 2);
+        let mut args = Vec::with_capacity(topics.len() + 3);
         args.push(SqlArg::I64(after_sequence));
+        args.push(SqlArg::I64(last_sequence));
         args.extend(
             topics
                 .iter()
