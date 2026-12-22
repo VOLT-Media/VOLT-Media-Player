@@ -113,12 +113,10 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     if (state.videoHeight) height = state.videoHeight;
     switch (state.type) {
       case "loadedmetadata":
-        console.info(`Volt native ready at ${state.positionMs}`);
         readyState = 4;
         fire("durationchange"); fire("loadedmetadata"); fire("loadeddata");
         break;
       case "seeked":
-        console.info(`Volt native seeked ${state.positionMs}`);
         seeking = false;
         if (typeof state.positionMs === "number") positionMs = state.positionMs;
         fire("timeupdate"); fire("seeked");
@@ -152,7 +150,6 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
       src = next;
       positionMs = startMs;
       setActive(true);
-      console.info(`Volt native load start=${startMs}`);
       bridge.load(src, startMs, pendingAudioOrdinal);
       if (rate !== 1) bridge.setRate(rate);
       fire("loadstart");
@@ -164,7 +161,6 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
     set: (seconds: number) => {
       if (!Number.isFinite(seconds)) return;
       positionMs = Math.max(0, seconds * 1000);
-      console.info(`Volt native seek ${Math.round(positionMs)} loaded=${Boolean(src)}`);
       if (!src) { pendingStartMs = positionMs; return; }
       seeking = true;
       ended = false;
@@ -199,6 +195,8 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
   define("play", {
     value: () => {
       if (!src) return Promise.reject(new DOMException("No source", "NotSupportedError"));
+      // Like a <video>, playing a finished title starts it again.
+      if (ended) video.currentTime = 0;
       if (paused) { paused = false; fire("play"); }
       bridge.play();
       return Promise.resolve();
