@@ -402,7 +402,7 @@ async fn scheduled_task_trigger_updates_should_persist_daily_trigger_case(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<()> {
-    let (app, router) = router_with_config(config)?;
+    let (app, router) = router_with_config(config.clone())?;
     assert_datastore_engine(&app, expected_engine);
     let token = owner_access_token(&app)?;
 
@@ -427,23 +427,29 @@ async fn scheduled_task_trigger_updates_should_persist_daily_trigger_case(
         .await?;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
-    let task_response = router
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri(format!("/ScheduledTasks/{PROBE_PENDING_SOURCES_JOB_ID}"))
-                .header(AUTHORIZATION, format!("Bearer {token}"))
-                .body(Body::empty())?,
-        )
-        .await?;
-    assert_eq!(task_response.status(), StatusCode::OK);
-    let task_body = to_bytes(task_response.into_body(), usize::MAX).await?;
-    let task: Value = serde_json::from_slice(&task_body)?;
-    assert_eq!(task["Triggers"][0]["Type"], "DailyTrigger");
-    assert_eq!(
-        task["Triggers"][0]["TimeOfDayTicks"],
-        6 * 3600 * TICKS_PER_SECOND
-    );
+    // The built-in schedule is registered again at every start and must not replace this one.
+    drop(app);
+    let (_restarted, after_restart) = router_with_config(config)?;
+    for router in [router, after_restart] {
+        let task_response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("/ScheduledTasks/{PROBE_PENDING_SOURCES_JOB_ID}"))
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(task_response.status(), StatusCode::OK);
+        let task_body = to_bytes(task_response.into_body(), usize::MAX).await?;
+        let task: Value = serde_json::from_slice(&task_body)?;
+        assert_eq!(task["Triggers"][0]["Type"], "DailyTrigger");
+        assert_eq!(
+            task["Triggers"][0]["TimeOfDayTicks"],
+            6 * 3600 * TICKS_PER_SECOND
+        );
+    }
 
     Ok(())
 }

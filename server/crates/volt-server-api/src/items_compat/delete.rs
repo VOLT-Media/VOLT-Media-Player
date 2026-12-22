@@ -19,6 +19,9 @@ pub(crate) async fn delete_item_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
+    if uuid::Uuid::parse_str(&item_id).is_err() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     match state
         .app
         .delete_library_media_item(&actor, item_id.as_str())
@@ -39,7 +42,12 @@ pub(crate) async fn delete_items_handler(
         Err(response) => return response,
     };
     let item_ids = item_ids(raw_query.as_deref());
-    if item_ids.is_empty() {
+    // Check every id first, so that a bad one does not stop the delete half way.
+    if item_ids.is_empty()
+        || item_ids
+            .iter()
+            .any(|item_id| uuid::Uuid::parse_str(item_id).is_err())
+    {
         return StatusCode::BAD_REQUEST.into_response();
     }
     for item_id in item_ids {

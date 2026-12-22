@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, Path as AxumPath, Query, State};
+use axum::extract::{ConnectInfo, Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use std::collections::BTreeMap;
@@ -19,17 +19,20 @@ use volt_server_core::library::commands::{
     UpdateEpisodeMetadata, UpdateMovieMetadata, UpdateSeasonMetadata, UpdateSeriesMetadata,
 };
 use volt_server_core::library::model::{
-    DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT,
+    DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage,
 };
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
+use crate::images_compat::image_tag;
 use crate::item_lookup_compat::{LookupItemKind, lookup_item_kind};
 
 mod collections;
 mod companion;
 mod delete;
+mod listing;
 mod lookup;
 mod metadata;
+mod query;
 mod request;
 
 pub(crate) use collections::item_collections_handler;
@@ -39,8 +42,10 @@ pub(crate) use companion::{
     theme_media_handler, theme_songs_handler, theme_videos_handler,
 };
 pub(crate) use delete::{delete_item_handler, delete_items_handler};
+use listing::{Scope, list_items, needs_listing, requested_ids};
 use lookup::{ItemLookup, all_title_cards_for_library, item_lookup};
 pub(crate) use metadata::{metadata_editor_handler, update_item_content_type_handler};
+pub(crate) use query::ItemsQuery;
 pub(crate) use request::ensure_item_visible;
 use request::{
     authenticated_actor, browse_page, elevated_actor, ensure_requested_user_visible,
@@ -49,32 +54,6 @@ use request::{
 };
 
 use crate::schema::ApiState;
-
-#[derive(Debug, Default, serde::Deserialize)]
-pub(crate) struct ItemsQuery {
-    #[serde(default, alias = "UserId", alias = "userId")]
-    user_id: Option<String>,
-    #[serde(default, alias = "ParentId", alias = "parentId")]
-    parent_id: Option<String>,
-    #[serde(default, alias = "StartIndex", alias = "startIndex")]
-    start_index: Option<u32>,
-    #[serde(default, alias = "Limit", alias = "limit")]
-    limit: Option<u32>,
-    #[serde(default, alias = "Recursive", alias = "recursive")]
-    recursive: Option<bool>,
-    #[serde(default, alias = "SearchTerm", alias = "searchTerm")]
-    search_term: Option<String>,
-    #[serde(default, alias = "IncludeItemTypes", alias = "includeItemTypes")]
-    include_item_types: Option<String>,
-    #[serde(default, alias = "ExcludeItemTypes", alias = "excludeItemTypes")]
-    exclude_item_types: Option<String>,
-    #[serde(default, alias = "EnableUserData", alias = "enableUserData")]
-    enable_user_data: Option<bool>,
-    #[serde(default, alias = "IsFavorite", alias = "isFavorite")]
-    is_favorite: Option<bool>,
-    #[serde(default, alias = "IsPlayed", alias = "isPlayed")]
-    is_played: Option<bool>,
-}
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -255,7 +234,7 @@ pub(crate) async fn root_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -309,7 +288,7 @@ pub(crate) async fn items_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -327,7 +306,7 @@ pub(crate) async fn legacy_items_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(user_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -344,7 +323,7 @@ pub(crate) async fn latest_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -362,7 +341,7 @@ pub(crate) async fn legacy_latest_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(user_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -379,7 +358,7 @@ pub(crate) async fn resume_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -397,7 +376,7 @@ pub(crate) async fn legacy_resume_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(user_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -414,7 +393,7 @@ pub(crate) async fn counts_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -432,7 +411,7 @@ pub(crate) async fn similar_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -450,7 +429,7 @@ pub(crate) async fn item_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -565,7 +544,7 @@ pub(crate) async fn legacy_item_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((user_id, item_id)): AxumPath<(String, String)>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -583,7 +562,7 @@ pub(crate) async fn ancestors_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(item_id): AxumPath<String>,
-    Query(query): Query<ItemsQuery>,
+    query: ItemsQuery,
 ) -> Response {
     let actor = match authenticated_actor(&state, &headers, peer_addr) {
         Ok(actor) => actor,
@@ -665,6 +644,12 @@ fn items_response(
         Ok(page) => page,
         Err(response) => return response,
     };
+    if let Some(ids) = query.ids.as_deref() {
+        let Some(ids) = requested_ids(ids) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        return listed_response(state, actor, query, &server_id, Scope::Items(ids));
+    }
     let libraries = match state.app.player_libraries(actor) {
         Ok(libraries) => libraries,
         Err(error) => {
@@ -691,8 +676,18 @@ fn items_response(
         );
     }
 
-    if query.recursive == Some(true) {
-        return recursive_root_items_response(state, actor, query, &server_id, &libraries, page);
+    if query.recursive == Some(true) || needs_listing(query) {
+        let libraries = libraries
+            .into_iter()
+            .filter(|library| library_allowed(library, query))
+            .collect();
+        return listed_response(
+            state,
+            actor,
+            query,
+            &server_id,
+            Scope::Libraries(libraries),
+        );
     }
 
     root_children_response(query, &server_id, &libraries, page.offset)
@@ -819,10 +814,53 @@ fn library_items_response(
         Err(_) => return StatusCode::BAD_REQUEST.into_response(),
     };
     let Some(library) = libraries.iter().find(|library| library.id == library_id) else {
-        return StatusCode::NOT_FOUND.into_response();
+        // Apps open a series or season by listing what is inside it.
+        let scope = match item_lookup(state, actor, parent_id) {
+            Ok(Some(ItemLookup::Title(found))) => state
+                .app
+                .player_title(actor, &found.library.slug, &found.card.title_slug)
+                .map(|detail| detail.map(|detail| Scope::Series(detail.into()))),
+            Ok(Some(ItemLookup::Season(found))) => {
+                let slug = found
+                    .series
+                    .seasons
+                    .iter()
+                    .find(|season| jellyfin_guid_matches(season.season_id, parent_id))
+                    .map(|season| season.season_slug.clone())
+                    .unwrap_or_default();
+                state
+                    .app
+                    .player_season(actor, &found.library.slug, &found.series.title_slug, &slug)
+                    .map(|season| season.map(|season| Scope::Season(found.series.into(), season)))
+            }
+            Ok(_) => Ok(None),
+            Err(response) => return response,
+        };
+        return match scope {
+            Ok(Some(scope)) => listed_response(state, actor, query, server_id, scope),
+            Ok(None) => StatusCode::NOT_FOUND.into_response(),
+            Err(error) => {
+                warn!(%error, parent_id, "failed to open jellyfin-compatible parent item");
+                StatusCode::FORBIDDEN.into_response()
+            }
+        };
     };
     if !library_allowed(library, query) {
         return empty_items_response(page.offset);
+    }
+    // The page query covers a plain listing of up to one page. Everything else is
+    // gathered first, so filters and totals agree and no title is cut off.
+    if needs_listing(query)
+        || query.limit.is_none_or(|limit| limit != page.limit)
+        || matches!(library.kind, PlayerLibraryKind::Mixed) && query.include_item_types.is_some()
+    {
+        return listed_response(
+            state,
+            actor,
+            query,
+            server_id,
+            Scope::Libraries(vec![library.clone()]),
+        );
     }
 
     let page_result = match state.app.player_library(actor, &library.slug, page.clone()) {
@@ -931,68 +969,32 @@ fn search_items_response(
         .into_response()
 }
 
-fn recursive_root_items_response(
+fn listed_response(
     state: &ApiState,
     actor: &ActorContext,
     query: &ItemsQuery,
     server_id: &str,
-    libraries: &[PlayerLibrary],
-    page: LibraryBrowsePage,
+    scope: Scope,
 ) -> Response {
-    let max_page = match LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, 0) {
-        Ok(page) => page,
-        Err(error) => {
-            warn!(%error, "failed to build internal jellyfin-compatible item page");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
-    };
-    let include_user_data = include_user_data(query);
-    let mut total_record_count = 0_u64;
-    let mut items = Vec::new();
-    for library in libraries
-        .iter()
-        .filter(|library| library_allowed(library, query))
-    {
-        let page_result = match state
-            .app
-            .player_library(actor, &library.slug, max_page.clone())
-        {
-            Ok(Some(page_result)) => page_result,
-            Ok(None) => continue,
-            Err(error) => {
-                warn!(%error, library_id = %library.id, "failed to list recursive jellyfin-compatible items");
-                return StatusCode::FORBIDDEN.into_response();
-            }
-        };
-        total_record_count += page_result.total_count;
-        items.extend(
-            page_result
-                .items
-                .into_iter()
-                .filter(|card| title_allowed(card.kind, query))
-                .map(|card| {
-                    title_item(
-                        state,
-                        actor,
-                        card,
-                        jellyfin_guid_string(library.id),
-                        server_id,
-                        include_user_data,
-                    )
-                }),
-        );
+    match list_items(
+        state,
+        actor,
+        query,
+        server_id,
+        scope,
+        include_user_data(query),
+    ) {
+        Ok((items, total_record_count)) => (
+            StatusCode::OK,
+            Json(ItemsResponse {
+                items,
+                total_record_count,
+                start_index: query.start_index.unwrap_or(0),
+            }),
+        )
+            .into_response(),
+        Err(response) => response,
     }
-    let items = page_vec(items, page.offset, page.limit);
-
-    (
-        StatusCode::OK,
-        Json(ItemsResponse {
-            items,
-            total_record_count,
-            start_index: page.offset,
-        }),
-    )
-        .into_response()
 }
 
 fn latest_response(
@@ -1302,6 +1304,14 @@ fn library_item(library: &PlayerLibrary, server_id: &str, include_user_data: boo
     }
 }
 
+/// Apps only ask for a poster when the item carries a tag for it.
+fn poster_tags(poster_url: Option<&str>) -> BTreeMap<String, String> {
+    poster_url
+        .map(|url| ("Primary".to_string(), image_tag(url)))
+        .into_iter()
+        .collect()
+}
+
 fn title_item(
     state: &ApiState,
     actor: &ActorContext,
@@ -1353,7 +1363,7 @@ fn title_item(
         index_number: None,
         parent_index_number: None,
         run_time_ticks: card.runtime_ms.map(ms_to_ticks),
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(card.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltRef", card.title_ref.as_str()),
@@ -1435,7 +1445,7 @@ fn title_detail_item(
         index_number: None,
         parent_index_number: None,
         run_time_ticks: detail.runtime_ms.map(ms_to_ticks),
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(detail.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids,
         child_count,
@@ -1476,7 +1486,7 @@ fn season_ancestor_item(
         index_number: Some(season_number),
         parent_index_number: None,
         run_time_ticks: None,
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(series.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltSeasonSlug", season_slug),
@@ -1548,7 +1558,7 @@ fn episode_item(
         index_number: Some(episode.episode_number),
         parent_index_number: Some(season.season_number),
         run_time_ticks: episode.runtime_ms.map(ms_to_ticks),
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(season.poster_url.as_deref().or(series.poster_url.as_deref())),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltPlayableRef", episode.playable_ref.as_str()),
@@ -1600,8 +1610,8 @@ fn resume_item(
         season_id: None,
         index_number: None,
         parent_index_number: None,
-        run_time_ticks: None,
-        image_tags: BTreeMap::new(),
+        run_time_ticks: entry.runtime_ms.map(ms_to_ticks),
+        image_tags: poster_tags(entry.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids,
         child_count: None,
@@ -1766,16 +1776,18 @@ fn library_allowed(library: &PlayerLibrary, query: &ItemsQuery) -> bool {
     include_types
         .iter()
         .any(|item_type| item_type == "collectionfolder" || item_type == "folder")
-        || matches!(
-            library.kind,
-            PlayerLibraryKind::Movies
-                if include_types.iter().any(|item_type| item_type == "movie")
-        )
-        || matches!(
-            library.kind,
-            PlayerLibraryKind::Series
-                if include_types.iter().any(|item_type| item_type == "series")
-        )
+        || include_types.iter().any(|item_type| match library.kind {
+            PlayerLibraryKind::Movies => item_type == "movie",
+            PlayerLibraryKind::Series => {
+                matches!(item_type.as_str(), "series" | "season" | "episode")
+            }
+            PlayerLibraryKind::Mixed => {
+                matches!(
+                    item_type.as_str(),
+                    "movie" | "series" | "season" | "episode"
+                )
+            }
+        })
 }
 
 fn title_allowed(kind: PlayerTitleKind, query: &ItemsQuery) -> bool {
@@ -1809,17 +1821,11 @@ fn playback_item_allowed(kind: PlaybackItemKind, query: &ItemsQuery) -> bool {
 }
 
 fn user_data_filters_match(user_data: Option<&PlayerUserItemData>, query: &ItemsQuery) -> bool {
-    if let Some(is_favorite) = query.is_favorite
-        && user_data.is_none_or(|user_data| user_data.is_favorite != is_favorite)
-    {
-        return false;
-    }
-    if let Some(is_played) = query.is_played
-        && user_data.is_none_or(|user_data| user_data.played != is_played)
-    {
-        return false;
-    }
-    true
+    // A title nobody has touched has no record yet: it is neither played nor a favourite.
+    let is_favorite = user_data.is_some_and(|user_data| user_data.is_favorite);
+    let is_played = user_data.is_some_and(|user_data| user_data.played);
+    query.is_favorite.is_none_or(|wanted| wanted == is_favorite)
+        && query.is_played.is_none_or(|wanted| wanted == is_played)
 }
 
 fn has_user_data_filters(query: &ItemsQuery) -> bool {
