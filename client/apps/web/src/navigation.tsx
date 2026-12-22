@@ -345,8 +345,8 @@ export function BrowseNavigationSupport() {
       const group = title && vertical ? titleGroups.findIndex(selector => current.closest(selector)) : -1;
       if (title && group >= 0) {
         const inGroup = (selector: string) => content.filter(item => item.closest(selector) && title.contains(item));
-        // Versions can wrap onto a second line, so finish them first.
-        if (titleGroups[group] === ".version-list") rowTarget = directionalTarget(current, inGroup(".version-list"), event.key);
+        // Actions and versions can wrap onto a second line, so finish the group first.
+        rowTarget = directionalTarget(current, inGroup(titleGroups[group]), event.key);
         for (let index = group + vertical; !rowTarget && index >= 0 && index < titleGroups.length; index += vertical) {
           const rowItems = inGroup(titleGroups[index]);
           if (titleGroups[index] === ".preview-actions") {
