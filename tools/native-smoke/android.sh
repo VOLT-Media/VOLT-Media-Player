@@ -40,7 +40,8 @@ fi
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
-[[ $flavor == mobile ]] && adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+# Android 13 and later ask before an app may show notifications.
+[[ $flavor == mobile ]] && { adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true; }
 adb logcat -c
 
 echo "== First run: type the server address, press Enter"
@@ -120,7 +121,7 @@ if [[ $flavor == mobile ]]; then
   # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
   spot=
   for attempt in {1..6}; do
-    adb shell cmd media_session dispatch pause; sleep 1
+    press pause; sleep 1
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
@@ -179,8 +180,6 @@ if [[ $flavor == mobile ]]; then
     echo "::error::'$1' is not playing"; cat "$out/$flavor-media-session.txt"; exit 1
   }
   adb shell am force-stop "$package"
-  # Android 13 and later ask for this.
-  adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true
   # The system otherwise explains full screen over the player, which takes the first presses.
   adb shell settings put secure immersive_mode_confirmations confirmed
   restart_server --downloads
