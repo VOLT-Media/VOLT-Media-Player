@@ -105,8 +105,7 @@ export function useWatchMediaBridge({
     return true;
   });
 
-  const fatal = Boolean(controller.error && !controller.error.recoverable);
-  const stopReported = fatal && administratorStop(controller.error?.message) !== null;
+  const stopReported = controller.error?.recoverable === false && administratorStop(controller.error.message) !== null;
   const playbackSessionId = playback?.session.id;
 
   const detachStoppedMedia = useEffectEvent(() => {
@@ -150,7 +149,7 @@ export function useWatchMediaBridge({
   /** Starts a new stream in place of one the server dropped. `confirmed` means the server
    * already said why it is gone; otherwise ask first, in case an administrator ended it. */
   const recoverPlaybackLease = useEffectEvent((leaseId: string, resumeRequested = false, confirmed = false) => {
-    if (fatal || wasStopped() || (!resumeRequested && controller.paused) || playback?.lease.id !== leaseId || leaseRecoveryAttemptedRef.current || !videoRef.current) {
+    if (stopReported || wasStopped() || (!resumeRequested && controller.paused) || playback?.lease.id !== leaseId || leaseRecoveryAttemptedRef.current || !videoRef.current) {
       return false;
     }
     const generation = controller.playbackGeneration;
@@ -182,7 +181,7 @@ export function useWatchMediaBridge({
   });
 
   const reportPlayback = useEffectEvent(async (resumeRequested = false, requestIsCurrent: () => boolean = () => true) => {
-    if (!playback?.session.id || fatal || wasStopped() || controller.phase === "stopped") return false;
+    if (!playback?.session.id || stopReported || wasStopped() || controller.phase === "stopped") return false;
     const { id: leaseId } = playback.lease;
     const sessionId = playback.session.id;
     try {

@@ -2408,7 +2408,7 @@ function ModernWatchPlaybackSurface({
         </video>
         <SubtitleLayer
           video={videoElement}
-          url={activeSubtitleTrack?.deliveryUrl ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
+          url={activeSubtitleTrack?.deliveryUrl && !terminalErrorMessage ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
           offsetMs={subtitleOffsetMs}
           preferences={preferences}
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}

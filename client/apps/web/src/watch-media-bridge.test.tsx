@@ -175,10 +175,10 @@ describe("native media bridge", () => {
         const state = playing(attachStrategy);
         const { container, rerender } = render(<Surface state={state} runtime={runtime} />);
         await act(async () => {});
+        destroy.mockClear();
         vi.mocked(runtime.reportPlaybackProgress).mockRejectedValue(new Error(reason));
         await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
         expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledWith(reason);
-        destroy.mockClear();
         rerender(<Surface state={stopped(state)} runtime={runtime} />);
         expect(container.querySelector("video")!.getAttribute("src")).toBeNull();
         if (attachStrategy === "hls_js") expect(destroy).toHaveBeenCalled();
