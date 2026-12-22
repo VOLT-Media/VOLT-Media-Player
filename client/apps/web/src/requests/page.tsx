@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { msg, t } from "@volt/web-foundation";
 import { BrowseArtwork, BrowseIcon } from "../browse";
 import { isTelevision } from "../device";
 import { useInbox } from "../notifications/inbox";
@@ -12,16 +13,17 @@ export const REQUESTS_ROUTE = "/player/requests";
 export const requestSearchRoute = (query: string) => `${REQUESTS_ROUTE}?q=${encodeURIComponent(query)}`;
 
 const SEARCH_DELAY_MS = 500;
-const KINDS: Record<RequestKind, string> = { movie: "Movie", series: "Show" };
+const KINDS: Record<RequestKind, string> = { movie: msg("Movie"), series: msg("Show##series") };
+const DATED: Record<RequestKind, string> = { movie: msg("Movie, {year}"), series: msg("Show, {year}") };
 const STATES: Record<RequestState, string> = {
-  waiting: "Waiting for an answer", approved: "Approved", declined: "Declined", arrived: "Ready to watch",
+  waiting: msg("Waiting for an answer"), approved: msg("Approved##request"), declined: msg("Declined##request"), arrived: msg("Ready to watch"),
 };
 
-const message = (reason: unknown) => reason instanceof Error ? reason.message : "The server didn’t answer. Try again.";
-const about = (title: { kind: RequestKind; year: number | null }) => title.year ? `${KINDS[title.kind]}, ${title.year}` : KINDS[title.kind];
+const message = (reason: unknown) => reason instanceof Error ? reason.message : t("The server didn’t answer. Try again.");
+const about = (title: { kind: RequestKind; year: number | null }) => title.year ? t(DATED[title.kind], { year: title.year }) : t(KINDS[title.kind]);
 
 function State({ state }: { state: RequestState }) {
-  return <span className="request-state" data-state={state}>{STATES[state]}</span>;
+  return <span className="request-state" data-state={state}>{t(STATES[state])}</span>;
 }
 
 function Picture({ title }: { title: { title: string; posterUrl: string | null } }) {
@@ -38,12 +40,12 @@ function Result({ title, first, onAsk }: { title: RequestableTitle; first: boole
     <div className="request-text"><strong>{title.title}</strong><small>{about(title)}</small>
       {title.overview ? <p>{title.overview}</p> : null}</div>
     <div className="request-action" ref={action} tabIndex={-1}>{title.itemRef
-      ? <Link className="secondary-button" data-browse-primary={primary} to={`/player/open/${title.itemRef}`}>In your library</Link>
+      ? <Link className="secondary-button" data-browse-primary={primary} to={`/player/open/${title.itemRef}`}>{t("In your library")}</Link>
       : title.state ? <State state={title.state} />
-        : <button type="button" className="secondary-button" data-browse-primary={primary} disabled={busy} aria-label={`Ask for ${title.title}`}
+        : <button type="button" className="secondary-button" data-browse-primary={primary} disabled={busy} aria-label={t("Ask for {title}", { title: title.title })}
           onClick={async () => { setBusy(true); await onAsk(); setBusy(false);
             // The button may be gone, and a remote or keyboard carries on from here.
-            action.current?.focus({ preventScroll: true }); }}>{busy ? "Asking…" : "Ask for it"}</button>}</div>
+            action.current?.focus({ preventScroll: true }); }}>{busy ? t("Asking…") : t("Ask for it")}</button>}</div>
   </li>;
 }
 
@@ -92,7 +94,7 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
     try {
       const state = await askFor(runtime, title);
       setFound(current => current?.titles ? { ...current, titles: current.titles.map(item => item.reference === title.reference && item.kind === title.kind ? { ...item, state } : item) } : current);
-      setNotice(state === "approved" ? `${title.title} is approved.` : `You asked for ${title.title}. VOLT tells you when there is an answer.`);
+      setNotice(state === "approved" ? t("{title} is approved.", { title: title.title }) : t("You asked for {title}. VOLT tells you when there is an answer.", { title: title.title }));
     } catch (reason) { setError(message(reason)); }
     await load();
   }
@@ -104,38 +106,38 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
     mineHeading.current?.focus({ preventScroll: true });
   }
 
-  if (!mine) return <section className="requests-page"><h1>Requests</h1>{loadError
-    ? <p className="error-card" role="alert">{loadError} <button type="button" className="text-button" onClick={() => void load()}>Try again</button></p>
-    : <p role="status">Loading your requests…</p>}</section>;
+  if (!mine) return <section className="requests-page"><h1>{t("Requests")}</h1>{loadError
+    ? <p className="error-card" role="alert">{loadError} <button type="button" className="text-button" onClick={() => void load()}>{t("Try again")}</button></p>
+    : <p role="status">{t("Loading your requests…")}</p>}</section>;
 
   const searching = wanted.length >= 2 && found?.query !== wanted;
   return <section className="requests-page">
-    <h1>Requests</h1>
-    <p className="requests-intro">{!mine.accepting ? "The server owner isn’t taking requests right now."
-      : !mine.canSearch ? "The server can’t look up titles yet. Its owner can set that up under Titles & artwork."
-        : "Ask the server owner for a movie or show that isn’t here yet. VOLT tells you when it’s ready to watch."}</p>
+    <h1>{t("Requests")}</h1>
+    <p className="requests-intro">{!mine.accepting ? t("The server owner isn’t taking requests right now.")
+      : !mine.canSearch ? t("The server can’t look up titles yet. Its owner can set that up under Titles & artwork.")
+        : t("Ask the server owner for a movie or show that isn’t here yet. VOLT tells you when it’s ready to watch.")}</p>
     {!open ? null : television
       // The Search page has the on-screen keyboard, and leads back here.
-      ? <Link className={wanted ? "secondary-button" : "primary-button"} to="/player/discover"><BrowseIcon name="search" />{wanted ? "Search again" : "Find a movie or show"}</Link>
-      : <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Find a movie or show to ask for</span>
-        <input type="search" value={query} maxLength={200} enterKeyHint="search" placeholder="Movies and shows from anywhere"
+      ? <Link className={wanted ? "secondary-button" : "primary-button"} to="/player/discover"><BrowseIcon name="search" />{wanted ? t("Search again") : t("Find a movie or show")}</Link>
+      : <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">{t("Find a movie or show to ask for")}</span>
+        <input type="search" value={query} maxLength={200} enterKeyHint="search" placeholder={t("Movies and shows from anywhere")}
           onChange={event => { setNotice(""); setParams(event.currentTarget.value ? { q: event.currentTarget.value } : {}, { replace: true }); }} /></label>}
     {error ? <p className="error-card" role="alert">{error}</p> : null}
     {notice ? <p className="requests-notice" role="status">{notice}</p> : null}
-    {searching ? <p role="status">Searching…</p> : null}
-    {!searching && found?.error ? <p className="error-card" role="alert">{found.error} <button type="button" className="text-button" onClick={() => { setFound(null); setAttempt(value => value + 1); }}>Try again</button></p> : null}
-    {!searching && found?.titles ? <section aria-labelledby="requests-found"><h2 id="requests-found">Results for “{found.query}”</h2>
+    {searching ? <p role="status">{t("Searching…")}</p> : null}
+    {!searching && found?.error ? <p className="error-card" role="alert">{found.error} <button type="button" className="text-button" onClick={() => { setFound(null); setAttempt(value => value + 1); }}>{t("Try again")}</button></p> : null}
+    {!searching && found?.titles ? <section aria-labelledby="requests-found"><h2 id="requests-found">{t("Results for “{query}”", { query: found.query })}</h2>
       {found.titles.length ? <ul>{found.titles.map((title, index) => <Result key={`${title.kind}:${title.reference}`} title={title} first={index === 0} onAsk={() => ask(title)} />)}</ul>
-        : <p>Nothing was found. Try the original title, or paste a TMDB or IMDb address.</p>}</section> : null}
-    <section aria-labelledby="requests-mine"><h2 id="requests-mine" ref={mineHeading} tabIndex={-1}>Your requests</h2>
+        : <p>{t("Nothing was found. Try the original title, or paste a TMDB or IMDb address.")}</p>}</section> : null}
+    <section aria-labelledby="requests-mine"><h2 id="requests-mine" ref={mineHeading} tabIndex={-1}>{t("Your requests")}</h2>
       {mine.requests.length ? <ul>{mine.requests.map(request => <li className="request" key={request.id} aria-label={request.title}>
         <Picture title={request} />
         <div className="request-text"><strong>{request.title}</strong><small>{about(request)}</small><State state={request.state} />
           {request.reason ? <p>{request.reason}</p> : null}
-          <small>Asked: {timeAgo(request.askedAtMs)}</small></div>
-        <div className="request-action">{request.itemRef ? <Link className={wanted ? "secondary-button" : "primary-button"} to={`/player/open/${request.itemRef}`} aria-label={`Watch ${request.title}`}>Watch</Link>
-          : request.state === "waiting" ? <button type="button" className="secondary-button" aria-label={`Withdraw the request for ${request.title}`} onClick={() => void takeBack(request.id)}>Withdraw</button> : null}</div>
-      </li>)}</ul> : <p>You haven’t asked for anything yet.</p>}</section>
+          <small>{t("Asked: {when}", { when: timeAgo(request.askedAtMs) })}</small></div>
+        <div className="request-action">{request.itemRef ? <Link className={wanted ? "secondary-button" : "primary-button"} to={`/player/open/${request.itemRef}`} aria-label={t("Watch {title}", { title: request.title })}>{t("Watch")}</Link>
+          : request.state === "waiting" ? <button type="button" className="secondary-button" aria-label={t("Withdraw the request for {title}", { title: request.title })} onClick={() => void takeBack(request.id)}>{t("Withdraw")}</button> : null}</div>
+      </li>)}</ul> : <p>{t("You haven’t asked for anything yet.")}</p>}</section>
     {loadError ? <p className="error-card" role="alert">{loadError}</p> : null}
   </section>;
 }

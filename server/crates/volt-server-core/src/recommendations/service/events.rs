@@ -1,26 +1,34 @@
 use super::*;
+use crate::persistence::event_store::EventLogStore;
 use crate::persistence::sql::runtime::{SqlExec, SqlTx};
 use crate::recommendations::{
     learning,
     store::{decode, fetch_json},
 };
 
+const LEARNED_TOPICS: [&str; 6] = [
+    "playback.started",
+    "playback.progress_reported",
+    "playback.seeked",
+    "playback.ended",
+    "personalization.user_item_data.updated",
+    INTERACTION_TOPIC,
+];
+
 impl RecommendationService {
     pub(super) fn process_event_batch(&self, limit: u64) -> Result<usize> {
         let cursor=self.store.read("SELECT value_json AS data_json FROM recommendation_state WHERE state_key = 'event_cursor'",vec![])?.first().map(decode::<u64>).transpose()?.unwrap_or_default();
-        let rows=self.store.read("SELECT sequence,event_id,topic,occurred_at_ms,payload_json FROM event_log WHERE sequence > {} AND topic IN ('playback.started','playback.progress_reported','playback.seeked','playback.ended','personalization.user_item_data.updated','recommendations.interaction_recorded') ORDER BY sequence LIMIT {}",vec![number(cursor),number(limit)])?;
+        let events = EventLogStore::new(self.store.datastore.clone()).list_settled_events_after_topics(cursor, &LEARNED_TOPICS, u32::try_from(limit)?)?;
         let mut count = 0;
-        for row in rows {
-            let sequence = row.i64("sequence")?.max(0) as u64;
-            let topic = row.text("topic")?;
-            let payload: Value = serde_json::from_str(&row.text("payload_json")?)?;
+        for logged in events {
+            let (sequence, topic, payload) = (logged.sequence, logged.topic.0, logged.payload);
             let event = if topic == INTERACTION_TOPIC {
                 Some(serde_json::from_value(payload)?)
             } else {
                 self.behavior_from_canonical(
                     &topic,
-                    row.text("event_id")?,
-                    row.i64("occurred_at_ms")?.max(0) as u64,
+                    logged.id.to_string(),
+                    logged.occurred_at.0,
                     &payload,
                 )?
             };

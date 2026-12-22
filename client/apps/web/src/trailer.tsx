@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -30,7 +31,7 @@ export function TrailerButton({ runtime, titleRef, title, hero = false }: {runti
   // soon will be) a trailer to watch.
   if (state === "CHECKING" || state === "UNAVAILABLE") return null;
   const pending = state === "PREPARING";
-  const label = pending ? "Preparing trailer…" : state === "ERROR" ? "Retry trailer" : "Trailer";
+  const label = pending ? t("Preparing trailer…") : state === "ERROR" ? t("Retry trailer") : t("Trailer");
   return <><button ref={trigger} className="secondary-button trailer-button" data-hero-trailer={hero || undefined}
     disabled={pending} aria-busy={pending}
     onClick={() => state === "ERROR" ? setRetry(value => value + 1) : setOpen(true)}><span aria-hidden="true">▷</span> {label}</button>
@@ -44,11 +45,11 @@ export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: Vol
   const television = isTelevision(navigator.userAgent);
   const [url, setUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [message, setMessage] = useState("Getting your trailer ready…");
+  const [message, setMessage] = useState(t("Getting your trailer ready…"));
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    setUrl(null);setPlaying(false);setFailed(false);setMessage("Getting your trailer ready…");
+    setUrl(null);setPlaying(false);setFailed(false);setMessage(t("Getting your trailer ready…"));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const started = Date.now();
     const previousOverflow = document.body.style.overflow;
@@ -56,15 +57,15 @@ export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: Vol
     close.current?.focus();
     async function prepare() {
       try {
-        if (!runtime.prepareTrailer) throw new Error("Update this client to watch trailers.");
+        if (!runtime.prepareTrailer) throw new Error(t("Update this client to watch trailers."));
         const result = (await runtime.prepareTrailer(titleRef)).prepareTrailer;
         if (!active) return;
         if (result.state === "READY" && result.streamUrl?.startsWith("/media/trailers/")) {setUrl(result.streamUrl);return;}
-        if (result.state !== "PREPARING") throw new Error(result.message ?? "A trailer is not available for this title yet.");
-        if (Date.now() - started > 300_000) throw new Error("The trailer is taking longer than expected. Please try again later.");
-        setMessage(result.message ?? "Getting your trailer ready…");
+        if (result.state !== "PREPARING") throw new Error(result.message ?? t("A trailer is not available for this title yet."));
+        if (Date.now() - started > 300_000) throw new Error(t("The trailer is taking longer than expected. Please try again later."));
+        setMessage(result.message ?? t("Getting your trailer ready…"));
         timer = setTimeout(() => void prepare(), 750);
-      } catch(error) { if(active) {setFailed(true);setMessage(error instanceof Error ? error.message : "The trailer could not be loaded.");} }
+      } catch(error) { if(active) {setFailed(true);setMessage(error instanceof Error ? error.message : t("The trailer could not be loaded."));} }
     }
     void prepare();
     return () => {active = false;clearTimeout(timer);document.body.style.overflow = previousOverflow;};
@@ -76,7 +77,7 @@ export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: Vol
     else media.pause();
   }
   return <div className="trailer-overlay" data-device={television ? "tv" : "desktop"} onClick={event => {if(event.target === event.currentTarget) onClose();}}>
-    <div className="trailer-dialog" role="dialog" aria-modal="true" aria-label={`${title} trailer`} onKeyDown={event => {
+    <div className="trailer-dialog" role="dialog" aria-modal="true" aria-label={t("{title} trailer", { title })} onKeyDown={event => {
       if(event.key === "Escape" || television && isTelevisionBackKey(event)) {event.preventDefault();event.stopPropagation();onClose();}
       if (television && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
         const media = video.current;
@@ -89,11 +90,11 @@ export function TrailerDialog({runtime, titleRef, title, onClose}: {runtime: Vol
       }
       if(event.key === "Tab") {const first=close.current, last=(television ? transport.current : video.current) ?? first; if (event.shiftKey && document.activeElement===first) {event.preventDefault();last?.focus();} else if(!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}}
     }}>
-      <header><h2>{title}<small>Trailer</small></h2><button ref={close} className="secondary-button" aria-label="Close trailer" onClick={onClose}>×</button></header>
+      <header><h2>{title}<small>{t("Trailer")}</small></h2><button ref={close} className="secondary-button" aria-label={t("Close trailer")} onClick={onClose}>×</button></header>
       {url ? <><video ref={video} src={url} controls={!television} autoPlay playsInline preload="metadata" tabIndex={television ? -1 : 0}
         onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-        onError={() => {setUrl(null);setFailed(true);setMessage("The trailer could not play. Close this window and try again.");if (television) close.current?.focus();}} />
-        {television && <footer className="trailer-transport"><button ref={transport} type="button" className="secondary-button" onClick={togglePlayback}>{playing ? "Pause trailer" : "Play trailer"}</button></footer>}</>
+        onError={() => {setUrl(null);setFailed(true);setMessage(t("The trailer could not play. Close this window and try again."));if (television) close.current?.focus();}} />
+        {television && <footer className="trailer-transport"><button ref={transport} type="button" className="secondary-button" onClick={togglePlayback}>{playing ? t("Pause trailer") : t("Play trailer")}</button></footer>}</>
         : <div className={`trailer-placeholder${failed ? "" : " trailer-skeleton"}`}><p role={failed ? "alert" : "status"}>{message}</p></div>}
     </div>
   </div>;

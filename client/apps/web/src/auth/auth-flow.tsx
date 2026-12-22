@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
 import { ChangeServerButton } from "../television-app";
-import { OwnerSetupElsewhere } from "@volt/web-ui";
+import { OwnerSetupElsewhere, rich } from "@volt/web-ui";
 import { AuthCard, NewAccountForm, OtherWayButton, SignInForm } from "./forms";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
@@ -11,6 +11,7 @@ import {
   ADMIN_LIBRARY_ROUTE,
   PLAYER_ROOT_ROUTE,
   browserDeviceId,
+  t,
 } from "@volt/web-foundation";
 import type { AuthSnapshot, OwnerBootstrapStatus, VoltRuntimeLike } from "../runtime/module";
 import {
@@ -130,7 +131,7 @@ export function AuthFlow({
       if (!runtime.requestClientAuthorization || !runtime.clientAuthorizationStatus) {
         setStage({
           kind: "unavailable",
-          message: "This server has to approve this browser, but this player cannot request approval.",
+          message: t("This server has to approve this browser, but this player cannot request approval."),
         });
         return;
       }
@@ -152,7 +153,7 @@ export function AuthFlow({
       }
       const request = parseAuthorizationRequest(raw);
       if (!mounted.current) return;
-      if (!request) throw new Error("The server returned an unreadable authorisation response.");
+      if (!request) throw new Error(t("The server returned an unreadable authorisation response."));
       if (request.state === "APPROVED") {
         // First-run and loopback clients are approved immediately.
         await probe();
@@ -245,7 +246,7 @@ export function AuthFlow({
     void (async () => {
       try {
         if (switchAccount && auth.is_authenticated) {
-          if (!runtime.lockProfile) throw new Error("Update this player to switch protected accounts.");
+          if (!runtime.lockProfile) throw new Error(t("Update this player to switch protected accounts."));
           await runtime.lockProfile();
           setProfileLocked(true);
           writeActiveAccount(null);
@@ -337,7 +338,7 @@ export function AuthFlow({
       setStage({ kind: "sign-in", username: account.username, notice: null });
       return;
     }
-    void run(`Opening ${account.displayName}…`, async () => {
+    void run(t("Opening {displayName}…", { displayName: account.displayName }), async () => {
       try {
         await runtime.refreshBrowserSession(account.userId);
       } catch (caught) {
@@ -353,7 +354,7 @@ export function AuthFlow({
         setStage({
           kind: "sign-in",
           username: account.username,
-          notice: `${account.displayName}'s session has ended. Enter the password to continue.`,
+          notice: t("{displayName}'s session has ended. Enter the password to continue.", { displayName: account.displayName }),
         });
         return;
       }
@@ -362,7 +363,7 @@ export function AuthFlow({
   };
 
   const signOutAccount = (account: SavedAccount, removeFromDevice: boolean) => {
-    void run(removeFromDevice ? "Removing account…" : "Signing out…", async () => {
+    void run(removeFromDevice ? t("Removing account…") : t("Signing out…"), async () => {
       if (account.userId === currentUserId) {
         await runtime.signOutBrowser(auth.session?.id ?? null);
       } else if (account.signedIn) {
@@ -374,7 +375,7 @@ export function AuthFlow({
           await accountRequest(SIGN_OUT_SAVED_ACCOUNT, { userId: account.userId });
         } catch (caught) {
           if (isClientNotAuthorized(caught)) throw caught;
-          throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
+          throw new Error(t("Couldn't sign {displayName} out on the server. Check the connection and try again.", { displayName: account.displayName }));
         }
       }
       if (removeFromDevice) {
@@ -395,7 +396,7 @@ export function AuthFlow({
   }
 
   const busy = operation !== null;
-  const serverLabel = server.name ?? (typeof window === "undefined" ? "this server" : window.location.host);
+  const serverLabel = server.name ?? (typeof window === "undefined" ? t("this server") : window.location.host);
 
   return (
     <div className="sign-in-page auth-flow">
@@ -404,17 +405,17 @@ export function AuthFlow({
         <span>VOLT</span>
       </div>
       {stage.kind === "loading" ? (
-        <AuthCard title="Connecting">
-          <p role="status">Connecting to your server…</p>
+        <AuthCard title={t("Connecting")}>
+          <p role="status">{t("Connecting to your server…")}</p>
         </AuthCard>
       ) : null}
       {stage.kind === "unavailable" ? (
-        <AuthCard title="Server unavailable">
+        <AuthCard title={t("Server unavailable")}>
           <div className="error-card" role="alert">{stage.message}</div>
           <button className="primary-button" type="button" onClick={() => { if (switchAccount && auth.is_authenticated) {
               void runtime.lockProfile?.().then(() => { setProfileLocked(true); writeActiveAccount(null); return probe(); }).catch(caught => setStage({ kind: "unavailable", message: errorMessage(caught) }));
             } else { void probe(); } }}>
-            Try again
+            {t("Try again")}
           </button>
         </AuthCard>
       ) : null}
@@ -430,7 +431,7 @@ export function AuthFlow({
             setStage({ ...stage, request: { ...stage.request, nextPollDelayMs: 0 }, waiting: true });
           }}
           onRequestAgain={() =>
-            void run("Requesting approval…", () => beginApproval("required", probe))
+            void run(t("Requesting approval…"), () => beginApproval("required", probe))
           }
           busy={busy}
           error={error}
@@ -438,15 +439,15 @@ export function AuthFlow({
       ) : null}
       {stage.kind === "owner-setup" ? (
         <NewAccountForm
-          eyebrow="First-time setup"
-          title="Create the owner account"
-          body="This server has no owner yet. The owner manages libraries, users and which devices may connect."
-          submitLabel="Create owner"
-          busyLabel="Creating owner…"
+          eyebrow={t("First-time setup")}
+          title={t("Create the owner account")}
+          body={t("This server has no owner yet. The owner manages libraries, users and which devices may connect.")}
+          submitLabel={t("Create owner")}
+          busyLabel={t("Creating owner…")}
           busy={busy}
           error={error}
           onSubmit={(input) =>
-            run("Creating owner…", async () => {
+            run(t("Creating owner…"), async () => {
               navigate(location.pathname, { replace: true, state: { ...locationState, ownerSetup: true } });
               await runtime.bootstrapOwnerBrowser(input.username, input.displayName, input.password, device);
               await rememberSignedInAccount(runtime, server.serverId);
@@ -460,30 +461,30 @@ export function AuthFlow({
       ) : null}
       {stage.kind === "owner-ready" ? (
         <AuthCard
-          eyebrow="All set"
-          title={`Welcome, ${auth.viewer?.profile.display_name ?? "owner"}`}
+          eyebrow={t("All set")}
+          title={t("Welcome, {name}", { name: auth.viewer?.profile.display_name ?? t("owner") })}
           body={television
-            ? "Your server is ready. Add your first library from a phone or computer, and it will show up here."
-            : "Your server is ready. Next, tell Volt where your films, shows and music are kept."}
+            ? t("Your server is ready. Add your first library from a phone or computer, and it will show up here.")
+            : t("Your server is ready. Next, tell Volt where your films, shows and music are kept.")}
         >
           {television
-            ? <ServerFact label="Server settings" value={`${window.location.host}/admin`} />
-            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>Add your first library</a>}
+            ? <ServerFact label={t("Server settings")} value={`${window.location.host}/admin`} />
+            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>{t("Add your first library")}</a>}
           <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
-            {television ? "Start using Volt" : "I'll do this later"}
+            {television ? t("Start using Volt") : t("I'll do this later")}
           </button>
         </AuthCard>
       ) : null}
       {stage.kind === "pin" ? (
-        <AuthCard eyebrow={serverLabel} title={`Unlock ${stage.account.displayName}`}>
-          <form className="stack" onSubmit={event => { event.preventDefault(); void run("Unlocking…", async () => {
+        <AuthCard eyebrow={serverLabel} title={t("Unlock {displayName}", { displayName: stage.account.displayName })}>
+          <form className="stack" onSubmit={event => { event.preventDefault(); void run(t("Unlocking…"), async () => {
             await runtime.refreshBrowserSession(stage.account.userId, pin); setPin(""); await completeSignIn();
           }); }}>
-            <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>
-            <p>Forgot your PIN? Ask the person who runs this server to make a new one on the Users page. On the server computer, <code>volt users clear-pin --username {stage.account.username}</code> removes it.</p>
+            <label>{t("Account PIN")}<input autoFocus type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>
+            <p>{rich("Forgot your PIN? Ask the person who runs this server to make a new one on the Users page. On the server computer, {command} removes it.", { command: <code>volt users clear-pin --username {stage.account.username}</code> })}</p>
             {error ? <div className="error-card" role="alert">{error}</div> : null}
-            <button className="primary-button" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock account"}</button>
-            <OtherWayButton disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>Back to accounts</OtherWayButton>
+            <button className="primary-button" type="submit" disabled={busy}>{busy ? t("Unlocking…") : t("Unlock account")}</button>
+            <OtherWayButton disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>{t("Back to accounts")}</OtherWayButton>
           </form>
         </AuthCard>
       ) : null}
@@ -548,7 +549,7 @@ export function AuthFlow({
             setStage({ kind: "quick-connect" });
           }}
           onSubmit={(username, password, pin, twoFactorCode) =>
-            run("Signing in…", async () => {
+            run(t("Signing in…"), async () => {
               if (twoFactorCode) await runtime.signInBrowser(username, password, device, pin, twoFactorCode);
               else await runtime.signInBrowser(username, password, device, pin);
               await completeSignIn();
@@ -559,10 +560,10 @@ export function AuthFlow({
       {stage.kind === "create-account" ? (
         <NewAccountForm
           eyebrow={serverLabel}
-          title="Create account"
-          body="Pick a username and password. You can add more accounts to this browser later."
-          submitLabel="Create account"
-          busyLabel="Creating account…"
+          title={t("Create account")}
+          body={t("Pick a username and password. You can add more accounts to this browser later.")}
+          submitLabel={t("Create account")}
+          busyLabel={t("Creating account…")}
           busy={busy}
           error={error}
           onBack={() => {
@@ -570,9 +571,9 @@ export function AuthFlow({
             setStage(accounts.length > 0 ? { kind: "accounts" } : { kind: "sign-in", username: "", notice: null });
           }}
           onSubmit={(input) =>
-            run("Creating account…", async () => {
+            run(t("Creating account…"), async () => {
               if (!runtime.createAccountBrowser) {
-                throw new Error("This player cannot create accounts on this server.");
+                throw new Error(t("This player cannot create accounts on this server."));
               }
               await runtime.createAccountBrowser(input.username, input.displayName, input.password, device);
               await completeSignIn();
@@ -608,18 +609,18 @@ function ApprovalCard({
     const denied = request.state === "DENIED";
     return (
       <AuthCard
-        eyebrow="Volt server found"
-        title={denied ? "Access denied" : "Access revoked"}
+        eyebrow={t("Volt server found")}
+        title={denied ? t("Access denied") : t("Access revoked")}
         body={
           denied
-            ? "The server owner declined this browser. Ask them to approve it, then request access again."
-            : "The server owner revoked this browser's access. Signed-in accounts were ended on the server."
+            ? t("The server owner declined this browser. Ask them to approve it, then request access again.")
+            : t("The server owner revoked this browser's access. Signed-in accounts were ended on the server.")
         }
       >
-        <ServerFact label="Server" value={host} />
+        <ServerFact label={t("Server")} value={host} />
         {error ? <div className="error-card" role="alert">{error}</div> : null}
         <button className="primary-button" type="button" disabled={busy} onClick={onRequestAgain}>
-          {busy ? "Requesting…" : "Request access again"}
+          {busy ? t("Requesting…") : t("Request access again")}
         </button>
       </AuthCard>
     );
@@ -627,37 +628,33 @@ function ApprovalCard({
   const code = request.pairingCode ?? "······";
   return (
     <AuthCard
-      eyebrow="Volt server found"
-      title="Waiting for approval"
-      body="This server only shows its library to devices its owner has approved."
+      eyebrow={t("Volt server found")}
+      title={t("Waiting for approval")}
+      body={t("This server only shows its library to devices its owner has approved.")}
     >
-      <div className="pairing-code" aria-label={`Pairing code ${code}`}>
+      <div className="pairing-code" aria-label={t("Pairing code {code}", { code })}>
         {code.split("").map((character, index) => (
           <span key={index} className={character === "-" ? "pairing-code-gap" : undefined}>
             {character}
           </span>
         ))}
       </div>
-      <ServerFact label="Server" value={host} />
+      <ServerFact label={t("Server")} value={host} />
       <ol className="approval-steps">
-        <li>
-          Ask the owner to open <strong>Server settings → Devices</strong> and approve code <strong>{code}</strong>
-        </li>
-        <li>
-          or run <code>volt clients approve {code}</code> on the server.
-        </li>
+        <li>{rich("Ask the owner to open <b>Server settings → Devices</b> and approve code {code}", { b: text => <strong>{text}</strong>, code: <strong>{code}</strong> })}</li>
+        <li>{rich("or run {command} on the server.", { command: <code>volt clients approve {code}</code> })}</li>
       </ol>
       <p className="approval-status" role="status">
-        {waiting ? "Checking for approval automatically…" : "Stopped checking for approval."}
+        {waiting ? t("Checking for approval automatically…") : t("Stopped checking for approval.")}
       </p>
       {error ? <div className="error-card" role="alert">{error}</div> : null}
       {waiting ? (
         <button className="secondary-button" type="button" onClick={onCancel}>
-          Cancel
+          {t("Cancel")}
         </button>
       ) : (
         <button className="primary-button" type="button" onClick={onResume}>
-          Check again
+          {t("Check again")}
         </button>
       )}
     </AuthCard>
@@ -734,8 +731,8 @@ function AccountSelector({
   return (
     <section className="account-selector" aria-labelledby="auth-flow-title">
       <span className="eyebrow">{serverLabel}</span>
-      <h1 id="auth-flow-title">Who's watching?</h1>
-      <ul className="account-grid" aria-label="Accounts on this browser">
+      <h1 id="auth-flow-title">{t("Who's watching?")}</h1>
+      <ul className="account-grid" aria-label={t("Accounts on this browser")}>
         {accounts.map((account) => {
           const current = account.userId === currentUserId;
           const menuOpen = menuFor === account.userId;
@@ -746,7 +743,7 @@ function AccountSelector({
                 className={`account-tile${current ? " current" : ""}`}
                 disabled={busy}
                 onClick={() => onResume(account)}
-                aria-label={`Continue as ${account.displayName}`}
+                aria-label={t("Continue as {displayName}", { displayName: account.displayName })}
               >
                 <span className={`account-avatar tone-${avatarTone(account.userId)}`} aria-hidden="true">
                   {account.avatarUrl ? <img src={account.avatarUrl} alt="" /> : initials(account.displayName)}
@@ -754,13 +751,13 @@ function AccountSelector({
                 <strong>{account.displayName}</strong>
                 <small>@{account.username}</small>
                 <small className="account-tile-meta">
-                  {current ? "Current" : account.signedIn ? lastUsedLabel(account.lastUsedAtMs, now) : "Signed out"}
+                  {current ? t("Current") : account.signedIn ? lastUsedLabel(account.lastUsedAtMs, now) : t("Signed out")}
                 </small>
               </button>
               <button
                 type="button"
                 className="account-tile-menu-button"
-                aria-label={`Options for ${account.displayName}`}
+                aria-label={t("Options for {displayName}", { displayName: account.displayName })}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 disabled={busy}
@@ -779,7 +776,7 @@ function AccountSelector({
                         onSignOut(account);
                       }}
                     >
-                      Sign out
+                      {t("Sign out")}
                     </button>
                   ) : null}
                   <button
@@ -790,7 +787,7 @@ function AccountSelector({
                       onRemove(account);
                     }}
                   >
-                    Remove from this device
+                    {t("Remove from this device")}
                   </button>
                 </div>
               ) : null}
@@ -800,16 +797,16 @@ function AccountSelector({
         <li className="account-tile-wrap">
           <button type="button" className="account-tile account-tile-action" disabled={busy} onClick={onAddAccount}>
             <span className="account-avatar account-avatar-add" aria-hidden="true">+</span>
-            <strong>Add account</strong>
-            <small>Sign in with a username</small>
+            <strong>{t("Add account")}</strong>
+            <small>{t("Sign in with a username")}</small>
           </button>
         </li>
         {accountCreationAllowed ? (
           <li className="account-tile-wrap">
             <button type="button" className="account-tile account-tile-action" disabled={busy} onClick={onCreateAccount}>
               <span className="account-avatar account-avatar-add" aria-hidden="true">✦</span>
-              <strong>Create account</strong>
-              <small>New on this server</small>
+              <strong>{t("Create account")}</strong>
+              <small>{t("New on this server")}</small>
             </button>
           </li>
         ) : null}
@@ -818,7 +815,7 @@ function AccountSelector({
       {error ? <div className="error-card" role="alert">{error}</div> : null}
       {onDone ? (
         <button type="button" className="secondary-button account-selector-done" onClick={onDone}>
-          Back to Volt
+          {t("Back to Volt")}
         </button>
       ) : null}
     </section>

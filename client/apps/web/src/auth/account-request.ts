@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { BrowserTransportAdapter } from "../runtime/adapters";
 
 type GraphqlResult<T> = { data?: T | null; errors?: Array<{ message?: string; extensions?: { code?: string } }> };
@@ -11,11 +12,11 @@ export async function accountRequest<T>(query: string, variables: Record<string,
       query, variables, ...(accessToken ? { access_token: accessToken } : {}),
     })) as GraphqlResult<T>;
   } catch {
-    throw new Error("The server can't be reached. Check the connection and try again.");
+    throw new Error(t("The server can't be reached. Check the connection and try again."));
   }
   const failure = result.errors?.[0];
   if (failure || !result.data) {
-    throw Object.assign(new Error(failure?.message || "The server did not answer. Try again."), { code: failure?.extensions?.code });
+    throw Object.assign(new Error(failure?.message || t("The server did not answer. Try again.")), { code: failure?.extensions?.code });
   }
   return result.data;
 }

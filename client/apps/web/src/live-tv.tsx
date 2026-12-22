@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { LiveGuide } from "./live-guide";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -73,7 +74,7 @@ export function LiveTvNavigation({ runtime, enabled: known }: { runtime: VoltRun
       className={({ isActive }) => `nav-link${isActive ? " current" : ""}`}
       to="/player/live-tv"
     >
-      <span className="sidebar-symbol"><BrowseIcon name="live" /></span>Live TV
+      <span className="sidebar-symbol"><BrowseIcon name="live" /></span>{t("Live TV")}
     </NavLink>
   ) : null;
 }
@@ -93,7 +94,7 @@ export function LiveTvPage({ runtime, channelId, onChannelOpened, onPlaying }: {
     async function load(force = false) {
       try {
         if (!runtime.loadLiveTv)
-          throw Error("Update this client to use Live TV.");
+          throw Error(t("Update this client to use Live TV."));
         const data = await runtime.loadLiveTv(true, force);
         if (active) {
           setGuide(data.liveTv);
@@ -102,7 +103,7 @@ export function LiveTvPage({ runtime, channelId, onChannelOpened, onPlaying }: {
       } catch (e) {
         if (active)
           setError(
-            e instanceof Error ? e.message : "The guide could not load.",
+            e instanceof Error ? e.message : t("The guide could not load."),
           );
       }
     }
@@ -113,13 +114,13 @@ export function LiveTvPage({ runtime, channelId, onChannelOpened, onPlaying }: {
       clearInterval(timer);
     };
   }, [runtime, retry]);
-  if (!guide && !error) return <BrowseSkeleton label="Loading TV guide" />;
+  if (!guide && !error) return <BrowseSkeleton label={t("Loading TV guide")} />;
   return <section className="live-tv-page reference-guide">
-    <h1 className="sr-only">Live TV</h1>
-    {error && <p role="alert">{error} <button onClick={() => setRetry(value => value+1)}>Retry guide</button></p>}
+    <h1 className="sr-only">{t("Live TV")}</h1>
+    {error && <p role="alert">{error} <button onClick={() => setRetry(value => value+1)}>{t("Retry guide")}</button></p>}
     {guide?.enabled ? <LiveGuide runtime={runtime} guide={guide} refresh={retry} onRefresh={() => setRetry(value=>value+1)}
-      channelId={channelId} onChannelOpened={onChannelOpened} onPlaying={onPlaying}/> : guide && <div className="empty-note"><h2>Live TV is off</h2>
-      <p>Your server owner can enable it in Server settings → TV Guide. Live broadcasts are available to adult profiles.</p></div>}
+      channelId={channelId} onChannelOpened={onChannelOpened} onPlaying={onPlaying}/> : guide && <div className="empty-note"><h2>{t("Live TV is off")}</h2>
+      <p>{t("Your server owner can enable it in Server settings → TV Guide. Live broadcasts are available to adult profiles.")}</p></div>}
   </section>;
 }
 /** The channel on lock screens, headsets and media keys, whose next and previous change channel. */
@@ -175,7 +176,7 @@ function PlayerIcon({ name }: { name: keyof typeof PLAYER_ICONS }) {
 
 /** A second failure this soon after reconnecting is shown instead of retried. */
 const RECONNECT_INTERVAL_MS = 60_000;
-const RECORDING_STOPPED = "This recording stopped. Try playing it again.";
+const RECORDING_STOPPED = msg("This recording stopped. Try playing it again.");
 
 export function LiveTvPlayer({
   runtime,
@@ -294,7 +295,7 @@ export function LiveTvPlayer({
     async function start() {
       try {
         if (!runtime.startLiveTv)
-          throw Error("Update this client to watch Live TV.");
+          throw Error(t("Update this client to watch Live TV."));
         const { startLiveTv: session } = await runtime.startLiveTv(channel.id);
         id = session.id;
         if (!active) {
@@ -302,7 +303,7 @@ export function LiveTvPlayer({
           return;
         }
         if (!session.streamUrl.startsWith("/media/live-tv/"))
-          throw Error("The channel address is unavailable.");
+          throw Error(t("The channel address is unavailable."));
         const v = video.current;
         if (!v) return;
         // Do not hand an unfinished playlist to a native player: some browsers
@@ -341,7 +342,7 @@ export function LiveTvPlayer({
               console.warn(
                 `Volt Live TV playback failed: ${data.type}/${data.details} (HTTP ${data.response?.code ?? "unknown"})`,
               );
-              failed.current("The channel could not play. Check tuner reception or try another channel.");
+              failed.current(t("The channel could not play. Check tuner reception or try another channel."));
             }
           });
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -354,14 +355,14 @@ export function LiveTvPlayer({
           v.load();
           play();
         } else {
-          throw Error("This browser cannot play Live TV.");
+          throw Error(t("This browser cannot play Live TV."));
         }
       } catch (e) {
         release();
         if (active) {
           setLoading(false);
           const reason = (e as { message?: unknown } | null)?.message;
-          setError(typeof reason === "string" && reason ? reason : recording ? "Recording unavailable" : "Channel unavailable");
+          setError(typeof reason === "string" && reason ? reason : recording ? t("Recording unavailable") : t("Channel unavailable"));
           unavailable.current?.();
         }
       }
@@ -402,7 +403,7 @@ export function LiveTvPlayer({
     } else {
       setPlaying(false);
       setLoading(false);
-      setError(channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : message);
+      setError(channel.id.startsWith("kodi:") ? t("The live stream stopped. Try another channel.") : message);
     }
   };
   function reconnect() {
@@ -526,7 +527,7 @@ export function LiveTvPlayer({
     <section
       ref={stage}
       className={`live-tv-player${fullPage ? " live-tv-fullscreen" : ""}`}
-      aria-label={recording ? `${channel.name} recording` : `${channel.name} live playback`}
+      aria-label={recording ? t("{channel} recording", { channel: channel.name }) : t("{channel} live playback", { channel: channel.name })}
       role={fullPage ? "dialog" : undefined}
       aria-modal={fullPage || undefined}
       tabIndex={fullPage ? -1 : undefined}
@@ -537,13 +538,13 @@ export function LiveTvPlayer({
       <header hidden={fullPage && !controls}>
         <button
           className="watch-icon-button"
-          aria-label={recording ? "Close recording" : "Close live channel"}
+          aria-label={recording ? t("Close recording") : t("Close live channel")}
           onClick={onClose}
         >
           ←
         </button>
         <strong>{channel.name}</strong>
-        {!recording && <span className="live-badge">LIVE</span>}
+        {!recording && <span className="live-badge">{t("LIVE")}</span>}
       </header>
       <video
         ref={attachVideo}
@@ -568,16 +569,16 @@ export function LiveTvPlayer({
           setError("");
           onPlaying?.();
         }}
-        onError={() => failed.current("No signal. Try another channel or check your tuner.")}
+        onError={() => failed.current(t("No signal. Try another channel or check your tuner."))}
       />
       {fullPage && <div className="live-tv-osd" hidden={!controls}>
         <div className="live-tv-programme">
           {current && <strong>{current.title}</strong>}
-          {upcoming && <span>Up next · {upcoming.title}</span>}
+          {upcoming && <span>{t("Up next · {title}", { title: upcoming.title })}</span>}
         </div>
         {timeshift && <input
           ref={timeline}
-          aria-label={recording ? "Recording timeline" : "Live timeline"}
+          aria-label={recording ? t("Recording timeline") : t("Live timeline")}
           type="range"
           min={timeshift.start}
           max={timeshift.edge}
@@ -587,24 +588,24 @@ export function LiveTvPlayer({
         />}
         <div className="live-tv-transport">
           <button ref={transport} type="button" className="primary-button"
-            aria-label={`${playing ? "Pause" : "Play"} ${recording ? "recording" : "live channel"}`} disabled={loading || !!error}
-            onClick={() => changePlayback()}>{playing ? "Pause" : "Play"}</button>
+            aria-label={recording ? playing ? t("Pause recording") : t("Play recording") : playing ? t("Pause live channel") : t("Play live channel")} disabled={loading || !!error}
+            onClick={() => changePlayback()}>{playing ? t("Pause") : t("Play")}</button>
           {!recording && timeshift && timeshift.edge - timeshift.position > 2 && <button type="button" className="secondary-button"
-            onClick={() => { timeline.current?.focus({ preventScroll: true }); seekLive(timeshift.edge); }}>Return to Live</button>}
+            onClick={() => { timeline.current?.focus({ preventScroll: true }); seekLive(timeshift.edge); }}>{t("Return to Live")}</button>}
           {native && !television && <div className="live-tv-icons">
             {onStepChannel && <>
-              <button type="button" className="live-tv-icon-button" aria-label="Previous channel" onClick={() => onStepChannel(-1)}><RemoteIcon name="previous" /></button>
-              <button type="button" className="live-tv-icon-button" aria-label="Next channel" onClick={() => onStepChannel(1)}><RemoteIcon name="next" /></button>
+              <button type="button" className="live-tv-icon-button" aria-label={t("Previous channel")} onClick={() => onStepChannel(-1)}><RemoteIcon name="previous" /></button>
+              <button type="button" className="live-tv-icon-button" aria-label={t("Next channel")} onClick={() => onStepChannel(1)}><RemoteIcon name="next" /></button>
             </>}
             {airPlay.available && <button type="button" className="live-tv-icon-button" aria-label="AirPlay" aria-pressed={airPlay.active}
               onClick={airPlay.show}><RemoteIcon name="airplay" /></button>}
-            {pictureInPicture.available && <button type="button" className="live-tv-icon-button" aria-label="Picture in picture" aria-pressed={pictureInPicture.active}
+            {pictureInPicture.available && <button type="button" className="live-tv-icon-button" aria-label={t("Picture in picture")} aria-pressed={pictureInPicture.active}
               onClick={pictureInPicture.toggle}><PlayerIcon name="pip" /></button>}
-            <button type="button" className="live-tv-icon-button" aria-label="Full screen" onClick={toggleFullscreen}><PlayerIcon name="fullscreen" /></button>
+            <button type="button" className="live-tv-icon-button" aria-label={t("Full screen")} onClick={toggleFullscreen}><PlayerIcon name="fullscreen" /></button>
           </div>}
         </div>
       </div>}
-      {loading && !error && <p role="status">{recording ? "Opening recording…" : channel.id.startsWith("kodi:") ? "Opening add-on stream…" : "Tuning in…"}</p>}
+      {loading && !error && <p role="status">{recording ? t("Opening recording…") : channel.id.startsWith("kodi:") ? t("Opening add-on stream…") : t("Tuning in…")}</p>}
       {error && (
         <div className="live-tv-error">
           <p role="alert">{error}</p>
@@ -613,7 +614,7 @@ export function LiveTvPlayer({
             className="secondary-button"
             onClick={() => setAttempt((n) => n + 1)}
           >
-            {recording ? "Try again" : "Retry channel"}
+            {recording ? t("Try again") : t("Retry channel")}
           </button>
         </div>
       )}

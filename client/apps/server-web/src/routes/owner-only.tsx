@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import type { ReactNode } from "react";
 import { useQuery } from "urql";
 
@@ -9,7 +10,7 @@ export function OwnerOnly({ reason, children }: { reason: string; children: Reac
   const [owner] = useQuery<{ viewer: { isOwner: boolean } | null }>({ query: "query OwnerOnly { viewer { isOwner } }" });
   useHandleGraphqlError(owner.error);
   if (owner.data?.viewer?.isOwner) return <>{children}</>;
-  if (owner.data) return <EmptyCatalogState title="Only the server owner can change this" body={reason} />;
-  if (owner.error) return <EmptyCatalogState title="This page couldn’t be loaded" body="Check the connection to the server and reload this page." />;
+  if (owner.data) return <EmptyCatalogState title={t("Only the server owner can change this")} body={reason} />;
+  if (owner.error) return <EmptyCatalogState title={t("This page couldn’t be loaded")} body={t("Check the connection to the server and reload this page.")} />;
   return <AdminSkeleton />;
 }

@@ -1,3 +1,4 @@
+import { msg } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 
 /** What the server knows about every title of a library, enough to sort and filter them all. */
@@ -17,12 +18,12 @@ export const DEFAULT_LOOKUP: LibraryLookup = { letter: "", author: "", uploaded:
 
 export const RESOLUTIONS = ["4K", "1080p", "720p", "SD"];
 export const RATINGS = ["9", "8", "7", "6", "5"];
-export const TITLE_SORTS = [["az", "Title A–Z"], ["za", "Title Z–A"]] as const;
+export const TITLE_SORTS = [["az", msg("Title A–Z")], ["za", msg("Title Z–A")]] as const;
 export const FILM_SORTS = [
-  ["added", "Recently added"], ["year-new", "Year, newest first"], ["year-old", "Year, oldest first"],
-  ["rating", "Highest rated"], ["longest", "Longest first"], ["shortest", "Shortest first"],
+  ["added", msg("Recently added")], ["year-new", msg("Year, newest first")], ["year-old", msg("Year, oldest first")],
+  ["rating", msg("Highest rated")], ["longest", msg("Longest first")], ["shortest", msg("Shortest first")],
 ] as const;
-export const UPLOAD_SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["added", "Recently added"], ["longest", "Longest first"], ["shortest", "Shortest first"]] as const;
+export const UPLOAD_SORTS = [["newest", msg("Newest first")], ["oldest", msg("Oldest first")], ["added", msg("Recently added")], ["longest", msg("Longest first")], ["shortest", msg("Shortest first")]] as const;
 
 const storageKey = (runtime: VoltRuntimeLike) => "volt.libraryViews/" + (runtime.authSnapshot().viewer?.profile.id ?? "signed-out");
 

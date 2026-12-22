@@ -65,6 +65,15 @@ cp "$repo/resources/web/THIRD-PARTY-NOTICES.txt" "$server/"
 find "$repo" -maxdepth 1 -name 'LICENSE*' -exec cp {} "$server/" \;
 python3 -I "$repo/tools/fetch-meilisearch.py" macos-aarch64 "$server/tools/meilisearch"
 python3 -I "$repo/tools/fetch-meilisearch.py" macos-x86_64 "$server/tools/meilisearch"
+for arch in aarch64 x86_64; do
+  python3 -I "$repo/tools/fetch-media-tools.py" "macos-$arch" "$work/media-tools/$arch"
+done
+media_tools="$server/resources/media-tools"
+mkdir -p "$media_tools"
+cp -R "$work/media-tools/aarch64/licenses" "$media_tools/"
+for tool in ffmpeg ffprobe; do
+  lipo -create -output "$media_tools/$tool" "$work"/media-tools/{aarch64,x86_64}/$tool
+done
 cat > "$server/start-volt-server.command" <<'SH'
 #!/bin/sh
 # Starts VOLT Server on port 7070 and keeps its data in your user Library.
@@ -80,7 +89,7 @@ export VOLT_WEB_ASSET_DIR="$here/resources/web"
 export VOLT_SMG_BASE_URL="${VOLT_SMG_BASE_URL-https://smg.scryer.media/}"
 export VOLT_MEDIA_FIXTURE_DIR="$here/resources/media-fixtures"
 export VOLT_MEDIA_TOOLS_BUNDLE_DIR="${VOLT_MEDIA_TOOLS_BUNDLE_DIR:-$here/resources/media-tools}"
-# Homebrew installs FFmpeg here, which is not always on the PATH.
+# Where Homebrew puts programs, which is not always on the PATH.
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 cd "$data"
 echo "VOLT Server: open http://127.0.0.1:${VOLT_PORT:-7070}/admin/ to set it up."
@@ -91,9 +100,10 @@ cat > "$server/Read me.txt" <<'TXT'
 Double-click start-volt-server.command (or run it in Terminal) to start VOLT Server on port 7070.
 Then open http://127.0.0.1:7070/admin/ to create the owner account and add libraries.
 Data is kept in ~/Library/Application Support/VOLT/Server. Set VOLT_PORT to use another port.
-Install FFmpeg (for example with Homebrew: brew install ffmpeg) before adding a library.
+FFmpeg, which reads and converts media, is included in resources/media-tools. It is a separate
+program under the GNU GPL: see resources/media-tools/licenses.
 If macOS blocks the download, run: xattr -dr com.apple.quarantine <this folder>
 TXT
-for binary in "$server/volt" "$server"/tools/meilisearch/*; do sign "$binary"; done
+for binary in "$server/volt" "$server"/tools/meilisearch/* "$media_tools"/ff*; do sign "$binary"; done
 tar -C "$work" -czf "$output/Volt-Server-$version-macOS-universal.tar.gz" Volt-Server
 ls -l "$output"

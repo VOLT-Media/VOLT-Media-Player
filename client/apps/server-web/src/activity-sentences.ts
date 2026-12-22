@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { taskWording } from "./routes/tasks-page";
 
 export type ActivityEntry = {
@@ -14,8 +15,11 @@ export type ActivityEntry = {
   summaryJson: Record<string, unknown> | null;
 };
 
-/** Past tense, plain verb, and what it was done to: "renamed", "rename", "the library Films". */
-type Phrase = [past: string, verb: string, object?: (entry: ActivityEntry) => string];
+/**
+ * What happened, and the same thing as something a person tries to do. Both are whole
+ * phrases, because the words around a name change with the action in other languages.
+ */
+type Phrase = [done: string, action: string];
 
 const text = (entry: ActivityEntry, key: string): string | null => {
   const value = entry.summaryJson?.[key];
@@ -24,199 +28,224 @@ const text = (entry: ActivityEntry, key: string): string | null => {
 const isOn = (entry: ActivityEntry, key: string) => entry.summaryJson?.[key] === true;
 const own = (entry: ActivityEntry) => entry.resource?.kind === "user" && entry.resource.id === entry.actor.userId;
 
-const person = (entry: ActivityEntry) => own(entry) ? "their own account"
-  : (entry.resource?.kind === "user" ? entry.resourceName : entry.targetName) ?? text(entry, "display_name") ?? text(entry, "username") ?? "someone";
-const theirs = (thing: string) => (entry: ActivityEntry) => own(entry) ? `their ${thing}` : `${person(entry)}’s ${thing}`;
-const library = (entry: ActivityEntry) => {
-  const name = text(entry, "name") ?? entry.resourceName;
-  return name ? `the library ${name}` : "a library";
-};
-const title = (entry: ActivityEntry) => entry.resourceName ?? text(entry, "title") ?? "a title that is no longer here";
-const titles = (thing: string) => (entry: ActivityEntry) => `the ${thing} for ${title(entry)}`;
-const device = (entry: ActivityEntry) => text(entry, "name") ?? text(entry, "custom_name") ?? entry.resourceName ?? "a device";
-const named = (thing: string) => (entry: ActivityEntry) => {
-  const name = entry.resourceName ?? text(entry, "name");
-  return name ? `the ${thing} ${name}` : `a ${thing}`;
-};
-const task = (entry: ActivityEntry) => {
+function taskName(entry: ActivityEntry): string | null {
   const id = text(entry, "job_id") ?? entry.resource?.id;
-  if (!id) return "a task";
-  if (id.startsWith("library.scan_root.")) return "a library scan";
-  const { name } = taskWording({ id, displayName: "", description: null });
-  return name ? `the task “${name}”` : "a task";
-};
-const plain = (thing: string) => () => thing;
+  if (!id) return null;
+  if (id.startsWith("library.scan_root.")) return t("Library scan");
+  return taskWording({ id, displayName: "", description: null }).name || null;
+}
 
-const roleNames: Record<string, string> = { admin: "an admin", user: "a user", owner: "the owner" };
+/** The names a sentence can mention. */
+function names(entry: ActivityEntry) {
+  const unknown = t("(name unknown)");
+  return {
+    who: who(entry),
+    person: (entry.resource?.kind === "user" ? entry.resourceName : entry.targetName) ?? text(entry, "display_name") ?? text(entry, "username") ?? t("someone"),
+    library: text(entry, "name") ?? entry.resourceName ?? unknown,
+    title: entry.resourceName ?? text(entry, "title") ?? t("a title that is no longer here"),
+    device: text(entry, "name") ?? text(entry, "custom_name") ?? entry.resourceName ?? t("a device"),
+    name: entry.resourceName ?? text(entry, "name") ?? unknown,
+    task: taskName(entry) ?? unknown,
+  };
+}
 
 const phrases: Record<string, Phrase> = {
   // People
-  bootstrap_owner: ["created the owner account for", "create the owner account for", person],
-  create_user: ["added", "add", entry => `${person(entry)} as a new person`],
-  set_user_display_name: ["changed", "change", theirs("display name")],
-  set_user_name: ["changed", "change", theirs("username")],
-  set_user_policy: ["changed", "change", entry => `what ${own(entry) ? "they" : person(entry)} can do`],
-  set_user_library_access: ["changed", "change", entry => `which libraries ${own(entry) ? "they" : person(entry)} can see`],
-  set_user_password: ["set", "set", entry => `a new password for ${person(entry)}`],
-  set_account_profile: ["changed", "change", theirs("profile settings")],
-  delete_user: ["removed", "remove", person],
-  grant_global_entitlement: ["gave", "give", entry => `${person(entry)} a new permission`],
-  grant_scoped_entitlement: ["gave", "give", entry => `${person(entry)} a new permission`],
-  transfer_ownership: ["handed", "hand", plain("this server over to a new owner")],
-  create_invite_link: ["made", "make", plain("an invite link")],
-  create_password_reset_link: ["made", "make", plain("a password reset link")],
-  delete_account_link: ["cancelled", "cancel", plain("an invite or reset link")],
+  bootstrap_owner: [msg("{who} created the owner account for {person}."), msg("create the owner account for {person}")],
+  create_user: [msg("{who} added {person} as a new person."), msg("add {person} as a new person")],
+  set_user_display_name: [msg("{who} changed {person}’s display name."), msg("change {person}’s display name")],
+  set_user_name: [msg("{who} changed {person}’s username."), msg("change {person}’s username")],
+  set_user_policy: [msg("{who} changed what {person} can do."), msg("change what {person} can do")],
+  set_user_library_access: [msg("{who} changed which libraries {person} can see."), msg("change which libraries {person} can see")],
+  set_user_password: [msg("{who} set a new password for {person}."), msg("set a new password for {person}")],
+  set_account_profile: [msg("{who} changed {person}’s profile settings."), msg("change {person}’s profile settings")],
+  delete_user: [msg("{who} removed {person}."), msg("remove {person}")],
+  grant_global_entitlement: [msg("{who} gave {person} a new permission."), msg("give {person} a new permission")],
+  grant_scoped_entitlement: [msg("{who} gave {person} a new permission."), msg("give {person} a new permission")],
+  set_user_role: [msg("{who} changed {person}’s role."), msg("change {person}’s role")],
+  set_user_disabled: [msg("{who} turned {person}’s account on or off."), msg("turn {person}’s account on or off")],
+  transfer_ownership: [msg("{who} handed this server over to a new owner."), msg("hand this server over to a new owner")],
+  create_invite_link: [msg("{who} made an invite link."), msg("make an invite link")],
+  create_password_reset_link: [msg("{who} made a password reset link."), msg("make a password reset link")],
+  delete_account_link: [msg("{who} cancelled an invite or reset link."), msg("cancel an invite or reset link")],
 
   // Sign-ins and devices
-  sign_out: ["signed out", "sign out"],
-  refresh_session: ["stayed signed in", "stay signed in"],
-  change_my_password: ["changed", "change", plain("their password")],
-  reset_password_with_link: ["reset", "reset", theirs("password")],
-  recover_authenticator: ["turned off", "turn off", theirs("two-step sign-in")],
-  revoke_user_sessions: ["signed", "sign", entry => `${own(entry) ? "themselves" : person(entry)} out on ${text(entry, "except_session_id") ? "their other devices" : "every device"}`],
-  approve_client: ["allowed", "allow", entry => `${device(entry)} to connect`],
-  deny_client: ["refused", "refuse", entry => `to let ${device(entry)} connect`],
-  revoke_client: ["blocked", "block", device],
-  rename_current_device: ["renamed", "rename", entry => `their device to ${text(entry, "name") ?? "something else"}`],
-  delete_device: ["removed", "remove", entry => entry.resourceName ?? "a device"],
-  update_device_capabilities: ["updated", "update", plain("what their device can play")],
+  sign_out: [msg("{who} signed out."), msg("sign out")],
+  refresh_session: [msg("{who} stayed signed in."), msg("stay signed in")],
+  change_my_password: [msg("{who} changed their password."), msg("change their password")],
+  reset_password_with_link: [msg("{who} reset {person}’s password."), msg("reset {person}’s password")],
+  recover_authenticator: [msg("{who} turned off {person}’s two-step sign-in."), msg("turn off {person}’s two-step sign-in")],
+  revoke_user_sessions: [msg("{who} signed {person} out on every device."), msg("sign {person} out on every device")],
+  approve_client: [msg("{who} allowed {device} to connect."), msg("allow {device} to connect")],
+  deny_client: [msg("{who} refused to let {device} connect."), msg("refuse to let {device} connect")],
+  revoke_client: [msg("{who} blocked {device}."), msg("block {device}")],
+  rename_current_device: [msg("{who} renamed their device to {device}."), msg("rename their device to {device}")],
+  delete_device: [msg("{who} removed the device {device}."), msg("remove the device {device}")],
+  update_device_capabilities: [msg("{who} updated what their device can play."), msg("update what their device can play")],
 
   // Libraries and titles
-  add_library_root: ["added", "add", library],
-  configure_library_root: ["set up", "set up", library],
-  remove_library_root: ["removed", "remove", library],
-  remove_library_root_path: ["removed", "remove", entry => `a folder from ${library(entry)}`],
-  update_library_root_path: ["changed", "change", entry => `the folder of ${library(entry)}`],
-  update_library_root_collection_type: ["changed", "change", entry => `the type of ${library(entry)}`],
-  scan_library_root: ["scanned", "scan", library],
-  probe_pending_library_sources: ["checked", "check", plain("new files")],
-  resolve_pending_library_metadata: ["matched", "match", plain("new titles")],
-  derive_pending_subtitle_artifacts: ["prepared", "prepare", plain("subtitles")],
-  derive_pending_seek_artifacts: ["prepared", "prepare", plain("fast seeking")],
-  derive_pending_trickplay_artifacts: ["made", "make", plain("preview pictures")],
-  update_movie_metadata: ["edited", "edit", titles("details")],
-  update_series_metadata: ["edited", "edit", titles("details")],
-  update_season_metadata: ["edited", "edit", titles("details")],
-  update_episode_metadata: ["edited", "edit", titles("details")],
-  set_movie_primary_artwork: ["changed", "change", titles("poster")],
-  set_series_primary_artwork: ["changed", "change", titles("poster")],
-  delete_movie_primary_artwork: ["removed", "remove", titles("poster")],
-  delete_series_primary_artwork: ["removed", "remove", titles("poster")],
-  match_title: ["changed", "change", titles("match")],
-  reset_title_match: ["reset", "reset", titles("match")],
-  upload_subtitle: ["added", "add", entry => `subtitles to ${title(entry)}`],
-  delete_subtitle_artifact: ["removed", "remove", entry => `subtitles from ${title(entry)}`],
-  create_collection: ["made", "make", named("collection")],
-  rename_collection: ["renamed", "rename", named("collection")],
-  delete_collection: ["deleted", "delete", named("collection")],
-  add_collection_items: ["added", "add", entry => `titles to ${named("collection")(entry)}`],
-  remove_collection_items: ["removed", "remove", entry => `titles from ${named("collection")(entry)}`],
+  add_library_root: [msg("{who} added the library {library}."), msg("add the library {library}")],
+  configure_library_root: [msg("{who} set up the library {library}."), msg("set up the library {library}")],
+  remove_library_root: [msg("{who} removed the library {library}."), msg("remove the library {library}")],
+  remove_library_root_path: [msg("{who} removed a folder from the library {library}."), msg("remove a folder from the library {library}")],
+  update_library_root_path: [msg("{who} changed the folder of the library {library}."), msg("change the folder of the library {library}")],
+  update_library_root_collection_type: [msg("{who} changed the type of the library {library}."), msg("change the type of the library {library}")],
+  scan_library_root: [msg("{who} scanned the library {library}."), msg("scan the library {library}")],
+  probe_pending_library_sources: [msg("{who} checked new files."), msg("check new files")],
+  resolve_pending_library_metadata: [msg("{who} matched new titles."), msg("match new titles")],
+  derive_pending_subtitle_artifacts: [msg("{who} prepared subtitles."), msg("prepare subtitles")],
+  derive_pending_seek_artifacts: [msg("{who} prepared fast seeking."), msg("prepare fast seeking")],
+  derive_pending_trickplay_artifacts: [msg("{who} made preview pictures."), msg("make preview pictures")],
+  update_movie_metadata: [msg("{who} edited the details for {title}."), msg("edit the details for {title}")],
+  update_series_metadata: [msg("{who} edited the details for {title}."), msg("edit the details for {title}")],
+  update_season_metadata: [msg("{who} edited the details for {title}."), msg("edit the details for {title}")],
+  update_episode_metadata: [msg("{who} edited the details for {title}."), msg("edit the details for {title}")],
+  set_movie_primary_artwork: [msg("{who} changed the poster for {title}."), msg("change the poster for {title}")],
+  set_series_primary_artwork: [msg("{who} changed the poster for {title}."), msg("change the poster for {title}")],
+  delete_movie_primary_artwork: [msg("{who} removed the poster for {title}."), msg("remove the poster for {title}")],
+  delete_series_primary_artwork: [msg("{who} removed the poster for {title}."), msg("remove the poster for {title}")],
+  match_title: [msg("{who} changed the match for {title}."), msg("change the match for {title}")],
+  reset_title_match: [msg("{who} reset the match for {title}."), msg("reset the match for {title}")],
+  upload_subtitle: [msg("{who} added subtitles to {title}."), msg("add subtitles to {title}")],
+  delete_subtitle_artifact: [msg("{who} removed subtitles from {title}."), msg("remove subtitles from {title}")],
+  create_collection: [msg("{who} made the collection {name}."), msg("make the collection {name}")],
+  rename_collection: [msg("{who} renamed the collection {name}."), msg("rename the collection {name}")],
+  delete_collection: [msg("{who} deleted the collection {name}."), msg("delete the collection {name}")],
+  add_collection_items: [msg("{who} added titles to the collection {name}."), msg("add titles to the collection {name}")],
+  remove_collection_items: [msg("{who} removed titles from the collection {name}."), msg("remove titles from the collection {name}")],
 
-  approve_title_request: ["approved", "approve", entry => `the request for ${title(entry)}`],
-  decline_title_request: ["declined", "decline", entry => `the request for ${title(entry)}`],
-  send_title_request: ["sent", "send", entry => `the request for ${title(entry)} again`],
-  finish_title_request: ["marked", "mark", entry => `the request for ${title(entry)} as added`],
-  remove_title_request: ["removed", "remove", entry => `the request for ${title(entry)}`],
-  allow_title_requests: ["turned on", "turn on", plain("requests for movies and shows")],
-  stop_title_requests: ["turned off", "turn off", plain("requests for movies and shows")],
-  set_title_requests: ["changed", "change", plain("whether people can ask for movies and shows")],
-  link_request_service: ["linked", "link", entry => text(entry, "title") ?? "Radarr or Sonarr"],
-  unlink_request_service: ["unlinked", "unlink", entry => text(entry, "title") ?? "Radarr or Sonarr"],
+  approve_title_request: [msg("{who} approved the request for {title}."), msg("approve the request for {title}")],
+  decline_title_request: [msg("{who} declined the request for {title}."), msg("decline the request for {title}")],
+  send_title_request: [msg("{who} sent the request for {title} again."), msg("send the request for {title} again")],
+  finish_title_request: [msg("{who} marked the request for {title} as added."), msg("mark the request for {title} as added")],
+  remove_title_request: [msg("{who} removed the request for {title}."), msg("remove the request for {title}")],
+  allow_title_requests: [msg("{who} turned on requests for movies and shows."), msg("turn on requests for movies and shows")],
+  stop_title_requests: [msg("{who} turned off requests for movies and shows."), msg("turn off requests for movies and shows")],
+  set_title_requests: [msg("{who} changed whether people can ask for movies and shows."), msg("change whether people can ask for movies and shows")],
+  link_request_service: [msg("{who} linked {title}."), msg("link {title}")],
+  unlink_request_service: [msg("{who} unlinked {title}."), msg("unlink {title}")],
 
   // Watching
-  start_playback: ["started", "start", title],
-  end_playback_session: ["finished", "finish", title],
-  report_playback_progress: ["was watching", "watch", title],
-  seek_playback_session: ["skipped", "skip", entry => `to another part of ${title(entry)}`],
-  set_playback_bookmark_position: ["saved", "save", entry => `their place in ${title(entry)}`],
-  stop_stream: ["stopped", "stop", entry => `${entry.targetName ?? "someone"}’s stream${entry.resourceName ? ` of ${entry.resourceName}` : ""}`],
-  create_playlist: ["made", "make", named("playlist")],
-  update_playlist: ["changed", "change", named("playlist")],
-  delete_playlist: ["deleted", "delete", named("playlist")],
-  add_playlist_items: ["added", "add", entry => `titles to ${named("playlist")(entry)}`],
-  remove_playlist_items: ["removed", "remove", entry => `titles from ${named("playlist")(entry)}`],
-  move_playlist_item: ["reordered", "reorder", named("playlist")],
-  upsert_playlist_share: ["shared", "share", named("playlist")],
-  remove_playlist_share: ["stopped sharing", "stop sharing", named("playlist")],
+  start_playback: [msg("{who} started {title}."), msg("start {title}")],
+  end_playback_session: [msg("{who} finished {title}."), msg("finish {title}")],
+  report_playback_progress: [msg("{who} was watching {title}."), msg("watch {title}")],
+  seek_playback_session: [msg("{who} skipped to another part of {title}."), msg("skip to another part of {title}")],
+  set_playback_bookmark_position: [msg("{who} saved their place in {title}."), msg("save their place in {title}")],
+  stop_stream: [msg("{who} stopped {person}’s stream of {title}."), msg("stop {person}’s stream of {title}")],
+  create_playlist: [msg("{who} made the playlist {name}."), msg("make the playlist {name}")],
+  update_playlist: [msg("{who} changed the playlist {name}."), msg("change the playlist {name}")],
+  delete_playlist: [msg("{who} deleted the playlist {name}."), msg("delete the playlist {name}")],
+  add_playlist_items: [msg("{who} added titles to the playlist {name}."), msg("add titles to the playlist {name}")],
+  remove_playlist_items: [msg("{who} removed titles from the playlist {name}."), msg("remove titles from the playlist {name}")],
+  move_playlist_item: [msg("{who} reordered the playlist {name}."), msg("reorder the playlist {name}")],
+  upsert_playlist_share: [msg("{who} shared the playlist {name}."), msg("share the playlist {name}")],
+  remove_playlist_share: [msg("{who} stopped sharing the playlist {name}."), msg("stop sharing the playlist {name}")],
 
   // Server
-  run_job_now: ["started", "start", task],
-  cancel_job_run: ["stopped", "stop", task],
-  enable_job: ["turned on", "turn on", task],
-  disable_job: ["turned off", "turn off", task],
-  defer_job: ["postponed", "postpone", task],
-  clear_job_deferral: ["stopped postponing", "stop postponing", task],
-  set_job_schedule: ["changed", "change", entry => `when ${task(entry)} runs`],
-  prune_event_log: ["cleared", "clear", plain("old activity")],
-  revalidate_hardware_acceleration: ["checked", "check", plain("the graphics hardware again")],
-  set_hardware_acceleration_policy: ["changed", "change", plain("the video conversion settings")],
-  configure_remote_access: ["changed", "change", plain("remote access")],
-  set_server_access_policy: ["changed", "change", plain("who can join this server")],
-  set_tmdb_api_key: ["changed", "change", plain("the TMDB key")],
-  rotate_jwt_signing_key: ["renewed", "renew", plain("this server’s sign-in keys")],
-  rotate_server_credentials: ["renewed", "renew", plain("this server’s sign-in keys, which signed everyone out")],
-  save_display_preferences: ["changed", "change", plain("how their lists look")],
-  backup_created: ["made", "make", plain("a backup")],
-  backup_deleted: ["deleted", "delete", plain("a backup")],
-  backup_downloaded: ["downloaded", "download", plain("a backup")],
-  backup_uploaded: ["uploaded", "upload", plain("a backup")],
-  backup_settings_changed: ["changed", "change", plain("the backup schedule")],
-  restore_requested: ["started", "start", plain("restoring a backup")],
-  server_restored: ["restored", "restore", plain("this server from a backup")],
+  run_job_now: [msg("{who} started the task “{task}”."), msg("start the task “{task}”")],
+  cancel_job_run: [msg("{who} stopped the task “{task}”."), msg("stop the task “{task}”")],
+  enable_job: [msg("{who} turned on the task “{task}”."), msg("turn on the task “{task}”")],
+  disable_job: [msg("{who} turned off the task “{task}”."), msg("turn off the task “{task}”")],
+  defer_job: [msg("{who} postponed the task “{task}”."), msg("postpone the task “{task}”")],
+  clear_job_deferral: [msg("{who} stopped postponing the task “{task}”."), msg("stop postponing the task “{task}”")],
+  set_job_schedule: [msg("{who} changed when the task “{task}” runs."), msg("change when the task “{task}” runs")],
+  prune_event_log: [msg("{who} cleared old activity."), msg("clear old activity")],
+  revalidate_hardware_acceleration: [msg("{who} checked the graphics hardware again."), msg("check the graphics hardware again")],
+  set_hardware_acceleration_policy: [msg("{who} changed the video conversion settings."), msg("change the video conversion settings")],
+  configure_remote_access: [msg("{who} changed remote access."), msg("change remote access")],
+  set_server_access_policy: [msg("{who} changed who can join this server."), msg("change who can join this server")],
+  set_tmdb_api_key: [msg("{who} changed the TMDB key."), msg("change the TMDB key")],
+  rotate_jwt_signing_key: [msg("{who} renewed this server’s sign-in keys."), msg("renew this server’s sign-in keys")],
+  rotate_server_credentials: [msg("{who} renewed this server’s sign-in keys, which signed everyone out."), msg("renew this server’s sign-in keys, which signs everyone out")],
+  save_display_preferences: [msg("{who} changed how their lists look."), msg("change how their lists look")],
+  backup_created: [msg("{who} made a backup."), msg("make a backup")],
+  backup_deleted: [msg("{who} deleted a backup."), msg("delete a backup")],
+  backup_downloaded: [msg("{who} downloaded a backup."), msg("download a backup")],
+  backup_uploaded: [msg("{who} uploaded a backup."), msg("upload a backup")],
+  backup_settings_changed: [msg("{who} changed the backup schedule."), msg("change the backup schedule")],
+  restore_requested: [msg("{who} started restoring a backup."), msg("start restoring a backup")],
+  server_restored: [msg("{who} restored this server from a backup."), msg("restore this server from a backup")],
+};
+
+/** The same, for people who change their own account. */
+const ownPhrases: Record<string, Phrase> = {
+  set_user_display_name: [msg("{who} changed their display name."), msg("change their display name")],
+  set_user_name: [msg("{who} changed their username."), msg("change their username")],
+  set_user_policy: [msg("{who} changed what they can do."), msg("change what they can do")],
+  set_user_library_access: [msg("{who} changed which libraries they can see."), msg("change which libraries they can see")],
+  set_user_password: [msg("{who} changed their password."), msg("change their password")],
+  set_account_profile: [msg("{who} changed their profile settings."), msg("change their profile settings")],
+  delete_user: [msg("{who} removed their own account."), msg("remove their own account")],
+  reset_password_with_link: [msg("{who} reset their password."), msg("reset their password")],
+  recover_authenticator: [msg("{who} turned off their two-step sign-in."), msg("turn off their two-step sign-in")],
+  revoke_user_sessions: [msg("{who} signed out on every device."), msg("sign out on every device")],
+};
+
+const roleSentences: Record<string, string> = {
+  admin: msg("{who} made {person} an admin."), user: msg("{who} made {person} a user."), owner: msg("{who} made {person} the owner."),
 };
 
 function who(entry: ActivityEntry): string {
-  if (entry.actor.isSystem) return entry.origin === "CLI" ? "Someone using the server’s command line" : "VOLT";
-  return entry.actorName ?? "Someone";
+  if (entry.actor.isSystem) return entry.origin === "CLI" ? t("Someone using the server’s command line") : "VOLT";
+  return entry.actorName ?? t("Someone");
 }
 
 const failedSignIns: Record<string, string> = {
-  invalid_credentials: "The username or password was wrong.",
-  user_disabled: "The account is turned off.",
-  remote_access_denied: "The account can’t be used away from home.",
-  max_active_sessions_exceeded: "The account is signed in on too many devices.",
+  invalid_credentials: msg("The username or password was wrong."),
+  user_disabled: msg("The account is turned off."),
+  remote_access_denied: msg("The account can’t be used away from home."),
+  max_active_sessions_exceeded: msg("The account is signed in on too many devices."),
 };
 
-function special(entry: ActivityEntry, actor: string): string | null {
+function special(entry: ActivityEntry): string | null {
+  const values = names(entry);
+  const succeeded = entry.outcome === "SUCCEEDED";
   switch (entry.action) {
     case "sign_in": {
-      const on = entry.deviceName ? ` on ${entry.deviceName}` : "";
-      return `${actor} signed in${on}${text(entry, "authentication_method") === "quick_connect" ? " with a code" : ""}.`;
+      const withCode = text(entry, "authentication_method") === "quick_connect";
+      const signIn = { ...values, device: entry.deviceName ?? "" };
+      if (entry.deviceName) return withCode ? t("{who} signed in on {device} with a code.", signIn) : t("{who} signed in on {device}.", signIn);
+      return withCode ? t("{who} signed in with a code.", signIn) : t("{who} signed in.", signIn);
     }
     case "sign_in_failed": {
       const name = text(entry, "attempted_username");
-      return `Someone couldn’t sign in${name ? ` as ${name}` : ""}.`;
+      return name ? t("Someone couldn’t sign in as {name}.", { name }) : t("Someone couldn’t sign in.");
     }
-    case "refresh_failed": return "An old sign-in had expired.";
-    case "accept_invite": return `${person(entry)} joined with an invite.`;
-    case "create_account": return `${person(entry)} created an account.`;
-    case "request_client_authorization": return `${device(entry)} asked to connect.`;
-    case "approve_client": return text(entry, "automatic") ? `VOLT let ${device(entry)} connect automatically.` : null;
-    case "restore_failed": return "Restoring a backup didn’t work.";
+    case "refresh_failed": return t("An old sign-in had expired.");
+    case "accept_invite": return t("{person} joined with an invite.", values);
+    case "create_account": return t("{person} created an account.", values);
+    case "request_client_authorization": return t("{device} asked to connect.", values);
+    case "approve_client": return text(entry, "automatic") ? t("VOLT let {device} connect automatically.", values) : null;
+    case "restore_failed": return t("Restoring a backup didn’t work.");
     case "set_user_role": {
-      const next = text(entry, "next_role");
-      return next && entry.outcome === "SUCCEEDED" ? `${actor} made ${person(entry)} ${roleNames[next] ?? next}.` : null;
+      const sentence = roleSentences[text(entry, "next_role") ?? ""];
+      return sentence && succeeded ? t(sentence, values) : null;
     }
     case "set_user_disabled":
-      return entry.outcome === "SUCCEEDED" ? `${actor} turned ${theirs("account")(entry)} ${isOn(entry, "disabled") ? "off" : "on"}.` : null;
+      if (!succeeded) return null;
+      return isOn(entry, "disabled") ? t("{who} turned {person}’s account off.", values) : t("{who} turned {person}’s account on.", values);
+    case "revoke_user_sessions":
+      if (!succeeded || !text(entry, "except_session_id")) return null;
+      return own(entry) ? t("{who} signed out on their other devices.", values) : t("{who} signed {person} out on their other devices.", values);
+    case "stop_stream":
+      if (!succeeded || entry.resourceName) return null;
+      return t("{who} stopped {person}’s stream.", values);
     case "update_library_root_enabled":
-      return `${actor} turned ${library(entry)} ${isOn(entry, "enabled") ? "on" : "off"}.`;
+      return isOn(entry, "enabled") ? t("{who} turned the library {library} on.", values) : t("{who} turned the library {library} off.", values);
     case "rename_library_root": {
       const before = text(entry, "previous_name");
-      return before ? `${actor} renamed the library ${before} to ${text(entry, "name") ?? "something else"}.` : null;
+      return before ? t("{who} renamed the library {before} to {library}.", { ...values, before }) : null;
     }
     case "set_device_custom_name": {
       const name = text(entry, "custom_name");
-      return name ? `${actor} named a device ${name}.` : `${actor} cleared a device’s name.`;
+      return name ? t("{who} named a device {name}.", { ...values, name }) : t("{who} cleared a device’s name.", values);
     }
     case "set_user_item_favorite":
-      return `${actor} ${isOn(entry, "is_favorite") ? "added" : "removed"} ${title(entry)} ${isOn(entry, "is_favorite") ? "to" : "from"} their list.`;
+      return isOn(entry, "is_favorite") ? t("{who} added {title} to their list.", values) : t("{who} removed {title} from their list.", values);
     case "set_user_item_played":
-      return `${actor} marked ${title(entry)} as ${isOn(entry, "played") ? "watched" : "not watched"}.`;
-    case "set_user_item_rating": {
-      const rated = entry.summaryJson?.personal_rating != null;
-      return `${actor} ${rated ? "rated" : "removed their rating of"} ${title(entry)}.`;
-    }
+      return isOn(entry, "played") ? t("{who} marked {title} as watched.", values) : t("{who} marked {title} as not watched.", values);
+    case "set_user_item_rating":
+      return entry.summaryJson?.personal_rating != null ? t("{who} rated {title}.", values) : t("{who} removed their rating of {title}.", values);
     default: return null;
   }
 }
@@ -226,29 +255,28 @@ const spelledOut = (action: string) => action.replace(/^.*\./, "").replaceAll("_
 
 /** One sentence for people, never a code. */
 export function activitySentence(entry: ActivityEntry): string {
-  const actor = who(entry);
+  const values = names(entry);
   if (entry.outcome === "DENIED") {
     const action = (text(entry, "attempted_action") ?? entry.action).replace(/_with_action$/, "");
-    const phrase = phrases[action];
+    const phrase = (own(entry) && ownPhrases[action]) || phrases[action];
     // The subject isn't recorded when someone is turned away, so don't guess at it.
-    if (!phrase || !entry.resource) return `${actor} tried to do something they aren’t allowed to do.`;
-    return `${actor} tried to ${[phrase[1], phrase[2]?.(entry)].filter(Boolean).join(" ")}, but wasn’t allowed to.`;
+    if (!phrase || !entry.resource) return t("{who} tried to do something they aren’t allowed to do.", values);
+    return t("{who} tried to {action}, but wasn’t allowed to.", { ...values, action: t(phrase[1], values) });
   }
-  const sentence = special(entry, actor);
+  const sentence = special(entry);
   if (sentence) return sentence;
-  const phrase = phrases[entry.action];
-  if (!phrase) return `${actor}: ${spelledOut(entry.action)}.`;
-  const object = phrase[2]?.(entry);
-  if (entry.outcome === "FAILED") return `${actor} couldn’t ${[phrase[1], object].filter(Boolean).join(" ")}.`;
-  return `${[actor, phrase[0], object].filter(Boolean).join(" ")}.`;
+  const phrase = (own(entry) && ownPhrases[entry.action]) || phrases[entry.action];
+  if (!phrase) return `${values.who}: ${spelledOut(entry.action)}.`;
+  if (entry.outcome === "FAILED") return t("{who} couldn’t {action}.", { ...values, action: t(phrase[1], values) });
+  return t(phrase[0], values);
 }
 
 /** Extra words worth reading without opening the details. */
 export function activityNote(entry: ActivityEntry): string | null {
   if (entry.action === "stop_stream") {
     const message = text(entry, "message");
-    return message ? `Message: “${message}”` : null;
+    return message ? t("Message: “{message}”", { message }) : null;
   }
-  if (entry.action === "sign_in_failed") return failedSignIns[text(entry, "reason_code") ?? ""] ?? null;
-  return null;
+  const reason = entry.action === "sign_in_failed" && failedSignIns[text(entry, "reason_code") ?? ""];
+  return reason ? t(reason) : null;
 }

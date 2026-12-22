@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { isTelevision } from "../device";
 import { NotificationsError, savePreferences, testBrowser, type NotificationPreferences } from "./api";
@@ -20,8 +21,8 @@ function DeviceAlertsSettings() {
   }, [inbox]);
   if (!inbox || !alerts) return null;
   if (alerts.kind === "unavailable") return <p className="settings-note">{alerts.reason === "insecure"
-    ? "Alerts on this device need a secure (https) address. The server’s owner can set one up under Remote access. Notifications still appear in VOLT."
-    : "This browser can’t show alerts while VOLT is closed. Notifications still appear in VOLT, and the VOLT phone app can show them."}</p>;
+    ? t("Alerts on this device need a secure (https) address. The server’s owner can set one up under Remote access. Notifications still appear in VOLT.")
+    : t("This browser can’t show alerts while VOLT is closed. Notifications still appear in VOLT, and the VOLT phone app can show them.")}</p>;
 
   async function run(work: () => Promise<unknown>, done: string | null, fallback: string) {
     setBusy(true); setMessage(null);
@@ -31,14 +32,15 @@ function DeviceAlertsSettings() {
   }
   const on = alerts.state === "on";
   return <>
-    <label className="settings-row">Alerts on this device
+    <label className="settings-row">{t("Alerts on this device")}
       <input role="switch" type="checkbox" checked={on} disabled={busy || alerts.state === "blocked"} onChange={() => void run(
         () => on ? turnOffDeviceAlerts(token()) : turnOnDeviceAlerts(token(), inbox), null,
-        on ? "Alerts couldn’t be turned off. Try again." : "Alerts couldn’t be turned on. Check this device’s connection to the internet and try again.")} /></label>
-    {alerts.state === "blocked" ? <p className="settings-note">Notifications are blocked for VOLT. Allow them in {alerts.kind === "app" ? "this device’s settings" : "your browser’s settings for this site"}, then come back here.</p> : null}
-    {on && alerts.kind === "browser" ? <div className="settings-row">Check that alerts arrive
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => void run(() => testBrowser(token()), "Sent. It should appear in a few seconds.", "The test couldn’t be sent.")}>Send a test</button></div> : null}
-    {on && alerts.kind === "app" ? <p className="settings-note">The app looks for news every now and then, so an alert can take a while to arrive.</p> : null}
+        on ? t("Alerts couldn’t be turned off. Try again.") : t("Alerts couldn’t be turned on. Check this device’s connection to the internet and try again."))} /></label>
+    {alerts.state === "blocked" ? <p className="settings-note">{alerts.kind === "app" ? t("Notifications are blocked for VOLT. Allow them in this device’s settings, then come back here.")
+      : t("Notifications are blocked for VOLT. Allow them in your browser’s settings for this site, then come back here.")}</p> : null}
+    {on && alerts.kind === "browser" ? <div className="settings-row">{t("Check that alerts arrive")}
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void run(() => testBrowser(token()), t("Sent. It should appear in a few seconds."), t("The test couldn’t be sent."))}>{t("Send a test")}</button></div> : null}
+    {on && alerts.kind === "app" ? <p className="settings-note">{t("The app looks for news every now and then, so an alert can take a while to arrive.")}</p> : null}
     {message ? <p className="settings-note" role={message.error ? "alert" : "status"}>{message.text}</p> : null}
   </>;
 }
@@ -47,30 +49,30 @@ function DeviceAlertsSettings() {
 export function NotificationSettings() {
   const state = useInbox();
   const [error, setError] = useState("");
-  if (!state?.inbox) return <div className="settings-group"><p className="settings-note" role="status">{state?.failed ? "Notification settings couldn’t be loaded." : "Loading…"}
-    {state?.failed ? <> <button type="button" className="text-button" onClick={() => void state.refresh()}>Try again</button></> : null}</p></div>;
+  if (!state?.inbox) return <div className="settings-group"><p className="settings-note" role="status">{state?.failed ? t("Notification settings couldn’t be loaded.") : t("Loading…")}
+    {state?.failed ? <> <button type="button" className="text-button" onClick={() => void state.refresh()}>{t("Try again")}</button></> : null}</p></div>;
   const { inbox, token, change, refresh } = state;
   async function save(update: Partial<NotificationPreferences>) {
     const preferences = { ...inbox.preferences, ...update };
     setError("");
     change(current => ({ ...current, preferences }));
     try { await savePreferences(token(), preferences); }
-    catch (reason) { setError(problem(reason, "That couldn’t be saved. Try again.")); await refresh(); }
+    catch (reason) { setError(problem(reason, t("That couldn’t be saved. Try again."))); await refresh(); }
   }
   const toggle = (label: string, name: "newMovies" | "recordings" | "requests" | "serverProblems") =>
     <label className="settings-row">{label}<input role="switch" type="checkbox" checked={inbox.preferences[name]}
       onChange={event => void save({ [name]: event.currentTarget.checked })} /></label>;
   return <div className="settings-group notification-settings">
-    <label className="settings-row">New episodes
+    <label className="settings-row">{t("New episodes")}
       <select value={inbox.preferences.newEpisodes} onChange={event => void save({ newEpisodes: event.currentTarget.value as NotificationPreferences["newEpisodes"] })}>
-        <option value="following">Shows I watch or follow</option>
-        <option value="all">Every show</option>
-        <option value="off">Off</option>
+        <option value="following">{t("Shows I watch or follow")}</option>
+        <option value="all">{t("Every show")}</option>
+        <option value="off">{t("Off")}</option>
       </select></label>
-    {toggle("New movies", "newMovies")}
-    {toggle("My recordings", "recordings")}
-    {toggle("Requests", "requests")}
-    {inbox.hearsServerProblems ? toggle("Server problems", "serverProblems") : null}
+    {toggle(t("New movies"), "newMovies")}
+    {toggle(t("My recordings"), "recordings")}
+    {toggle(t("Requests"), "requests")}
+    {inbox.hearsServerProblems ? toggle(t("Server problems"), "serverProblems") : null}
     {isTelevision(navigator.userAgent) ? null : <DeviceAlertsSettings />}
     {error ? <p className="settings-note" role="alert">{error}</p> : null}
   </div>;

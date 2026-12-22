@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 /** Building links other people open: this page's own address is often `localhost`. */
 const STORAGE_KEY = "volt.admin.share_address";
 
@@ -31,10 +32,10 @@ export function rememberShareAddress(address: string): void {
 }
 
 export function shareAddressProblem(address: string): string | null {
-  if (!address.trim()) return "Enter the address other devices use to reach this server.";
+  if (!address.trim()) return t("Enter the address other devices use to reach this server.");
   const url = parse(address);
-  if (!url) return "That isn’t a web address. It should look like http://192.168.1.10:7070.";
-  if (onlyThisComputer(url.hostname)) return `${url.hostname} only works on this computer. Enter the address other devices use.`;
+  if (!url) return t("That isn’t a web address. It should look like http://192.168.1.10:7070.");
+  if (onlyThisComputer(url.hostname)) return t("{hostname} only works on this computer. Enter the address other devices use.", { hostname: url.hostname });
   return null;
 }
 

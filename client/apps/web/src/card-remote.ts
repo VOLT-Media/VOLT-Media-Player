@@ -1,4 +1,5 @@
-export const CARD_DETAILS_HINT = "Hold OK for details";
+import { msg } from "@volt/web-foundation";
+export const CARD_DETAILS_HINT = msg("Hold OK for details");
 
 /** Only TV cards with a distinct Details action opt into the remote gesture. */
 export function installCardRemote(): () => void {

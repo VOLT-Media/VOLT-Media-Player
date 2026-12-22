@@ -1,8 +1,9 @@
+import { t } from "@volt/web-foundation";
 import "./loading.css";
 
 /** Geometry matches the content while it loads. Static by design, including
  * reduced-motion and TV clients; no timers, focus targets or image requests. */
-export function BrowseSkeleton({ label = "Loading titles", hero = false, rows = 2 }: {
+export function BrowseSkeleton({ label = t("Loading titles"), hero = false, rows = 2 }: {
   label?: string; hero?: boolean; rows?: number;
 }) {
   return <div className="browse-skeleton" role="status" aria-label={label} aria-busy="true">
