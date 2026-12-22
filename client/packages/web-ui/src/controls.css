@@ -1,0 +1,168 @@
+/* The one place that says how VOLT's shared pieces look: corners, buttons,
+   fields, labels, headings, tabs, empty states and focus rings.
+   The player and the admin site both load this file last. Page styles only
+   set layout (position, width, gaps). If a page needs a different look,
+   change it here so that every screen follows. */
+
+:root {
+  --radius-xs: 6px;    /* badges, thumbnails */
+  --radius-sm: 10px;   /* fields, menu items */
+  --radius-md: 12px;   /* posters, panels inside a card */
+  --radius-lg: 18px;   /* cards and dialogs */
+  --radius-pill: 999px;
+
+  --line: var(--steel);
+  --line-strong: #3d4150;
+  --panel: var(--graphite);
+  --danger: var(--spark);
+  --admin-bad: var(--danger);
+  --danger-line: #77603c;
+  --selected: rgba(var(--tint-rgb), .12);
+
+  --control-height: 44px;
+  --control-pad: 20px;
+  --control-text: 14px;
+  --field-height: 46px;
+  --field-text: 15px;
+  --label-text: 13px;
+  --title-size: clamp(28px, 2.65vw, 40px);
+  --heading-size: 18px;
+  --subheading-size: 16px;
+
+  --focus-ring: 3px solid var(--primary);
+  --focus-gap: 3px;
+}
+/* A TV is read from the sofa. Sizes are in units of the 1920-wide boards. */
+[data-device="television"] {
+  --control-height: calc(72 * var(--tv-px));
+  --control-pad: calc(36 * var(--tv-px));
+  --control-text: max(13px, 24 * var(--tv-px));
+  --field-height: calc(76 * var(--tv-px));
+  --field-text: max(14px, 26 * var(--tv-px));
+  --label-text: max(13px, 24 * var(--tv-px));
+  --title-size: max(20px, 44 * var(--tv-px));
+  --heading-size: max(15px, 30 * var(--tv-px));
+  --subheading-size: max(14px, 26 * var(--tv-px));
+  --focus-ring: max(2px, 4 * var(--tv-px)) solid var(--primary);
+  --focus-gap: max(2px, 4 * var(--tv-px));
+}
+
+/* Headings. Page titles and film titles use the display face; the rest is Inter. */
+h1 { font-size: var(--title-size); line-height: 1.15; }
+h2 { font-size: var(--heading-size); line-height: 1.3; }
+h3 { font-size: var(--subheading-size); line-height: 1.35; }
+
+#root .epg-toolbar h2 { font: 800 var(--title-size)/1.15 var(--font-display); letter-spacing: -.03em; }
+
+/* Buttons */
+.primary-button, .secondary-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: var(--control-height); padding: 8px var(--control-pad);
+  border: 1px solid transparent; border-radius: var(--radius-pill);
+  font: 600 var(--control-text)/1.3 var(--font-body); text-align: center; text-decoration: none; cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+#root .primary-button, .primary-button { font-weight: 700; }
+.primary-button { background: var(--primary); color: var(--ink); }
+.primary-button:hover:not(:disabled) { background: var(--primary-dark); }
+.primary-button:active:not(:disabled) { background: var(--primary-darker); }
+.secondary-button { background: var(--graphite); border-color: var(--steel); color: var(--paper); }
+.secondary-button:hover:not(:disabled) { background: var(--steel); }
+.secondary-button:active:not(:disabled) { background: var(--ink); }
+.secondary-button--danger, .secondary-button.saved-danger { border-color: var(--danger-line); color: var(--danger); }
+.primary-button:disabled, .secondary-button:disabled { cursor: default; opacity: .5; }
+
+/* A button is as wide as its words, unless a page places it otherwise. */
+:is(.stack, .settings-form, .tv-settings-card, .tv-tuners article, .account-profile-settings) > :is(.primary-button, .secondary-button) { justify-self: start; align-self: flex-start; width: auto; }
+.password-inline > button { flex: none; }
+
+/* Fields */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea) {
+  min-height: var(--field-height); padding: 0 14px;
+  border: 1px solid var(--steel); border-radius: var(--radius-sm);
+  background: var(--ink); color: var(--paper);
+  font: 400 var(--field-text)/1.4 var(--font-body); letter-spacing: normal;
+}
+:where(textarea) { padding-block: 12px; }
+:where(select) { padding-right: 10px; }
+::placeholder { color: var(--fog); opacity: 1; }
+
+/* The words above a field */
+.auth-card label, .panel label, .settings-form > label, .stack label, .dialog-fields label,
+.saved-name-form label, .tmdb-key-form label, .match-search label, .remote-address label,
+.remote-tracks label, .backup-schedule label, .epg-filters label, .connection-copy label, .tv-settings-card label:not(.tv-enable), .password-field label, .pairing-code-form label,
+.titles-filters > label, .activity-filters > label {
+  color: var(--fog); font: 600 var(--label-text)/1.4 var(--font-body);
+}
+/* A choice you tick is a sentence to read, not a field's name. */
+#root :is(.toggle-row, .choice-row, .settings-check, .checkbox-field, .download-choice, .remote-choice,
+  .remote-checkbox, .connection-checkbox, .connection-choices label, .encoding-option, .library-kind) {
+  color: var(--paper); font: 500 var(--control-text)/1.45 var(--font-body);
+}
+
+#root .mobile-search { border-radius: var(--radius-pill); }
+
+/* Filters and tabs: the chosen one turns paper white. */
+.spec-filters button, .library-type-tabs button, .title-views button,
+.epg-toolbar button, .epg-actions button:not(.primary-button), .epg-filters button {
+  min-height: 40px; padding: 7px 16px; border: 1px solid var(--steel); border-radius: var(--radius-pill);
+  background: var(--graphite); color: var(--paper); font: 600 13px/1.3 var(--font-body); cursor: pointer;
+}
+:is(.spec-filters, .library-type-tabs, .title-views, .epg-toolbar, .epg-actions) button[aria-pressed="true"] {
+  border-color: var(--paper); background: var(--paper); color: var(--ink);
+}
+/* A setting with a few fixed values: the chosen one is cyan. */
+.stream-quality button {
+  min-height: 40px; padding: 7px 16px; border: 1px solid var(--steel); border-radius: var(--radius-pill);
+  background: transparent; color: var(--paper); font: 600 13px/1.3 var(--font-body); cursor: pointer;
+}
+.stream-quality button[aria-pressed="true"] { border-color: transparent; background: var(--primary); color: var(--ink); }
+.stream-quality > div { clear: both; }
+.stream-quality legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; color: var(--paper); font: 500 var(--control-text)/1.45 var(--font-body); }
+/* The list of sections beside a settings page */
+.settings-sections button {
+  min-height: 44px; padding: 9px 14px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--fog); font: 600 14px/1.45 var(--font-body); cursor: pointer;
+}
+.settings-sections button:hover { background: var(--graphite); color: var(--paper); }
+.settings-sections button[aria-pressed="true"] { background: var(--graphite); color: var(--primary); }
+
+/* Messages */
+.error-card {
+  padding: 14px 16px; border: 1px solid var(--danger-line); border-radius: var(--radius-md);
+  background: var(--graphite); color: var(--danger);
+}
+/* A page with nothing on it yet */
+.empty-note {
+  display: grid; justify-items: center; align-content: center; gap: 10px;
+  padding: 56px 24px; border: 1px solid var(--steel); border-radius: var(--radius-lg);
+  background: var(--graphite); color: var(--fog); text-align: center; line-height: 1.55;
+}
+.empty-note > svg { width: 40px; height: 40px; color: var(--primary); }
+.empty-note :is(h1, h2, h3) { margin: 0; color: var(--paper); font: 700 var(--heading-size)/1.3 var(--font-body); letter-spacing: normal; }
+.empty-note p { max-width: 52ch; margin: 0; text-wrap: balance; }
+:is(.empty-note, .panel-card, .panel) .empty-note { padding: 24px 0; border: 0; background: none; }
+
+/* Focus: one ring everywhere, following the shape of what it surrounds. */
+:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-gap); }
+/* Pages and headings take focus so screen readers start there. They are not something to press. */
+:is(main, section, h1, h2, h3)[tabindex="-1"]:is(:focus, :focus-visible) { outline: none; }
+
+[data-device="television"] :is(.primary-button, .secondary-button):is(:focus, :focus-visible),
+[data-device="television"] :is(.stream-quality, .settings-sections, .spec-filters, .epg-toolbar, .epg-actions, .epg-filters) button:is(:focus, :focus-visible),
+[data-device="television"] .auth-card .password-field__control button:is(:focus, :focus-visible) {
+  background: var(--paper); color: var(--ink);
+}
+[data-device="television"] :is(.stream-quality, .settings-sections, .spec-filters, .epg-toolbar, .epg-actions, .epg-filters) button {
+  min-height: calc(60 * var(--tv-px)); padding: calc(12 * var(--tv-px)) calc(26 * var(--tv-px)); font-size: var(--control-text);
+}
+
+/* Every browse page is read from the sofa, not only the ones with a TV board. */
+[data-device="television"] .browse-shell :is(.empty-note, .addon-page, .quick-connect-page, .saved-page, .remote-page, .remote-targets, .mobile-discovery, .live-tv-page, .music-studio, .person-page, .studio-transport) { font-size: max(13px, 24 * var(--tv-px)); }
+[data-device="television"] :is(.quick-connect-page, .remote-page) { width: 100%; max-width: calc(1100 * var(--tv-px)); }
+[data-device="television"] .browse-shell .back-link { font-size: max(13px, 22 * var(--tv-px)); }
+
+@media (max-width: 720px) {
+  /* Phones zoom into a field whose text is smaller than this. */
+  :root { --field-text: 16px; --control-pad: 18px; }
+}

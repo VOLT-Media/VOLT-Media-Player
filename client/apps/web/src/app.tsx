@@ -905,7 +905,7 @@ function EmptyHome({ runtime, canManageLibrary }: { runtime: VoltRuntimeLike; ca
     return () => { active = false; };
   }, [runtime]);
   if (listen.music || listen.books) return (
-    <section className="home-feature">
+    <section className="home-feature home-empty">
       <div className="home-feature-copy">
         <h2>No films or shows yet</h2>
         <div className="preview-actions">
@@ -916,7 +916,7 @@ function EmptyHome({ runtime, canManageLibrary }: { runtime: VoltRuntimeLike; ca
     </section>
   );
   return (
-    <section className="home-feature">
+    <section className="home-feature home-empty">
       <div className="home-feature-copy">
         <h2>Your library is empty</h2>
         {canManageLibrary
@@ -2879,8 +2879,8 @@ function stepPlaybackRate(currentRate: number, direction: -1 | 1): number {
 
 function EmptyCatalogState({ title, body }: { title: string; body: string }) {
   return (
-    <div className="empty-state">
-      <strong>{title}</strong>
+    <div className="empty-note">
+      <h3>{title}</h3>
       <p>{body}</p>
     </div>
   );

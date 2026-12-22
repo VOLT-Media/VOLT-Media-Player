@@ -68,9 +68,9 @@ export function BooksPage({ accessToken, revision, canManage }: { accessToken: s
     <h1>Books</h1>
     {failed && <p role="alert">Your books couldn’t load. <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
     {!books && !failed && <BrowseSkeleton label="Loading books" />}
-    {books?.length === 0 && <div className="books-empty"><h2>{television ? "No audiobooks yet" : "No books yet"}</h2>
+    {books?.length === 0 && <div className="empty-note"><h2>{television ? "No audiobooks yet" : "No books yet"}</h2>
       <p>{television ? "Audiobooks play here. Open other books on a phone or computer." : "Books and audiobooks appear here after your server scans a books folder."}</p>
-      {canManage && !television && <a href="/admin/library">Manage libraries</a>}</div>}
+      {canManage && !television && <a className="secondary-button" href="/admin/library">Manage libraries</a>}</div>}
     {!!books?.length && <>
       {!search && started.length > 0 && <BrowseShelf title="Continue">{started.slice(0, 20).map((book, index) => <BookCard key={book.id} book={book} primary={!index} />)}</BrowseShelf>}
       <div className="library-filters books-filters" role="group" aria-label="Choose books">
@@ -81,7 +81,7 @@ export function BooksPage({ accessToken, revision, canManage }: { accessToken: s
           {Object.entries(ORDERS).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </div>
       {found.length ? <div className="book-grid">{found.map((book, index) => <BookCard key={book.id} book={book} primary={!index && !started.length} />)}</div>
-        : <p>No books match.</p>}
+        : <div className="empty-note"><p>No books match.</p></div>}
     </>}
   </section>;
 }
@@ -155,10 +155,10 @@ export function BookPage({ accessToken }: { accessToken: string | null }) {
       <p className="book-facts">{facts.join(" · ")}</p>
       <div className="book-actions">
         {!readable ? <p>Open this book on a phone or computer to read it.</p>
-          : audio ? !loaded && <button className="book-main" data-tv-primary disabled={starting} onClick={() => void listen()}>{starting ? "Opening…" : begun ? `Continue · ${percent(book)}` : "Listen"}</button>
-          : <Link className="book-main" to={readerRoute(book.id)}>{begun ? `Continue · ${percent(book)}` : "Read"}</Link>}
-        {readable && progress && <button onClick={() => void change(() => api.forget(book.id))}>Clear progress</button>}
-        {readable && !progress?.finished && <button onClick={() => void change(() => api.save(book.id, { locator: "", fraction: 1, finished: true, speed: progress?.speed }))}>Mark as finished</button>}
+          : audio ? !loaded && <button className="primary-button" data-tv-primary disabled={starting} onClick={() => void listen()}>{starting ? "Opening…" : begun ? `Continue · ${percent(book)}` : "Listen"}</button>
+          : <Link className="primary-button" to={readerRoute(book.id)}>{begun ? `Continue · ${percent(book)}` : "Read"}</Link>}
+        {readable && progress && <button className="secondary-button" onClick={() => void change(() => api.forget(book.id))}>Clear progress</button>}
+        {readable && !progress?.finished && <button className="secondary-button" onClick={() => void change(() => api.save(book.id, { locator: "", fraction: 1, finished: true, speed: progress?.speed }))}>Mark as finished</button>}
       </div>
       {progress?.finished && !loaded && <p className="book-facts">Finished</p>}
       {(error || !loaded && player.error) && <p role="alert">{error || player.error}</p>}
