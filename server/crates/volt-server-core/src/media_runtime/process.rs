@@ -1619,7 +1619,7 @@ fn count_trickplay_tiles(output_dir: &Path) -> Result<u32> {
 }
 
 fn ffmpeg_seconds(value_ms: u64) -> String {
-    if value_ms % 1000 == 0 {
+    if value_ms.is_multiple_of(1000) {
         return (value_ms / 1000).to_string();
     }
     let seconds = value_ms as f64 / 1000.0;

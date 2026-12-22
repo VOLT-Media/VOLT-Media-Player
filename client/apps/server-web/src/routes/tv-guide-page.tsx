@@ -1,5 +1,5 @@
 import { formatDateTime, plural, t } from "@volt/web-foundation";
-import { DvrSettings, type DvrConfig } from "./dvr-settings";
+import { DvrSettings, SETTINGS_FIELDS, type DvrConfig } from "./dvr-settings";
 import { useEffect, useRef, useState } from "react";
 import type { AuthSnapshot } from "@volt/web-foundation";
 import { useSessionClient } from "../session";
@@ -18,14 +18,14 @@ export type TunerSettings = {
     channelCount: number;
     tunerCount: number;
     refreshedAt: number;
-    guideMessage?: string;
+    guideMessage?: string | null;
   }>;
 };
-export const LIVE_SETTINGS = "query{liveTvSettings}";
+export const LIVE_SETTINGS = `query{liveTvConfiguration${SETTINGS_FIELDS}}`;
 export const LIVE_CONFIGURE =
-  "mutation($enabled:Boolean!,$freeProvider:String!){configureLiveTv(enabled:$enabled,freeProvider:$freeProvider)}";
+  `mutation($enabled:Boolean!,$freeProvider:String!){saveLiveTvConfiguration(enabled:$enabled,freeProvider:$freeProvider)${SETTINGS_FIELDS}}`;
 export const LIVE_ADD =
-  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!,$simultaneous:Int=1){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide,simultaneous:$simultaneous)}";
+  `mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!,$simultaneous:Int=1){connectLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide,simultaneous:$simultaneous)${SETTINGS_FIELDS}}`;
 export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; addonsOnly?: boolean }) {
   const client = useSessionClient();
   const [settings, setSettings] = useState<TunerSettings | null>(null),
@@ -38,7 +38,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
     if (!allowed) return;
     let active = true;
     void expectGraphqlResult<
-      { liveTvSettings: TunerSettings },
+      { liveTvConfiguration: TunerSettings },
       Record<string, never>
     >(
       client
@@ -47,7 +47,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
     )
       .then((d) => {
         if (active) {
-          setSettings(d.liveTvSettings);
+          setSettings(d.liveTvConfiguration);
           setError("");
         }
       })
@@ -224,7 +224,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                           disabled={busy}
                           onClick={() =>
                             void mutate(
-                              "mutation($id:String!){removeLiveTvSource(sourceId:$id)}",
+                              `mutation($id:String!){disconnectLiveTvSource(sourceId:$id)${SETTINGS_FIELDS}}`,
                               { id: s.id },
                             )
                           }
@@ -240,7 +240,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                   <button
                     className="secondary-button"
                     disabled={busy}
-                    onClick={() => void mutate("mutation{refreshLiveTv}", {})}
+                    onClick={() => void mutate(`mutation{refreshLiveTvSources${SETTINGS_FIELDS}}`, {})}
                   >
                     {busy ? t("Updating…") : t("Refresh channels & guide")}
                   </button>
@@ -260,10 +260,10 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
           onClose={() => setAdding(false)}
           onAdd={async (values) => {
             const data = await expectGraphqlResult<
-              { addLiveTvSource: TunerSettings },
+              { connectLiveTvSource: TunerSettings },
               Record<string, unknown>
             >(client.mutation(LIVE_ADD, values).toPromise());
-            setSettings(data.addLiveTvSource);
+            setSettings(data.connectLiveTvSource);
           }}
         />
       )}

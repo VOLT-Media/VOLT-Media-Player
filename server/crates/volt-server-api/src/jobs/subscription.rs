@@ -15,6 +15,7 @@ use volt_model::jobs::{
 
 use crate::context::{app_context, request_actor};
 use crate::jobs::types::{JobEventFilterInput, JobEventKindType, JobEventType};
+use crate::long::Long;
 use volt_server_core::jobs::model::JobEventFilter;
 
 #[derive(Default)]
@@ -69,8 +70,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRegistered,
                 job: payload.job.into(),
                 run: None,
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_UPDATED_TOPIC => {
@@ -79,8 +80,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobUpdated,
                 job: payload.job.into(),
                 run: None,
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_QUEUED_TOPIC => {
@@ -89,8 +90,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunQueued,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_STARTED_TOPIC => {
@@ -99,8 +100,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunStarted,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_PROGRESS_TOPIC => {
@@ -109,8 +110,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunProgressed,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_COMPLETED_TOPIC => {
@@ -119,8 +120,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunCompleted,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_FAILED_TOPIC => {
@@ -129,8 +130,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunFailed,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         JOB_RUN_CANCELLED_TOPIC => {
@@ -139,8 +140,8 @@ pub(super) fn job_event_from_envelope(event: EventEnvelope) -> Option<JobEventTy
                 kind: JobEventKindType::JobRunCancelled,
                 job: payload.job.into(),
                 run: Some(payload.run.into()),
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
             })
         }
         _ => None,

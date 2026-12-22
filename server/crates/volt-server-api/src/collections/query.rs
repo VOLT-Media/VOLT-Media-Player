@@ -103,5 +103,5 @@ fn collection_history_parts(
         )));
     }
     let filter = CollectionEventFilter::from_input(input.filter)?;
-    Ok((input.after_sequence.unwrap_or_default(), limit, filter))
+    Ok((input.after_sequence.unwrap_or_default().0, limit, filter))
 }

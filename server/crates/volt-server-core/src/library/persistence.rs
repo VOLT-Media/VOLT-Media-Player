@@ -846,10 +846,9 @@ impl LibraryRepository for StoreLibraryRepository {
         let params = completed_root_ids_only_params(root_ids);
         wait_for_sql(async move {
             let rows = SqlRuntime::fetch_all(datastore.read_exec(), &sql, &params).await?;
-            Ok(rows
-                .iter()
+            rows.iter()
                 .map(|row| row.text("genre"))
-                .collect::<Result<Vec<_>>>()?)
+                .collect::<Result<Vec<_>>>()
         })
     }
 
@@ -2295,8 +2294,7 @@ fn escape_like_pattern(value: &str) -> String {
 }
 
 fn sql_in_clause(values_len: usize) -> String {
-    std::iter::repeat("{}")
-        .take(values_len)
+    std::iter::repeat_n("{}", values_len)
         .collect::<Vec<_>>()
         .join(", ")
 }

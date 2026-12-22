@@ -5,7 +5,9 @@ import { useSessionClient } from "../session";
 import type { TunerSettings } from "./tv-guide-page";
 
 export type DvrConfig = {directory:string;prePaddingMinutes:number;postPaddingMinutes:number;retentionDays:number};
-const query="mutation ConfigureDvr($directory:String!,$prePaddingMinutes:Int!,$postPaddingMinutes:Int!,$retentionDays:Int!){configureLiveTvDvr(directory:$directory,prePaddingMinutes:$prePaddingMinutes,postPaddingMinutes:$postPaddingMinutes,retentionDays:$retentionDays)}";
+/** What the TV Guide page reads from every Live TV setting. */
+export const SETTINGS_FIELDS="{enabled freeProvider sources{id name kind channelCount tunerCount refreshedAt guideMessage} dvr{directory prePaddingMinutes postPaddingMinutes retentionDays}}";
+const query=`mutation ConfigureDvr($directory:String!,$prePaddingMinutes:Int!,$postPaddingMinutes:Int!,$retentionDays:Int!){saveLiveTvDvrSettings(directory:$directory,prePaddingMinutes:$prePaddingMinutes,postPaddingMinutes:$postPaddingMinutes,retentionDays:$retentionDays)${SETTINGS_FIELDS}}`;
 export function DvrSettings({config,onSave}:{config:DvrConfig;onSave:(next:TunerSettings)=>void}) {
   const client=useSessionClient();
   const [draft,setDraft]=useState(config);
@@ -15,7 +17,7 @@ export function DvrSettings({config,onSave}:{config:DvrConfig;onSave:(next:Tuner
   const changed=JSON.stringify(draft)!==JSON.stringify(config);
   async function submit(e:FormEvent){
     e.preventDefault();setBusy(true);setError("");setSaved(false);
-    try{const data=await expectGraphqlResult<{configureLiveTvDvr:TunerSettings},DvrConfig>(client.mutation(query,draft).toPromise());onSave(data.configureLiveTvDvr);setSaved(true);}
+    try{const data=await expectGraphqlResult<{saveLiveTvDvrSettings:TunerSettings},DvrConfig>(client.mutation(query,draft).toPromise());onSave(data.saveLiveTvDvrSettings);setSaved(true);}
     catch(reason){setError(reason instanceof Error ? reason.message : t("Recording settings could not be saved."));}finally{setBusy(false);}
   }
   return <form className="tv-settings-card stack" onSubmit={submit}><h2>{t("Recording settings")}</h2>

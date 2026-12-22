@@ -120,7 +120,7 @@ fn job_event_history_parts(
         )));
     }
     Ok((
-        input.after_sequence.unwrap_or_default(),
+        input.after_sequence.unwrap_or_default().0,
         limit,
         input
             .filter

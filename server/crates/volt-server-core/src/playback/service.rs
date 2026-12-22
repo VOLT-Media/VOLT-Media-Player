@@ -1971,7 +1971,7 @@ fn media_source_runtime_ms(source: &MediaSourceRecord) -> Result<Option<u64>> {
     source
         .technical_details_json
         .as_deref()
-        .map(|details_json| serde_json::from_str::<MediaSourceTechnicalDetails>(details_json))
+        .map(serde_json::from_str::<MediaSourceTechnicalDetails>)
         .transpose()
         .map_err(|error| {
             anyhow!(

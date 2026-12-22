@@ -2345,8 +2345,14 @@ pub extern "C" fn volt_native_runtime_new(endpoint: *const c_char) -> *mut VoltN
     }
 }
 
+/// Frees a runtime made by [`volt_native_runtime_new`]. Null is ignored.
+///
+/// # Safety
+///
+/// `runtime` must be null or a pointer returned by [`volt_native_runtime_new`] that has not
+/// been freed yet. No call may still be using it, and it must not be used afterwards.
 #[unsafe(no_mangle)]
-pub extern "C" fn volt_native_runtime_free(runtime: *mut VoltNativeRuntime) {
+pub unsafe extern "C" fn volt_native_runtime_free(runtime: *mut VoltNativeRuntime) {
     if runtime.is_null() {
         return;
     }
@@ -2377,8 +2383,14 @@ pub extern "C" fn volt_native_call(
     json_to_c_string(&response)
 }
 
+/// Frees a string returned by [`volt_native_call`]. Null is ignored.
+///
+/// # Safety
+///
+/// `value` must be null or a pointer returned by [`volt_native_call`] that has not been
+/// freed yet and whose length was not changed. It must not be used afterwards.
 #[unsafe(no_mangle)]
-pub extern "C" fn volt_native_string_free(value: *mut c_char) {
+pub unsafe extern "C" fn volt_native_string_free(value: *mut c_char) {
     if value.is_null() {
         return;
     }
@@ -2706,6 +2718,23 @@ mod tests {
     #[test]
     fn abi_version_matches_v1_native_contract() {
         assert_eq!(super::volt_native_abi_version(), 1);
+    }
+
+    #[test]
+    fn c_callers_can_free_what_the_library_returned() {
+        let endpoint = c"http://127.0.0.1:1";
+        let runtime = super::volt_native_runtime_new(endpoint.as_ptr());
+        assert!(!runtime.is_null());
+        let response = super::volt_native_call(runtime, c"no such method".as_ptr(), std::ptr::null());
+        assert!(!response.is_null());
+
+        // SAFETY: both pointers come from the library and are freed once; null is allowed.
+        unsafe {
+            super::volt_native_string_free(response);
+            super::volt_native_runtime_free(runtime);
+            super::volt_native_string_free(std::ptr::null_mut());
+            super::volt_native_runtime_free(std::ptr::null_mut());
+        }
     }
 
     #[test]

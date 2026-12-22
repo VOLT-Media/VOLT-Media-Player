@@ -108,7 +108,7 @@ const START_MUTATION = `mutation($itemRefs: [String!]!, $quality: DownloadQualit
     message
   }
 }`;
-const SYNC_MUTATION = `mutation($deviceNowMs: Int!, $entries: [OfflineProgressInput!]!) {
+const SYNC_MUTATION = `mutation($deviceNowMs: Long!, $entries: [OfflineProgressInput!]!) {
   syncDownloads(deviceNowMs: $deviceNowMs, entries: $entries) { itemRef positionMs played updatedAtMs allowed }
 }`;
 

@@ -17,6 +17,7 @@ use volt_server_core::event_bus::EventBus;
 
 use crate::context::{app_context, request_actor};
 use crate::devices::types::{DeviceEventFilterInput, DeviceEventKindType, DeviceEventType};
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct DevicesSubscription;
@@ -185,8 +186,8 @@ pub(super) fn device_event_from_envelope(
     }
 
     Some(DeviceEventType {
-        sequence: event.sequence,
-        occurred_at_ms: event.occurred_at.0,
+        sequence: Long(event.sequence),
+        occurred_at_ms: Long(event.occurred_at.0),
         event_kind,
         device_id: device_id.to_string(),
         device: device.map(Into::into),

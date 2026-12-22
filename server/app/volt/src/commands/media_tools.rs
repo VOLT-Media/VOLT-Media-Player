@@ -13,7 +13,9 @@ pub struct MediaToolsArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum MediaToolsCommand {
+    /// Show whether FFmpeg is ready and what it can do on this computer.
     Status,
+    /// Test FFmpeg again from scratch, then show the result.
     Validate,
 }
 

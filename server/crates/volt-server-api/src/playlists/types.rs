@@ -6,6 +6,7 @@ use volt_server_core::playlists::model::{
 
 use crate::context::{app_context, request_actor};
 use crate::library::types::{PlayerPlayableType, SavedTitleType};
+use crate::long::Long;
 
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
@@ -15,8 +16,8 @@ pub struct PlaylistType {
     pub owner_user_id: String,
     pub media_type: Option<String>,
     pub open_access: bool,
-    pub created_at_ms: u64,
-    pub updated_at_ms: u64,
+    pub created_at_ms: Long,
+    pub updated_at_ms: Long,
     pub item_ids: Vec<String>,
     pub items: Vec<PlaylistItemType>,
     pub shares: Vec<PlaylistShareType>,
@@ -30,8 +31,8 @@ impl From<Playlist> for PlaylistType {
             owner_user_id: value.owner_user_id.to_string(),
             media_type: value.media_type,
             open_access: value.open_access,
-            created_at_ms: value.created_at.0,
-            updated_at_ms: value.updated_at.0,
+            created_at_ms: Long(value.created_at.0),
+            updated_at_ms: Long(value.updated_at.0),
             item_ids: value
                 .items
                 .iter()
@@ -58,7 +59,7 @@ pub struct PlaylistItemType {
     pub item_id: String,
     pub position: u32,
     pub added_by_user_id: String,
-    pub added_at_ms: u64,
+    pub added_at_ms: Long,
 }
 
 impl From<PlaylistItem> for PlaylistItemType {
@@ -68,7 +69,7 @@ impl From<PlaylistItem> for PlaylistItemType {
             item_id: value.item_id,
             position: value.position,
             added_by_user_id: value.added_by_user_id.to_string(),
-            added_at_ms: value.added_at.0,
+            added_at_ms: Long(value.added_at.0),
         }
     }
 }
@@ -181,8 +182,8 @@ pub enum PlaylistEventKindType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct PlaylistEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: PlaylistEventKindType,
     pub playlist: PlaylistType,
 }
@@ -196,7 +197,7 @@ pub struct PlaylistEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct PlaylistEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<PlaylistEventFilterInput>,
 }

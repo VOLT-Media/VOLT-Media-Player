@@ -8,16 +8,11 @@ use volt_server_api::ServeOutcome;
 use volt_server_core::backups::restore;
 use volt_server_core::{App, AppConfig};
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Default, Args)]
 pub struct ServeArgs {
+    /// The address and port to accept connections on [default: 127.0.0.1:7070]. Use 0.0.0.0:7070 to let other devices connect.
     #[arg(long)]
     pub listen: Option<SocketAddr>,
-}
-
-impl Default for ServeArgs {
-    fn default() -> Self {
-        Self { listen: None }
-    }
 }
 
 pub async fn run(mut config: AppConfig, args: ServeArgs) -> Result<()> {

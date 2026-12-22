@@ -7,12 +7,14 @@ import { useQuery } from "urql";
 import { Panel, StatTile, StatusChip, formatDurationMs } from "../ui";
 import { useHandleGraphqlError } from "../session";
 import { StopStreamDialog } from "./stop-stream-dialog";
-import { platformName, playbackName, stateName, type Viewer } from "./viewer-overview";
+import { SESSION_FIELDS, VIEWER_FIELDS, platformName, playbackName, stateName, type Viewer } from "./viewer-overview";
 
 export type UploadPoint = { occurredAtMs: number; localBytesPerSec: number; remoteBytesPerSec: number };
 export type ViewingSession = { id: string; userId: string; userName: string; deviceName: string; platform: string; title: string;
   mode: string; state: string; positionMs: number; runtimeMs: number | null; startedAtMs: number; updatedAtMs: number; active: boolean };
-const QUERY = `query StreamingAnalytics($input: OperationsHistoryInputType!) { uploadHistory(input: $input) viewingHistory viewerOverview }`;
+const QUERY = `query StreamingAnalytics($input: OperationsHistoryInputType!) {
+  uploadHistory: uploadSamples(input: $input) { occurredAtMs localBytesPerSec remoteBytesPerSec }
+  viewingHistory: viewingSessions ${SESSION_FIELDS} viewerOverview: viewerSummaries ${VIEWER_FIELDS} }`;
 const rate = (bytes: number) => `${(bytes * 8 / 1_000_000).toFixed(2)} Mbps`;
 
 export type SystemUploadPoint = { occurredAtMs: number; txBytesPerSec: number };

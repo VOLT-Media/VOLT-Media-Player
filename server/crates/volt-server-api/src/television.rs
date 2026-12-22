@@ -80,7 +80,10 @@ fn player_field(kind: OperationType, name: &str) -> bool {
         OperationType::Query => matches!(
             name,
             "liveTv"
+                | "liveTvStatus"
+                | "liveTvRecordingList"
                 | "kodiMenu"
+                | "kodiMenuEntries"
                 | "clientAuthorizationStatus"
                 | "serverIdentity"
                 | "viewer"
@@ -165,6 +168,9 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "prepareTrailer"
                 | "runPluginAction"
                 | "startLiveTv"
+                | "startLiveTvSession"
+                | "recordLiveTvProgramme"
+                | "stopLiveTvRecording"
                 | "stopLiveTv"
                 | "scheduleLiveTvRecording"
                 | "cancelLiveTvRecording"
@@ -327,6 +333,16 @@ mod tests {
             "query { book(id: \"1\") { chapters { title } } }",
             "mutation { saveBookProgress(input: {}) { updatedAtMs } }",
             "mutation { forgetBookProgress(bookId: \"1\") }",
+            "query { liveTvStatus(guide: true) { channels { id } } }",
+            "query { kodiMenuEntries(sourceId: \"1\", folder: \"live\") { id } }",
+            "mutation { startLiveTvSession(channelId: \"1\") { streamUrl } }",
+            "query { liveTvRecordingList { id } }",
+            "mutation { recordLiveTvProgramme(channelId: \"1\", startsAt: 0) { id } }",
+            "mutation { stopLiveTvRecording(id: \"1\") { id } }",
+            // Still sent by apps that were installed before the typed fields.
+            "query { liveTv(guide: true, refresh: false) }",
+            "query { kodiMenu(sourceId: \"1\", folder: \"live\") }",
+            "mutation { startLiveTv(channelId: \"1\") }",
             "query { liveTvRecordings }",
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",

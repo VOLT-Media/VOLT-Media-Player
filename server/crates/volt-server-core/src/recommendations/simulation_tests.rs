@@ -33,7 +33,7 @@ fn id(n: usize) -> String {
     format!("qa-{n:05}")
 }
 fn item(n: usize) -> String {
-    format!("{}:{}", if n % 2 == 0 { "movie" } else { "series" }, id(n))
+    format!("{}:{}", if n.is_multiple_of(2) { "movie" } else { "series" }, id(n))
 }
 fn group(reference: &str) -> usize {
     reference
@@ -102,13 +102,13 @@ fn make_title(n: usize, now: u64) -> TitleFeatures {
         format!(
             "{} {} {:03}",
             GROUPS[g],
-            if n % 2 == 0 { "Film" } else { "Series" },
+            if n.is_multiple_of(2) { "Film" } else { "Series" },
             offset
         )
     } else {
         names.into()
     };
-    let raw = if !special && n % 113 == 0 {
+    let raw = if !special && n.is_multiple_of(113) {
         json!({})
     } else {
         json!({
@@ -126,18 +126,18 @@ fn make_title(n: usize, now: u64) -> TitleFeatures {
     features::enrich(
         TitleFeatures {
             item_ref: item(n),
-            library_id: if !special && n % 101 == 0 {
+            library_id: if !special && n.is_multiple_of(101) {
                 "private"
             } else {
                 "root"
             }
             .into(),
             title,
-            kind: if n % 2 == 0 { "movie" } else { "series" }.into(),
+            kind: if n.is_multiple_of(2) { "movie" } else { "series" }.into(),
             year: Some(1980 + (offset % 46) as i32),
-            runtime_ms: Some(if n % 2 == 0 { 6_000_000 } else { 3_000_000 }),
-            available: special || n % 97 != 0,
-            previously_available: !special && n % 97 == 0,
+            runtime_ms: Some(if n.is_multiple_of(2) { 6_000_000 } else { 3_000_000 }),
+            available: special || !n.is_multiple_of(97),
+            previously_available: !special && n.is_multiple_of(97),
             added_at_ms: now - (80 + (offset % 300) as u64) * DAY,
             updated_at_ms: now,
             ..Default::default()
@@ -154,7 +154,7 @@ fn observation(user: &str, n: usize, kind: EventKind, at: u64, tag: &str) -> Beh
         session_id: tag.into(),
         occurred_at_ms: at,
         position_ms: 0,
-        runtime_ms: Some(if n % 2 == 0 { 6_000_000 } else { 3_000_000 }),
+        runtime_ms: Some(if n.is_multiple_of(2) { 6_000_000 } else { 3_000_000 }),
         paused: false,
         query: None,
         surface: None,
@@ -178,7 +178,7 @@ fn watch(
     percent: u64,
     tag: &str,
 ) -> Result<()> {
-    let runtime = if n % 2 == 0 { 6_000_000 } else { 3_000_000 };
+    let runtime = if n.is_multiple_of(2) { 6_000_000 } else { 3_000_000 };
     let end = runtime * percent / 100;
     let mut position = 0;
     loop {

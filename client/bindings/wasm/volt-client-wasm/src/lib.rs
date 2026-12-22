@@ -914,17 +914,17 @@ impl VoltRuntime {
 
     #[wasm_bindgen(js_name = loadLiveTv)]
     pub async fn load_live_tv(&self, guide: bool, refresh: Option<bool>) -> Result<JsValue, JsValue> {
-        let data = self.graphql("query($guide:Boolean!,$refresh:Boolean!){liveTv(guide:$guide,refresh:$refresh)}", json!({"guide":guide,"refresh":refresh.unwrap_or(false)}), Some(self.current_access_token()?)).await?;
+        let data = self.graphql("query($guide:Boolean!,$refresh:Boolean!){liveTv:liveTvStatus(guide:$guide,refresh:$refresh){enabled dvrSupported serverTime provider{name url} kodiSources{id name} channels{id name number group sourceName programs{title description category isNew startsAt endsAt}}}}", json!({"guide":guide,"refresh":refresh.unwrap_or(false)}), Some(self.current_access_token()?)).await?;
         to_value(&data).map_err(js_error_from)
     }
     #[wasm_bindgen(js_name = kodiMenu)]
     pub async fn kodi_menu(&self, source_id: String, folder: String) -> Result<JsValue, JsValue> {
-        let data = self.graphql("query($sourceId:String!,$folder:String!){kodiMenu(sourceId:$sourceId,folder:$folder)}", json!({"sourceId":source_id,"folder":folder}), Some(self.current_access_token()?)).await?;
+        let data = self.graphql("query($sourceId:String!,$folder:String!){kodiMenu:kodiMenuEntries(sourceId:$sourceId,folder:$folder){id name folder group groupId}}", json!({"sourceId":source_id,"folder":folder}), Some(self.current_access_token()?)).await?;
         to_value(&data).map_err(js_error_from)
     }
     #[wasm_bindgen(js_name = startLiveTv)]
     pub async fn start_live_tv(&self, channel_id: String) -> Result<JsValue, JsValue> {
-        let data = self.graphql("mutation($id:String!){startLiveTv(channelId:$id)}", json!({"id":channel_id}), Some(self.current_access_token()?)).await?;
+        let data = self.graphql("mutation($id:String!){startLiveTv:startLiveTvSession(channelId:$id){id streamUrl channelName}}", json!({"id":channel_id}), Some(self.current_access_token()?)).await?;
         to_value(&data).map_err(js_error_from)
     }
     #[wasm_bindgen(js_name = stopLiveTv)]
@@ -2999,7 +2999,7 @@ impl VoltRuntime {
             controller.snapshot.attach_strategy = controller
                 .snapshot
                 .attach_strategy
-                .or_else(|| Some(PlaybackAttachStrategy::HlsJs));
+                .or(Some(PlaybackAttachStrategy::HlsJs));
             controller.snapshot.phase = PlaybackControllerPhase::Seeking;
             controller.snapshot.paused = false;
             controller.snapshot.logical_position_ms =
@@ -4732,9 +4732,11 @@ impl VoltRuntime {
             .borrow()
             .snapshot
             .autoplay_next_enabled;
-        let mut snapshot = PlaybackControllerSnapshot::default();
-        snapshot.playback_rate = playback_rate;
-        snapshot.autoplay_next_enabled = autoplay_next_enabled;
+        let snapshot = PlaybackControllerSnapshot {
+            playback_rate,
+            autoplay_next_enabled,
+            ..PlaybackControllerSnapshot::default()
+        };
         self.playback_controller.borrow_mut().snapshot = snapshot;
         self.emit(RuntimeEventKind::PlaybackControllerChanged);
     }

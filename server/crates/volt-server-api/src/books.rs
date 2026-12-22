@@ -1,4 +1,5 @@
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::schema::{ApiState, is_away_from_home};
 use async_graphql::{Context, Enum, InputObject, Object, Result, SimpleObject};
 use axum::{
@@ -63,7 +64,7 @@ pub struct BookProgressType {
     fraction: f64,
     finished: bool,
     speed: Option<f64>,
-    updated_at_ms: i64,
+    updated_at_ms: Long<i64>,
 }
 
 #[derive(SimpleObject)]
@@ -130,7 +131,7 @@ impl From<BookProgress> for BookProgressType {
             fraction: value.fraction,
             finished: value.finished,
             speed: value.speed,
-            updated_at_ms: value.updated_at_ms,
+            updated_at_ms: Long(value.updated_at_ms),
         }
     }
 }

@@ -930,11 +930,11 @@ impl JobsService {
             .store
             .get_definition(registration.id.as_str())?
             .is_none()
-            && seed_from_topic.is_some()
+            && let Some(seed_from_topic) = seed_from_topic
         {
             self.inner
                 .store
-                .latest_event_occurrence(seed_from_topic.unwrap())?
+                .latest_event_occurrence(seed_from_topic)?
         } else {
             None
         };

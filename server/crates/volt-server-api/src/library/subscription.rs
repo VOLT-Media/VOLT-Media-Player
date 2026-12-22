@@ -35,6 +35,7 @@ use crate::library::types::{
     LibrarySubtitleArtifactDeletedEventType, LibrarySubtitleArtifactDeriveEventType,
     LibrarySubtitleArtifactUploadedEventType, MetadataExternalRefType,
 };
+use crate::long::Long;
 
 #[derive(Default)]
 pub struct LibrarySubscription;
@@ -182,8 +183,8 @@ pub(crate) fn library_event_from_envelope(
     }
 
     Some(LibraryEventType {
-        sequence: parsed.sequence,
-        occurred_at_ms: parsed.occurred_at_ms,
+        sequence: Long(parsed.sequence),
+        occurred_at_ms: Long(parsed.occurred_at_ms),
         event_kind: parsed.event_kind,
         root_id: parsed.root_id.map(|root_id| root_id.to_string()),
         root: current_visible_root

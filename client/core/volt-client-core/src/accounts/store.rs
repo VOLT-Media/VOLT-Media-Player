@@ -171,7 +171,7 @@ impl AccountRoster {
     /// Servers, most recently used first.
     pub fn servers(&self) -> Vec<&SavedServer> {
         let mut servers: Vec<&SavedServer> = self.servers.iter().collect();
-        servers.sort_by(|a, b| b.last_used_at_ms.cmp(&a.last_used_at_ms));
+        servers.sort_by_key(|server| std::cmp::Reverse(server.last_used_at_ms));
         servers
     }
 

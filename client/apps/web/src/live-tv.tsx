@@ -37,7 +37,7 @@ export type LiveTvGuide = {
   channels: LiveChannel[];
 };
 /** Home rows also name the add-on an entry came from and its top menu. */
-export type KodiEntry = {id: string; name: string; folder: boolean; group?: string; groupId?: string};
+export type KodiEntry = {id: string; name: string; folder: boolean; group?: string | null; groupId?: string | null};
 
 /** Whether this server has Live TV switched on, so its links show only when useful. */
 export function useLiveTvEnabled(runtime: VoltRuntimeLike) {

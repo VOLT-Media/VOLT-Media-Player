@@ -1,6 +1,7 @@
 use async_graphql::{Enum, InputObject, Json, SimpleObject};
 
 use crate::audit::types::ConnectionPageInput;
+use crate::long::Long;
 
 use volt_model::jobs::{
     JobConcurrencyPolicy, JobDefinition, JobEventKind, JobOwner, JobOwnerKind,
@@ -285,8 +286,8 @@ impl From<JobRequester> for JobRequesterType {
 #[graphql(rename_fields = "camelCase")]
 pub struct JobScheduleType {
     pub kind: JobScheduleKindType,
-    pub once_at_ms: Option<u64>,
-    pub anchor_at_ms: Option<u64>,
+    pub once_at_ms: Option<Long>,
+    pub anchor_at_ms: Option<Long>,
     pub interval_secs: Option<u64>,
     pub weekday: Option<JobWeekdayType>,
     pub hour: Option<i32>,
@@ -309,7 +310,7 @@ impl From<JobSchedule> for JobScheduleType {
             },
             JobSchedule::OnceAt { run_at_ms } => Self {
                 kind: JobScheduleKindType::OnceAt,
-                once_at_ms: Some(run_at_ms),
+                once_at_ms: Some(Long(run_at_ms)),
                 anchor_at_ms: None,
                 interval_secs: None,
                 weekday: None,
@@ -323,7 +324,7 @@ impl From<JobSchedule> for JobScheduleType {
             } => Self {
                 kind: JobScheduleKindType::Interval,
                 once_at_ms: None,
-                anchor_at_ms: Some(anchor_at_ms),
+                anchor_at_ms: Some(Long(anchor_at_ms)),
                 interval_secs: Some(interval_secs),
                 weekday: None,
                 hour: None,
@@ -372,12 +373,12 @@ pub struct JobDefinitionType {
     pub owner: JobOwnerType,
     pub schedule: JobScheduleType,
     pub enabled: bool,
-    pub deferred_until_ms: Option<u64>,
-    pub next_run_at_ms: Option<u64>,
+    pub deferred_until_ms: Option<Long>,
+    pub next_run_at_ms: Option<Long>,
     pub last_run_id: Option<String>,
     pub last_run_state: Option<JobRunStateType>,
-    pub last_run_started_at_ms: Option<u64>,
-    pub last_run_finished_at_ms: Option<u64>,
+    pub last_run_started_at_ms: Option<Long>,
+    pub last_run_finished_at_ms: Option<Long>,
     pub last_run_error_code: Option<String>,
     pub timeout_secs: Option<u64>,
     pub supports_cancellation: bool,
@@ -394,12 +395,12 @@ impl From<JobDefinition> for JobDefinitionType {
             owner: value.owner.into(),
             schedule: value.schedule.into(),
             enabled: value.enabled,
-            deferred_until_ms: value.deferred_until_ms,
-            next_run_at_ms: value.next_run_at_ms,
+            deferred_until_ms: value.deferred_until_ms.map(Long),
+            next_run_at_ms: value.next_run_at_ms.map(Long),
             last_run_id: value.last_run_id,
             last_run_state: value.last_run_state.map(Into::into),
-            last_run_started_at_ms: value.last_run_started_at_ms,
-            last_run_finished_at_ms: value.last_run_finished_at_ms,
+            last_run_started_at_ms: value.last_run_started_at_ms.map(Long),
+            last_run_finished_at_ms: value.last_run_finished_at_ms.map(Long),
             last_run_error_code: value.last_run_error_code,
             timeout_secs: value.timeout_secs,
             supports_cancellation: value.supports_cancellation,
@@ -417,15 +418,15 @@ pub struct JobRunType {
     pub trigger_kind: JobTriggerKindType,
     pub requester: Option<JobRequesterType>,
     pub state: JobRunStateType,
-    pub queued_at_ms: u64,
-    pub started_at_ms: Option<u64>,
-    pub finished_at_ms: Option<u64>,
+    pub queued_at_ms: Long,
+    pub started_at_ms: Option<Long>,
+    pub finished_at_ms: Option<Long>,
     pub progress_percent: Option<f64>,
     pub progress_message: Option<String>,
     pub progress_detail_json: Option<Json<serde_json::Value>>,
-    pub heartbeat_at_ms: Option<u64>,
+    pub heartbeat_at_ms: Option<Long>,
     pub supports_cancellation: bool,
-    pub timeout_at_ms: Option<u64>,
+    pub timeout_at_ms: Option<Long>,
     pub input_json: Option<Json<serde_json::Value>>,
     pub result_summary_json: Option<Json<serde_json::Value>>,
     pub error_code: Option<String>,
@@ -440,15 +441,15 @@ impl From<JobRun> for JobRunType {
             trigger_kind: value.trigger_kind.into(),
             requester: value.requester.map(Into::into),
             state: value.state.into(),
-            queued_at_ms: value.queued_at_ms,
-            started_at_ms: value.started_at_ms,
-            finished_at_ms: value.finished_at_ms,
+            queued_at_ms: Long(value.queued_at_ms),
+            started_at_ms: value.started_at_ms.map(Long),
+            finished_at_ms: value.finished_at_ms.map(Long),
             progress_percent: value.progress_percent,
             progress_message: value.progress_message,
             progress_detail_json: value.progress_detail_json.map(Json),
-            heartbeat_at_ms: value.heartbeat_at_ms,
+            heartbeat_at_ms: value.heartbeat_at_ms.map(Long),
             supports_cancellation: value.supports_cancellation,
-            timeout_at_ms: value.timeout_at_ms,
+            timeout_at_ms: value.timeout_at_ms.map(Long),
             input_json: value.input_json.map(Json),
             result_summary_json: value.result_summary_json.map(Json),
             error_code: value.error_code,
@@ -511,8 +512,8 @@ pub struct JobEventType {
     pub kind: JobEventKindType,
     pub job: JobDefinitionType,
     pub run: Option<JobRunType>,
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
 }
 
 #[derive(Debug, Clone, InputObject)]
@@ -572,7 +573,7 @@ impl From<JobEventFilterInput> for JobEventFilter {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct JobEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<JobEventFilterInput>,
 }
@@ -581,14 +582,14 @@ pub struct JobEventHistoryInputType {
 #[graphql(rename_fields = "camelCase")]
 pub struct DeferJobInputType {
     pub id: String,
-    pub until_ms: u64,
+    pub until_ms: Long,
 }
 
 impl From<DeferJobInputType> for DeferJobInput {
     fn from(value: DeferJobInputType) -> Self {
         Self {
             id: value.id,
-            until_ms: value.until_ms,
+            until_ms: value.until_ms.0,
         }
     }
 }

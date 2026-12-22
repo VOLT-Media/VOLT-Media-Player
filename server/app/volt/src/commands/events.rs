@@ -13,14 +13,18 @@ pub struct EventsArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum EventsCommand {
+    /// Show how much history is kept, how far back it goes and the database size.
     Stats,
+    /// Delete old history for good, including the activity records that go with it.
     Prune(PruneEventsArgs),
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct PruneEventsArgs {
+    /// Delete history older than this time, in milliseconds since 1 January 1970 (UTC). Without it, history older than 90 days goes.
     #[arg(long)]
     pub cutoff_ms: Option<u64>,
+    /// How many records to delete at a time. All old records go either way.
     #[arg(long, default_value_t = DEFAULT_EVENT_PRUNE_BATCH_SIZE)]
     pub batch_size: u32,
 }
