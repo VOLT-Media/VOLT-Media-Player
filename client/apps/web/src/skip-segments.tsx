@@ -66,11 +66,12 @@ const LABELS: Record<MediaSegment["type"], string> = {
   Intro: "Skip intro", Outro: "Skip credits", Recap: "Skip recap", Preview: "Skip preview", Commercial: "Skip ad", Unknown: "Skip",
 };
 
-export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, onSeek, onPlayNext, autoFocus = false }: {
+export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, nextLabel = "Next episode", onSeek, onPlayNext, autoFocus = false }: {
   segments: MediaSegment[];
   positionMs: number;
   durationMs: number | null;
   hasNext: boolean;
+  nextLabel?: string;
   onSeek: (positionMs: number) => void;
   onPlayNext: () => void;
   /** TVs: give the button focus so OK skips. */
@@ -85,7 +86,7 @@ export function SkipSegmentButton({ segments, positionMs, durationMs, hasNext, o
   if (!segment) return null;
   // Credits that run to the end: go straight to the next episode when there is one.
   const runsToEnd = durationMs !== null && segment.endMs >= durationMs - 2_000;
-  const label = segment.type === "Outro" && runsToEnd && hasNext ? "Next episode" : LABELS[segment.type];
+  const label = segment.type === "Outro" && runsToEnd && hasNext ? nextLabel : LABELS[segment.type];
   return (
     <button
       ref={button}
