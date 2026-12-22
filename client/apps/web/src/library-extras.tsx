@@ -53,15 +53,17 @@ export function InfiniteLoader({ hasMore, loading, failed, onLoadMore, scope }: 
   useEffect(() => {
     const root = scope.current;
     if (!ready || !root) return;
-    const onFocus = (event: FocusEvent) => {
-      const target = event.target as HTMLElement | null;
+    const loadFrom = (target: Element | null) => {
       const card = target?.closest?.(".browse-title");
       if (!card) return;
       const cards = Array.from(root.querySelectorAll(".library-catalog-grid .browse-title"));
       const index = cards.indexOf(card);
       if (index >= 0 && index >= cards.length - LOAD_AHEAD_CARDS) request.current();
     };
+    const onFocus = (event: FocusEvent) => loadFrom(event.target as Element | null);
     root.addEventListener("focusin", onFocus);
+    // Focus may have reached the last rows before this was listening.
+    if (root.contains(document.activeElement)) loadFrom(document.activeElement);
     return () => root.removeEventListener("focusin", onFocus);
   }, [ready, scope]);
 
