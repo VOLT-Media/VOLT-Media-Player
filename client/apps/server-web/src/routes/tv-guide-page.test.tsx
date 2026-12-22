@@ -14,7 +14,7 @@ beforeEach(() => {
   };
 });
 afterEach(cleanup);
-it("enables Volt-hosted video add-ons without a Kodi server address", async () => {
+it("enables VOLT-hosted video add-ons without a Kodi server address", async () => {
   const onAdd = vi.fn().mockResolvedValue(undefined);
   render(<AddTunerDialog onAdd={onAdd} onClose={() => {}} />);
   await userEvent.selectOptions(screen.getByLabelText("Tuner type"), "kodi");

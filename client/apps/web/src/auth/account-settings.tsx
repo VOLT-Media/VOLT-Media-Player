@@ -33,7 +33,7 @@ export function AccountSettings({ runtime, auth }: { runtime: VoltRuntimeLike; a
   if (!profile) return null;
   // The server refuses account management from TV sign-ins, and passwords are slow to type there.
   if (television) {
-    return <p className="settings-note">{t("Use Volt on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.")}</p>;
+    return <p className="settings-note">{t("Use VOLT on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.")}</p>;
   }
   return <>
     <NameForm runtime={runtime} auth={auth} />

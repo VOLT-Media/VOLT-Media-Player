@@ -17,7 +17,7 @@ const MAX_PLAYLIST_BYTES: usize = 1024 * 1024;
 /// A live playlist that adds nothing for this long has stopped.
 const PLAYLIST_STALL: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
-const UNSUPPORTED: &str = "This channel uses a stream format Volt cannot read yet. Choose the MPEG-TS version of this channel if your provider offers one.";
+const UNSUPPORTED: &str = "This channel uses a stream format VOLT cannot read yet. Choose the MPEG-TS version of this channel if your provider offers one.";
 
 /// Request an address, following redirects only to places the source may use.
 pub(super) async fn request(address: &str, source: &str) -> Result<(Url, Response)> {
@@ -283,7 +283,7 @@ fn media_playlist(body: &str) -> Result<MediaPlaylist> {
             list.ended = true;
         } else if line.starts_with("#EXT-X-KEY:") && tag_value(line, "METHOD") != Some("NONE") {
             bail!(StreamUnavailable(
-                "This channel is encrypted, so Volt cannot play it.".into()
+                "This channel is encrypted, so VOLT cannot play it.".into()
             ));
         } else if line.starts_with("#EXT-X-MAP:") || line.starts_with("#EXT-X-BYTERANGE:") {
             bail!(StreamUnavailable(UNSUPPORTED.into()));

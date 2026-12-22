@@ -1468,6 +1468,11 @@ impl App {
             .saved_titles(VisiblePlayerRoots::new(&roots), item_ids, limit)
     }
 
+    /// Where files are kept on the server is for the people who look after its libraries.
+    pub fn may_see_file_locations(&self, actor: &ActorContext) -> bool {
+        self.authz.can_manage_library_roots(actor).is_ok()
+    }
+
     pub fn managed_library_root_paths(
         &self,
         actor: &ActorContext,

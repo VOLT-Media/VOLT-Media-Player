@@ -1,4 +1,4 @@
-import { plural, t } from "@volt/web-foundation";
+import { foldText, plural, t } from "@volt/web-foundation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "urql";
 import type { AuthSnapshot } from "@volt/web-foundation";
@@ -88,8 +88,8 @@ export function UsersPage({ auth, startAdding = false }: { auth: AuthSnapshot; s
     Number(right.isOwner) - Number(left.isOwner) || left.displayName.localeCompare(right.displayName));
   const selectedUser = users.find(user => user.id === selectedUserId) ?? users[0] ?? null;
   const sessions = (sessionsResult.data?.sessions ?? []).filter(session => !session.revoked && session.userId === selectedUser?.id);
-  const search = filter.trim().toLowerCase();
-  const shown = users.filter(user => `${user.username} ${user.displayName}`.toLowerCase().includes(search));
+  const search = foldText(filter.trim());
+  const shown = users.filter(user => foldText(`${user.username} ${user.displayName}`).includes(search));
 
   const choose = (id: string) => {
     setSelectedUserId(id);

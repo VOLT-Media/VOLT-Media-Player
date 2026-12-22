@@ -1,4 +1,4 @@
-import { locale, t } from "@volt/web-foundation";
+import { formatDateTime, t } from "@volt/web-foundation";
 import type { ReactNode } from "react";
 
 import { EmptyCatalogState, FullPageMessage, Panel } from "@volt/web-ui";
@@ -70,10 +70,7 @@ export function KeyValueList({
 }
 
 export function formatTimestamp(value: number | string | null | undefined): string {
-  if (value == null || value === "") return t("Not available");
-  // GraphQL serializes 64-bit timestamps as decimal strings.
-  const date = new Date(Number(value));
-  return Number.isFinite(date.getTime()) ? date.toLocaleString(locale()) : t("Not available");
+  return formatDateTime(value) || t("Not available");
 }
 
 export function formatBytes(value: number | null | undefined): string {

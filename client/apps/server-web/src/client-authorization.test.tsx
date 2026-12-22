@@ -150,7 +150,7 @@ describe("ClientAuthorizationProvider", () => {
     expect(screen.getByLabelText("Pairing code")).toHaveTextContent("ABC-234");
   });
 
-  it("explains when the address is not a Volt server", async () => {
+  it("explains when the address is not a VOLT server", async () => {
     mockServer(() => ({ hello: "world" }));
 
     render(
@@ -159,6 +159,6 @@ describe("ClientAuthorizationProvider", () => {
       </ClientAuthorizationProvider>,
     );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("This address is not a Volt server.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("This address is not a VOLT server.");
   });
 });

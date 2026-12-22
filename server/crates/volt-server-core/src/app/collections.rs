@@ -38,6 +38,7 @@ impl App {
         if !actor.is_admin() && input.owner_user_id != actor_user_id {
             bail!("forbidden");
         }
+        self.ensure_titles_visible(actor, &input.item_ids)?;
         let commit = self.collections.create_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -180,6 +181,7 @@ impl App {
         item_ids: Vec<String>,
     ) -> Result<Collection> {
         self.manageable_collection(actor, collection_id)?;
+        self.ensure_titles_visible(actor, &item_ids)?;
         let commit = self.collections.add_items_with_action(
             action_context,
             AuditActorRef::from_actor(actor),

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ResourceGraph } from "./resource-graph";
 import { useQuery } from "urql";
 
-import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot, locale, t } from "@volt/web-foundation";
+import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot, formatTime, t } from "@volt/web-foundation";
 
 import { canManageOperations } from "../permissions";
 import { DashboardSummary } from "./dashboard-summary";
@@ -332,11 +332,11 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
             {dashboard.resources.diskTotalBytes > 0 && <meter aria-label={t("Disk space used")} value={dashboard.resources.diskUsedBytes} max={dashboard.resources.diskTotalBytes} />}
             <strong>{t("{bytes} free", { bytes: formatBytes(Math.max(0, dashboard.resources.diskTotalBytes - dashboard.resources.diskUsedBytes)) })}</strong></article>
         </>
-        <p className="field-help resource-explanation">{t("System includes all apps, including Volt. Volt includes the server and its media workers. Both graphs use the whole machine’s capacity; older history may not have Volt measurements.")}</p>
+        <p className="field-help resource-explanation">{t("System includes all apps, including VOLT. VOLT includes the server and its media workers. Both graphs use the whole machine’s capacity; older history may not have VOLT measurements.")}</p>
       </StreamingAnalytics>
       <details className="overview-technical"><summary>{rich("Server details <span>Storage, playback and diagnostics</span>", { span: text => <span>{text}</span> })}</summary>
         {metadataProvider && !metadataProvider.healthy && <p className="error-card" role="status">{t("Metadata needs attention: {message}", { message: metadataProvider.message })}</p>}
-        <p className="field-help">{t("Last updated {date}", { date: new Date(Number(dashboard.generatedAtMs)).toLocaleTimeString(locale()) })}</p>
+        <p className="field-help">{t("Last updated {date}", { date: formatTime(dashboard.generatedAtMs) })}</p>
         <div className="panel-grid panel-grid--operations">
           <Panel title={t("Storage & playback")}><KeyValueList items={[
             { label: t("Storage used"), value: t("{used} of {total}", { used: formatBytes(dashboard.resources.diskUsedBytes), total: formatBytes(dashboard.resources.diskTotalBytes) }) },

@@ -425,7 +425,7 @@ async fn system_info_should_allow_setup_and_require_auth_after_startup_case(
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 8192).await?;
     let setup_json: Value = serde_json::from_slice(&body)?;
-    assert_eq!(setup_json["ServerName"], "Volt");
+    assert_eq!(setup_json["ServerName"], "VOLT");
     assert_eq!(setup_json["StartupWizardCompleted"], false);
     assert_eq!(setup_json["CompletedInstallations"], serde_json::json!([]));
     assert_eq!(
@@ -611,7 +611,7 @@ async fn public_system_info_should_describe_server_before_and_after_startup_case
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 4096).await?;
     let json: Value = serde_json::from_slice(&body)?;
-    assert_eq!(json["ServerName"], "Volt");
+    assert_eq!(json["ServerName"], "VOLT");
     assert_eq!(json["ProductName"], "Volt");
     assert_eq!(json["Version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(json["OperatingSystem"], "");

@@ -1,4 +1,4 @@
-import { locale, msg, t } from "@volt/web-foundation";
+import { formatDateTime, formatTime, msg, t } from "@volt/web-foundation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "urql";
 import type { AuthSnapshot } from "@volt/web-foundation";
@@ -52,12 +52,12 @@ export function taskWording(task: Pick<Task, "id" | "displayName" | "description
 
 function whenLabel(value: string | null): string {
   const date = new Date(Number(value));
-  const time = date.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
+  const time = formatTime(date);
   const days = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
   if (days === 0) return t("today at {time}", { time });
   if (days === 1) return t("tomorrow at {time}", { time });
   if (days === -1) return t("yesterday at {time}", { time });
-  return t("{date} at {time}", { date: date.toLocaleDateString(locale(), { day: "numeric", month: "short" }), time });
+  return formatDateTime(date);
 }
 
 const outcomes: Record<string, { label: string; tone: "good" | "bad" | "warn" | "accent" | "neutral" }> = {

@@ -1,4 +1,4 @@
-import { locale, plural, t } from "@volt/web-foundation";
+import { formatDateTime, plural, t } from "@volt/web-foundation";
 import { DvrSettings, type DvrConfig } from "./dvr-settings";
 import { useEffect, useRef, useState } from "react";
 import type { AuthSnapshot } from "@volt/web-foundation";
@@ -91,7 +91,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
     {!settings && !error && <p role="status">{t("Loading add-ons…")}</p>}
     {settings && <>              {!settings.sources.some(s => s.kind === "kodi") && <section className="tv-settings-card">
                 <h2>{t("Kodi plug-ins")}</h2>
-                <p>{t("Run compatible Python video add-ons on this Volt server.")}</p>
+                <p>{t("Run compatible Python video add-ons on this VOLT server.")}</p>
                 <button className="secondary-button" disabled={busy} onClick={() => void mutate(LIVE_ADD,
                   {name:t("Video add-ons"), kind:"kodi", url:"", guideUrl:null, deviceGuide:false})}>{t("Enable plug-in hosting")}</button>
               </section>}
@@ -176,7 +176,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                   </select>
                 </label>
                 <p className="field-help">
-                  {t("Volt does not import, remove ads from, or restream these providers’ channels.")}
+                  {t("VOLT does not import, remove ads from, or restream these providers’ channels.")}
                 </p>
               </section>
               <section className="tv-settings-card tv-manage-tuners">
@@ -184,7 +184,7 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                   <div>
                     <h2>{t("Your tuners")}</h2>
                     <p>
-                      {t("Watch channels from your antenna or an authorised network tuner inside Volt.")}
+                      {t("Watch channels from your antenna or an authorised network tuner inside VOLT.")}
                     </p>
                   </div>
                   <button
@@ -208,12 +208,12 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                           <p>
                             {[
                               s.kind === "hdhomerun" ? "HDHomeRun" : s.kind === "kodi" ? t("Kodi add-ons") : t("Network tuner"),
-                              s.kind === "kodi" ? t("Hosted by Volt") : plural(s.channelCount, "{count} channel", "{count} channels"),
+                              s.kind === "kodi" ? t("Hosted by VOLT") : plural(s.channelCount, "{count} channel", "{count} channels"),
                               plural(s.tunerCount, "{count} simultaneous stream", "{count} simultaneous streams"),
                             ].join(" · ")}
                           </p>
                           <small>
-                            {t("Updated {date}", { date: new Date(s.refreshedAt).toLocaleString(locale()) })}
+                            {t("Updated {date}", { date: formatDateTime(s.refreshedAt) })}
                           </small>
                           {s.guideMessage && (
                             <p role="status">{s.guideMessage}</p>

@@ -1,4 +1,4 @@
-import { plural, t } from "@volt/web-foundation";
+import { foldText, plural, t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { strFromU8, unzipSync } from "fflate";
 import { expectGraphqlResult } from "../graphql";
@@ -68,8 +68,8 @@ export function KodiRepositories({sourceId, name}: {sourceId:string; name:string
   }, [data, busy, error]);
   const locked = busy || !!data?.working;
   const installed = data?.videos.filter(v => v.installed) ?? [];
-  const query = filter.trim().toLowerCase();
-  const available = (data?.videos ?? []).filter(v => !v.installed && (v.name + v.id + (v.repository ?? "")).toLowerCase().includes(query));
+  const query = foldText(filter.trim());
+  const available = (data?.videos ?? []).filter(v => !v.installed && foldText(`${v.name} ${v.id} ${v.repository ?? ""}`).includes(query));
   const repositories = data?.repositories.filter(r => !r.builtin) ?? [];
   const dependencies = data?.repositories.find(r => r.builtin);
   const updates = installed.filter(v => v.update).length;
@@ -85,7 +85,7 @@ export function KodiRepositories({sourceId, name}: {sourceId:string; name:string
       <label>{t("Or choose its ZIP file")}<input type="file" accept=".zip" disabled={locked}
         onChange={e => setFile(e.target.files?.[0])} /></label>
       <button className="primary-button" type="submit" disabled={locked}>{t("Add repository")}</button>
-      <p className="kodi-help">{t("Paste a repository's ZIP link or the page that links to it. Volt adds it, then lists its video add-ons here. Add-ons run code on your server, so only add repositories you trust, and make sure you have the rights to what they stream.")}</p>
+      <p className="kodi-help">{t("Paste a repository's ZIP link or the page that links to it. VOLT adds it, then lists its video add-ons here. Add-ons run code on your server, so only add repositories you trust, and make sure you have the rights to what they stream.")}</p>
     </form>
     {!data ? <p role="status">{t("Loading add-ons…")}</p> : <>
       <div className="kodi-counts">{[[t("Repositories"), repositories.length], [t("Installed"), installed.length], [t("Updates"), updates]].map(([label, value]) =>
@@ -99,7 +99,7 @@ export function KodiRepositories({sourceId, name}: {sourceId:string; name:string
             <small>{v.id} · v{v.version}{v.repository ? ` · ${v.repository}` : ""}</small>
             <Switch label={t("Available to people")} help={t("Lets everyone on this server use it.")} checked={!!v.visible}
               onChange={on => void run(on ? "show" : "hide", v.id)} />
-            <Switch label={t("Show on Volt home screen")} help={t("Adds a row with this add-on's menu to Home.")} checked={!!v.home}
+            <Switch label={t("Show on VOLT home screen")} help={t("Adds a row with this add-on's menu to Home.")} checked={!!v.home}
               onChange={on => void run(on ? "home-on" : "home-off", v.id)} />
             {v.update && <button className="secondary-button" disabled={locked} onClick={() => void run("update", v.id)}>{t("Update")}</button>}
           </article>)}</div>

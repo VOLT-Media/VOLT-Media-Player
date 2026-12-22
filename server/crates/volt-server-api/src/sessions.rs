@@ -515,7 +515,7 @@ fn session_info(
     let last_seen_at = timestamp_to_rfc3339(session.last_seen_at.0);
     let device_name = device
         .map(|device| device.name.as_str())
-        .unwrap_or("Volt Client")
+        .unwrap_or("VOLT Client")
         .to_string();
     let client = device
         .map(|device| device.platform.as_str())

@@ -22,8 +22,9 @@ use tower_http::services::ServeFile;
 use tracing::warn;
 use uuid::Uuid;
 use volt_model::identity::ids::{LibraryId, UserId};
-use volt_server_core::app::music::{Album, MusicFolder, Track};
+use volt_server_core::app::music::{Album, MusicAsset, MusicFolder, Track};
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::text_search::fold;
 
 use super::request::{authenticated_actor, ensure_requested_user_visible, installation_id};
 use crate::base_item_dto::BaseItemDtoDefaultFields;
@@ -307,6 +308,11 @@ pub(crate) async fn answer(
         Ok(Reply::Json(value)) => Json(value).into_response(),
         Ok(Reply::Status(status)) => status.into_response(),
         Ok(Reply::Response(response)) => *response,
+        Ok(Reply::Picture { mime, data }) => (
+            [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, no-cache")],
+            data,
+        )
+            .into_response(),
         Ok(Reply::File { path, attachment }) => match ServeFile::new(&path).try_call(request).await
         {
             Ok(response) => {
@@ -341,6 +347,11 @@ enum Reply {
     File {
         path: std::path::PathBuf,
         attachment: bool,
+    },
+    /// A cover that is stored inside a song.
+    Picture {
+        mime: &'static str,
+        data: Vec<u8>,
     },
 }
 
@@ -666,22 +677,22 @@ impl<'a> Music<'a> {
             items.clear();
         }
         let lower = |name| options.text(name).map(str::to_lowercase);
-        if let Some(term) = lower("searchterm") {
+        if let Some(term) = options.text("searchterm").map(fold) {
             let rank = |item: &Item<'_>| {
-                let name = item.name().to_lowercase();
+                let name = fold(item.name());
                 if name.starts_with(&term) {
                     0
                 } else if name.contains(&term) {
                     1
-                } else if item.album_artist().to_lowercase().contains(&term)
-                    || item.album().to_lowercase().contains(&term)
+                } else if fold(item.album_artist()).contains(&term)
+                    || fold(item.album()).contains(&term)
                 {
                     2
                 } else {
                     3
                 }
             };
-            items.retain(|item| rank(item) < 3);
+            items.retain(|item| !term.is_empty() && rank(item) < 3);
             items.sort_by_cached_key(rank);
         }
         if let Some(prefix) = lower("namestartswith") {
@@ -906,11 +917,12 @@ impl<'a> Music<'a> {
             }
             (View::Image(kind), item) => {
                 let art = artwork(&item).filter(|_| kind.eq_ignore_ascii_case("Primary"));
-                art.and_then(|art| self.folders.iter().find_map(|folder| folder.file(art)))
-                    .map_or(Reply::Status(StatusCode::NOT_FOUND), |path| Reply::File {
-                        path,
-                        attachment: false,
-                    })
+                match art.and_then(|art| self.folders.iter().find_map(|folder| folder.artwork(art)))
+                {
+                    Some(MusicAsset::File(path)) => Reply::File { path, attachment: false },
+                    Some(MusicAsset::Picture { mime, data }) => Reply::Picture { mime, data },
+                    None => Reply::Status(StatusCode::NOT_FOUND),
+                }
             }
             (View::Mix, item) => self.mix(&item),
             (View::Nothing, _) => self.page(0, std::iter::empty()),
@@ -1070,7 +1082,7 @@ impl<'a> Music<'a> {
             "Type": "Default",
             "Name": track.title,
             "Container": track.format.to_lowercase(),
-            "Size": size,
+            "Size": size.filter(|_| self.state.app.may_see_file_locations(self.actor)),
             "ETag": image_tag(&format!("{}{size:?}", track.id)),
             "IsRemote": false,
             "RunTimeTicks": track.duration_ms.map(|ms| ms * TICKS_PER_MS),

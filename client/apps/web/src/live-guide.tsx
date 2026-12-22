@@ -1,4 +1,4 @@
-import { locale, t } from "@volt/web-foundation";
+import { foldText, locale, t } from "@volt/web-foundation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RecordingList, useDvr, type Recording } from "./guide-recordings";
@@ -102,9 +102,9 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
   const start=Math.max(beginning.getTime(),Math.min(ceiling.getTime()-span,base+offset*span));
   const end=start+span;
   function selectDay(value:number) {setDay(value);setOffset(0);setChoice(null);setWatchingChannel(null);setRecordings(false);}
-  const query=filter.trim().toLowerCase();
+  const query=foldText(filter.trim());
   const visible=channels.filter(c=>(!favoritesOnly || favorites.includes(c.id)) && (!group || (c.group || c.sourceName)===group) &&
-    (!query || [c.name,c.number,c.group,c.sourceName].join(" ").toLowerCase().includes(query)));
+    (!query || foldText([c.name,c.number,c.group,c.sourceName].join(" ")).includes(query)));
   const featured=visible.find(c=>c.id===choice?.id) ?? visible.find(c=>c.programs.some(p=>p.startsAt<end && p.endsAt>start)) ?? visible[0];
   const program=featured && (choice?.id===featured.id && choice.start!==undefined ? featured.programs.find(p=>p.startsAt===choice.start) : undefined)
     || (featured && day===0 && offset===0 ? currentProgram(featured,now) : undefined)

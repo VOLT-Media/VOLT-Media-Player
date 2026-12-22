@@ -8,6 +8,7 @@ import "./music-transport.css";
 
 type Props = {
   track: Track | undefined;
+  /** The album of `track`. Nothing is named before something plays. */
   album: Album | undefined;
   audio: RefObject<HTMLAudioElement | null>;
   visible: boolean;
@@ -161,7 +162,7 @@ export function MusicTransport(props: Props) {
   useEffect(() => { setLyricsOpen(false); }, [track?.id, visible]);
 
   if (!track && !visible) return null;
-  const title = track?.title ?? album?.title ?? t("No track selected");
+  const title = track?.title ?? t("No track selected");
   const artist = track?.artist || album?.artist;
   const duration = media.duration || (track?.durationMs ?? 0) / 1000;
   const position = Math.min(media.position, duration);
@@ -189,7 +190,7 @@ export function MusicTransport(props: Props) {
       if (audio.current === node && !(error instanceof DOMException && error.name === "AbortError")) props.onError(t("This track could not be played. Check the server connection and audio format."));
     });
   };
-  const playButton = <Action name={media.playing ? t("Pause") : t("Play")} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue && !album?.tracks.length} />;
+  const playButton = <Action name={media.playing ? t("Pause") : t("Play")} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue} />;
   const stop = <Action name={t("Stop music and clear queue")} icon="stop" onClick={props.onStop} disabled={!track} />;
   const cover = <div className="mt-cover"><MusicArtwork album={album} /></div>;
   const identity = <div className="mt-identity"><strong>{title}</strong>{artist && <small>{artist}</small>}</div>;

@@ -81,7 +81,7 @@ impl RecommendationService {
         for mut event in events {
             ensure!(
                 event.kind.is_client(),
-                "playback and preference events must come from Volt's authoritative services"
+                "playback and preference events must come from VOLT's authoritative services"
             );
             ensure!(
                 !event.event_id.is_empty() && event.event_id.len() <= 80,

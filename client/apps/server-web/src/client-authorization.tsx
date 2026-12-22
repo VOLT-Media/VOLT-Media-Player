@@ -59,7 +59,7 @@ class GraphqlRequestError extends Error {
 /** Stable per-browser identity, shared with the browser player. */
 export function browserClientDevice(): DeviceRegistration {
   const clientDeviceId = browserDeviceId();
-  return { clientDeviceId, name: "Volt Admin (browser)", platform: "web" };
+  return { clientDeviceId, name: "VOLT Admin (browser)", platform: "web" };
 }
 
 async function postGraphql<TData>(
@@ -101,7 +101,7 @@ async function readHandshake(endpoint: string, clientDeviceId: string): Promise<
   }
   const body = (await response.json()) as { product?: string; clientAuthorization?: string; ownerSetupRequired?: boolean | null };
   if (body.product !== "volt") {
-    throw new Error(t("This address is not a Volt server."));
+    throw new Error(t("This address is not a VOLT server."));
   }
   return { approved: body.clientAuthorization === "approved", ownerSetupRequired: body.ownerSetupRequired === true };
 }
@@ -278,7 +278,7 @@ function ClientAuthorizationScreen({
   onRetry: () => void;
 }) {
   if (state.kind === "checking") {
-    return <FullPageMessage title={t("Connecting to Volt")} body={t("Checking this browser with your server…")} />;
+    return <FullPageMessage title={t("Connecting to VOLT")} body={t("Checking this browser with your server…")} />;
   }
 
   if (state.kind === "owner-setup-elsewhere") {
@@ -290,7 +290,7 @@ function ClientAuthorizationScreen({
   return (
     <div className="sign-in-page">
       <section className="auth-card auth-card--server client-gate" aria-live="polite">
-        <span className="eyebrow">{t("Volt Admin")}</span>
+        <span className="eyebrow">{t("VOLT Admin")}</span>
         {state.kind === "pending" ? (
           <>
             <h1>{t("Waiting for approval")}</h1>

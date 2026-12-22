@@ -20,12 +20,18 @@ const pause = (delayMs: number, signal: AbortSignal) => new Promise<void>((resol
 });
 
 /** The first request for a track makes the server extract it, which takes a while for a big file. */
-async function fetchCues(url: string, signal: AbortSignal, onPreparing: () => void): Promise<SubtitleCue[]> {
+async function fetchCues(url: string, signal: AbortSignal, onPreparing: () => void): Promise<{ cues: SubtitleCue[]; waited: boolean }> {
   const startedAt = Date.now();
   let failures = 0, waits = 0;
   while (true) {
-    const response = await fetch(url, { credentials: "same-origin", signal }).catch(() => null);
-    if (response?.ok) return parseVtt(await response.text());
+    let response = await fetch(url, { credentials: "same-origin", signal }).catch(() => null);
+    if (signal.aborted) throw signal.reason;
+    if (response?.ok) {
+      const text = await response.text().catch(() => null);
+      if (text !== null) return { cues: parseVtt(text), waited: waits + failures > 0 };
+      // The connection broke halfway through.
+      response = null;
+    }
     if (response?.status === 503 && Date.now() - startedAt < PREPARE_LIMIT_MS) {
       if (++waits === 2) onPreparing();
       await pause(waits < 5 ? 1_000 : 3_000, signal);
@@ -87,7 +93,7 @@ export function SubtitleLines({ cues, look }: { cues: SubtitleCue[]; look: Look 
  * Draws subtitles over the picture instead of leaving it to the browser, so they look
  * the same everywhere, can be moved in time, and also show over the TV's native player.
  */
-export function SubtitleLayer({ video, url, offsetMs, preferences, controlsVisible, fill = false, onPreparing, onError }: {
+export function SubtitleLayer({ video, url, offsetMs, preferences, controlsVisible, fill = false, onPreparing, onReadyAfterWait, onError }: {
   video: HTMLVideoElement | null;
   url: string | null;
   /** Positive shows subtitles later. */
@@ -96,19 +102,25 @@ export function SubtitleLayer({ video, url, offsetMs, preferences, controlsVisib
   controlsVisible: boolean;
   fill?: boolean;
   onPreparing?: () => void;
+  /** The subtitles arrived, but not at the first request. A `<track>` never asks again by itself. */
+  onReadyAfterWait?: (url: string) => void;
   onError?: () => void;
 }) {
   const [loaded, setLoaded] = useState<{ url: string; cues: SubtitleCue[] } | null>(null);
   const [visible, setVisible] = useState<SubtitleCue[]>([]);
   const box = usePictureBox(video, fill);
-  const listeners = useRef({ onPreparing, onError });
-  useEffect(() => { listeners.current = { onPreparing, onError }; });
+  const listeners = useRef({ onPreparing, onReadyAfterWait, onError });
+  useEffect(() => { listeners.current = { onPreparing, onReadyAfterWait, onError }; });
 
   useEffect(() => {
     if (!url) return;
     const abort = new AbortController();
     fetchCues(url, abort.signal, () => listeners.current.onPreparing?.()).then(
-      cues => { if (!abort.signal.aborted) setLoaded({ url, cues }); },
+      ({ cues, waited }) => {
+        if (abort.signal.aborted) return;
+        setLoaded({ url, cues });
+        if (waited) listeners.current.onReadyAfterWait?.(url);
+      },
       () => { if (!abort.signal.aborted) listeners.current.onError?.(); },
     );
     return () => abort.abort();

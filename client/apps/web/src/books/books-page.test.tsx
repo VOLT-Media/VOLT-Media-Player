@@ -52,6 +52,16 @@ it("finds a book by its title and keeps audiobooks and books apart", async () =>
   expect(screen.queryAllByRole("link", { name: /Low Tide/ }).filter(link => !link.closest("[aria-label=Continue]"))).toHaveLength(0);
 });
 
+it("finds a book without typing its accents", async () => {
+  shelf.push(book("miserables", "EPUB", "Les Misérables", { author: "Victor Hugo" }));
+  try {
+    show("/player/books");
+    fireEvent.change(await screen.findByPlaceholderText("Title, author or series"), { target: { value: "miserables HUGO" } });
+    expect(screen.getByRole("link", { name: /Les Misérables/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /The Quiet Harbour/ })).toBeNull();
+  } finally { shelf.pop(); }
+});
+
 it("shows only audiobooks on a TV, which has no reader", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (SMART-TV; Tizen 7.0) TV Safari/537.36");
   show("/player/books");

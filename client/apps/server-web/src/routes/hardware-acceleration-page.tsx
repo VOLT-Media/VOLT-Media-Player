@@ -239,7 +239,7 @@ export function HardwareAccelerationPage({ auth }: { auth: AuthSnapshot }) {
   const summary = !status.ffmpegBinaryPath ? t("Video conversion is unavailable") : status.validationInProgress ? t("Checking your graphics card…") : gpuActive ? t("GPU ready") : t("CPU ready");
   const explanation = !status.ffmpegBinaryPath ? t("The server’s video tools need attention. See the details below.") : gpuActive
     ? path.mode === "ENCODE_ONLY_HYBRID" ? t("{gpuName} · CPU helps prepare video.", { gpuName: gpuName(path.stackKind!) }) : t("{gpuName} is available for video conversion.", { gpuName: gpuName(path.stackKind!) })
-    : status.policyMode === "SOFTWARE_ONLY" ? t("Your processor will handle video conversion.") : t("Volt will use your processor while a compatible GPU is unavailable.");
+    : status.policyMode === "SOFTWARE_ONLY" ? t("Your processor will handle video conversion.") : t("VOLT will use your processor while a compatible GPU is unavailable.");
   return <PageSection title={t("Playback & encoding")} description={description}>
     <div className="encoding-status"><span className={`encoding-status-icon ${gpuActive ? "is-gpu" : ""}`} aria-hidden="true"><HardwareIcon gpu={gpuActive} /></span><div><strong>{summary}</strong><p>{explanation}</p></div>
       <button className="secondary-button" disabled={disabled || status.validationInProgress} onClick={() => void runAction("check")}>{busy === "check" || status.validationInProgress ? t("Checking…") : t("Check hardware")}</button>
@@ -255,7 +255,7 @@ export function HardwareAccelerationPage({ auth }: { auth: AuthSnapshot }) {
       <fieldset disabled={disabled} className="encoding-group"><legend>{t("Encoding preference")}</legend><p className="muted-copy">{t("Choose the balance that suits your server.")}</p><div className="encoding-options encoding-options--profiles">
         {profiles.map(profile => <label key={profile.value} className={`encoding-option encoding-profile ${profileDraft === profile.value ? "is-selected" : ""}`}><input type="radio" name="encoding-profile" value={profile.value} checked={profileDraft === profile.value} onChange={() => { setProfileDraft(profile.value); setSaved(false); }} /><span><strong>{t(profile.title)}{profile.value === "NORMAL" && <small className="encoding-recommended">{t("Recommended")}</small>}</strong><span>{t(profile.description)}</span></span></label>)}
       </div></fieldset>
-      <p className="encoding-note">{t("Applies when Volt converts video for a device. Compatible files play at original quality. Changes take effect for new playback sessions.")}</p>
+      <p className="encoding-note">{t("Applies when VOLT converts video for a device. Compatible files play at original quality. Changes take effect for new playback sessions.")}</p>
       {policyModeDraft === "FORCE_STACK" && <p className="encoding-note">{t("This server is set to use {gpuName} only. Automatic selection and CPU fallback are available under Hardware details.", { gpuName: gpuName(forcedStackDraft) })}</p>}
       {localError && <div className="error-card" role="alert">{t("Couldn’t update playback settings. {localError}", { localError })}</div>}
       {saved && <p className="encoding-saved" role="status">{t("Settings saved. New playback sessions will use your choices.")}</p>}

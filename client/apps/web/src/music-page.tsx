@@ -14,6 +14,12 @@ export type Track = { id: string; title: string; artist: string; durationMs: num
 export type Album = { id: string; title: string; artist: string; artworkUrl: string | null; tracks: Track[] };
 const query = "query MusicAlbums { musicAlbums { id title artist artworkUrl tracks { id title artist durationMs streamUrl format bitrateKbps lyrics } } }";
 
+/** How long an album is. Under a minute it counts seconds, because "0 min" says nothing. */
+function albumLength(tracks: Track[]) {
+  const seconds = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs ?? 0), 0) / 1000);
+  return seconds < 60 ? t("{seconds} sec", { seconds }) : t("{minutes} min", { minutes: Math.round(seconds / 60) });
+}
+
 function time(milliseconds: number | null) {
   if (milliseconds == null) return "—";
   const seconds = Math.floor(milliseconds / 1000);
@@ -21,11 +27,11 @@ function time(milliseconds: number | null) {
 }
 
 type SavedMusic = { likes: string[]; playlists: Record<string,string[]> };
-/** What Music shows. It lives in the history entry, so Back returns from an album to the list it was opened from. */
 /** What each part of the music page is called. */
 const SECTION_NAMES = {
   Home: msg("Home"), Artists: msg("Artists"), Albums: msg("Albums"), Songs: msg("Songs"), "Liked songs": msg("Liked songs"), Playlist: msg("Playlist"), Album: msg("Album"),
 };
+/** What Music shows. It lives in the history entry, so Back returns from an album to the list it was opened from. */
 type MusicView = { section: "Home" | "Artists" | "Albums" | "Songs" | "Liked songs" | "Playlist" | "Album"; album?: string; artist?: string; playlist?: string };
 const MUSIC_ROUTE = "/player/music";
 
@@ -57,8 +63,11 @@ export function MusicPage({ auth, visible = true, audioRef }: {
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
   const [expanded, setExpanded] = useState(false);
   const navigate = useNavigate();
-  const view = (location.state as { music?: MusicView } | null)?.music ?? { section: "Album" as const };
-  const { section, album: selected = "", artist = null, playlist: activePlaylist = "" } = view;
+  const requested = (location.state as { music?: MusicView } | null)?.music ?? { section: "Home" };
+  const album = albums?.find(item => item.id === requested.album);
+  // An album that has left the library leads to Home instead of to another album.
+  const view: MusicView = albums && requested.section === "Album" && !album ? { section: "Home" } : requested;
+  const { section, artist = null, playlist: activePlaylist = "" } = view;
   function show(next: MusicView) {
     setLibraryOpen(false);
     if (JSON.stringify(next) !== JSON.stringify(view)) navigate(MUSIC_ROUTE, { state: { music: next } });
@@ -79,7 +88,6 @@ export function MusicPage({ auth, visible = true, audioRef }: {
   });
   const localAudio = useRef<HTMLAudioElement>(null);
   const audio = audioRef ?? localAudio;
-  const album = albums?.find(item => item.id === selected) ?? albums?.[0];
   const track = queue[index];
   const tracksById = useMemo(() => new Map(albums?.flatMap(item => item.tracks.map(t => [t.id,t] as const))), [albums]);
   const albumByTrack = useMemo(() => new Map(albums?.flatMap(item => item.tracks.map(t => [t.id,item] as const))), [albums]);
@@ -228,15 +236,15 @@ export function MusicPage({ auth, visible = true, audioRef }: {
           <button className="primary-button" data-tv-primary onClick={() => setRetry(value => value + 1)}>{t("Refresh music")}</button>
           {auth.viewer?.profile.role === "admin" && !isTelevision(navigator.userAgent) && <a href="/admin/library">{t("Manage libraries")}</a>}
         </div></div>}
-        {album && (gallery ? <>
+        {allAlbums.length > 0 && (gallery ? <>
           <header className="studio-browse-heading"><small>{t("Music library")}</small><h1>{section === "Artists" && artist ? artist : section === "Home" ? t("Your music") : t(SECTION_NAMES[section])}</h1></header>
           {section === "Artists" && !artist ? <div className="studio-artists">{artists.map((name, position) => <button key={name} data-tv-primary={position === 0 || undefined} onClick={() => show({ section: "Artists", artist: name })}>
             <MusicArtwork album={allAlbums.find(item => item.artist === name)}/><strong>{name}</strong></button>)}</div>
             : albumTiles(section === "Artists" ? allAlbums.filter(item => item.artist === artist) : allAlbums)}
         </> : <>
-          {section === "Album" ? <header className="studio-album-head"><MusicArtwork album={album}/><div>
+          {album ? <header className="studio-album-head"><MusicArtwork album={album}/><div>
             <small>{t("Album")}</small><h1>{album.title}</h1><p><b>{album.artist}</b><span>{plural(album.tracks.length, "{count} track", "{count} tracks")}</span>
-              {album.tracks.some(t => t.durationMs) && <span>{t("{minutes} min", { minutes: Math.round(album.tracks.reduce((sum,t) => sum + (t.durationMs ?? 0),0)/60000) })}</span>}
+              {album.tracks.some(t => t.durationMs) && <span>{albumLength(album.tracks)}</span>}
               {album.tracks[0]?.format && <code>{album.tracks[0].format}</code>}</p>
             <div className="studio-actions">
               <button className="primary-button" data-tv-primary aria-label={`▶ ${t("Play album")}`} disabled={!rows.length} onClick={() => playAlbum(rows,0)}>{`▶　${t("Play")}`}</button>
@@ -259,7 +267,7 @@ export function MusicPage({ auth, visible = true, audioRef }: {
               <time>{time(item.durationMs)}</time>
             </li>)}</ol>
           {!rows.length && <p className="studio-muted">{section === "Liked songs" ? t("Heart a song to add it here.") : t("No tracks in this collection.")}</p>}
-          {section === "Album" && allAlbums.length > 1 && <section className="studio-more"><h2>{t("More albums")}</h2>{albumTiles(allAlbums.filter(item => item.id !== album.id))}</section>}
+          {album && allAlbums.length > 1 && <section className="studio-more"><h2>{t("More albums")}</h2>{albumTiles(allAlbums.filter(item => item.id !== album.id))}</section>}
         </>)}
       </section>
 
@@ -279,8 +287,8 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     {track && <audio ref={audio} key={index + ":" + track.id} src={track.streamUrl} autoPlay loop={repeat === "one"}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={advance}
       onError={() => setError(t("This track could not be played. Check the server connection and audio format."))}/>}
-    <MusicTransport track={track} album={playingAlbum ?? album} audio={audio} visible={visible} expanded={expanded} onExpand={setExpanded} hasQueue={queue.length > 0}
-      onPlay={() => queue.length ? setIndex(0) : playAlbum(rows,0)} onPrevious={() => setIndex(i => Math.max(0,i-1))}
+    <MusicTransport track={track} album={playingAlbum} audio={audio} visible={visible} expanded={expanded} onExpand={setExpanded} hasQueue={queue.length > 0}
+      onPlay={() => setIndex(0)} onPrevious={() => setIndex(i => Math.max(0,i-1))}
       onNext={() => setIndex(i => Math.min(queue.length-1,i+1))} canPrevious={index>0} canNext={index+1<queue.length}
       onShuffle={shuffleUpcoming} canShuffle={queue.length-index>2} repeat={repeat}
       onRepeat={() => setRepeat(repeat === "off" ? "all" : repeat === "all" ? "one" : "off")}

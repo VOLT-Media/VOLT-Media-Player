@@ -78,7 +78,7 @@ export function TraktSettings({ accessToken }: { accessToken?: string | null }) 
   }
 
   // Like the rest of the account, this isn't offered to TV sign-ins.
-  if (television) return <p className="settings-note">{t("Use Volt on a phone or computer to connect Trakt. What you watch on this TV is included.")}</p>;
+  if (television) return <p className="settings-note">{t("Use VOLT on a phone or computer to connect Trakt. What you watch on this TV is included.")}</p>;
   if (!status) return error
     ? <div className="settings-form"><p role="alert" className="error-card">{error}</p><button type="button" className="secondary-button" onClick={() => void load()}>{t("Try again")}</button></div>
     : <p role="status" className="settings-note">{t("Loading…")}</p>;
@@ -135,6 +135,6 @@ export function TraktSettings({ accessToken }: { accessToken?: string | null }) 
   }
   return <div className="settings-form">{body}
     {error && <p role="alert" className="error-card">{error}</p>}
-    <small className="trakt-notice">{t("Volt uses Trakt but is not endorsed or certified by Trakt.")}</small>
+    <small className="trakt-notice">{t("VOLT uses Trakt but is not endorsed or certified by Trakt.")}</small>
   </div>;
 }

@@ -20,7 +20,7 @@ export function DvrSettings({config,onSave}:{config:DvrConfig;onSave:(next:Tuner
   }
   return <form className="tv-settings-card stack" onSubmit={submit}><h2>{t("Recording settings")}</h2>
     <label>{t("Recording folder on the server")}<input value={draft.directory} onChange={e=>{setSaved(false);setDraft({...draft,directory:e.target.value});}}/></label>
-    <p className="field-help">{t("Volt saves supported tuner streams as MPEG-TS files in this folder.")}</p>
+    <p className="field-help">{t("VOLT saves supported tuner streams as MPEG-TS files in this folder.")}</p>
     {([["prePaddingMinutes",t("Start recording early (minutes)"),120],["postPaddingMinutes",t("Finish recording late (minutes)"),120],["retentionDays",t("Keep recordings (days)"),3650]] as const).map(([key,label,max])=><label key={key}>{label}<input type="number" min={0} max={max} required value={draft[key]} onChange={e=>{setSaved(false);setDraft({...draft,[key]:e.target.valueAsNumber});}}/></label>)}
     <p className="field-help">{t("A retention period of zero keeps completed recordings until you remove them.")}</p>
     <div className="card-actions"><button className="primary-button" disabled={!changed || busy}>{t("Save recording settings")}</button><button type="button" className="secondary-button" disabled={!changed || busy} onClick={()=>{setDraft(config);setError("");}}>{t("Discard changes")}</button></div>

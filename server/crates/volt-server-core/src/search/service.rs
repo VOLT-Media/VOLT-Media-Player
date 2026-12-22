@@ -368,7 +368,7 @@ impl SearchService {
             JobSchedule::Manual,
         );
         registration.description = Some(
-            "Rebuilds the active Volt Meilisearch index from the durable search projection."
+            "Rebuilds the active VOLT Meilisearch index from the durable search projection."
                 .to_string(),
         );
         registration.timeout_secs = Some(3600);
