@@ -2,6 +2,7 @@ import { FollowButton } from "./notifications/follow-button";
 import { CastShelf, CrewFacts, useTitleCredits } from "./people";
 import { AddToButton } from "./saved-lists";
 import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
+import { DownloadButton } from "./download-button";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -278,6 +279,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />
           <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
           {detail ? <WatchedButton runtime={runtime} itemRefs={[detail.titleRef]} played={!!detail.userData?.played} subject={title.title} /> : null}
+          {detail?.kind === "MOVIE" ? <DownloadButton runtime={runtime} itemRefs={[detail.titleRef]} subject={title.title} posterUrl={title.posterUrl ?? detail.backdropUrl} /> : null}
           {detail && fullPage ? <RatingButton runtime={runtime} itemRef={detail.titleRef} rating={detail.userData?.personalRating} title={title.title} /> : null}
           {detail && fullPage ? <FollowButton runtime={runtime} titleRef={detail.titleRef} title={title.title} /> : null}
           {detail && fullPage ? <AddToButton runtime={runtime} itemRef={detail.titleRef} title={title.title} /> : null}
@@ -301,13 +303,16 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
             {fullPage && seasonSlug ? <Link className="season-link" to={playerSeasonRoute(selected.librarySlug, selected.item.titleSlug, seasonSlug)}>Open season</Link> : null}
             {fullPage && visibleSeason?.episodes.length ? <WatchedButton key={visibleSeason.seasonSlug} runtime={runtime} whole="season"
               itemRefs={visibleSeason.episodes.map(episodeItemRef)} played={visibleSeason.episodes.every(episode => episode.userData?.played)} subject={visibleSeason.seasonTitle} /> : null}
+            {visibleSeason?.episodes.length ? <DownloadButton key={`download:${visibleSeason.seasonSlug}`} runtime={runtime} whole="season"
+              itemRefs={visibleSeason.episodes.map(episodeItemRef)} subject={`${title.title}, ${visibleSeason.seasonTitle}`} posterUrl={title.posterUrl} /> : null}
           </div>
           {seasonError ? <div role="alert"><p>Couldn’t load these episodes.</p><button className="secondary-button" onClick={() => setSeasonRetry(value => value + 1)}>Try again</button></div> :
           visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <div className="episode-row" key={episode.episodeId}><button className="episode-preview" data-browse-item={episode.playableRef} aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} aria-label={`${episode.bookmark?.resumable ? "Resume" : television && episode.userData?.played ? "Play next after" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => void playEpisode(episode)}>
             <BrowseArtwork title={episode.title} url={episode.imageUrl} />
             {!fullPage && episode.userData?.played ? <WatchedMark /> : null}
             <span><strong>{episode.episodeNumber}. {episode.title}</strong>{fullPage && episode.summary && <span className="episode-summary">{episode.summary}</span>}<small className="tech-value">{episode.runtimeMs ? formatRuntime(episode.runtimeMs) : ""}</small></span>
-          </button>{fullPage ? <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} /> : null}</div>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
+          </button>{fullPage ? <div className="episode-row-actions"><WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
+            <DownloadButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} subject={episode.title} posterUrl={title.posterUrl} /></div> : null}</div>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
             detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
         </div>
       </div> : null}

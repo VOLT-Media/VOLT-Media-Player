@@ -50,6 +50,7 @@ mod decision;
 mod hls;
 mod hls_worker;
 mod native_vod;
+mod offline;
 mod receiver;
 
 pub use access::{
@@ -75,6 +76,10 @@ use hls::{
     hls_tone_map_hdr_to_sdr_from_decision_json as hls_tone_map_hdr_to_sdr,
 };
 use hls_worker::{ActiveWorkerHandle, WorkerCommand};
+pub use offline::{
+    OfflineAudioChoice, OfflineDownloadPlan, OfflineMethod, OfflineQuality, OfflineSubtitleChoice,
+};
+pub(crate) use offline::source_details as offline_source_details;
 pub use receiver::CHROMECAST_FAMILY;
 use receiver::ReceiverAccess;
 
@@ -361,6 +366,7 @@ where
         user_id: UserId,
         item: &ResolvedPlaybackItem,
         position_ms: u64,
+        updated_at_ms: u64,
     ) -> Result<Option<PlaybackBookmark>> {
         let source = bookmark_media_source(item)?;
         let runtime_ms = media_source_runtime_ms(source)?;
@@ -372,7 +378,7 @@ where
             media_source_id: source.id,
             position_ms,
             runtime_ms,
-            updated_at_ms: TimestampMs::now().0,
+            updated_at_ms,
         })?;
         self.bookmark_for_item(user_id, item)
     }

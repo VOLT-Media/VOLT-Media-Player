@@ -315,6 +315,26 @@ impl ArtifactService {
         }
     }
 
+    /// A text track as a WebVTT file, made now if nobody has asked for it before.
+    pub(crate) fn text_subtitle_file(
+        &self,
+        media_source_id: MediaSourceId,
+        stream_index: u32,
+    ) -> Result<Option<PathBuf>> {
+        let Some(record) = self.load_record(media_source_id, stream_index)? else {
+            return Ok(None);
+        };
+        if record.status == SubtitleArtifactStatus::Pending {
+            self.derive_subtitle(&record)?;
+        }
+        Ok(self
+            .load_record(media_source_id, stream_index)?
+            .filter(|record| record.status == SubtitleArtifactStatus::Ready)
+            .and_then(|record| record.artifact_path)
+            .map(PathBuf::from)
+            .filter(|path| path.is_file()))
+    }
+
     /// Whether a track is still waiting for extraction. Asking also starts it, in the
     /// background and with this track first: a viewer should not wait for a library job.
     pub(crate) fn subtitle_is_being_prepared(

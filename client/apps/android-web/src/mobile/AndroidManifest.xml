@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Titles to watch without the server. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <application>
+        <activity android:name="app.volt.media.DownloadsActivity" android:exported="false"
+            android:label="Downloads" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"/>
+        <activity android:name="app.volt.media.OfflinePlayerActivity" android:exported="false"
+            android:label="Downloads" android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|colorMode|locale|layoutDirection"/>
+        <!-- Android 14 and later use the job, earlier versions the service. -->
+        <service android:name="app.volt.media.DownloadHost$Job" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" tools:targetApi="34"/>
+        <service android:name="app.volt.media.DownloadHost$Older" android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+    </application>
+</manifest>

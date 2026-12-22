@@ -7,9 +7,16 @@ activity="$package/app.volt.media.PlayerActivity"; log="$out/$flavor.log"
 mkdir -p "$out"
 python3 "$here/smoke_server.py" --port 7199 --log "$log" & server=$!
 finish() {
+  local result=$?
   adb exec-out screencap -p > "$out/$flavor-last.png" || true
   adb logcat -d > "$out/$flavor-logcat.txt" || true
   adb shell dumpsys activity exit-info "$package" > "$out/$flavor-exits.txt" || true
+  if [[ $result != 0 ]]; then
+    echo "== Why Android last ended the app, and any crash"
+    grep -m3 "reason=" "$out/$flavor-exits.txt" || true
+    grep -A20 -E "FATAL EXCEPTION|Fatal signal|ANR in|am_crash" "$out/$flavor-logcat.txt" | head -80 || true
+    grep -E "ActivityManager.*(Killing|died|$package)|ActivityTaskManager.*$package" "$out/$flavor-logcat.txt" | tail -30 || true
+  fi
   kill $server
 }
 trap finish EXIT
@@ -25,10 +32,14 @@ alive() {
   echo "::error::$flavor: the app is not running after: $1"; exit 1
 }
 
+# On a new emulator Play services restarts itself at any moment, and Android then ends every
+# app whose WebView has borrowed a font from it. The app needs nothing else from it.
+adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
-[[ $flavor == mobile ]] && adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+# Android 13 and later ask before an app may show notifications.
+[[ $flavor == mobile ]] && { adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true; }
 adb logcat -c
 
 echo "== First run: type the server address, press Enter"
@@ -60,6 +71,8 @@ adb exec-out screencap -p > "$out/$flavor-player.png"
 if [[ $flavor == mobile ]]; then
   echo "== Home and screen off: keeps playing, with lock-screen controls"
   state() { adb shell dumpsys media_session | tr -d '\r' | grep -A25 "$package" || true; }
+  # The media_session command can't press buttons before Android 12.
+  press() { if (( $(adb shell getprop ro.build.version.sdk | tr -d '\r') >= 31 )); then adb shell cmd media_session dispatch "$1"; else adb shell input keyevent "KEYCODE_MEDIA_${1^^}"; fi; }
   adb shell input keyevent KEYCODE_HOME
   expect 30 "native-position .* hidden" 3
   adb shell input keyevent KEYCODE_SLEEP; sleep 2
@@ -71,9 +84,9 @@ if [[ $flavor == mobile ]]; then
   adb exec-out screencap -p > "$out/$flavor-lock-screen.png"
   adb shell cmd statusbar collapse
   pauses=$(grep -c "native-pause" "$log" || true); plays=$(grep -c "native-play$" "$log" || true)
-  adb shell cmd media_session dispatch pause; expect 10 "native-pause" $((pauses + 1))
-  adb shell cmd media_session dispatch play; expect 10 "native-play$" $((plays + 1))
-  adb shell cmd media_session dispatch next; expect 10 "host-action nexttrack"
+  press pause; expect 10 "native-pause" $((pauses + 1))
+  press play; expect 10 "native-play$" $((plays + 1))
+  press next; expect 10 "host-action nexttrack"
   # The next title takes over with the app still in the background.
   expect 30 "native-started-at 40"; expect 30 "native-position .* hidden next" 4
   state > "$out/$flavor-media-session.txt"
@@ -106,7 +119,7 @@ if [[ $flavor == mobile ]]; then
   # The screen can only be read while nothing on it moves, and a playing film moves its progress bar.
   spot=
   for attempt in {1..6}; do
-    adb shell cmd media_session dispatch pause; sleep 1
+    press pause; sleep 1
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
@@ -140,4 +153,62 @@ if [[ -n "$renderer" ]] && adb shell kill -9 $renderer; then
   adb shell input keyevent KEYCODE_ENTER
   expect 60 "page cookie=yes" 2
 else echo "::warning::$flavor: could not kill the page's process on this image"; fi
+
+if [[ $flavor == mobile ]]; then
+  echo "== Downloads: fetch two episodes, one of them in two goes"
+  restart_server() { kill $server; wait $server 2> /dev/null || true; python3 "$here/smoke_server.py" --port 7199 --log "$log" "$@" & server=$!; }
+  tap() { # tap <text>: press the first thing on the screen with this text
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+      alive "looking for '$1'"
+      adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
+      bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+      read -r x1 y1 x2 y2 <<< "$bounds" || true
+      [[ -n "${y2:-}" ]] && { adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); return; }
+      sleep 1
+    done
+    echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
+  }
+  shot() { adb exec-out screencap -p > "$out/$flavor-$1.png"; }
+  playing() { # playing <title> <seconds>: the system reports it as playing
+    for ((i = 0; i < $2; i++)); do
+      state > "$out/$flavor-media-session.txt"
+      grep -q "$1" "$out/$flavor-media-session.txt" && grep -qE "state=(PLAYING|3)|state=PlaybackState \{state=(PLAYING|3)" "$out/$flavor-media-session.txt" && return
+      sleep 1
+    done
+    echo "::error::'$1' is not playing"; cat "$out/$flavor-media-session.txt"; exit 1
+  }
+  adb shell am force-stop "$package"
+  # The system otherwise explains full screen over the player, which takes the first presses.
+  adb shell settings put secure immersive_mode_confirmations confirmed
+  restart_server --downloads
+  adb shell am start -W -n "$activity"
+  expect 60 "download episode:1 done"; expect 60 "file b from the start, breaking off"
+  # Android ends the app halfway. The download carries on, and the list knows how it went.
+  adb shell kill -9 $(adb shell pidof "$package" | tr -d '\r')
+  sleep 2; adb shell am start -W -n "$activity"
+  expect 60 "download episode:2 done"
+  expect 1 "file a preparing"; expect 1 "file b from the start, breaking off"; expect 1 "file b from the middle"
+  expect 10 "file a released"; expect 10 "file b released"
+
+  echo "== Without the server: the library opens and both episodes play"
+  adb shell am force-stop "$package"
+  kill $server; wait $server 2> /dev/null || true
+  adb reverse --remove tcp:7199; adb shell svc wifi disable; adb shell svc data disable
+  adb shell am start -W -n "$activity"
+  tap "WATCH DOWNLOADS|Watch downloads"; sleep 2; shot downloads
+  tap "Short episode"
+  # The short one ends by itself and the next one follows in the same player.
+  playing "Long episode" 30; sleep 2; adb shell input tap 400 400; sleep 1; shot offline-player; sleep 6
+  adb shell input keyevent KEYCODE_BACK; sleep 2; shot downloads-after
+
+  echo "== The server is back: it hears what was watched, once"
+  adb shell svc wifi enable; adb shell svc data enable; adb reverse tcp:7199 tcp:7199
+  python3 "$here/smoke_server.py" --port 7199 --log "$log" --downloads --append & server=$!
+  adb shell am force-stop "$package"
+  adb shell am start -W -n "$activity"
+  expect 60 "offline-watched episode:1 1 of 1"; expect 10 "offline-watched episode:2 [1-9][0-9]* of 90"
+  adb shell am force-stop "$package"; reports=$(grep -c "offline-watched" "$log"); pages=$(grep -c "^page" "$log"); done=$(grep -c "download episode:2 done" "$log")
+  adb shell am start -W -n "$activity"; expect 60 "^page" $((pages + 1)); expect 30 "download episode:2 done" $((done + 1)); sleep 3
+  [[ $(grep -c "offline-watched" "$log") == "$reports" ]] || { echo "::error::progress was reported again"; cat "$log"; exit 1; }
+fi
 ! adb logcat -d | grep -A12 "FATAL EXCEPTION" || { echo "::error::$flavor crashed"; exit 1; }

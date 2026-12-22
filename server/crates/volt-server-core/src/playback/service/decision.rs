@@ -49,9 +49,9 @@ struct AudioTranscodeTargets {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TargetVideoDimensions {
-    width: u32,
-    height: u32,
+pub(super) struct TargetVideoDimensions {
+    pub(super) width: u32,
+    pub(super) height: u32,
 }
 
 impl TranscodeOutputPreferences {
@@ -328,7 +328,7 @@ fn playback_profile_supports_codec(
         .any(|support| normalize_codec(&support.codec) == codec.as_str())
 }
 
-fn source_requires_tone_map_hdr_to_sdr(
+pub(super) fn source_requires_tone_map_hdr_to_sdr(
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
 ) -> bool {
@@ -385,7 +385,7 @@ fn dolby_vision_supports_source(
             .any(|support| support.profile == profile && support.max_level >= level)
 }
 
-fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
+pub(super) fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
     if details.video_dovi_profile.is_some() {
         return true;
     }
@@ -419,7 +419,7 @@ fn media_source_is_hdr(details: &MediaSourceTechnicalDetails) -> bool {
             })
 }
 
-fn is_direct_file_compatible(
+pub(super) fn is_direct_file_compatible(
     source: &MediaSourceRecord,
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
@@ -479,7 +479,7 @@ fn is_direct_file_compatible(
     true
 }
 
-fn copy_video_supports_source(
+pub(super) fn copy_video_supports_source(
     profile: &PlaybackProfile,
     details: &MediaSourceTechnicalDetails,
 ) -> bool {
@@ -560,7 +560,7 @@ fn video_profile_supports_source(
     }
 }
 
-fn audio_profile_supports_track(
+pub(super) fn audio_profile_supports_track(
     playback_profile: &PlaybackProfile,
     selected_audio_track: Option<&MediaAudioTrack>,
 ) -> bool {
@@ -867,7 +867,7 @@ fn canonical_codec_profile<'a>(codec: &str, value: &'a str) -> &'a str {
     }
 }
 
-fn normalize_codec(value: &str) -> String {
+pub(super) fn normalize_codec(value: &str) -> String {
     value.trim().to_ascii_lowercase()
 }
 
@@ -884,7 +884,7 @@ fn target_video_level(
         .filter(|level| parse_video_level(output_codec, Some(level.as_str())).is_some())
 }
 
-fn target_video_dimensions(
+pub(super) fn target_video_dimensions(
     details: &MediaSourceTechnicalDetails,
     playback_profile: &PlaybackProfile,
 ) -> Option<TargetVideoDimensions> {

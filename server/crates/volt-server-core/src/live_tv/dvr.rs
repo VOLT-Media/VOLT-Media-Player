@@ -585,6 +585,11 @@ const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const SPACE_CHECK_INTERVAL_BYTES: u64 = 64 * 1024 * 1024;
 
 fn low_on_space(directory: &std::path::Path) -> bool {
+    free_bytes(directory).is_some_and(|free| free < MIN_FREE_BYTES)
+}
+
+/// Space left on the disk that holds `directory`, when the system can tell.
+pub(crate) fn free_bytes(directory: &std::path::Path) -> Option<u64> {
     let normalized = directory
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
@@ -593,5 +598,5 @@ fn low_on_space(directory: &std::path::Path) -> bool {
         .iter()
         .filter(|disk| normalized.starts_with(&disk.mount_point().to_string_lossy().to_lowercase()))
         .max_by_key(|disk| disk.mount_point().as_os_str().len())
-        .is_some_and(|disk| disk.available_space() < MIN_FREE_BYTES)
+        .map(|disk| disk.available_space())
 }

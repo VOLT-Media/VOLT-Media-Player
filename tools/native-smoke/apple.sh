@@ -9,7 +9,7 @@ make() { # make <destination>
     || { grep -E "error:|failed" "$out/build.log" || tail -50 "$out/build.log"; exit 1; }
   grep "warning:.*apple-web" "$out/build.log" | sort -u || true
 }
-serve() { log="$out/$1.log"; python3 "$here/smoke_server.py" --log "$log" & server=$!; n=0; }
+serve() { log="$out/$1.log"; shift; python3 "$here/smoke_server.py" --log "$log" "$@" & server=$!; n=0; }
 expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
 # The first launch also watches a live channel: join it, go back, and carry on after a long pause.
 expect_live() {
@@ -71,6 +71,21 @@ for kind in iPhone iPad; do
     xcrun simctl terminate "$device" app.volt.media
   done
   alert_problems xcrun simctl spawn "$device"
+  kill $server
+
+  echo "== $kind: download, watch without the server, report afterwards"
+  serve "$kind-downloads" --downloads
+  open_app 1
+  expect 90 "download episode:1 done"; expect 60 "download episode:2 done"
+  expect 1 "file b from the start, breaking off"; expect 1 "file b from the middle"; expect 10 "file b released"
+  kill $server; wait $server 2>/dev/null || true
+  # The short episode ends by itself, and the next one follows in the same player.
+  xcrun simctl launch --terminate-running-process "$device" app.volt.media "${arguments[@]}" -voltPlayDownload episode:1
+  sleep 5; xcrun simctl io "$device" screenshot "$out/$kind-downloads.png" || true
+  sleep 30; xcrun simctl io "$device" screenshot "$out/$kind-offline.png" || true
+  serve "$kind-downloads" --downloads --append
+  pages=$(grep -c "^page" "$log"); open_app $((pages + 1))
+  expect 30 "offline-watched episode:1 1 of 1"; expect 10 "offline-watched episode:2 [1-9][0-9]* of 90"
   kill $server; xcrun simctl shutdown "$device"
 done
 exit $failed

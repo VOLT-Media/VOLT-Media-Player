@@ -6,7 +6,9 @@ The configured server must serve Volt’s web player. When prompted by iOS, allo
 
 Movies and episodes play in AVPlayer beneath the page (`NativeVideo.swift`), so they continue in the background and show controls on the lock screen, in Control Center and on media keys. AVPlayer opens MP4 and MOV files directly; the server streams everything else as HLS. Live TV and music play in the page.
 
-Alerts (`Alerts.swift`) come from the server itself: the app asks it for news at launch, every 15 minutes while it runs, and on iPhone and iPad whenever the system grants a background refresh. No Apple push certificate is involved. Over plain HTTP this works for IP addresses, single-word names and `.local`; a server with another name needs HTTPS for alerts.
+On iPhone and iPad, titles can be downloaded and watched without the server. `Downloads.swift` keeps the list, `Downloader.swift` fetches the files through the system's background session, and `DownloadsView.swift` holds the Downloads screen and its player. iOS decides when to continue a download while the app is closed, so preparing a new file on the server and then fetching it can take longer than with the app open.
+
+Alerts (`Alerts.swift`) come from the server itself: the app asks it for news at launch, every 15 minutes while it runs, and on iPhone and iPad whenever the system grants a background refresh. No Apple push certificate is involved. Over plain HTTP this works for IP addresses, single-word names, `.local`, `.lan`, `.home.arpa` and `.internal`; a server with another name needs HTTPS for alerts.
 
 ## Build on macOS
 

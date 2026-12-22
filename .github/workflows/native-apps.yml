@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   android:
-    name: Android (${{ matrix.flavor }})
+    name: Android (${{ matrix.flavor }}${{ matrix.older && ', older version' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -32,6 +32,8 @@ jobs:
       matrix:
         include:
           - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7 }
+          # Before Android 14, downloads run in a service instead of a job.
+          - { flavor: mobile, task: Mobile, api: 30, target: google_apis, arch: x86_64, profile: pixel_4, older: true }
           - { flavor: television, task: Television, api: 34, target: android-tv, arch: x86, profile: tv_1080p }
     steps:
       - uses: actions/checkout@v7
@@ -67,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: android-${{ matrix.flavor }}
+          name: android-${{ matrix.flavor }}-${{ matrix.api }}
           path: |
             ${{ runner.temp }}/smoke
             client/apps/android-web/build/reports/lint-results-*.html

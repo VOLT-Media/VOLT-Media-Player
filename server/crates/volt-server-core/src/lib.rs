@@ -10,6 +10,7 @@ pub mod collections;
 pub mod config;
 pub mod configuration;
 pub mod devices;
+pub mod downloads;
 pub mod event_bus;
 pub mod identity;
 pub mod integrations;
