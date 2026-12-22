@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 /** Live sessions report permanent tuner failures separately from an encoder
  * that is still starting. Never turn a known 404/502 into a minute of retries. */
 /** Longest wait for a second segment before playing with just one. */
@@ -37,14 +38,14 @@ export async function waitForLivePlaylist(
         failure =
           typeof data?.error === "string"
             ? data.error.slice(0, 500)
-            : "The tuner could not open this channel. Try another channel.";
+            : t("The tuner could not open this channel. Try another channel.");
       } else if ([401, 403].includes(response.status)) {
-        failure = "Your Live TV access has expired. Sign in again.";
+        failure = t("Your Live TV access has expired. Sign in again.");
       } else if ([404, 410].includes(response.status)) {
         failure =
-          "This live session has ended. Retry the channel or refresh the guide.";
+          t("This live session has ended. Retry the channel or refresh the guide.");
       } else if (![408, 429, 503, 504].includes(response.status)) {
-        failure = `This channel could not start (HTTP ${response.status}).`;
+        failure = t("This channel could not start (HTTP {status}).", { status: response.status });
       }
     } catch {
       /* Retry a transient connection or per-request timeout. */
@@ -56,7 +57,7 @@ export async function waitForLivePlaylist(
     if (failure) throw new Error(failure);
     if (Date.now() >= deadline)
       throw new Error(
-        "The tuner is taking too long to respond. Retry or choose another channel.",
+        t("The tuner is taking too long to respond. Retry or choose another channel."),
       );
     await new Promise<void>((resolve) => {
       const done = () => {

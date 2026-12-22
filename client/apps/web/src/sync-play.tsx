@@ -1,6 +1,7 @@
+import { rich } from "@volt/web-ui";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { playerWatchRoute } from "@volt/web-foundation";
+import { playerWatchRoute, t } from "@volt/web-foundation";
 import { browserClientDevice } from "./auth/session";
 
 // "Watch together" over Volt's Jellyfin-compatible SyncPlay: REST requests to
@@ -116,12 +117,12 @@ class SyncPlayClient {
           break;
         }
         case "UserJoined":
-          this.set({ participants: [...this.state.participants, String(payload)], notice: `${String(payload)} joined` });
+          this.set({ participants: [...this.state.participants, String(payload)], notice: t("{name} joined", { name: String(payload) }) });
           break;
         case "UserLeft": {
           const name = String(payload);
           const index = this.state.participants.indexOf(name);
-          this.set({ participants: this.state.participants.filter((_, i) => i !== index), notice: `${name} left` });
+          this.set({ participants: this.state.participants.filter((_, i) => i !== index), notice: t("{name} left", { name }) });
           break;
         }
         case "GroupLeft":
@@ -129,10 +130,10 @@ class SyncPlayClient {
           this.set({ ...EMPTY, queueRevision: this.state.queueRevision });
           break;
         case "LibraryAccessDenied":
-          this.set({ ...EMPTY, queueRevision: this.state.queueRevision, notice: "The group moved on to something that is not in your libraries." });
+          this.set({ ...EMPTY, queueRevision: this.state.queueRevision, notice: t("The group moved on to something that is not in your libraries.") });
           break;
         case "GroupDoesNotExist":
-          this.set({ notice: "That group has ended." });
+          this.set({ notice: t("That group has ended.") });
           break;
         case "StateUpdate":
           this.set({ groupState: String((payload as Record<string, unknown>)?.State ?? this.state.groupState) });
@@ -167,14 +168,14 @@ class SyncPlayClient {
   }
 
   private async post(path: string, body: unknown = {}): Promise<Response> {
-    if (!this.token) throw new Error("Sign in to watch together.");
+    if (!this.token) throw new Error(t("Sign in to watch together."));
     const response = await fetch(`/SyncPlay/${path}`, {
       method: "POST",
       credentials: "same-origin",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!response.ok && response.status !== 204) throw new Error(path === "Join" ? "That group has ended." : "Watch together is unavailable right now.");
+    if (!response.ok && response.status !== 204) throw new Error(path === "Join" ? t("That group has ended.") : t("Watch together is unavailable right now."));
     return response;
   }
 
@@ -384,31 +385,29 @@ export function WatchTogetherPanel({ itemId, positionMs, title }: { itemId: stri
   const playingHere = state.queue[state.playingIndex]?.itemId === itemId;
   return (
     <details className="watch-together" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open && !inGroup) void syncPlay.groups().then(setGroups); }}>
-      <summary>{inGroup ? `Watching together · ${state.participants.length}` : "Watch together"}</summary>
+      <summary>{inGroup ? t("Watching together · {count}", { count: state.participants.length }) : t("Watch together")}</summary>
       {inGroup ? (
         <div className="watch-together-body">
           <p className="watch-settings-note"><strong>{state.groupName}</strong>: {state.participants.join(", ")}</p>
           {state.notice ? <p className="watch-settings-note" role="status">{state.notice}</p> : null}
-          {!playingHere ? <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.setQueue(itemId, positionMs))}>Watch this with the group</button> : null}
-          <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.leave())}>Leave group</button>
+          {!playingHere ? <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.setQueue(itemId, positionMs))}>{t("Watch this with the group")}</button> : null}
+          <button type="button" className="watch-control-button" disabled={busy} onClick={() => void run(() => syncPlay.leave())}>{t("Leave group")}</button>
         </div>
       ) : (
         <div className="watch-together-body">
           {state.notice ? <p className="watch-settings-note" role="status">{state.notice}</p> : null}
-          <p className="watch-settings-note">Play, pause and seek stay in step for everyone in the group, on any Volt or Jellyfin app.</p>
+          <p className="watch-settings-note">{t("Play, pause and seek stay in step for everyone in the group, on any Volt or Jellyfin app.")}</p>
           <button type="button" className="watch-control-button watch-control-button-primary" disabled={busy}
-            onClick={() => void run(() => syncPlay.create(`Watching ${title}`, itemId, positionMs))}>Start a group</button>
+            onClick={() => void run(() => syncPlay.create(t("Watching {title}", { title }), itemId, positionMs))}>{t("Start a group")}</button>
           {groups && groups.length > 0 ? (
-            <ul className="watch-together-groups" aria-label="Groups to join">
+            <ul className="watch-together-groups" aria-label={t("Groups to join")}>
               {groups.map(group => (
                 <li key={group.GroupId}>
-                  <button type="button" disabled={busy} onClick={() => void run(() => syncPlay.join(group.GroupId))}>
-                    Join {group.GroupName} <small>{group.Participants.join(", ")}</small>
-                  </button>
+                  <button type="button" disabled={busy} onClick={() => void run(() => syncPlay.join(group.GroupId))}>{t("Join {name}", { name: group.GroupName })} <small>{group.Participants.join(", ")}</small></button>
                 </li>
               ))}
             </ul>
-          ) : groups ? <p className="watch-settings-note">No groups right now.</p> : null}
+          ) : groups ? <p className="watch-settings-note">{t("No groups right now.")}</p> : null}
         </div>
       )}
       {error ? <p className="watch-settings-error" role="alert">{error}</p> : null}

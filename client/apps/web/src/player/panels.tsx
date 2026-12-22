@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { PlaybackAudioTrackOption, PlaybackSubtitleTrackOption } from "@volt/web-foundation";
 import type { PlayerChapter, PlayerEpisodeEntry, PlayerPlayable, PlayerSeasonDetail, PlayerSeasonSummary, PlayerTitleDetail, VoltRuntimeLike } from "../runtime/module";
@@ -64,10 +65,10 @@ export function PlayerPanelFrame({ title, onClose, onBack, children }: {
   return <aside ref={panel} className="player-panel" role="dialog" aria-label={title} onKeyDown={handleKey}
     onPointerDown={event => event.stopPropagation()}>
     <header className="player-panel-header">
-      {onBack && <button type="button" className="player-panel-icon" aria-label="Back" onClick={onBack}>
+      {onBack && <button type="button" className="player-panel-icon" aria-label={t("Back")} onClick={onBack}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>}
       <h2>{title}</h2>
-      <button type="button" className="player-panel-icon" aria-label="Close" onClick={onClose}>
+      <button type="button" className="player-panel-icon" aria-label={t("Close")} onClick={onClose}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
     </header>
     <div className="player-panel-body">{children}</div>
@@ -99,49 +100,49 @@ export function TracksPanel({ audioTracks, subtitleTracks, selectedAudio, select
 }) {
   const [styling, setStyling] = useState(false);
   const selected = subtitleTracks.find(track => track.streamIndex === selectedSubtitle) ?? null;
-  if (styling) return <PlayerPanelFrame title="Look and timing" onClose={onClose} onBack={() => setStyling(false)}>
+  if (styling) return <PlayerPanelFrame title={t("Look and timing")} onClose={onClose} onBack={() => setStyling(false)}>
     <SubtitleStyle preferences={preferences} onChange={onPreferences} />
     <SubtitleTiming offsetMs={offsetMs} disabled={!selected || selected.requiresTranscode} onChange={onOffset} />
-    {selected?.requiresTranscode && <p className="player-panel-note">These subtitles are pictures drawn into the video, so their look and timing are fixed.</p>}
+    {selected?.requiresTranscode && <p className="player-panel-note">{t("These subtitles are pictures drawn into the video, so their look and timing are fixed.")}</p>}
   </PlayerPanelFrame>;
   const audio = selectedAudio ?? audioTracks.find(track => track.isDefault)?.streamIndex ?? audioTracks[0]?.streamIndex ?? null;
-  return <PlayerPanelFrame title="Audio and subtitles" onClose={onClose}>
-    <section role="radiogroup" aria-label="Audio">
-      <h3>Audio</h3>
-      {audioTracks.length === 0 ? <p className="player-panel-note">This title has one audio track.</p> :
+  return <PlayerPanelFrame title={t("Audio and subtitles")} onClose={onClose}>
+    <section role="radiogroup" aria-label={t("Audio")}>
+      <h3>{t("Audio")}</h3>
+      {audioTracks.length === 0 ? <p className="player-panel-note">{t("This title has one audio track.")}</p> :
         audioTracks.map((track, index) => <OptionRow key={track.streamIndex} checked={audio === track.streamIndex}
           {...audioLabel(track, index)} onChoose={() => onAudio(track)} />)}
     </section>
-    <section role="radiogroup" aria-label="Subtitles">
-      <h3>Subtitles</h3>
-      <OptionRow checked={selectedSubtitle === null} name="Off" onChoose={() => onSubtitle(null)} />
+    <section role="radiogroup" aria-label={t("Subtitles")}>
+      <h3>{t("Subtitles")}</h3>
+      <OptionRow checked={selectedSubtitle === null} name={t("Off")} onChoose={() => onSubtitle(null)} />
       {subtitleTracks.map((track, index) => <OptionRow key={track.streamIndex} checked={selectedSubtitle === track.streamIndex}
         disabled={track.status === "UNAVAILABLE" && !track.requiresTranscode} {...subtitleLabel(track, index)} onChoose={() => onSubtitle(track)} />)}
     </section>
     <button type="button" className="player-panel-link" onClick={() => setStyling(true)}>
-      <span>Look and timing</span><span aria-hidden="true">›</span>
+      <span>{t("Look and timing")}</span><span aria-hidden="true">›</span>
     </button>
     {search}
   </PlayerPanelFrame>;
 }
 
-const STYLE_CHOICES: { key: "subtitleSize" | "subtitleColor" | "subtitleBackground" | "subtitlePosition"; label: string; options: [string, string][] }[] = [
-  { key: "subtitleSize", label: "Size", options: [["small", "Small"], ["medium", "Medium"], ["large", "Large"], ["huge", "Huge"]] },
-  { key: "subtitleColor", label: "Colour", options: [["white", "White"], ["yellow", "Yellow"], ["cyan", "Cyan"]] },
-  { key: "subtitleBackground", label: "Background", options: [["outline", "Outline"], ["shade", "Shaded"], ["solid", "Solid"]] },
-  { key: "subtitlePosition", label: "Position", options: [["bottom", "Bottom"], ["raised", "Higher"], ["top", "Top"]] },
+const STYLE_CHOICES: { key: "subtitleSize" | "subtitleColor" | "subtitleBackground" | "subtitlePosition"; label: string; described: string; options: [string, string][] }[] = [
+  { key: "subtitleSize", label: msg("Size"), described: msg("Subtitle size"), options: [["small", msg("Small")], ["medium", msg("Medium")], ["large", msg("Large")], ["huge", msg("Huge")]] },
+  { key: "subtitleColor", label: msg("Colour"), described: msg("Subtitle colour"), options: [["white", msg("White")], ["yellow", msg("Yellow")], ["cyan", msg("Cyan")]] },
+  { key: "subtitleBackground", label: msg("Background"), described: msg("Subtitle background"), options: [["outline", msg("Outline")], ["shade", msg("Shaded")], ["solid", msg("Solid")]] },
+  { key: "subtitlePosition", label: msg("Position"), described: msg("Subtitle position"), options: [["bottom", msg("Bottom")], ["raised", msg("Higher")], ["top", msg("Top")]] },
 ];
-const SAMPLE = [{ startMs: 0, endMs: 1, atTop: false, lines: [[{ text: "This is how subtitles will look." }]] }];
+const sample = () => [{ startMs: 0, endMs: 1, atTop: false, lines: [[{ text: t("This is how subtitles will look.") }]] }];
 
 export function SubtitleStyle({ preferences, onChange }: {
   preferences: PlayerPreferences; onChange: (change: Partial<PlayerPreferences>) => void;
 }) {
   return <section className="subtitle-style">
-    <div className="subtitle-sample" data-size={preferences.subtitleSize}><SubtitleLines cues={SAMPLE} look={preferences} /></div>
-    {STYLE_CHOICES.map(({ key, label, options }) => <div className="player-choice" role="radiogroup" aria-label={`Subtitle ${label.toLowerCase()}`} key={key}>
-      <span>{label}</span>
+    <div className="subtitle-sample" data-size={preferences.subtitleSize}><SubtitleLines cues={sample()} look={preferences} /></div>
+    {STYLE_CHOICES.map(({ key, label, described, options }) => <div className="player-choice" role="radiogroup" aria-label={t(described)} key={key}>
+      <span>{t(label)}</span>
       <div>{options.map(([value, name]) => <button type="button" role="radio" key={value} aria-checked={preferences[key] === value}
-        onClick={() => onChange({ [key]: value })}>{name}</button>)}</div>
+        onClick={() => onChange({ [key]: value })}>{t(name)}</button>)}</div>
     </div>)}
   </section>;
 }
@@ -149,17 +150,17 @@ export function SubtitleStyle({ preferences, onChange }: {
 function SubtitleTiming({ offsetMs, disabled, onChange }: { offsetMs: number; disabled: boolean; onChange: (offsetMs: number) => void }) {
   const step = (deltaMs: number, label: string, text: string) =>
     <button type="button" aria-label={label} disabled={disabled} onClick={() => onChange(offsetMs + deltaMs)}>{text}</button>;
-  return <section className="subtitle-timing" aria-label="Subtitle timing">
-    <h3>Timing</h3>
+  return <section className="subtitle-timing" aria-label={t("Subtitle timing")}>
+    <h3>{t("Timing")}</h3>
     <output aria-live="polite">{formatOffset(offsetMs)}</output>
     <div>
-      {step(-500, "Show subtitles half a second earlier", "−0.5")}
-      {step(-100, "Show subtitles a tenth of a second earlier", "−0.1")}
-      <button type="button" disabled={disabled || offsetMs === 0} onClick={() => onChange(0)}>Reset</button>
-      {step(100, "Show subtitles a tenth of a second later", "+0.1")}
-      {step(500, "Show subtitles half a second later", "+0.5")}
+      {step(-500, t("Show subtitles half a second earlier"), "−0.5")}
+      {step(-100, t("Show subtitles a tenth of a second earlier"), "−0.1")}
+      <button type="button" disabled={disabled || offsetMs === 0} onClick={() => onChange(0)}>{t("Reset")}</button>
+      {step(100, t("Show subtitles a tenth of a second later"), "+0.1")}
+      {step(500, t("Show subtitles half a second later"), "+0.5")}
     </div>
-    <p className="player-panel-note">Saved for this file. Use later if the words appear before they are spoken.</p>
+    <p className="player-panel-note">{t("Saved for this file. Use later if the words appear before they are spoken.")}</p>
   </section>;
 }
 
@@ -191,14 +192,14 @@ export function EpisodesPanel({ playable, runtime, onChoose, onClose }: {
     return () => { active = false; };
   }, [runtime, librarySlug, titleSlug, seasonSlug, attempt]);
   const episodes = season?.slug === seasonSlug ? season.episodes : null;
-  return <PlayerPanelFrame title={episodes ? "Episodes" : "Episodes…"} onClose={onClose}>
-    {seasons.length > 1 && <label className="player-panel-season">Season
+  return <PlayerPanelFrame title={episodes ? t("Episodes") : t("Episodes…")} onClose={onClose}>
+    {seasons.length > 1 && <label className="player-panel-season">{t("Season")}
       <select value={seasonSlug} onChange={event => setSeasonSlug(event.currentTarget.value)}>
         {seasons.map(item => <option key={item.seasonSlug} value={item.seasonSlug}>{item.title}</option>)}
       </select></label>}
-    {failed ? <p className="player-panel-note" role="alert">Episodes could not be loaded.{" "}
-      <button type="button" className="player-panel-retry" onClick={() => setAttempt(value => value + 1)}>Try again</button></p> :
-      !episodes ? <p className="player-panel-note" role="status">Loading episodes…</p> :
+    {failed ? <p className="player-panel-note" role="alert">{t("Episodes could not be loaded.")}{" "}
+      <button type="button" className="player-panel-retry" onClick={() => setAttempt(value => value + 1)}>{t("Try again")}</button></p> :
+      !episodes ? <p className="player-panel-note" role="status">{t("Loading episodes…")}</p> :
       <ol className="player-episodes">{episodes.map(episode => {
         const current = episode.playableRef === playable.playableRef;
         const runtimeMs = episode.runtimeMs ?? episode.bookmark?.runtimeMs ?? 0;
@@ -208,8 +209,8 @@ export function EpisodesPanel({ playable, runtime, onChoose, onClose }: {
           <span className="player-episode-art"><BrowseArtwork url={episode.imageUrl ?? playable.backdropUrl ?? playable.posterUrl} title={episode.title} />
             {progress > 0 && <span className="player-episode-progress"><i style={{ width: `${Math.min(100, progress)}%` }} /></span>}</span>
           <span className="player-option-copy"><strong>{episode.episodeNumber}. {episode.title}</strong>
-            <small>{[current ? "Now playing" : episode.userData?.played ? "Watched" : null,
-              runtimeMs > 0 ? `${Math.max(1, Math.round(runtimeMs / 60_000))} min` : null].filter(Boolean).join(" · ")}</small></span>
+            <small>{[current ? t("Now playing") : episode.userData?.played ? t("Watched") : null,
+              runtimeMs > 0 ? t("{minutes} min", { minutes: Math.max(1, Math.round(runtimeMs / 60_000)) }) : null].filter(Boolean).join(" · ")}</small></span>
         </button></li>;
       })}</ol>}
   </PlayerPanelFrame>;
@@ -219,7 +220,7 @@ export function ChaptersPanel({ chapters, currentIndex, label, clock, onChoose, 
   chapters: PlayerChapter[]; currentIndex: number; label: (chapter: PlayerChapter, index: number) => string;
   clock: (positionMs: number) => string; onChoose: (index: number) => void; onClose: () => void;
 }) {
-  return <PlayerPanelFrame title="Chapters" onClose={onClose}>
+  return <PlayerPanelFrame title={t("Chapters")} onClose={onClose}>
     <ol className="player-chapters">{chapters.map((chapter, index) => <li key={`${chapter.startPositionMs}-${index}`}>
       <button type="button" className="player-option" aria-current={index === currentIndex || undefined} onClick={() => onChoose(index)}>
         <span className="player-option-copy"><strong>{label(chapter, index)}</strong></span><small>{clock(chapter.startPositionMs)}</small>
@@ -228,26 +229,26 @@ export function ChaptersPanel({ chapters, currentIndex, label, clock, onChoose, 
 }
 
 const SHORTCUTS: [string[], string][] = [
-  [["Space", "K"], "Play or pause"],
-  [["←", "→"], "Back or forward 10 seconds"],
-  [["J"], "Back 10 seconds"],
-  [["L"], "Forward 30 seconds"],
+  [["Space", "K"], msg("Play or pause")],
+  [["←", "→"], msg("Back or forward 10 seconds")],
+  [["J"], msg("Back 10 seconds")],
+  [["L"], msg("Forward 30 seconds")],
   [["↑", "↓"], "Volume"],
   [["M"], "Mute"],
-  [["F"], "Full screen"],
-  [["C"], "Subtitles on or off"],
-  [["P"], "Picture in picture"],
-  [["Shift", "N"], "Next episode"],
-  [["0", "9"], "Jump to a tenth of the way through, and so on"],
-  [[",", "."], "One frame back or forward while paused"],
-  [["<", ">"], "Slower or faster"],
-  [["Page Up", "Page Down"], "Previous or next chapter"],
-  [["?"], "This list"],
+  [["F"], msg("Full screen")],
+  [["C"], msg("Subtitles on or off")],
+  [["P"], msg("Picture in picture")],
+  [["Shift", "N"], msg("Next episode")],
+  [["0", "9"], msg("Jump to a tenth of the way through, and so on")],
+  [[",", "."], msg("One frame back or forward while paused")],
+  [["<", ">"], msg("Slower or faster")],
+  [["Page Up", "Page Down"], msg("Previous or next chapter")],
+  [["?"], msg("This list")],
 ];
 
 export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
-  return <PlayerPanelFrame title="Keyboard shortcuts" onClose={onClose}>
+  return <PlayerPanelFrame title={t("Keyboard shortcuts")} onClose={onClose}>
     <dl className="player-shortcuts">{SHORTCUTS.map(([keys, action]) => <div key={action}>
-      <dt>{keys.map(key => <kbd key={key}>{key}</kbd>)}</dt><dd>{action}</dd></div>)}</dl>
+      <dt>{keys.map(key => <kbd key={key}>{key}</kbd>)}</dt><dd>{t(action)}</dd></div>)}</dl>
   </PlayerPanelFrame>;
 }

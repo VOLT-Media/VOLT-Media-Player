@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import type { PlayerPlayable, PlayerTitleDetail, VoltRuntimeLike } from "./runtime/module";
 import { TitleIdentity } from "./title-preview";
@@ -22,8 +23,8 @@ export function episodeCoordinates(playable: PlayerPlayable): string | null {
   // The server's playable projection supplies these labels, including season zero.
   const season = playable.subtitle?.match(/Season\s+(\d+)/i)?.[1] ?? playable.seasonSlug?.match(/^season-(\d+)$/i)?.[1];
   const episode = playable.subtitle?.match(/Episode\s+(\d+)/i)?.[1];
-  return [season !== undefined ? `Season ${Number(season)}` : null,
-    episode !== undefined ? `Episode ${Number(episode)}` : null].filter(Boolean).join(" / ") || playable.subtitle;
+  return [season !== undefined ? t("Season {number}", { number: Number(season) }) : null,
+    episode !== undefined ? t("Episode {number}", { number: Number(episode) }) : null].filter(Boolean).join(" / ") || playable.subtitle;
 }
 
 export function PlayerIcon({ name }: { name: "back" | "volume" | "muted" | "fullscreen" | "restore" | "settings" | "previous" | "next" | "episodes" | "chapters" | "subtitles" | "pip" }) {

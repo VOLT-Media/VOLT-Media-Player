@@ -9,9 +9,9 @@ import {
   type ReactNode,
 } from "react";
 
-import { browserDeviceId, resolveBrowserEndpoint, type DeviceRegistration } from "@volt/web-foundation";
+import { browserDeviceId, resolveBrowserEndpoint, type DeviceRegistration, t } from "@volt/web-foundation";
 
-import { OwnerSetupElsewhere } from "@volt/web-ui";
+import { OwnerSetupElsewhere, rich } from "@volt/web-ui";
 
 import { FullPageMessage } from "./ui";
 
@@ -80,7 +80,7 @@ async function postGraphql<TData>(
   const firstError = payload.errors?.[0];
   if (firstError || !payload.data) {
     throw new GraphqlRequestError(
-      firstError?.message ?? `Request failed (${response.status})`,
+      firstError?.message ?? t("Request failed ({status})", { status: response.status }),
       firstError?.extensions?.code ?? null,
     );
   }
@@ -97,11 +97,11 @@ async function readHandshake(endpoint: string, clientDeviceId: string): Promise<
     return { approved: true, ownerSetupRequired: false };
   }
   if (!response.ok) {
-    throw new Error(`Couldn't reach the server (${response.status}).`);
+    throw new Error(t("Couldn't reach the server ({status}).", { status: response.status }));
   }
   const body = (await response.json()) as { product?: string; clientAuthorization?: string; ownerSetupRequired?: boolean | null };
   if (body.product !== "volt") {
-    throw new Error("This address is not a Volt server.");
+    throw new Error(t("This address is not a Volt server."));
   }
   return { approved: body.clientAuthorization === "approved", ownerSetupRequired: body.ownerSetupRequired === true };
 }
@@ -240,7 +240,7 @@ export function ClientAuthorizationProvider({
         if (active) {
           setState({
             kind: "error",
-            message: error instanceof Error ? error.message : "Couldn't reach the server.",
+            message: error instanceof Error ? error.message : t("Couldn't reach the server."),
           });
         }
       }
@@ -278,7 +278,7 @@ function ClientAuthorizationScreen({
   onRetry: () => void;
 }) {
   if (state.kind === "checking") {
-    return <FullPageMessage title="Connecting to Volt" body="Checking this browser with your server…" />;
+    return <FullPageMessage title={t("Connecting to Volt")} body={t("Checking this browser with your server…")} />;
   }
 
   if (state.kind === "owner-setup-elsewhere") {
@@ -290,44 +290,40 @@ function ClientAuthorizationScreen({
   return (
     <div className="sign-in-page">
       <section className="auth-card auth-card--server client-gate" aria-live="polite">
-        <span className="eyebrow">Volt Admin</span>
+        <span className="eyebrow">{t("Volt Admin")}</span>
         {state.kind === "pending" ? (
           <>
-            <h1>Waiting for approval</h1>
+            <h1>{t("Waiting for approval")}</h1>
             <p>
-              This browser needs to be approved before it can manage {address || "this server"}.
+              {t("This browser needs to be approved before it can manage {address}.", { address: address || t("this server") })}
             </p>
             {state.pairingCode ? (
-              <div className="pairing-code" aria-label="Pairing code">
+              <div className="pairing-code" aria-label={t("Pairing code")}>
                 {state.pairingCode}
               </div>
             ) : null}
-            <p>
-              Approve it from a signed-in admin under <strong>Devices</strong>, or on the server run{" "}
-              <code>volt clients approve {state.pairingCode ?? "<code>"}</code>. This page continues on
-              its own once approved.
-            </p>
+            <p>{rich("Approve it from a signed-in admin under <b>Devices</b>, or on the server run {command}. This page continues on its own once approved.", { b: text => <strong>{text}</strong>, command: <code>volt clients approve {state.pairingCode ?? "<code>"}</code> })}</p>
           </>
         ) : state.kind === "rejected" ? (
           <>
-            <h1>{state.state === "REVOKED" ? "Access revoked" : "Request denied"}</h1>
+            <h1>{state.state === "REVOKED" ? t("Access revoked") : t("Request denied")}</h1>
             <p>
               {state.state === "REVOKED"
-                ? "An admin revoked this browser's access to the server."
-                : "An admin denied this browser's request to use the server."}
+                ? t("An admin revoked this browser's access to the server.")
+                : t("An admin denied this browser's request to use the server.")}
             </p>
             <button className="primary-button" onClick={onRetry} type="button">
-              Request access again
+              {t("Request access again")}
             </button>
           </>
         ) : (
           <>
-            <h1>Couldn't reach the server</h1>
+            <h1>{t("Couldn't reach the server")}</h1>
             <div className="error-card" role="alert">
               {state.message}
             </div>
             <button className="primary-button" onClick={onRetry} type="button">
-              Try again
+              {t("Try again")}
             </button>
           </>
         )}

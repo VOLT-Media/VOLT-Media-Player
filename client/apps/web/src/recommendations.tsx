@@ -1,6 +1,7 @@
+import { shelfName } from "./server-words";
 import { CARD_DETAILS_HINT } from "./card-remote";
 import { useBrowseState } from "./browse-history";
-import { browserUuid, playerLibraryRoute, type PlayerLibrary } from "@volt/web-foundation";
+import { browserUuid, playerLibraryRoute, type PlayerLibrary, msg, t } from "@volt/web-foundation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { playerTitleRoute, playerWatchRoute } from "@volt/web-foundation";
@@ -22,7 +23,7 @@ export type RecommendationPage = {
   requestId: string; modelVersion: string; surface: string; label: string;
   confidence: number; items: RecommendationItem[];
 };
-const mediaKindLabels: Record<string, string | undefined> = { series: "Series", movie: "Movie" };
+const mediaKindLabels: Record<string, string | undefined> = { series: msg("Series"), movie: msg("Movie") };
 
 type DiscoveryProps = {
   runtime: VoltRuntimeLike; revision?: number; kind?: string;
@@ -76,9 +77,9 @@ function ScopedDiscoveryShelves({runtime, revision = 0, kind = "all", omitShelve
     }).catch(()=>{if(active)setError(true);});
     return ()=>{active=false;};
   },[runtime,revision,kind,retry]);
-  if(error && !shelves) return <p role="status">Your shelves couldn’t load. <button className="text-button" onClick={()=>setRetry(v=>v+1)}>Try again</button></p>;
-  if(!shelves) return <BrowseSkeleton label="Finding your next watch" />;
-  const rows = shelves.filter(({id})=>!omitShelves.includes(id)).map(({id,page})=><div className="expandable-shelf" key={id}><BrowseShelf title={page.label}>
+  if(error && !shelves) return <p role="status">{t("Your shelves couldn’t load.")} <button className="text-button" onClick={()=>setRetry(v=>v+1)}>{t("Try again")}</button></p>;
+  if(!shelves) return <BrowseSkeleton label={t("Finding your next watch")} />;
+  const rows = shelves.filter(({id})=>!omitShelves.includes(id)).map(({id,page})=><div className="expandable-shelf" key={id}><BrowseShelf title={shelfName(page.label)}>
       {page.items.map((item,position)=><RecommendationCard key={`${page.requestId}:${item.itemRef}`} item={item} page={page} position={position} runtime={runtime}
         onSelect={(selection, element)=>{trigger.current=element;setPreview({shelf:id,selection});}} />)}
     </BrowseShelf>{preview?.shelf===id ? <TitlePreview key={preview.selection.item.titleRef} selected={preview.selection} catalogue={[]} runtime={runtime}
@@ -87,8 +88,8 @@ function ScopedDiscoveryShelves({runtime, revision = 0, kind = "all", omitShelve
   // This child has its own stable key. Tying it to whichever shelf ranks third
   // remounts the category whenever personalisation changes the shelf order.
   rows.splice(Math.min(2, rows.length), 0, <CategoryDiscovery key="discovery-categories" runtime={runtime} revision={revision} kind={kind} />);
-  return <section className="discovery-shelves" aria-label="Your discovery shelves">
-    {error ? <p role="status">Your shelves couldn’t refresh. <button className="text-button" onClick={()=>setRetry(v=>v+1)}>Try again</button></p> : null}
+  return <section className="discovery-shelves" aria-label={t("Your discovery shelves")}>
+    {error ? <p role="status">{t("Your shelves couldn’t refresh.")} <button className="text-button" onClick={()=>setRetry(v=>v+1)}>{t("Try again")}</button></p> : null}
     {rows}
   </section>;
 }
@@ -141,27 +142,27 @@ function ScopedCategoryDiscovery({ runtime, revision = 0, kind = "all" }: Discov
   }
   if (!runtime.loadDiscoveryCategories || !runtime.loadDiscoveryCategory || categories?.length === 0) return null;
   const selectedLabel = categories?.find(category => category.id === selected)?.label;
-  const resultsTitle = page?.label ?? (selectedLabel ? `${selectedLabel}, picked for you` : "Category recommendations");
-  return <section className="category-discovery" aria-label="Browse by category">
-    <div className="shelf-heading"><div><h2>Feeling a certain category?</h2><p className="category-hint">Choose a mood or genre. Find something for you.</p></div></div>
-    {listError ? <p role="status">Categories couldn’t refresh. <button className="category-action" type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></p> : null}
-    {categories ? <ShelfRail label="Categories" className="category-tiles" role="group">{categories.map(category => <button key={category.id}
+  const resultsTitle = page?.label ?? (selectedLabel ? t("{category}, picked for you", { category: selectedLabel }) : t("Category recommendations"));
+  return <section className="category-discovery" aria-label={t("Browse by category")}>
+    <div className="shelf-heading"><div><h2>{t("Feeling a certain category?")}</h2><p className="category-hint">{t("Choose a mood or genre. Find something for you.")}</p></div></div>
+    {listError ? <p role="status">{t("Categories couldn’t refresh.")} <button className="category-action" type="button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></p> : null}
+    {categories ? <ShelfRail label={t("Categories")} className="category-tiles" role="group">{categories.map(category => <button key={category.id}
         className="category-tile" type="button" aria-pressed={selected === category.id} aria-controls={regionId}
         onClick={() => selectCategory(selected === category.id ? null : category.id)}>
         {category.backdropUrl ? <BrowseArtwork url={category.backdropUrl} title={category.label} /> : null}
         <span>{category.label}</span>
-      </button>)}</ShelfRail> : !listError ? <div className="category-tiles" role="status" aria-label="Loading categories">{Array.from({length:6}, (_,i) => <div className="category-tile category-skeleton" key={i} />)}</div> : null}
+      </button>)}</ShelfRail> : !listError ? <div className="category-tiles" role="status" aria-label={t("Loading categories")}>{Array.from({length:6}, (_,i) => <div className="category-tile category-skeleton" key={i} />)}</div> : null}
     <div id={regionId} className="category-results" aria-busy={Boolean(selected && !page && !pageError)}>
       {selected ? <>
         <div className="category-results-heading category-results-toolbar">
-          <button className="category-action" type="button" onClick={() => selectCategory(null)}>Clear category</button></div>
-        {!page && !pageError ? <span className="sr-only" role="status" aria-label="Loading category recommendations">Loading category recommendations</span> : null}
-        {pageError && page ? <p role="status">These titles couldn’t refresh. Your current selection is still here.</p> : null}
+          <button className="category-action" type="button" onClick={() => selectCategory(null)}>{t("Clear category")}</button></div>
+        {!page && !pageError ? <span className="sr-only" role="status" aria-label={t("Loading category recommendations")}>{t("Loading category recommendations")}</span> : null}
+        {pageError && page ? <p role="status">{t("These titles couldn’t refresh. Your current selection is still here.")}</p> : null}
         <BrowseShelf title={resultsTitle}>
-          {pageError && !page ? <p role="status">These titles couldn’t load. <button className="category-action" type="button" onClick={() => selectCategory(null)}>Choose a category again</button></p> :
+          {pageError && !page ? <p role="status">{t("These titles couldn’t load.")} <button className="category-action" type="button" onClick={() => selectCategory(null)}>{t("Choose a category again")}</button></p> :
           page ? page.items.length ? page.items.map((item,position) => <RecommendationCard
             key={item.itemRef} item={item} page={page} position={position} runtime={runtime}
-            onSelect={(selection, element) => { trigger.current=element; setPreview(selection); }} />) : <p role="status">No playable titles in this category right now.</p> :
+            onSelect={(selection, element) => { trigger.current=element; setPreview(selection); }} />) : <p role="status">{t("No playable titles in this category right now.")}</p> :
             Array.from({length:6},(_,i)=><article className="recommendation-card category-result-skeleton" aria-hidden="true" key={i}>
               <div className="browse-title recommendation-open">
                 <div className="browse-artwork skeleton-block" />
@@ -179,7 +180,7 @@ function ScopedCategoryDiscovery({ runtime, revision = 0, kind = "all" }: Discov
 
 export function DiscoveryTypePage({runtime,revision=0}: {runtime:VoltRuntimeLike;revision?:number}) {
   const {mediaKind="movies"}=useParams();
-  if(!["movies","shows","anime"].includes(mediaKind)) return <p>That media category does not exist.</p>;
+  if(!["movies","shows","anime"].includes(mediaKind)) return <p>{t("That media category does not exist.")}</p>;
   return <DiscoveryCatalogue key={mediaKind} runtime={runtime} kind={mediaKind} revision={revision} />;
 }
 
@@ -214,7 +215,7 @@ function CategoryFeature({ item, label, runtime }: { item: RecommendationItem; l
     if (television && playable && (document.activeElement === document.body || document.activeElement?.id === "browse-content") && !document.querySelector("[data-restoring-focus]"))
       playButton.current?.focus({ preventScroll: true });
   }, [television, playable]);
-  return <section className="home-feature category-feature" aria-label="Featured title">
+  return <section className="home-feature category-feature" aria-label={t("Featured title")}>
     <BrowseArtwork url={detail?.backdropUrl ?? item.backdropUrl ?? item.posterUrl} title={item.title} eager />
     <div className="home-feature-copy">
       <h1 className="eyebrow">{label}</h1>
@@ -224,8 +225,8 @@ function CategoryFeature({ item, label, runtime }: { item: RecommendationItem; l
       <div className="preview-actions">
         {playable && <button ref={playButton} className="primary-button" data-browse-item={`hero:${item.itemRef}`} onClick={() => navigate(playerWatchRoute(playable), { state: {
           autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid(),
-        } })}>{resume ? "Resume" : episodePlayLabel(playable, {title: detail})}</button>}
-        {target && <Link className="secondary-button" to={playerTitleRoute(target.librarySlug, target.titleSlug)}>More info</Link>}
+        } })}>{resume ? t("Resume") : episodePlayLabel(playable, {title: detail})}</button>}
+        {target && <Link className="secondary-button" to={playerTitleRoute(target.librarySlug, target.titleSlug)}>{t("More info")}</Link>}
       </div>
     </div>
   </section>;
@@ -244,7 +245,7 @@ function SortAndFilterLinks({ runtime, kind }: { runtime: VoltRuntimeLike; kind:
   const wanted = kind === "movies" ? "MOVIES" : "SERIES";
   const matching = libraries.filter(library => library.kind?.toUpperCase() === wanted && library.collectionType !== "youtube");
   return <>{matching.map(library => <Link key={library.id} to={playerLibraryRoute(library.slug)}>
-    {matching.length > 1 ? `Sort and filter ${library.name}` : "Sort and filter"}</Link>)}</>;
+    {matching.length > 1 ? t("Sort and filter {name}", { name: library.name }) : t("Sort and filter")}</Link>)}</>;
 }
 
 function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;kind:string;revision:number}) {
@@ -263,24 +264,24 @@ function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;ki
       .catch(()=>{if(active)setError(true);}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[runtime,kind,offset,revision,retry]);
-  const label = kind === "movies" ? "Movies" : kind === "shows" ? "Shows" : "Anime";
+  const label = kind === "movies" ? t("Movies") : kind === "shows" ? t("Shows") : t("Anime");
   const featured = data?.page.items.find(item => item.backdropUrl) ?? data?.page.items.find(item => item.posterUrl);
   return <section className="detail-stack category-browse">
     {featured ? <CategoryFeature key={featured.itemRef} item={featured} runtime={runtime} label={label} />
       : <div className="section-heading"><h1>{label}</h1></div>}
     <DiscoveryShelves runtime={runtime} kind={kind} revision={revision} />
-    <section aria-label="All titles" aria-busy={loading}><div className="shelf-heading"><h2>All Titles</h2><SortAndFilterLinks runtime={runtime} kind={kind} /></div>
-    {error?<p role="status">Titles couldn’t load. <button onClick={()=>setRetry(v=>v+1)}>Try again</button></p>:null}
-    {loading && !data ? <BrowseSkeleton label="Loading titles" /> : null}
+    <section aria-label={t("All titles")} aria-busy={loading}><div className="shelf-heading"><h2>{t("All Titles")}</h2><SortAndFilterLinks runtime={runtime} kind={kind} /></div>
+    {error?<p role="status">{t("Titles couldn’t load.")} <button onClick={()=>setRetry(v=>v+1)}>{t("Try again")}</button></p>:null}
+    {loading && !data ? <BrowseSkeleton label={t("Loading titles")} /> : null}
     <InlineTitleGrid anchorIndex={anchorIndex} cards={data?.page.items.map((item,position)=><RecommendationCard key={item.itemRef} item={item} page={data.page} position={position} runtime={runtime}
       onSelect={(selection, element) => { trigger.current = element; setAnchorIndex(position); setPreview(selection); }} />) ?? []}
       preview={preview ? <TitlePreview key={preview.item.titleRef} selected={preview} catalogue={[]} runtime={runtime} onSelect={setPreview}
         onClose={() => { setPreview(null); trigger.current?.focus(); }}
         onPlay={(ref, resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`, { state: { autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid() } })} /> : null} />
-    {!loading && !error && !data?.page.items.length ? <p>No titles in this category yet.</p>:null}
+    {!loading && !error && !data?.page.items.length ? <p>{t("No titles in this category yet.")}</p>:null}
     {/* Paging controls only when there is more than one page. */}
-    {offset > 0 || data?.hasMore ? <div className="card-actions"><button className="secondary-button" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-48))}>Previous page</button>
-      <span>Page {Math.floor(offset/48)+1}</span><button className="secondary-button" disabled={loading||!data?.hasMore} onClick={()=>setOffset(v=>v+48)}>Next page</button></div> : null}
+    {offset > 0 || data?.hasMore ? <div className="card-actions"><button className="secondary-button" disabled={loading||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-48))}>{t("Previous page")}</button>
+      <span>{t("Page {number}", { number: Math.floor(offset/48)+1 })}</span><button className="secondary-button" disabled={loading||!data?.hasMore} onClick={()=>setOffset(v=>v+48)}>{t("Next page")}</button></div> : null}
   </section></section>;
 }
 
@@ -292,18 +293,18 @@ export function reportInteraction(runtime: VoltRuntimeLike, event: Record<string
 }
 
 const surfaces = [
-  ["for_you", "For You"], ["recent_interests", "Recent Interests"], ["hidden_gems", "Hidden Gems"],
-  ["rediscover", "Rediscover"], ["familiar_favorites", "Familiar Favourites"],
-  ["something_different", "Something Different"], ["movies", "Recommended Movies"], ["shows", "Recommended Shows"],
+  ["for_you", msg("For You")], ["recent_interests", msg("Recent Interests")], ["hidden_gems", msg("Hidden Gems")],
+  ["rediscover", msg("Rediscover")], ["familiar_favorites", msg("Familiar Favourites")],
+  ["something_different", msg("Something Different")], ["movies", msg("Recommended Movies")], ["shows", msg("Recommended Shows")],
 ];
 
 export function PersonalRecommendations({ runtime, revision = 0 }: { runtime: VoltRuntimeLike; revision?: number }) {
   const [surface, setSurface] = useBrowseState("recommendation-surface", "for_you");
-  return <section className="personal-recommendations" aria-label="Personal recommendations">
-    <div className="shelf-heading"><div><h2>Made for your next watch</h2>
-      <p className="recommendation-note">Learns from your viewing. Stored privately on your Volt server.</p></div>
-      <label className="recommendation-filter"><span className="sr-only">Recommendation collection</span>
-        <select value={surface} onChange={e => setSurface(e.target.value)}>{surfaces.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+  return <section className="personal-recommendations" aria-label={t("Personal recommendations")}>
+    <div className="shelf-heading"><div><h2>{t("Made for your next watch")}</h2>
+      <p className="recommendation-note">{t("Learns from your viewing. Stored privately on your Volt server.")}</p></div>
+      <label className="recommendation-filter"><span className="sr-only">{t("Recommendation collection")}</span>
+        <select value={surface} onChange={e => setSurface(e.target.value)}>{surfaces.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select>
       </label>
     </div>
     <RecommendationShelf runtime={runtime} surface={surface} revision={revision} />
@@ -338,16 +339,16 @@ export function RecommendationShelf({ runtime, surface, anchorRef, revision = 0,
     }
     void runtime.loadRecommendations({ surface, anchorRef, limit: 12, device: "web" }).then(result => {
       if (live) setPage((result as { recommendations: RecommendationPage }).recommendations);
-    }).catch(() => { if (live) setError("Recommendations couldn’t load."); });
+    }).catch(() => { if (live) setError(t("Recommendations couldn’t load.")); });
     return () => { live = false; };
   }, [runtime, active, surface, anchorRef, revision, retry]);
   return <div ref={container} className={`recommendation-section${portraitOnPhone ? " is-mobile-posters" : ""}`}>
-    {error ? <div role="status" className="recommendation-note">{error} <button className="text-button" onClick={() => setRetry(v => v + 1)}>Try again</button></div> :
-      page ? page.items.length ? <BrowseShelf title={page.label}>
+    {error ? <div role="status" className="recommendation-note">{error} <button className="text-button" onClick={() => setRetry(v => v + 1)}>{t("Try again")}</button></div> :
+      page ? page.items.length ? <BrowseShelf title={shelfName(page.label)}>
         {page.items.map((item, position) => <RecommendationCard key={item.itemRef}
           item={item} page={page} position={position} runtime={runtime} onSelect={onSelect} portraitOnPhone={portraitOnPhone} />)}
-      </BrowseShelf> : <p className="recommendation-note">{surface === "rediscover" || surface === "familiar_favorites" ? "Your favourites will appear as you watch and revisit titles." : "Recommendations will appear as Volt indexes your available library."}</p> :
-        <BrowseSkeleton label="Finding your next watch" />}
+      </BrowseShelf> : <p className="recommendation-note">{surface === "rediscover" || surface === "familiar_favorites" ? t("Your favourites will appear as you watch and revisit titles.") : t("Recommendations will appear as Volt indexes your available library.")}</p> :
+        <BrowseSkeleton label={t("Finding your next watch")} />}
   </div>;
 }
 
@@ -396,20 +397,21 @@ export function RecommendationCard({ item, page, position, runtime, onSelect, po
         const result = await runtime.loadPlayerTitle(target.librarySlug, target.titleSlug) as { playerTitle: PlayerTitleDetail };
         if (pending.current) onSelect({ item: { ...result.playerTitle, runtimeMs: result.playerTitle.runtimeMs ?? null }, librarySlug: target.librarySlug }, trigger);
       } else navigate(playerTitleRoute(target.librarySlug, target.titleSlug));
-    } catch { if (pending.current) setError("This title couldn’t open. Try again."); }
+    } catch { if (pending.current) setError(t("This title couldn’t open. Try again.")); }
     finally { if (pending.current) { pending.current = false; setOpening(false); } }
   }
-  const kindLabel = mediaKindLabels[item.kind.toLowerCase()];
+  const kind = mediaKindLabels[item.kind.toLowerCase()];
+  const kindLabel = kind && t(kind);
   const metadata = [item.year, kindLabel].filter(Boolean).join(" · ");
   return <article ref={ref} className="recommendation-card" data-browse-card={television || undefined}>
     <button data-browse-item={item.itemRef} data-browse-primary={television || undefined} className="browse-title recommendation-open"
       onClick={event => void open(event.currentTarget)} disabled={!television && opening} aria-busy={television && opening}
-      aria-description={television ? CARD_DETAILS_HINT : undefined} aria-label={`${television ? "Play" : "Open"} ${item.title}`}>
+      aria-description={television ? t(CARD_DETAILS_HINT) : undefined} aria-label={television ? t("Play {title}", { title: item.title }) : t("Open {title}", { title: item.title })}>
       <BrowseArtwork url={item.backdropUrl ?? item.posterUrl} mobileUrl={portraitOnPhone ? item.posterUrl : undefined} title={item.title} />
       <div className="browse-caption"><strong>{item.title}</strong>{metadata && <span>{metadata}</span>}</div>
     </button>
     {television && <button type="button" className="tv-card-details" data-browse-details data-browse-item={`${item.itemRef}:details`}
-      aria-label={`Details for ${item.title}`} onClick={event => void open(event.currentTarget, true)}>{CARD_DETAILS_HINT}</button>}
+      aria-label={t("Details for {title}", { title: item.title })} onClick={event => void open(event.currentTarget, true)}>{t(CARD_DETAILS_HINT)}</button>}
     {error ? <p role="alert" className="recommendation-note">{error}</p> : null}
   </article>;
 }

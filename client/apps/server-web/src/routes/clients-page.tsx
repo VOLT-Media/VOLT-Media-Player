@@ -2,7 +2,7 @@ import { AdminSkeleton } from "../ui";
 import { useState, type FormEvent } from "react";
 import { useQuery, type AnyVariables } from "urql";
 
-import { browserDeviceId, type AuthSnapshot } from "@volt/web-foundation";
+import { browserDeviceId, type AuthSnapshot, locale, t } from "@volt/web-foundation";
 
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useInvalidation, useReexecuteOnInvalidation } from "../invalidation";
@@ -67,7 +67,7 @@ type AccessPolicy = {
 function formatDateTime(value: string | null): string {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "—";
+  return Number.isFinite(date.getTime()) ? date.toLocaleString(locale()) : "—";
 }
 
 function clientLabel(client: ClientRecord): string {
@@ -183,7 +183,7 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
     );
     if (data) {
       setPairingCode("");
-      setNotice(`Approved ${data.approveClient.name}.`);
+      setNotice(t("Approved {name}.", { name: data.approveClient.name }));
     }
   };
 
@@ -200,8 +200,8 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
 
   return (
     <PageSection
-      title="Devices"
-      description="Approve devices and manage access to your server."
+      title={t("Devices")}
+      description={t("Approve devices and manage access to your server.")}
     >
       {localError ? <div className="error-card" role="alert">{localError}</div> : null}
       {notice ? <div className="notice-card" role="status">{notice}</div> : null}
@@ -210,9 +210,9 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
       ))}
 
       <div className="panel-grid panel-grid--clients">
-        <Panel title="Waiting for approval">
+        <Panel title={t("Waiting for approval")}>
           <form className="pairing-code-form" onSubmit={approveByCode}>
-            <label htmlFor="pairing-code-input">Pairing code</label>
+            <label htmlFor="pairing-code-input">{t("Pairing code")}</label>
             <div className="password-inline">
               <input
                 id="pairing-code-input"
@@ -228,64 +228,64 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                 disabled={!pairingCode.trim() || !!busy["pairing-code"]}
                 type="submit"
               >
-                Approve code
+                {t("Approve code")}
               </button>
             </div>
           </form>
           {clientsResult.fetching && !clientsResult.data ? (
-            <AdminSkeleton label="Loading clients…" />
+            <AdminSkeleton label={t("Loading clients…")} />
           ) : pending.length === 0 ? (
             <EmptyCatalogState
-              title="No pending requests"
-              body="New apps and browsers appear here with the code they show while they wait."
+              title={t("No pending requests")}
+              body={t("New apps and browsers appear here with the code they show while they wait.")}
             />
           ) : (
             <div className="table-shell">
-              <table className="responsive-table pending-device-cards" role="table" aria-label="Pending clients">
+              <table className="responsive-table pending-device-cards" role="table" aria-label={t("Pending clients")}>
                 <thead role="rowgroup">
                   <tr role="row">
-                    <th role="columnheader" scope="col">Client</th>
-                    <th role="columnheader" scope="col">Code</th>
-                    <th role="columnheader" scope="col">Address</th>
-                    <th role="columnheader" scope="col">Requested</th>
-                    <th role="columnheader" scope="col">Decision</th>
+                    <th role="columnheader" scope="col">{t("Client")}</th>
+                    <th role="columnheader" scope="col">{t("Code")}</th>
+                    <th role="columnheader" scope="col">{t("Address")}</th>
+                    <th role="columnheader" scope="col">{t("Requested")}</th>
+                    <th role="columnheader" scope="col">{t("Decision")}</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
                   {pending.map((entry) => (
                     <tr role="row" key={entry.id}>
-                      <td role="cell" data-label="Client">
+                      <td role="cell" data-label={t("Client")}>
                         <div className="table-stack">
                           <strong>{entry.name}</strong>
                           <span>{entry.platform}</span>
                         </div>
                       </td>
-                      <td role="cell" data-label="Code">
+                      <td role="cell" data-label={t("Code")}>
                         <span className="pairing-code pairing-code--inline">
                           {entry.pairingCode ?? "—"}
                         </span>
                       </td>
-                      <td role="cell" data-label="Address">{entry.remoteAddress ?? "—"}</td>
-                      <td role="cell" data-label="Requested">{formatDateTime(entry.requestedAt)}</td>
-                      <td role="cell" data-label="Decision">
+                      <td role="cell" data-label={t("Address")}>{entry.remoteAddress ?? "—"}</td>
+                      <td role="cell" data-label={t("Requested")}>{formatDateTime(entry.requestedAt)}</td>
+                      <td role="cell" data-label={t("Decision")}>
                         <div className="row-actions">
                           <button
                             className="primary-button"
                             disabled={!!busy[entry.id]}
-                            aria-label={`Approve ${clientLabel(entry)}`}
+                            aria-label={t("Approve {client}", { client: clientLabel(entry) })}
                             onClick={() => void approve(entry)}
                             type="button"
                           >
-                            Approve
+                            {t("Approve")}
                           </button>
                           <button
                             className="secondary-button"
                             disabled={!!busy[entry.id]}
-                            aria-label={`Deny ${clientLabel(entry)}`}
+                            aria-label={t("Deny {client}", { client: clientLabel(entry) })}
                             onClick={() => void deny(entry)}
                             type="button"
                           >
-                            Deny
+                            {t("Deny")}
                           </button>
                         </div>
                       </td>
@@ -297,7 +297,7 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
           )}
         </Panel>
 
-        <Panel title="Server access">
+        <Panel title={t("Server access")}>
           {policy ? (
             <div className="stack access-policy">
               <label className="toggle-row">
@@ -310,9 +310,9 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                   }
                 />
                 <span>
-                  <strong>Allow account creation</strong>
+                  <strong>{t("Allow account creation")}</strong>
                   <span className="muted-copy">
-                    People using an approved device can create their own account. It sees every library until you change that in Users.
+                    {t("People using an approved device can create their own account. It sees every library until you change that in Users.")}
                   </span>
                 </span>
               </label>
@@ -326,70 +326,68 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                   }
                 />
                 <span>
-                  <strong>Trust apps on the server's computer</strong>
+                  <strong>{t("Trust apps on the server's computer")}</strong>
                   <span className="muted-copy">
-                    Apps running on the same computer as the server are approved automatically.
-                    Turning this off revokes the apps it let in (except the one making the
-                    change), so they need approval again.
+                    {t("Apps running on the same computer as the server are approved automatically. Turning this off revokes the apps it let in (except the one making the change), so they need approval again.")}
                   </span>
                 </span>
               </label>
-              {confirmDisableTrust && policy.trustLoopbackClients && <div className="stack" role="group" aria-label="Confirm trust change">
-                <p>Turn off local trust and revoke automatically approved apps? This browser keeps its access.</p>
+              {confirmDisableTrust && policy.trustLoopbackClients && <div className="stack" role="group" aria-label={t("Confirm trust change")}>
+                <p>{t("Turn off local trust and revoke automatically approved apps? This browser keeps its access.")}</p>
                 <div className="row-actions">
                   <button type="button" className="secondary-button secondary-button--danger" disabled={!!busy.policy} onClick={async () => {
                     if (await setPolicy({ trustLoopbackClients: false })) setConfirmDisableTrust(false);
-                  }}>Turn off local trust</button>
-                  <button type="button" className="secondary-button" disabled={!!busy.policy} onClick={() => setConfirmDisableTrust(false)}>Cancel</button>
+                  }}>{t("Turn off local trust")}</button>
+                  <button type="button" className="secondary-button" disabled={!!busy.policy} onClick={() => setConfirmDisableTrust(false)}>{t("Cancel")}</button>
                 </div>
               </div>}
               {!owner ? (
-                <p className="permission-note">Only the server owner can change these settings.</p>
+                <p className="permission-note">{t("Only the server owner can change these settings.")}</p>
               ) : null}
             </div>
           ) : policyResult.fetching ? (
-            <AdminSkeleton label="Loading access policy…" />
+            <AdminSkeleton label={t("Loading access policy…")} />
           ) : null}
         </Panel>
       </div>
 
-      <Panel title="Approved devices">
+      <Panel title={t("Approved devices")}>
         {approved.length === 0 ? (
           <EmptyCatalogState
-            title="No approved clients"
-            body="Approved apps and browsers are listed here with when they were last seen."
+            title={t("No approved clients")}
+            body={t("Approved apps and browsers are listed here with when they were last seen.")}
           />
         ) : (
           <div className="table-shell">
-            <table className="responsive-table" role="table" aria-label="Approved clients">
+            <table className="responsive-table" role="table" aria-label={t("Approved clients")}>
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">Client</th>
-                  <th role="columnheader" scope="col">Address</th>
-                  <th role="columnheader" scope="col">Approved</th>
-                  <th role="columnheader" scope="col">Last seen</th>
-                  <th role="columnheader" scope="col">Access</th>
+                  <th role="columnheader" scope="col">{t("Client")}</th>
+                  <th role="columnheader" scope="col">{t("Address")}</th>
+                  <th role="columnheader" scope="col">{t("Approved")}</th>
+                  <th role="columnheader" scope="col">{t("Last seen")}</th>
+                  <th role="columnheader" scope="col">{t("Access")}</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {approved.map((entry) => (
                   <tr role="row" key={entry.id}>
-                    <td role="cell" data-label="Client">
+                    <td role="cell" data-label={t("Client")}>
                       <div className="table-stack">
                         <strong>{entry.name}</strong>
                         <span>{entry.platform}</span>
                       </div>
                     </td>
-                    <td role="cell" data-label="Address">{entry.remoteAddress ?? "—"}</td>
-                    <td role="cell" data-label="Approved">
+                    <td role="cell" data-label={t("Address")}>{entry.remoteAddress ?? "—"}</td>
+                    <td role="cell" data-label={t("Approved")}>
                       <div className="table-stack">
                         <span>{formatDateTime(entry.decidedAt)}</span>
-                        <span>{entry.decidedBy ? `by ${entry.decidedBy.displayName}` : "automatically"}</span>
+                        <span>{entry.decidedBy ? t("by {displayName}", { displayName: entry.decidedBy.displayName }) : t("automatically")}</span>
                       </div>
                     </td>
-                    <td role="cell" data-label="Last seen">{formatDateTime(entry.lastSeenAt)}</td>
-                    <td role="cell" data-label="Access">
-                      {entry.clientDeviceId === thisDevice ? <StatusChip tone="good">This device</StatusChip> : confirmRevokeId === entry.id ? (
+                    <td role="cell" data-label={t("Last seen")}>{formatDateTime(entry.lastSeenAt)}</td>
+                    <td role="cell" data-label={t("Access")}>
+                      {entry.clientDeviceId === thisDevice ? <StatusChip tone="good">{t("This device")}</StatusChip> : confirmRevokeId === entry.id ? (
                         <div className="row-actions">
                           <button
                             className="secondary-button secondary-button--danger"
@@ -397,25 +395,25 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                             onClick={() => void revoke(entry)}
                             type="button"
                           >
-                            Confirm revoke
+                            {t("Confirm revoke")}
                           </button>
                           <button
                             className="secondary-button"
                             onClick={() => setConfirmRevokeId(null)}
                             type="button"
                           >
-                            Cancel
+                            {t("Cancel")}
                           </button>
                         </div>
                       ) : (
                         <button
                           className="secondary-button"
                           disabled={!!busy[entry.id]}
-                          aria-label={`Revoke ${clientLabel(entry)}`}
+                          aria-label={t("Revoke {client}", { client: clientLabel(entry) })}
                           onClick={() => setConfirmRevokeId(entry.id)}
                           type="button"
                         >
-                          Revoke
+                          {t("Revoke")}
                         </button>
                       )}
                     </td>
@@ -426,58 +424,58 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
           </div>
         )}
         {confirmRevokeId ? (
-          <p className="muted-copy">Revoking signs that client out and blocks it until it is approved again.</p>
+          <p className="muted-copy">{t("Revoking signs that client out and blocks it until it is approved again.")}</p>
         ) : null}
       </Panel>
 
-      <Panel title="Denied and revoked">
+      <Panel title={t("Denied and revoked")}>
         {rejected.length === 0 ? (
           <EmptyCatalogState
-            title="Nothing blocked"
-            body="Clients you deny or revoke stay listed here so you can let them back in."
+            title={t("Nothing blocked")}
+            body={t("Clients you deny or revoke stay listed here so you can let them back in.")}
           />
         ) : (
           <div className="table-shell">
-            <table className="responsive-table" role="table" aria-label="Denied and revoked clients">
+            <table className="responsive-table" role="table" aria-label={t("Denied and revoked clients")}>
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">Client</th>
-                  <th role="columnheader" scope="col">State</th>
-                  <th role="columnheader" scope="col">Decided</th>
-                  <th role="columnheader" scope="col">Address</th>
-                  <th role="columnheader" scope="col">Access</th>
+                  <th role="columnheader" scope="col">{t("Client")}</th>
+                  <th role="columnheader" scope="col">{t("State")}</th>
+                  <th role="columnheader" scope="col">{t("Decided")}</th>
+                  <th role="columnheader" scope="col">{t("Address")}</th>
+                  <th role="columnheader" scope="col">{t("Access")}</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {rejected.map((entry) => (
                   <tr role="row" key={entry.id}>
-                    <td role="cell" data-label="Client">
+                    <td role="cell" data-label={t("Client")}>
                       <div className="table-stack">
                         <strong>{entry.name}</strong>
                         <span>{entry.platform}</span>
                       </div>
                     </td>
-                    <td role="cell" data-label="State">
+                    <td role="cell" data-label={t("State")}>
                       <StatusChip tone="bad">
-                        {entry.state === "REVOKED" ? "Revoked" : "Denied"}
+                        {entry.state === "REVOKED" ? t("Revoked") : t("Denied")}
                       </StatusChip>
                     </td>
-                    <td role="cell" data-label="Decided">
+                    <td role="cell" data-label={t("Decided")}>
                       <div className="table-stack">
                         <span>{formatDateTime(entry.decidedAt)}</span>
-                        {entry.decidedBy ? <span>by {entry.decidedBy.displayName}</span> : null}
+                        {entry.decidedBy ? <span>{t("by {displayName}", { displayName: entry.decidedBy.displayName })}</span> : null}
                       </div>
                     </td>
-                    <td role="cell" data-label="Address">{entry.remoteAddress ?? "—"}</td>
-                    <td role="cell" data-label="Access">
+                    <td role="cell" data-label={t("Address")}>{entry.remoteAddress ?? "—"}</td>
+                    <td role="cell" data-label={t("Access")}>
                       <button
                         className="secondary-button"
                         disabled={!!busy[entry.id]}
-                        aria-label={`Allow ${clientLabel(entry)}`}
+                        aria-label={t("Allow {client}", { client: clientLabel(entry) })}
                         onClick={() => void approve(entry)}
                         type="button"
                       >
-                        Allow again
+                        {t("Allow again")}
                       </button>
                     </td>
                   </tr>

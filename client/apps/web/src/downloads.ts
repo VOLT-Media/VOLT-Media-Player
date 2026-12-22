@@ -4,7 +4,7 @@
  * starts downloads, shows how far they are, and carries viewing progress back and forth.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { resolveBrowserEndpoint } from "@volt/web-foundation";
+import { resolveBrowserEndpoint, t } from "@volt/web-foundation";
 import { nativePlaybackProfile } from "./native-video";
 import type { VoltRuntimeLike } from "./runtime/module";
 
@@ -89,7 +89,7 @@ async function graphql<T>(token: string, query: string, variables: unknown): Pro
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const body = await response.json() as { data?: T; errors?: { message: string }[] };
   if (body.errors?.length) throw new Error(body.errors[0].message);
-  if (!body.data) throw new Error("The server sent no answer.");
+  if (!body.data) throw new Error(t("The server sent no answer."));
   return body.data;
 }
 
@@ -117,7 +117,7 @@ export type DownloadOptions = { options: DownloadOption[]; available: number; me
 
 function session(runtime: VoltRuntimeLike) {
   const token = runtime.authSnapshot().access_token;
-  if (!token) throw new Error("Sign in to download videos.");
+  if (!token) throw new Error(t("Sign in to download videos."));
   return token;
 }
 

@@ -1,3 +1,4 @@
+import { plural, t } from "@volt/web-foundation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "urql";
 import type { AuthSnapshot } from "@volt/web-foundation";
@@ -100,37 +101,37 @@ export function UsersPage({ auth, startAdding = false }: { auth: AuthSnapshot; s
   };
 
   return (
-    <PageSection title="Users" description="Who can use this server, and what each person can see and do."
-      actions={<><InviteButton />{isAdmin(auth) && <button className="primary-button" type="button" onClick={() => { setNotice(""); setAdding(true); }}>+ Add person</button>}</>}>
+    <PageSection title={t("Users")} description={t("Who can use this server, and what each person can see and do.")}
+      actions={<><InviteButton />{isAdmin(auth) && <button className="primary-button" type="button" onClick={() => { setNotice(""); setAdding(true); }}>{t("+ Add person")}</button>}</>}>
       {[usersResult.error, sessionsResult.error].filter(Boolean).map((error, index) => <div className="error-card" role="alert" key={index}>{error!.message}</div>)}
       {notice && <div className="notice-card" role="status">{notice}</div>}
       {adding && <AddPersonDialog onClose={() => setAdding(false)} onAdded={person => {
         setFilter("");
         setSelectedUserId(person.id);
-        setNotice(`${person.displayName} can now sign in as ${person.username}.`);
+        setNotice(t("{displayName} can now sign in as {username}.", { displayName: person.displayName, username: person.username }));
       }} />}
 
       <UserInvitesPanel />
-      {usersResult.fetching && !usersResult.data ? <AdminSkeleton label="Loading accounts…" /> : usersResult.data && <div className="manage-users-layout">
+      {usersResult.fetching && !usersResult.data ? <AdminSkeleton label={t("Loading accounts…")} /> : usersResult.data && <div className="manage-users-layout">
         <aside className="manage-users-rail">
-          <Panel title={users.length === 1 ? "1 person" : `${users.length} people`}>
-            {users.length > 6 && <label>Find a person<input type="search" value={filter} onChange={event => setFilter(event.target.value)} /></label>}
+          <Panel title={plural(users.length, "{count} person", "{count} people")}>
+            {users.length > 6 && <label>{t("Find a person")}<input type="search" value={filter} onChange={event => setFilter(event.target.value)} /></label>}
             <div className="manage-user-list">{shown.map(user =>
               <button type="button" className="manage-user-choice" key={user.id} aria-label={user.displayName} aria-describedby={`person-${user.id}`}
                 aria-pressed={selectedUser?.id === user.id} onClick={() => choose(user.id)}>
                 <span className="viewer-avatar" aria-hidden="true">{user.displayName.slice(0, 1).toUpperCase()}</span>
                 <span><strong>{user.displayName}</strong><small id={`person-${user.id}`}>{roleLabel(user)}
-                  {user.disabled ? " · Turned off" : seesNoLibraries(user) ? <em> · No libraries</em> : ""}</small></span>
+                  {user.disabled ? ` · ${t("Turned off")}` : seesNoLibraries(user) ? <em> {`· ${t("No libraries")}`}</em> : ""}</small></span>
               </button>)}
-              {!shown.length && <p className="muted-copy">Nobody matches “{filter}”.</p>}</div>
+              {!shown.length && <p className="muted-copy">{t("Nobody matches “{filter}”.", { filter })}</p>}</div>
           </Panel>
         </aside>
         <div className="stack manage-users-detail" ref={detail}>
           {selectedUser ? <UserDetails key={selectedUser.id} auth={auth} user={selectedUser} sessions={sessions}
             sessionsLoaded={Boolean(sessionsResult.data)} revoke={revoke} onRemoved={() => {
-              setNotice(`${selectedUser.displayName}’s account was deleted.`);
+              setNotice(t("{displayName}’s account was deleted.", { displayName: selectedUser.displayName }));
               setSelectedUserId(null);
-            }} /> : <EmptyCatalogState title="No users" body="Add the first person to this server." />}
+            }} /> : <EmptyCatalogState title={t("No users")} body={t("Add the first person to this server.")} />}
         </div>
       </div>}
     </PageSection>

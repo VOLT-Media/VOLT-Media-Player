@@ -1,3 +1,4 @@
+import { rich } from "@volt/web-ui";
 import { AdminSkeleton } from "../ui";
 import { StreamingAnalytics } from "./streaming-analytics";
 import { Link } from "react-router-dom";
@@ -5,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ResourceGraph } from "./resource-graph";
 import { useQuery } from "urql";
 
-import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
+import { ADMIN_HARDWARE_ACCELERATION_ROUTE, type AuthSnapshot, locale, t } from "@volt/web-foundation";
 
 import { canManageOperations } from "../permissions";
 import { DashboardSummary } from "./dashboard-summary";
@@ -275,11 +276,11 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   if (dashboardResult.fetching && !dashboardResult.data) {
     return (
       <PageSection
-        title="Dashboard"
-        description="What’s happening on your server right now."
+        title={t("Dashboard")}
+        description={t("What’s happening on your server right now.")}
       >
-        <Panel title="Loading your server">
-          <AdminSkeleton label="Loading server overview…" />
+        <Panel title={t("Loading your server")}>
+          <AdminSkeleton label={t("Loading server overview…")} />
         </Panel>
       </PageSection>
     );
@@ -291,13 +292,13 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   if (!dashboard || !histories) {
     return (
       <PageSection
-        title="Dashboard"
-        description="What’s happening on your server right now."
+        title={t("Dashboard")}
+        description={t("What’s happening on your server right now.")}
       >
         <DashboardSummary auth={auth} />
         <EmptyCatalogState
-          title="Server statistics are unavailable"
-          body="We couldn’t load server performance just now. Try refreshing this page."
+          title={t("Server statistics are unavailable")}
+          body={t("We couldn’t load server performance just now. Try refreshing this page.")}
         />
       </PageSection>
     );
@@ -306,52 +307,52 @@ export function OperationsPage({ auth }: { auth: AuthSnapshot }) {
   const memoryPercent = dashboard.resources.memoryTotalBytes > 0 ? dashboard.resources.memoryUsedBytes / dashboard.resources.memoryTotalBytes * 100 : null;
   const { diskTotalBytes, diskUsedBytes } = dashboard.resources;
   const problems = [
-    ...(dashboard.health.databaseOk ? [] : [{ text: "The database isn’t responding." }]),
-    ...(dashboard.health.samplerHealthy ? [] : [{ text: "Performance monitoring has stopped working." }]),
+    ...(dashboard.health.databaseOk ? [] : [{ text: t("The database isn’t responding.") }]),
+    ...(dashboard.health.samplerHealthy ? [] : [{ text: t("Performance monitoring has stopped working.") }]),
     ...serverProblems.map(problem => problemAttention(problem, auth)),
     ...(diskTotalBytes > 0 && diskUsedBytes / diskTotalBytes > .95 && !serverProblems.some(problem => problem.code === "low_disk")
-      ? [{ text: `Storage is almost full: ${formatBytes(diskTotalBytes - diskUsedBytes)} left.` }] : []),
+      ? [{ text: t("Storage is almost full: {bytes} left.", { bytes: formatBytes(diskTotalBytes - diskUsedBytes) }) }] : []),
   ];
   return (
-    <PageSection title="Dashboard" description="What’s happening on your server right now." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
+    <PageSection title={t("Dashboard")} description={t("What’s happening on your server right now.")} actions={<div className="spec-filters" role="group" aria-label={t("Statistics time range")}>{[[1,t("Last hour")],[24,t("{count} hours", { count: 24 })],[168,t("{count} days", { count: 7 })],[720,t("{count} days", { count: 30 })]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
       <MediaToolsNotice />
       <UpdateNotice />
       <DashboardSummary auth={auth} problems={problems} />
       <StreamingAnalytics hours={hours} canStop={canManageOperations(auth)} systemUploadPoints={histories.resourceHistory.points}>
         <>
-          <ResourceGraph title="Processor" value={`${dashboard.resources.cpuPercent.toFixed(1)}%`}
-            voltValue={dashboard.resources.voltCpuPercent == null ? "Collecting…" : `${dashboard.resources.voltCpuPercent.toFixed(1)}%`}
-            detail="Share of your processor’s total capacity"
+          <ResourceGraph title={t("Processor")} value={`${dashboard.resources.cpuPercent.toFixed(1)}%`}
+            voltValue={dashboard.resources.voltCpuPercent == null ? t("Collecting…") : `${dashboard.resources.voltCpuPercent.toFixed(1)}%`}
+            detail={t("Share of your processor’s total capacity")}
             points={histories.resourceHistory.points.map(point => ({ occurredAtMs: Number(point.occurredAtMs), value: point.cpuPercent, voltValue: point.voltCpuPercent }))} />
-          <ResourceGraph title="Memory" value={memoryPercent == null ? "Unavailable" : `${formatBytes(dashboard.resources.memoryUsedBytes)} · ${memoryPercent.toFixed(0)}%`}
-            voltValue={dashboard.resources.voltMemoryUsedBytes == null ? "Collecting…" : formatBytes(Number(dashboard.resources.voltMemoryUsedBytes))}
-            detail={`${formatBytes(dashboard.resources.memoryTotalBytes)} installed on this machine`}
+          <ResourceGraph title={t("Memory")} value={memoryPercent == null ? t("Unavailable") : `${formatBytes(dashboard.resources.memoryUsedBytes)} · ${memoryPercent.toFixed(0)}%`}
+            voltValue={dashboard.resources.voltMemoryUsedBytes == null ? t("Collecting…") : formatBytes(Number(dashboard.resources.voltMemoryUsedBytes))}
+            detail={t("{bytes} installed on this machine", { bytes: formatBytes(dashboard.resources.memoryTotalBytes) })}
             points={histories.resourceHistory.points.filter(point => point.memoryTotalBytes > 0).map(point => ({ occurredAtMs: Number(point.occurredAtMs), value: point.memoryUsedBytes / point.memoryTotalBytes * 100, voltValue: point.voltMemoryUsedBytes == null ? null : Number(point.voltMemoryUsedBytes) / Number(point.memoryTotalBytes) * 100 }))} />
-          <article className="resource-graph storage-monitor"><h3>Storage</h3><p>{formatBytes(dashboard.resources.diskUsedBytes)} used of {formatBytes(dashboard.resources.diskTotalBytes)}</p>
-            {dashboard.resources.diskTotalBytes > 0 && <meter aria-label="Disk space used" value={dashboard.resources.diskUsedBytes} max={dashboard.resources.diskTotalBytes} />}
-            <strong>{formatBytes(Math.max(0, dashboard.resources.diskTotalBytes - dashboard.resources.diskUsedBytes))} free</strong></article>
+          <article className="resource-graph storage-monitor"><h3>{t("Storage")}</h3><p>{t("{used} used of {total}", { used: formatBytes(dashboard.resources.diskUsedBytes), total: formatBytes(dashboard.resources.diskTotalBytes) })}</p>
+            {dashboard.resources.diskTotalBytes > 0 && <meter aria-label={t("Disk space used")} value={dashboard.resources.diskUsedBytes} max={dashboard.resources.diskTotalBytes} />}
+            <strong>{t("{bytes} free", { bytes: formatBytes(Math.max(0, dashboard.resources.diskTotalBytes - dashboard.resources.diskUsedBytes)) })}</strong></article>
         </>
-        <p className="field-help resource-explanation">System includes all apps, including Volt. Volt includes the server and its media workers. Both graphs use the whole machine’s capacity; older history may not have Volt measurements.</p>
+        <p className="field-help resource-explanation">{t("System includes all apps, including Volt. Volt includes the server and its media workers. Both graphs use the whole machine’s capacity; older history may not have Volt measurements.")}</p>
       </StreamingAnalytics>
-      <details className="overview-technical"><summary>Server details <span>Storage, playback and diagnostics</span></summary>
-        {metadataProvider && !metadataProvider.healthy && <p className="error-card" role="status">Metadata needs attention: {metadataProvider.message}</p>}
-        <p className="field-help">Last updated {new Date(Number(dashboard.generatedAtMs)).toLocaleTimeString()}</p>
+      <details className="overview-technical"><summary>{rich("Server details <span>Storage, playback and diagnostics</span>", { span: text => <span>{text}</span> })}</summary>
+        {metadataProvider && !metadataProvider.healthy && <p className="error-card" role="status">{t("Metadata needs attention: {message}", { message: metadataProvider.message })}</p>}
+        <p className="field-help">{t("Last updated {date}", { date: new Date(Number(dashboard.generatedAtMs)).toLocaleTimeString(locale()) })}</p>
         <div className="panel-grid panel-grid--operations">
-          <Panel title="Storage & playback"><KeyValueList items={[
-            { label: "Storage used", value: `${formatBytes(dashboard.resources.diskUsedBytes)} of ${formatBytes(dashboard.resources.diskTotalBytes)}` },
-            { label: "Playing at original quality", value: Number(dashboard.streaming.activeDirectFileSessions) + Number(dashboard.streaming.activeHlsRemuxSessions) },
-            { label: "Converting for devices", value: dashboard.streaming.activeHlsTranscodeSessions },
-            { label: "Temporary video files", value: `${formatBytes(dashboard.streaming.workspaceUsageBytes)} of ${formatBytes(dashboard.streaming.workspaceBudgetBytes)}` },
-            { label: "Playback startup failures", value: dashboard.streaming.transcodeFailuresTotal },
-            { label: "Seek preparation", value: `${dashboard.streaming.seekArtifactsReady} ready · ${dashboard.streaming.seekArtifactsPending} waiting · ${dashboard.streaming.seekArtifactsFailed} failed` },
-          ]} /><Link className="secondary-button" to={ADMIN_HARDWARE_ACCELERATION_ROUTE}>Playback & encoding settings</Link></Panel>
-          <Panel title="Services"><div className="status-strip"><StatusChip tone={dashboard.health.databaseOk ? "good" : "bad"}>Database {dashboard.health.databaseOk ? "connected" : "unavailable"}</StatusChip><StatusChip tone={dashboard.health.samplerHealthy ? "good" : "bad"}>Monitoring {dashboard.health.samplerHealthy ? "working" : "needs attention"}</StatusChip></div><KeyValueList items={[
-            { label: "Metadata", value: metadataProvider ? metadataProvider.healthy ? "Connected to SMG" : metadataProvider.message : "Status unavailable" },
-            { label: "Search", value: histories.searchStatus.state.toLowerCase().replaceAll("_", " ") },
-            { label: "Requests each minute", value: dashboard.requests.requestsPerMinute.toFixed(0) },
-            { label: "Errors each minute", value: dashboard.requests.errorsPerMinute.toFixed(0) },
-            { label: "Typical response time", value: `${dashboard.requests.p50DurationMs.toFixed(0)} ms` },
-            { label: "Last saved metrics", value: formatTimestamp(dashboard.health.lastSuccessfulFlushAtMs) },
+          <Panel title={t("Storage & playback")}><KeyValueList items={[
+            { label: t("Storage used"), value: t("{used} of {total}", { used: formatBytes(dashboard.resources.diskUsedBytes), total: formatBytes(dashboard.resources.diskTotalBytes) }) },
+            { label: t("Playing at original quality"), value: Number(dashboard.streaming.activeDirectFileSessions) + Number(dashboard.streaming.activeHlsRemuxSessions) },
+            { label: t("Converting for devices"), value: dashboard.streaming.activeHlsTranscodeSessions },
+            { label: t("Temporary video files"), value: t("{used} of {total}", { used: formatBytes(dashboard.streaming.workspaceUsageBytes), total: formatBytes(dashboard.streaming.workspaceBudgetBytes) }) },
+            { label: t("Playback startup failures"), value: dashboard.streaming.transcodeFailuresTotal },
+            { label: t("Seek preparation"), value: t("{ready} ready · {waiting} waiting · {failed} failed", { ready: dashboard.streaming.seekArtifactsReady, waiting: dashboard.streaming.seekArtifactsPending, failed: dashboard.streaming.seekArtifactsFailed }) },
+          ]} /><Link className="secondary-button" to={ADMIN_HARDWARE_ACCELERATION_ROUTE}>{t("Playback & encoding settings")}</Link></Panel>
+          <Panel title={t("Services")}><div className="status-strip"><StatusChip tone={dashboard.health.databaseOk ? "good" : "bad"}>{dashboard.health.databaseOk ? t("Database connected") : t("Database unavailable")}</StatusChip><StatusChip tone={dashboard.health.samplerHealthy ? "good" : "bad"}>{dashboard.health.samplerHealthy ? t("Monitoring working") : t("Monitoring needs attention")}</StatusChip></div><KeyValueList items={[
+            { label: t("Metadata"), value: metadataProvider ? metadataProvider.healthy ? t("Connected to SMG") : metadataProvider.message : t("Status unavailable") },
+            { label: t("Search"), value: histories.searchStatus.state.toLowerCase().replaceAll("_", " ") },
+            { label: t("Requests each minute"), value: dashboard.requests.requestsPerMinute.toFixed(0) },
+            { label: t("Errors each minute"), value: dashboard.requests.errorsPerMinute.toFixed(0) },
+            { label: t("Typical response time"), value: t("{p50DurationMs} ms", { p50DurationMs: dashboard.requests.p50DurationMs.toFixed(0) }) },
+            { label: t("Last saved metrics"), value: formatTimestamp(dashboard.health.lastSuccessfulFlushAtMs) },
           ]} /></Panel>
         </div>
       </details>

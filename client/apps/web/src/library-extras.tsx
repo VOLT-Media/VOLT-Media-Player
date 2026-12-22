@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useRef, type RefObject } from "react";
 import { BrowseArtwork, BrowseShelf } from "./browse";
 import "./library-extras.css";
@@ -12,9 +13,9 @@ export function youtubeThumbnail(id: string) {
 /** Library YouTube links as a row of landscape cards that a remote can focus. */
 export function YouTubeShelf({ videos }: { videos: ExternalVideo[] }) {
   if (videos.length === 0) return null;
-  return <BrowseShelf title="YouTube videos">
+  return <BrowseShelf title={t("YouTube videos")}>
     {videos.map((video) => <a key={video.id} className="browse-title youtube-card" href={video.url}
-      target="_blank" rel="noreferrer" aria-label={`${video.title} (opens on YouTube)`}>
+      target="_blank" rel="noreferrer" aria-label={t("{title} (opens on YouTube)", { title: video.title })}>
       <BrowseArtwork url={youtubeThumbnail(video.id)} title={video.title} />
       <div className="browse-caption">
         <strong>{video.title}</strong>
@@ -68,7 +69,7 @@ export function InfiniteLoader({ hasMore, loading, failed, onLoadMore, scope }: 
   }, [ready, scope]);
 
   return <div ref={sentinel} className="infinite-loader">
-    {loading ? <p role="status">Loading more titles…</p> : null}
-    {failed ? <p role="alert">More titles could not load. <button className="secondary-button" onClick={onLoadMore}>Try again</button></p> : null}
+    {loading ? <p role="status">{t("Loading more titles…")}</p> : null}
+    {failed ? <p role="alert">{t("More titles could not load.")} <button className="secondary-button" onClick={onLoadMore}>{t("Try again")}</button></p> : null}
   </div>;
 }

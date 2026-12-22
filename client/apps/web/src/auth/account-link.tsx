@@ -1,6 +1,7 @@
+import { rich } from "@volt/web-ui";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { PLAYER_ROOT_ROUTE, PLAYER_SIGN_IN_ROUTE, browserDeviceId } from "@volt/web-foundation";
+import { PLAYER_ROOT_ROUTE, PLAYER_SIGN_IN_ROUTE, browserDeviceId, locale, t } from "@volt/web-foundation";
 
 import type { AuthSnapshot, VoltRuntimeLike } from "../runtime/module";
 import { accountRequest } from "./account-request";
@@ -109,7 +110,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
     } catch {
       navigate(PLAYER_SIGN_IN_ROUTE, { replace: true, state: {
         username: input.username, switchAccount: auth.is_authenticated,
-        notice: "Your account is ready. Sign in with the password you just chose.",
+        notice: t("Your account is ready. Sign in with the password you just chose."),
       } });
     }
   });
@@ -124,7 +125,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
     } catch {
       // A PIN or two-step verification still has to be entered by hand.
       navigate(PLAYER_SIGN_IN_ROUTE, { replace: true, state: {
-        username, switchAccount: auth.is_authenticated, notice: "Your password was changed. Sign in with the new one.",
+        username, switchAccount: auth.is_authenticated, notice: t("Your password was changed. Sign in with the new one."),
       } });
     }
   });
@@ -136,30 +137,30 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
         <span>VOLT</span>
       </div>
       {loadError ? (
-        <AuthCard eyebrow="Volt" title="Server unavailable">
+        <AuthCard eyebrow="Volt" title={t("Server unavailable")}>
           <div className="error-card" role="alert">{loadError}</div>
-          <button className="primary-button" type="button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+          <button className="primary-button" type="button" onClick={() => setAttempt((value) => value + 1)}>{t("Try again")}</button>
         </AuthCard>
       ) : link === undefined ? (
-        <AuthCard eyebrow="Volt" title="Opening your link"><p role="status">Checking the link…</p></AuthCard>
+        <AuthCard eyebrow="Volt" title={t("Opening your link")}><p role="status">{t("Checking the link…")}</p></AuthCard>
       ) : link === null ? (
-        <AuthCard eyebrow="Volt" title="This link doesn't work"
-          body="It may have expired, been used already or been cancelled. Ask the person who sent it for a new one, and check that the whole link was copied.">
-          <Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>{auth.is_authenticated ? "Go to Volt" : "Go to sign in"}</Link>
+        <AuthCard eyebrow="Volt" title={t("This link doesn't work")}
+          body={t("It may have expired, been used already or been cancelled. Ask the person who sent it for a new one, and check that the whole link was copied.")}>
+          <Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>{auth.is_authenticated ? t("Go to Volt") : t("Go to sign in")}</Link>
         </AuthCard>
       ) : link.kind === "INVITE" ? (
         <NewAccountForm
           eyebrow={link.serverName}
-          title={link.createdBy ? `${link.createdBy} invited you` : "You're invited"}
+          title={link.createdBy ? t("{name} invited you", { name: link.createdBy }) : t("You're invited")}
           body={<>
-            Choose how you'll sign in to {link.serverName}. This invite works until {expiry(link.expiresAt)}.
-            {auth.is_authenticated ? ` You're signed in as ${auth.viewer?.profile.display_name}; the new account is added next to it.` : null}
+            {t("Choose how you'll sign in to {serverName}. This invite works until {expiry}.", { serverName: link.serverName, expiry: expiry(link.expiresAt) })}
+            {auth.is_authenticated ? ` ${t("You're signed in as {name}; the new account is added next to it.", { name: auth.viewer?.profile.display_name })}` : null}
           </>}
-          submitLabel="Create account"
-          busyLabel="Creating account…"
+          submitLabel={t("Create account")}
+          busyLabel={t("Creating account…")}
           busy={busy}
           error={error}
-          backLabel="I already have an account"
+          backLabel={t("I already have an account")}
           onBack={() => navigate(PLAYER_SIGN_IN_ROUTE, { state: { switchAccount: auth.is_authenticated } })}
           onSubmit={join}
         />
@@ -173,7 +174,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
 
 function expiry(value: string): string {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "it expires" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(date.getTime()) ? t("it expires") : date.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 function ResetPasswordForm({ username, serverName, expires, busy, error, onSubmit }: {
@@ -196,13 +197,13 @@ function ResetPasswordForm({ username, serverName, expires, busy, error, onSubmi
   return (
     <form className="auth-card" noValidate onSubmit={submit} aria-labelledby="auth-flow-title">
       <span className="eyebrow">{serverName}</span>
-      <h1 id="auth-flow-title">Choose a new password</h1>
-      <p>For <strong>@{username}</strong>. This signs the account out everywhere else. The link works once, until {expires}.</p>
+      <h1 id="auth-flow-title">{t("Choose a new password")}</h1>
+      <p>{rich("For {username}. This signs the account out everywhere else. The link works once, until {expires}.", { username: <strong>@{username}</strong>, expires })}</p>
       {/* Lets password managers file the new password under the right account. */}
       <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
       <NewPasswordFields password={password} confirmation={confirmation} onPassword={setPassword} onConfirmation={setConfirmation} />
       {problem ?? error ? <div className="error-card" role="alert">{problem ?? error}</div> : null}
-      <button className="primary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Save password and sign in"}</button>
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? t("Saving…") : t("Save password and sign in")}</button>
     </form>
   );
 }
