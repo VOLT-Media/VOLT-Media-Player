@@ -94,7 +94,32 @@ describe("native host", () => {
     expect(original.metadata).toBe(song);
   });
 
-  it("makes the app fullscreen, and leaves it with the player", async () => {
+  it("describes a title again when its source changes", async () => {
+    const bridge = install({ mediaSession: true, pageMedia: true });
+    const video = startPlayer();
+    navigator.mediaSession.metadata = new MediaMetadata({ title: "Pilot" });
+    await settle();
+    bridge.setMediaSession.mockClear();
+    video.dispatchEvent(new Event("loadstart"));
+    await settle();
+    expect(lastSession(bridge).metadata.title).toBe("Pilot");
+  });
+
+  it("does not pass a closed title off as the page's own audio", async () => {
+    const bridge = install({ mediaSession: true, pageMedia: true });
+    startPlayer();
+    navigator.mediaSession.playbackState = "playing";
+    await settle();
+    bridge.setMediaSession.mockClear();
+    delete document.documentElement.dataset.nativeVideo;
+    await settle();
+    expect(bridge.setMediaSession).not.toHaveBeenCalled();
+    navigator.mediaSession.playbackState = "none";
+    await settle();
+    expect(lastSession(bridge)).toMatchObject({ source: "page", playbackState: "none" });
+  });
+
+  it("makes the app fullscreen until the watch screen closes", async () => {
     const bridge = install({ fullscreen: true });
     const stage = startPlayer().parentElement!;
     const changed = vi.fn();
@@ -110,9 +135,14 @@ describe("native host", () => {
     expect(document.fullscreenElement).toBeNull();
     expect(changed).toHaveBeenCalledTimes(2);
     await stage.requestFullscreen();
+    // Between episodes the player stops, but the watch screen stays.
     delete document.documentElement.dataset.nativeVideo;
     await settle();
+    expect(document.fullscreenElement).toBe(stage);
+    stage.remove();
+    await settle();
     expect(bridge.setFullscreen).toHaveBeenLastCalledWith(false);
+    expect(document.fullscreenElement).toBeNull();
     document.removeEventListener("fullscreenchange", changed);
   });
 

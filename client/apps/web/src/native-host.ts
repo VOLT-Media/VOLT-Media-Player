@@ -171,6 +171,7 @@ function installMediaSession(bridge: NativeHostBridge, features: NativeHostFeatu
 
   return {
     act(details: MediaSessionActionDetails) { handlers.get(details.action)?.(details); },
+    refresh: changed,
     /** Hand the session over when the native player starts or stops. */
     playerChanged() {
       if (original && !features.pageMedia) {
@@ -179,7 +180,8 @@ function installMediaSession(bridge: NativeHostBridge, features: NativeHostFeatu
         original.playbackState = use ? playbackState : "none";
         for (const [action, handler] of handlers) setOriginalHandler(action, use ? handler : null);
       }
-      changed();
+      // What is left describes the title that just closed, not something the page plays.
+      if (nativePlayerActive()) changed();
     },
   };
 }
@@ -220,10 +222,12 @@ function installFullscreen(bridge: NativeHostBridge) {
     changed(false);
     return Promise.resolve();
   };
-  return {
-    changed,
-    playerStopped() { if (element !== null) void document.exitFullscreen(); },
-  };
+  // Fullscreen outlasts one title, so the next episode keeps it, and ends with the watch screen.
+  const observer = new MutationObserver(() => {
+    if (element !== null && !element.isConnected) void document.exitFullscreen();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return { changed, disconnect: () => observer.disconnect() };
 }
 
 function installPictureInPicture(bridge: NativeHostBridge) {
@@ -283,6 +287,12 @@ export function installNativeHost(): () => void {
   };
   if (features.volume) document.addEventListener("volumechange", volumeChanged, true);
 
+  // A new source starts without a description in the app, even when the title stays the same.
+  const sourceChanged = (event: Event) => {
+    if (event.target instanceof HTMLVideoElement && event.target.dataset.nativeVideo) session?.refresh();
+  };
+  document.addEventListener("loadstart", sourceChanged, true);
+
   let active = nativePlayerActive();
   const observer = new MutationObserver(() => {
     if (active === nativePlayerActive()) return;
@@ -291,7 +301,6 @@ export function installNativeHost(): () => void {
       const video = nativeVideoElement();
       if (features.volume && video) bridge.setVolume?.(video.volume, video.muted);
     } else {
-      fullscreen?.playerStopped();
       pictureInPicture?.changed(false);
     }
     session?.playerChanged();
@@ -300,6 +309,8 @@ export function installNativeHost(): () => void {
 
   return () => {
     observer.disconnect();
+    fullscreen?.disconnect();
+    document.removeEventListener("loadstart", sourceChanged, true);
     document.removeEventListener("volumechange", volumeChanged, true);
     delete window.__voltNativeHost;
   };

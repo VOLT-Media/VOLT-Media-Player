@@ -36,6 +36,11 @@ final class NativeVideo: NSObject, ObservableObject {
 
     @Published private(set) var isActive = false
     @Published private(set) var isFullscreen = false
+    #if os(iOS)
+    /// Both exist only between two titles in the background, the second until the next one plays.
+    private var nextTitle: Task<Void, Never>?
+    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    #endif
 
     let surface = PlayerSurface()
     /// Only this server's page may use the player, and only for this server's media.
@@ -140,6 +145,10 @@ final class NativeVideo: NSObject, ObservableObject {
 
     private func load(_ url: URL, startMs: Double, audioOrdinal: Int) {
         reset()
+        #if os(iOS)
+        nextTitle?.cancel()
+        nextTitle = nil
+        #endif
         let current = generation
         isActive = true
         setPageTransparent(true)
@@ -219,6 +228,9 @@ final class NativeVideo: NSObject, ObservableObject {
         activateAudio()
         player.defaultRate = rate
         player.play()
+        #if os(iOS)
+        stopWaiting()
+        #endif
     }
 
     private func pause() {
@@ -254,19 +266,61 @@ final class NativeVideo: NSObject, ObservableObject {
         publishState()
     }
 
-    /// Ends playback; the page left the player or went away.
-    func stop() {
+    /// The page closed this title, and may open another.
+    private func stop() {
         guard isActive else { return }
         if pictureInPicture?.isPictureInPictureActive == true { pictureInPicture?.stopPictureInPicture() }
         reset()
         isActive = false
-        setFullscreen(false)
-        nowPlaying.clear()
         setPageTransparent(false)
         #if os(iOS)
+        if UIApplication.shared.applicationState == .background { return waitForNextTitle() }
+        #endif
+        releaseControls()
+    }
+
+    /// Ends playback for good; the page that owned it went away.
+    func end() {
+        stop()
+        #if os(iOS)
+        if nextTitle != nil { releaseControls() }
+        #endif
+        setFullscreen(false)
+    }
+
+    private func releaseControls() {
+        nowPlaying.clear()
+        #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        stopWaiting()
         #endif
     }
+
+    #if os(iOS)
+    /// iOS suspends an app in the background as soon as it is silent, before the page could
+    /// start the next episode. Ask for a moment, and keep the lock screen as it was.
+    private func waitForNextTitle() {
+        stopWaiting()
+        nowPlaying.pause()
+        backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isActive { self.stopWaiting() } else { self.releaseControls() }
+            }
+        }
+        nextTitle = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            if !Task.isCancelled { self?.releaseControls() }
+        }
+    }
+
+    private func stopWaiting() {
+        nextTitle?.cancel()
+        nextTitle = nil
+        if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
+        backgroundTask = .invalid
+    }
+    #endif
 
     private func reset() {
         generation += 1

@@ -118,10 +118,9 @@ final class PhoneMedia {
             return;
         }
         String playback = state.optString("playbackState", "none");
-        if (playback.equals("none")) {
-            if (!betweenTitles) show(null);
-            return;
-        }
+        // Closing a title clears its details; that is not yet the end of playback.
+        if (betweenTitles && !playback.equals("playing")) return;
+        if (playback.equals("none")) { show(null); return; }
         JSONObject position = state.optJSONObject("position");
         double duration = position == null ? Double.NaN : position.optDouble("duration");
         pagePlayer.update(metadata, playback.equals("playing"),

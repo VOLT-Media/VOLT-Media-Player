@@ -54,6 +54,8 @@ for kind in iPhone iPad; do
     seen=$(grep -c "native-position .* hidden" "$log" || true)
     xcrun simctl launch "$device" com.apple.mobilesafari
     expect 60 "native-position .* hidden" $((seen + 5))
+    # The next title starts there too.
+    expect 60 "native-started-at 40" $n; expect 60 "native-position .* hidden next" $((n * 4))
     xcrun simctl terminate "$device" app.volt.media
   done
   kill $server; xcrun simctl shutdown "$device"

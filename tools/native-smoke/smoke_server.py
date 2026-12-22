@@ -39,16 +39,22 @@ const native = bridge => {
     if (step === 5 && s.type === 'loadedmetadata') { say('native-started-at ' + Math.round(s.positionMs / 1000)); bridge.play(); }
     if (step === 5 && s.type === 'seeked') say('native-seeked-to ' + Math.round(s.positionMs / 1000));
     const mark = Math.floor(s.positionMs / 2000);
-    if (step === 5 && s.type === 'timeupdate' && mark !== last) { last = mark; say('native-position ' + mark * 2 + ' ' + document.visibilityState); }
+    if (step === 5 && s.type === 'timeupdate' && mark !== last) {
+      last = mark;
+      say('native-position ' + mark * 2 + ' ' + document.visibilityState + (next ? ' next' : ''));
+      // Simulators have no lock-screen buttons to press, so there the page moves on by itself.
+      if (document.hidden && !next && !/Android/.test(navigator.userAgent) && ++unseen === 5) playNext();
+    }
   };
   // Phone and Apple apps: a longer film, described for the lock screen.
-  let last = -1;
+  let last = -1, unseen = 0, next = false;
   const features = bridge.features && bridge.features();
   window.__voltNativeHost = m => {
     say('host-' + m.type + ' ' + (m.action || m.active));
-    // As the player does for the next episode: close this title, then open another.
-    if (m.action === 'nexttrack') { bridge.stop(); setTimeout(() => film(40000, 'Next film'), 500); }
+    if (m.action === 'nexttrack') playNext();
   };
+  // As the player does for the next episode: close this title, then open another.
+  const playNext = () => { next = true; bridge.stop(); setTimeout(() => film(40000, 'Next film'), 500); };
   const longPlay = () => {
     step = 5;
     say('native-features ' + features);

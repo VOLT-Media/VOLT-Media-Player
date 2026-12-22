@@ -57,7 +57,7 @@ if [[ $flavor == mobile ]]; then
   adb shell cmd media_session dispatch play; expect 10 "native-play$" $((plays + 1))
   adb shell cmd media_session dispatch next; expect 10 "host-action nexttrack"
   # The next title takes over with the app still in the background.
-  expect 30 "native-started-at 40"; expect 30 "native-position 4[0-9] hidden" 4
+  expect 30 "native-started-at 40"; expect 30 "native-position .* hidden next" 4
   state > "$out/$flavor-media-session.txt"
   grep -q "Next film" "$out/$flavor-media-session.txt" || { echo "::error::the lock screen kept the old title"; cat "$out/$flavor-media-session.txt"; exit 1; }
   adb shell wm dismiss-keyguard; adb shell am start -W -n "$activity"; sleep 2

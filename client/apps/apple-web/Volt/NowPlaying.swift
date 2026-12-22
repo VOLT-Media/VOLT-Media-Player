@@ -70,6 +70,11 @@ final class NowPlaying {
         publish()
     }
 
+    func pause() {
+        state?.playing = false
+        publish()
+    }
+
     func clear() {
         for (command, target) in targets { command.removeTarget(target) }
         targets = []

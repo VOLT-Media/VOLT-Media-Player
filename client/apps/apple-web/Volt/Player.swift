@@ -61,7 +61,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
             webView.stopLoading()
-            video.stop()
+            video.end()
             webView = Self.makeWebView(websiteDataStore: websiteDataStore, video: video)
             configureWebView()
         }
@@ -142,7 +142,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// A new page starts with nothing playing; the one before it could not say goodbye.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        video.stop()
+        video.end()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -164,7 +164,7 @@ final class Player: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        video.stop()
+        video.end()
         isLoading = false
         error = "The web player closed unexpectedly."
     }
