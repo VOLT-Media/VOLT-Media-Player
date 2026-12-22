@@ -395,15 +395,25 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
   const browseCache = new Map<string, { value: unknown; expires: number }>();
   let cacheEpoch = 0;
   let accessEpoch = 0;
+  let accountEpoch = 0;
   const invalidateBrowse = () => { cacheEpoch += 1; browseCache.clear(); };
+  // Someone signing in elsewhere, or a change to this viewer's permissions: reads start over.
   const accessChanged = () => { accessEpoch += 1; invalidateBrowse(); };
+  // Another viewer is using this app: reads for the last one must never finish.
+  const accountChanged = () => { accountEpoch += 1; accessChanged(); };
   runtime.subscribe?.((rawEvent) => {
     const event = normalizeFromWasm<RuntimeEvent>(rawEvent);
     const authAccessKey = (value: unknown) => {
       const auth = value as AuthSnapshot | undefined;
       return JSON.stringify([auth?.is_authenticated, auth?.viewer, auth?.access]);
     };
-    if ((event.kind === "auth_changed" && authAccessKey(event.authSnapshot) !== authAccessKey(snapshots.get("authSnapshot"))) ||
+    const viewerKey = (value: unknown) => {
+      const auth = value as AuthSnapshot | undefined;
+      return JSON.stringify([auth?.is_authenticated, auth?.viewer?.profile?.id]);
+    };
+    const previousAuth = snapshots.get("authSnapshot");
+    if (event.kind === "auth_changed" && viewerKey(event.authSnapshot) !== viewerKey(previousAuth)) accountChanged();
+    else if ((event.kind === "auth_changed" && authAccessKey(event.authSnapshot) !== authAccessKey(previousAuth)) ||
         (event.kind === "data_invalidated" && event.changedScopes?.includes("identity"))) accessChanged();
     else if (invalidatesBrowse(event)) invalidateBrowse();
     for (const name of snapshotNames) {
@@ -436,10 +446,11 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
           invalidateBrowse();
         }
         // Switching or creating accounts changes whose catalogue is cached.
-        if (/^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession)/.test(String(property))) accessChanged();
+        if (/^(signIn|signOut|lockProfile|bootstrapOwner|createAccount|refreshBrowserSession)/.test(String(property))) accountChanged();
         else if (/^(setUserItem|stopPlayback|reportPlaybackProgress)/.test(String(property))) invalidateBrowse();
         const epoch = cacheEpoch;
-        const access = accessEpoch;
+        const account = accountEpoch;
+        let access = accessEpoch;
         const cacheKey = browseMethods.has(String(property)) ? JSON.stringify([property, args]) : null;
         const cached = cacheKey ? browseCache.get(cacheKey) : undefined;
         if (cached && cached.expires > Date.now()) {
@@ -459,18 +470,23 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
           return pending.promise.then(() => invoke(...args), () => invoke(...args));
         }
         const name = String(property);
-        const invocation = asyncInvocationQueue.then(() => {
+        const run = (): Promise<unknown> | unknown => {
           // A queued browse must not run using another account's credentials.
-          if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
+          if (cacheKey && account !== accountEpoch) throw new DOMException("Account access changed", "AbortError");
+          access = accessEpoch;
           if (SESSION_REFRESH_METHODS.has(name)) return withSessionRefreshLock(() => value.apply(target, args));
           const auth = snapshots.get("authSnapshot") as AuthSnapshot | undefined;
           if (!SESSION_EXEMPT_METHOD.test(name) && sessionNeedsRenewal(auth)) {
             return renewExpiringSession(target, auth).then(() => value.apply(target, args));
           }
           return value.apply(target, args);
-        });
-        const normalized = invocation.then((resolved) => {
-          if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
+        };
+        const normalized = asyncInvocationQueue.then(async () => {
+          let resolved = await run();
+          // The answer may predate a permission change, so ask again. A busy server can keep
+          // announcing changes; the page reloads on each one anyway, so stop after a few.
+          for (let retry = 0; cacheKey && access !== accessEpoch && account === accountEpoch && !disposed && retry < 3; retry++) resolved = await run();
+          if (cacheKey && account !== accountEpoch) throw new DOMException("Account access changed", "AbortError");
           const value = normalizeFromWasm(resolved);
           // An empty menu only means a new library is still being counted, so ask again next time.
           const uncounted = name === "loadDiscoveryNavigation" && isEmptyNavigation(value);
