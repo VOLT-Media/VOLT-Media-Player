@@ -11,6 +11,14 @@ make() { # make <destination>
 }
 serve() { log="$out/$1.log"; python3 "$here/smoke_server.py" --log "$log" & server=$!; n=0; }
 expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
+# A simulator's first launch can outlast the app's own page timeout, so start the app again then.
+open_app() { # open_app <pages expected in the log>
+  for attempt in 1 2 3 4 5; do
+    xcrun simctl launch --terminate-running-process "$device" app.volt.media "${arguments[@]}"
+    for ((i = 0; i < 90; i++)); do [[ $(grep -c "^page" "$log") -ge $1 ]] && return; sleep 1; done
+    echo "the app has not opened its page yet (attempt $attempt)"
+  done
+}
 arguments=(-voltServerAddress http://127.0.0.1:7199)
 
 echo "== Unit tests"
@@ -39,8 +47,7 @@ for kind in iPhone iPad; do
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
   serve "$kind"
   for cookie in no yes; do
-    xcrun simctl launch "$device" app.volt.media "${arguments[@]}"
-    n=$((n + 1)); expect 90 "page cookie=$cookie"; expect 90 "native-started-at (9|10)" $n
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 90 "native-started-at (9|10)" $n
     expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
     xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
     # Another app comes to the front: the film and the page following it carry on.

@@ -82,6 +82,7 @@ private struct PlayerScreen: View {
                 }
             }
             .ignoresSafeArea(edges: video.isFullscreen ? .all : [])
+            .background(video.isActive ? Color.black : Color.clear, ignoresSafeAreaEdges: .bottom)
         }
         #if os(iOS)
         .statusBarHidden(video.isFullscreen)

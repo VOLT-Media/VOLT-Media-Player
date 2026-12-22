@@ -86,7 +86,7 @@ final class NowPlaying {
             MPMediaItemPropertyTitle: session.title.isEmpty ? "Volt" : session.title,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: state.position,
-            MPNowPlayingInfoPropertyPlaybackRate: state.playing ? state.rate : 0,
+            MPNowPlayingInfoPropertyPlaybackRate: state.playing ? state.rate : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: state.rate,
         ]
         if !session.artist.isEmpty { info[MPMediaItemPropertyArtist] = session.artist }
