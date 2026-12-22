@@ -10,9 +10,10 @@ type Props = {
   onSignOut: () => void;
   connection?: ConnectionSnapshot;
   server?: { name: string; version: string } | null;
+  updateAvailable?: boolean;
 };
 
-export function AdminNavigation({ auth, onSignOut, connection, server }: Props) {
+export function AdminNavigation({ auth, onSignOut, connection, server, updateAvailable }: Props) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const monitoring = canReadOperations(auth);
@@ -29,6 +30,7 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
     { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin(auth) },
     { to: "/admin/account", label: "My account", allowed: true },
     { to: "/admin/audit", label: "Activity log", allowed: monitoring },
+    { to: "/admin/about", label: "About & updates", allowed: monitoring, badge: updateAvailable ? "Update" : undefined },
   ];
   const currentPath = location.pathname.replace(/\/$/, "");
   const state = connection?.state ?? "restoring";
@@ -49,7 +51,7 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
       <nav className="nav-list" aria-label="Server navigation">
         {links.filter(link => link.allowed).map(link =>
           <Link key={link.to} to={link.to} onClick={() => setMenuOpen(false)} aria-current={currentPath === link.to ? "page" : undefined}
-            className={currentPath === link.to ? "nav-link current" : "nav-link"}>{link.label}</Link>
+            className={currentPath === link.to ? "nav-link current" : "nav-link"}>{link.label}{link.badge && <> <span className="nav-badge">{link.badge}</span></>}</Link>
         )}
       </nav>
       <div className="admin-rail-footer">

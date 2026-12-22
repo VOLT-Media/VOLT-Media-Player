@@ -212,7 +212,7 @@ pub(crate) async fn info_handler(
         internal_metadata_path: show_paths.then(|| path_to_string(&config.search_data_dir)),
         transcoding_temp_path: show_paths.then(|| path_to_string(&config.playback_hls_root_dir)),
         cast_receiver_applications: Vec::new(),
-        has_update_available: false,
+        has_update_available: state.app.has_update_available(),
         encoder_location: "System",
         system_architecture: std::env::consts::ARCH,
     };
@@ -511,7 +511,7 @@ fn public_system_info(state: &ApiState) -> Result<PublicSystemInfoResponse, Resp
     Ok(PublicSystemInfoResponse {
         local_address: format!("http://{}", state.app.config().listen_addr),
         server_name: SYSTEM_PING_SERVER_NAME,
-        version: env!("CARGO_PKG_VERSION"),
+        version: volt_server_core::updates::CURRENT_VERSION,
         product_name: SYSTEM_PRODUCT_NAME,
         operating_system: "",
         id: installation_id,

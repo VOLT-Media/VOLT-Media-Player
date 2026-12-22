@@ -143,6 +143,7 @@ mod playlists;
 pub mod games;
 pub mod music;
 mod recommendations;
+mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -219,6 +220,7 @@ pub struct App {
     collections: CollectionService,
     playlists: PlaylistService,
     metadata_status_store: crate::metadata::smg::SmgEnrollmentStore,
+    updates: crate::updates::UpdateService,
 }
 
 fn log_metadata_provider_status(
@@ -380,6 +382,7 @@ impl App {
         let player = PlayerService::new(library.clone(), playback.clone(), personalization.clone());
         let plugin_datastore = datastore.datastore();
         let configuration = ConfigurationService::new(datastore.datastore());
+        let updates = crate::updates::UpdateService::new(configuration.clone());
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -414,6 +417,7 @@ impl App {
             collections,
             playlists,
             metadata_status_store,
+            updates,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -466,6 +470,7 @@ impl App {
         shutdown: watch::Receiver<bool>,
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
+        handles.push(self.updates.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));

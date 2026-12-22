@@ -74,3 +74,5 @@ mod games;
 mod music;
 
 pub mod live_tv;
+
+mod updates;

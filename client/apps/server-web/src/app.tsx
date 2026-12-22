@@ -33,6 +33,7 @@ import { SignInPage } from "./routes/sign-in-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { ScanStatusPopup } from "./scan-status-popup";
 import { SessionProvider, useSession } from "./session";
+import { ADMIN_ABOUT_ROUTE, AboutPage, useUpdateStatus } from "./updates";
 import { AdminSkeleton, FullPageMessage, PageSection } from "./ui";
 
 export function App() {
@@ -97,6 +98,7 @@ function ProtectedShell({
             <Route path="/admin/tv-guide" element={<TvGuidePage auth={auth} />} />
             <Route path="/admin/kodi" element={isAdmin(auth) ? <TvGuidePage auth={auth} addonsOnly /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Active viewers and playback sessions on this server."><StreamingAnalytics watchingOnly /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_ABOUT_ROUTE} element={canReadOperations(auth) ? <AboutPage canManage={isAdmin(auth)} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
             <Route
@@ -165,7 +167,8 @@ function ProtectedShell({
 function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: ConnectionSnapshot }) {
   const { signOutBrowser } = useSession();
   const [identity] = useQuery<{serverIdentity:{name:string; version:string}}>({query:"query AdminServerIdentity { serverIdentity { name version } }"});
-  return <AdminNavigation auth={auth} server={identity.data?.serverIdentity} connection={connection}
+  const [updates] = useUpdateStatus(!canReadOperations(auth));
+  return <AdminNavigation auth={auth} updateAvailable={Boolean(updates.data?.serverUpdateStatus?.available)} server={identity.data?.serverIdentity} connection={connection}
     onSignOut={() => void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
       if (!signedOut) window.alert("Couldn't reach the server to sign out. Check the connection and try again.");
     })} />;

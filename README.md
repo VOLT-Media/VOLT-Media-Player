@@ -31,7 +31,7 @@ VOLT can play your own retro game files in the player, with no extra software. I
 3. Put any BIOS files your games need, such as `scph5501.bin` for PlayStation or `gba_bios.bin`, in a folder named `BIOS`.
 4. In the player, open **Games** and choose a game. Keyboards and game controllers both work. Saves stay in the browser you play on.
 
-VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS) with libretro cores, licensed under the GPL-3.0. Its licence ships with the server, in the player's `emulatorjs` folder.
+VOLT doesn't include or download any games or BIOS files. Only use files you have the right to play. The built-in emulator is [EmulatorJS](https://github.com/EmulatorJS/EmulatorJS), licensed under the GPL-3.0. Each console’s emulator core has its own licence. The Super Nintendo and Sega cores don’t allow commercial use.
 
 ## Connect to a server
 
@@ -42,3 +42,11 @@ Keep the server PC running while you watch. On another device, join the same hom
 | Browser on the server PC | Open [the local VOLT player](http://127.0.0.1:7070/player/). |
 | Browser on another device | Open `http://192.168.1.50:7070/player/`. |
 | Windows desktop app | Extract the client ZIP and open `Volt.exe`. Enter `http://127.0.0.1:7070` for a server on this PC or the server PC’s address (for example, `http://192.168.1.50:7070`). Select **Connect** and sign in. |
+
+## Keep VOLT up to date
+
+Open **About & updates** in server settings to see your version and whether a newer one exists. The server asks GitHub for VOLT’s release list once a day and sends nothing about you or your library. You can switch this off on the same page. VOLT never installs an update by itself.
+
+## Licence
+
+VOLT is licensed under either the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), whichever you prefer. The packages also include other people’s software under its own licences, listed in the `THIRD-PARTY-NOTICES.txt` that comes with each one.

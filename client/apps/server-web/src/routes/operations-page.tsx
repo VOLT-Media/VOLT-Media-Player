@@ -9,6 +9,7 @@ import { ADMIN_HARDWARE_ACCELERATION_ROUTE } from "@volt/web-foundation";
 
 import { useDomainVersion, useReexecuteOnInvalidation } from "../invalidation";
 import { useHandleGraphqlError } from "../session";
+import { UpdateNotice } from "../updates";
 import {
   EmptyCatalogState,
   KeyValueList,
@@ -300,6 +301,7 @@ export function OperationsPage() {
   const serverHealthy = dashboard.health.databaseOk && dashboard.health.samplerHealthy;
   return (
     <PageSection title="Server overview" description="Live streams and server performance." actions={<div className="spec-filters" role="group" aria-label="Statistics time range">{[[1,"Last hour"],[24,"24 hours"],[168,"7 days"],[720,"30 days"]].map(([value,label]) => <button key={value} aria-pressed={hours === value} onClick={() => setHours(Number(value))}>{label}</button>)}</div>}>
+      <UpdateNotice />
       {!serverHealthy && <p role="status" className="error-card">Server monitoring needs attention.</p>}
       <StreamingAnalytics hours={hours} systemUploadPoints={histories.resourceHistory.points}>
         <>

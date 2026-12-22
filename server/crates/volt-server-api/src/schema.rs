@@ -162,6 +162,7 @@ pub struct QueryRoot(
     RecommendationQuery,
     CollectionsQuery,
     PlaylistsQuery,
+    crate::updates::UpdatesQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -181,6 +182,7 @@ pub struct MutationRoot(
     ArtworkMutation,
     ArtifactsMutation,
     OperationsMutation,
+    crate::updates::UpdatesMutation,
 );
 
 #[derive(MergedSubscription, Default)]

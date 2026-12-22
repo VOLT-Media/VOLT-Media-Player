@@ -17,7 +17,7 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log",
+      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log", "About & updates",
     ]);
     expect(screen.getByRole("link", { name: "Manage users" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");
@@ -39,6 +39,11 @@ describe("server navigation", () => {
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
     expect(screen.queryByText("People & access")).not.toBeInTheDocument();
     expect(screen.queryByText("Maintenance")).not.toBeInTheDocument();
+  });
+
+  it("marks the updates page when a newer version exists", () => {
+    render(<MemoryRouter><AdminNavigation auth={auth()} onSignOut={() => {}} updateAvailable /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: "About & updates Update" })).toHaveAttribute("href", "/admin/about");
   });
 
   it("sign out remains reachable with the keyboard", async () => {

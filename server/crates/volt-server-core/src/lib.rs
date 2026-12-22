@@ -38,3 +38,4 @@ pub mod remote_subtitles;
 pub mod trailers;
 
 pub mod live_tv;
+pub mod updates;
