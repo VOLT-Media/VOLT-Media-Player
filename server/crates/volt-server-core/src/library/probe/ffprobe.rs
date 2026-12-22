@@ -61,8 +61,8 @@ impl FfprobeMediaSourceProber {
         // deadlocks on files whose streams/chapters exceed the OS pipe capacity.
         let stdout_pipe = child.stdout.take().expect("piped ffprobe stdout");
         let stderr_pipe = child.stderr.take().expect("piped ffprobe stderr");
-        let stdout_reader = thread::spawn(move || read_probe_pipe(stdout_pipe));
-        let stderr_reader = thread::spawn(move || read_probe_pipe(stderr_pipe));
+        let stdout_reader = thread::spawn(move || read_probe_pipe(stdout_pipe, MAX_FFPROBE_STDOUT_BYTES));
+        let stderr_reader = thread::spawn(move || read_probe_pipe(stderr_pipe, MAX_FFPROBE_STDERR_BYTES));
         let started_at = Instant::now();
 
         let status = loop {
@@ -99,9 +99,21 @@ impl FfprobeMediaSourceProber {
     }
 }
 
-fn read_probe_pipe(mut pipe: impl Read) -> std::io::Result<Vec<u8>> {
+/// Crafted media can make ffprobe print huge stream or chapter lists; keep at most
+/// this much of its output in memory.
+const MAX_FFPROBE_STDOUT_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_FFPROBE_STDERR_BYTES: u64 = 64 * 1024;
+
+/// Reads up to `limit` bytes. Anything beyond is drained without being kept (so
+/// the child never blocks on a full pipe) and the read fails.
+fn read_probe_pipe(mut pipe: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    pipe.read_to_end(&mut bytes)?;
+    (&mut pipe).take(limit).read_to_end(&mut bytes)?;
+    if std::io::copy(&mut pipe, &mut std::io::sink())? > 0 {
+        return Err(std::io::Error::other(format!(
+            "ffprobe output exceeded {limit} bytes"
+        )));
+    }
     Ok(bytes)
 }
 

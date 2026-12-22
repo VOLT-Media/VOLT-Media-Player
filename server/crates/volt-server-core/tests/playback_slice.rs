@@ -907,15 +907,15 @@ fn account_age_and_pin_changes_block_existing_streams_and_decisions() -> Result<
     let decision=app.playback_decision(&actor,&input)?;
     let start=StartPlaybackInput{decision_id:decision.id,start_position_ms:Some(0)};
     let started=app.start_playback(&actor,&start)?;
-    assert!(app.lease_file_access(&started.lease.id).is_ok());
+    assert!(app.lease_file_access(&started.lease.id, false).is_ok());
     // The fixture is unrated: downgrading to Kid blocks both the old URL and a previously issued decision.
     app.set_account_profile_with_action(&app.system_action_context(),&app.system_actor(),viewer.id,AgeGroup::Kid,PinChange::Keep)?;
-    assert!(app.lease_file_access(&started.lease.id).is_err());
+    assert!(app.lease_file_access(&started.lease.id, false).is_err());
     assert!(app.start_playback(&actor,&start).is_err());
     assert!(app.playback_decision(&actor,&input).is_err());
     app.set_account_profile_with_action(&app.system_action_context(),&app.system_actor(),viewer.id,AgeGroup::Adult,PinChange::Set("2468".into()))?;
     assert!(app.authenticate_access_token(&signed.access_token,false).is_err());
-    assert!(app.lease_file_access(&started.lease.id).is_err());
+    assert!(app.lease_file_access(&started.lease.id, false).is_err());
     Ok(())
 }
 
@@ -967,7 +967,7 @@ fn update_and_stop_playback_keep_session_state_consistent_and_revoke_media_acces
     )?;
 
     let access = app
-        .lease_file_access(&started.lease.id)
+        .lease_file_access(&started.lease.id, false)
         .map_err(|error| anyhow!("lease file access failed: {error:?}"))?;
     assert!(access.path.ends_with("arrival-2016.mp4"));
 
@@ -1002,7 +1002,7 @@ fn update_and_stop_playback_keep_session_state_consistent_and_revoke_media_acces
     assert!(paused.is_paused);
     assert!(paused.is_muted);
     assert_eq!(paused.volume_level, Some(42));
-    assert!(app.lease_file_access(&started.lease.id).is_ok());
+    assert!(app.lease_file_access(&started.lease.id, false).is_ok());
 
     let recovered = app.active_playback_sessions(&actor, true, None)?;
     assert_eq!(recovered.len(), 1);
@@ -1050,7 +1050,7 @@ fn update_and_stop_playback_keep_session_state_consistent_and_revoke_media_acces
     assert_eq!(stopped.position_ms, 34_000);
     assert!(stopped.stopped_at_ms.is_some());
 
-    assert!(app.lease_file_access(&started.lease.id).is_err());
+    assert!(app.lease_file_access(&started.lease.id, false).is_err());
     Ok(())
 }
 
@@ -1229,7 +1229,7 @@ fn lease_file_access_should_reject_failed_sessions_case(
 
     mark_playback_session_failed(&app, started.session.id, "worker crashed")?;
 
-    let error = app.lease_file_access(&started.lease.id).unwrap_err();
+    let error = app.lease_file_access(&started.lease.id, false).unwrap_err();
     assert_eq!(
         error,
         LeaseAccessError::SessionFailed(Some("worker crashed".to_string()))
@@ -1443,7 +1443,7 @@ fn native_vod_keeps_a_full_timeline_and_revokes_access_at_end() -> Result<()> {
         assert_eq!(started.lease.media_time_origin_ms.0, 0);
         assert_eq!(started.client_start_offset_ms, 75_000);
         assert!(started.delivery.variant_manifest_url.as_deref().unwrap().ends_with("/native-vod.m3u8"));
-        let access = app.lease_hls_access(&started.lease.id).map_err(|e| anyhow!("{e:?}"))?;
+        let access = app.lease_hls_access(&started.lease.id, false).map_err(|e| anyhow!("{e:?}"))?;
         assert!(access.native_vod);
         let manifest = fs::read_to_string(access.work_directory.join("variant.m3u8"))?;
         assert!(manifest.contains("#EXT-X-PLAYLIST-TYPE:VOD"));
@@ -1457,10 +1457,10 @@ fn native_vod_keeps_a_full_timeline_and_revokes_access_at_end() -> Result<()> {
             assert_eq!(seek.client_start_offset_ms, position_ms);
             assert_eq!(fs::read_to_string(access.work_directory.join("variant.m3u8"))?, manifest);
         }
-        assert!(matches!(runtime.block_on(app.lease_native_vod_segment(&started.lease.id, "vod_999999.m4s")), Err(LeaseAccessError::Unknown)));
+        assert!(matches!(runtime.block_on(app.lease_native_vod_segment(&started.lease.id, false, "vod_999999.m4s")), Err(LeaseAccessError::Unknown)));
         app.end_playback_session(&actor, &EndPlaybackSessionInput { playback_session_id: started.session.id, position_ms: 20_000 })?;
-        assert!(app.lease_hls_access(&started.lease.id).is_err());
-        assert!(runtime.block_on(app.lease_native_vod_segment(&started.lease.id, "vod_00000.m4s")).is_err());
+        assert!(app.lease_hls_access(&started.lease.id, false).is_err());
+        assert!(runtime.block_on(app.lease_native_vod_segment(&started.lease.id, false, "vod_00000.m4s")).is_err());
         Ok(())
     })
 }
@@ -1665,7 +1665,7 @@ async fn startup_failures_should_not_leak_worker_capacity_case(
         },
     )?;
 
-    let manifest = app.lease_hls_manifest_access(&first.lease.id).await;
+    let manifest = app.lease_hls_manifest_access(&first.lease.id, false).await;
     assert!(
         matches!(manifest, Err(LeaseAccessError::Unknown)),
         "a failed worker revokes its lease: {manifest:?}"
@@ -1853,7 +1853,7 @@ async fn operations_dashboard_should_reflect_live_hls_transcode_sessions_case(
         },
     )?;
 
-    let manifest = app.lease_hls_manifest_access(&started.lease.id).await;
+    let manifest = app.lease_hls_manifest_access(&started.lease.id, false).await;
     assert!(manifest.is_ok(), "initial manifest request: {manifest:?}");
 
     let dashboard = app.operations_dashboard(&actor)?;

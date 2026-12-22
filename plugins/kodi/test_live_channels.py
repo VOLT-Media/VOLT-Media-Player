@@ -9,6 +9,7 @@ import textwrap
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -23,6 +24,13 @@ from live_channels import LiveChannels
 
 
 class LiveChannelTest(unittest.TestCase):
+    def setUp(self):
+        # Test providers serve media from this machine; production playback
+        # refuses private addresses (see bridge.require_public_media_host).
+        allow_local_media = patch("bridge.require_public_media_host")
+        allow_local_media.start()
+        self.addCleanup(allow_local_media.stop)
+
     def test_linear_channels_are_indexed_before_large_event_schedules(self):
         owner = "plugin.video.fixture"
         base = f"plugin://{owner}/"

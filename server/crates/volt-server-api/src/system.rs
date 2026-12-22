@@ -166,7 +166,11 @@ pub(crate) async fn info_handler(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
-    if !startup_allowed {
+    // Server folder locations are for administrators (or the operator during
+    // first-run setup on the server itself), not for every signed-in viewer.
+    let show_paths = if startup_allowed {
+        !is_remote_request(peer_addr)
+    } else {
         let request_is_remote = is_remote_request(peer_addr);
         let actor = match request_actor(&state.app, &headers, request_is_remote) {
             Ok(actor) => actor,
@@ -175,7 +179,8 @@ pub(crate) async fn info_handler(
         if !actor.is_authenticated() && !actor.is_system {
             return StatusCode::UNAUTHORIZED.into_response();
         }
-    }
+        actor.is_admin() || actor.is_system
+    };
 
     let public = match public_system_info(&state) {
         Ok(info) => info,
@@ -186,7 +191,8 @@ pub(crate) async fn info_handler(
         .database_path
         .parent()
         .map(path_to_string)
-        .or_else(|| Some(path_to_string(&config.database_path)));
+        .or_else(|| Some(path_to_string(&config.database_path)))
+        .filter(|_| show_paths);
     let info = SystemInfoResponse {
         public,
         operating_system_display_name: "",
@@ -199,12 +205,12 @@ pub(crate) async fn info_handler(
         can_self_restart: true,
         can_launch_web_browser: false,
         program_data_path,
-        web_path: config.web_asset_dir.as_deref().map(path_to_string),
+        web_path: config.web_asset_dir.as_deref().map(path_to_string).filter(|_| show_paths),
         items_by_name_path: None,
-        cache_path: Some(path_to_string(&config.search_data_dir)),
+        cache_path: show_paths.then(|| path_to_string(&config.search_data_dir)),
         log_path: None,
-        internal_metadata_path: Some(path_to_string(&config.search_data_dir)),
-        transcoding_temp_path: Some(path_to_string(&config.playback_hls_root_dir)),
+        internal_metadata_path: show_paths.then(|| path_to_string(&config.search_data_dir)),
+        transcoding_temp_path: show_paths.then(|| path_to_string(&config.playback_hls_root_dir)),
         cast_receiver_applications: Vec::new(),
         has_update_available: false,
         encoder_location: "System",

@@ -335,6 +335,12 @@ impl App {
         value: &str,
     ) -> Result<Value> {
         self.ensure_live_admin(actor)?;
+        // Repository and add-on changes install code that the server executes.
+        if action != "state" {
+            self.authz
+                .can_manage_plugins(actor)
+                .map_err(|e| anyhow!(e.to_string()))?;
+        }
         let settings = self.live_settings()?;
         let source = settings
             .sources

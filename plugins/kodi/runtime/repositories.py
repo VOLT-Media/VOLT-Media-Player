@@ -6,15 +6,17 @@ import hashlib
 from html.parser import HTMLParser
 import importlib.util
 import io
+import ipaddress
 import json
 from pathlib import Path
 import re
 import shutil
+import socket
 import sqlite3
 import tempfile
 import threading
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -70,9 +72,39 @@ def download(url, limit):
         )
 
 
+def public_https(value):
+    """An HTTPS URL whose host resolves only to public internet addresses, so a
+    repository cannot point the server at itself or the home network."""
+    host = urlsplit(https(value)).hostname
+    try:
+        answers = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except OSError as error:
+        raise OSError(f"Cannot resolve {host}") from error
+    if not answers or any(
+        not ipaddress.ip_address(answer[4][0].split("%", 1)[0]).is_global
+        for answer in answers
+    ):
+        raise ValueError("Repository locations must be public internet addresses")
+    return value
+
+
+class CheckedRedirects(HTTPRedirectHandler):
+    """Validates every redirect hop before it is followed."""
+
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        public_https(urljoin(req.full_url, newurl))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = build_opener(CheckedRedirects)
+
+
 def read_download(url, limit):
-    with urlopen(
-        Request(https(url), headers={"User-Agent": "Volt plugin host/1"}), timeout=15
+    with OPENER.open(
+        Request(public_https(url), headers={"User-Agent": "Volt plugin host/1"}),
+        timeout=15,
     ) as response:
         https(response.geturl())
         data = response.read(limit + 1)

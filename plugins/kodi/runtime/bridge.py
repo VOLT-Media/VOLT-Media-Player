@@ -2,6 +2,8 @@
 
 import json
 from collections import deque
+from ipaddress import ip_address
+import socket
 import subprocess
 import threading
 import time
@@ -26,6 +28,20 @@ def provider_attempts(candidates):
         if group:
             groups.append(group)
     return attempts
+
+
+def require_public_media_host(url):
+    """Add-on media comes from internet providers; never let one aim the server's
+    FFmpeg at this machine or the home network."""
+    target = urlsplit(url)
+    port = target.port or (443 if target.scheme == "https" else 80)
+    addresses = socket.getaddrinfo(target.hostname, port, type=socket.SOCK_STREAM)
+    if not addresses or any(
+        not ip_address(a[4][0].split("%", 1)[0]).is_global
+        or ip_address(a[4][0].split("%", 1)[0]).is_multicast
+        for a in addresses
+    ):
+        raise ValueError("Media URL must point to a public internet address")
 
 
 def remux_command(ffmpeg, resolved):
@@ -216,6 +232,7 @@ class Handler(BaseHTTPRequestHandler):
         process = None
         timer = None
         try:
+            require_public_media_host(media_request(resolved)[0])
             command = remux_command(server.ffmpeg(), resolved)
             with server.worker_lock:
                 if server.stopping.is_set():
