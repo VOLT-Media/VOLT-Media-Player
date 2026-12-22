@@ -4,8 +4,10 @@ import Combine
 import WebKit
 
 #if os(iOS)
+import UIKit
 typealias PlatformView = UIView
 #else
+import AppKit
 typealias PlatformView = NSView
 #endif
 

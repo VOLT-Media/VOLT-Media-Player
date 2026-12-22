@@ -1,5 +1,10 @@
 import AVFoundation
 import MediaPlayer
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// What the page set on `navigator.mediaSession` (see native-host.ts).
 struct PageMediaSession: Equatable {
