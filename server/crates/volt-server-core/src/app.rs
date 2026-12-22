@@ -972,6 +972,31 @@ impl App {
         Ok(commit.value)
     }
 
+    /// The episodes of the season an item id names. None when it names something else.
+    pub fn season_episode_refs(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<Vec<String>>> {
+        let Some(place) = self.player_item_place(actor, item_id)? else {
+            return Ok(None);
+        };
+        let (Some(season_id), None) = (place.season_id, place.episode_id) else {
+            return Ok(None);
+        };
+        let episodes = self
+            .library
+            .repository()
+            .list_episodes_for_series(place.card.title_id.parse::<SeriesId>()?)?;
+        Ok(Some(
+            episodes
+                .into_iter()
+                .filter(|episode| episode.season_id == season_id)
+                .map(|episode| format!("episode:{}", episode.id))
+                .collect(),
+        ))
+    }
+
     /// Marks a group of items, such as every episode of a season, all or nothing.
     pub fn set_user_items_played_with_action(
         &self,
@@ -1180,6 +1205,32 @@ impl App {
     pub fn player_libraries(&self, actor: &ActorContext) -> Result<Vec<PlayerLibrary>> {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?.libraries(VisiblePlayerRoots::new(&roots))
+    }
+
+    /// Reads for `actor` that share what they load. For one request that opens many titles.
+    pub fn player_reading(
+        &self,
+        actor: &ActorContext,
+    ) -> Result<crate::player::service::PlayerReading<StoreLibraryRepository>> {
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for player titles");
+        };
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.reading(roots, user_id)
+    }
+
+    /// The title, season or episode an item id names, if `actor` may see it.
+    pub fn player_item_place(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<crate::player::service::PlayerItemPlace>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.item_place(
+            VisiblePlayerRoots::new(&roots),
+            item_id,
+            actor.user_id(),
+        )
     }
 
     pub fn player_home(&self, actor: &ActorContext) -> Result<PlayerHome> {

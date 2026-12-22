@@ -4,12 +4,13 @@ use tracing::warn;
 use volt_model::identity::ids::LibraryId;
 use volt_model::player::{
     PlayerEpisodeEntry, PlayerLibrary, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail,
-    PlayerTitleKind,
 };
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::player::service::PlayerReading;
+use volt_server_core::library::persistence::StoreLibraryRepository;
 use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
-use super::{jellyfin_guid_matches, title_id};
+use super::jellyfin_guid_matches;
 use crate::schema::ApiState;
 
 #[derive(Debug)]
@@ -58,136 +59,85 @@ pub(super) fn item_lookup(
     {
         return Ok(Some(ItemLookup::Library(library.clone())));
     }
-    if let Some(found) = find_title_by_item_id(state, actor, &libraries, item_id)? {
-        return Ok(Some(ItemLookup::Title(found)));
-    }
-    find_series_child_by_item_id(state, actor, &libraries, item_id)
+    let failed = |error: anyhow::Error| {
+        warn!(%error, item_id, "failed to look up jellyfin-compatible item");
+        StatusCode::FORBIDDEN.into_response()
+    };
+    let Some(place) = state
+        .app
+        .player_item_place(actor, item_id)
+        .map_err(failed)?
+    else {
+        return Ok(None);
+    };
+    let Some(season_id) = place.season_id else {
+        return Ok(Some(ItemLookup::Title(FoundTitle {
+            library: place.library,
+            card: place.card,
+        })));
+    };
+    let library = place.library;
+    let Some(series) = state
+        .app
+        .player_title(actor, &library.slug, &place.card.title_slug)
+        .map_err(failed)?
+    else {
+        return Ok(None);
+    };
+    let Some(episode_id) = place.episode_id else {
+        return Ok(Some(ItemLookup::Season(FoundSeason { library, series })));
+    };
+    let Some(entry) = series
+        .seasons
+        .iter()
+        .find(|season| jellyfin_guid_matches(&season.season_id, &season_id.to_string()))
+    else {
+        return Ok(None);
+    };
+    let Some(season) = state
+        .app
+        .player_season(
+            actor,
+            &library.slug,
+            &series.title_slug,
+            &entry.season_slug,
+        )
+        .map_err(failed)?
+    else {
+        return Ok(None);
+    };
+    let episode = season
+        .episodes
+        .iter()
+        .find(|episode| jellyfin_guid_matches(&episode.episode_id, &episode_id.to_string()))
+        .cloned();
+    Ok(episode.map(|episode| {
+        ItemLookup::Episode(FoundEpisode {
+            library,
+            series,
+            season,
+            episode,
+        })
+    }))
 }
 
-pub(super) fn find_title_by_item_id(
-    state: &ApiState,
-    actor: &ActorContext,
-    libraries: &[PlayerLibrary],
-    item_id: &str,
-) -> std::result::Result<Option<FoundTitle>, Response> {
-    for library in libraries {
-        let mut offset = 0_u32;
-        loop {
-            let page =
-                LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                    warn!(%error, "failed to build internal jellyfin-compatible detail page");
-                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-                })?;
-            let page_result = match state.app.player_library(actor, &library.slug, page) {
-                Ok(Some(page_result)) => page_result,
-                Ok(None) => break,
-                Err(error) => {
-                    warn!(
-                        %error,
-                        library_id = %library.id,
-                        item_id,
-                        "failed to scan library for jellyfin-compatible item detail"
-                    );
-                    return Err(StatusCode::FORBIDDEN.into_response());
-                }
-            };
-            if let Some(card) = page_result
-                .items
-                .into_iter()
-                .find(|card| jellyfin_guid_matches(item_id, &title_id(&card.title_ref)))
-            {
-                return Ok(Some(FoundTitle {
-                    library: library.clone(),
-                    card,
-                }));
-            }
-            if page_result.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-                break;
-            }
-            offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-        }
-    }
-    Ok(None)
-}
-
-fn find_series_child_by_item_id(
-    state: &ApiState,
-    actor: &ActorContext,
-    libraries: &[PlayerLibrary],
-    item_id: &str,
-) -> std::result::Result<Option<ItemLookup>, Response> {
-    for library in libraries {
-        for card in all_title_cards_for_library(state, actor, library, "series child lookup")?
-            .into_iter()
-            .filter(|card| matches!(card.kind, PlayerTitleKind::Series))
-        {
-            let detail = match state
-                .app
-                .player_title(actor, &library.slug, &card.title_slug)
-            {
-                Ok(Some(detail)) if matches!(detail.kind, PlayerTitleKind::Series) => detail,
-                Ok(_) => continue,
-                Err(error) => {
-                    warn!(
-                        %error,
-                        library_id = %library.id,
-                        item_id,
-                        "failed to load series while resolving jellyfin-compatible item lookup"
-                    );
-                    return Err(StatusCode::FORBIDDEN.into_response());
-                }
-            };
-            if detail
-                .seasons
-                .iter()
-                .any(|season| jellyfin_guid_matches(season.season_id, item_id))
-            {
-                return Ok(Some(ItemLookup::Season(FoundSeason {
-                    library: library.clone(),
-                    series: detail,
-                })));
-            }
-
-            for season in &detail.seasons {
-                let season_detail = match state.app.player_season(
-                    actor,
-                    &library.slug,
-                    &detail.title_slug,
-                    &season.season_slug,
-                ) {
-                    Ok(Some(season_detail)) => season_detail,
-                    Ok(None) => continue,
-                    Err(error) => {
-                        warn!(
-                            %error,
-                            library_id = %library.id,
-                            item_id,
-                            "failed to load season while resolving jellyfin-compatible item lookup"
-                        );
-                        return Err(StatusCode::FORBIDDEN.into_response());
-                    }
-                };
-                if let Some(episode) = season_detail
-                    .episodes
-                    .iter()
-                    .find(|episode| jellyfin_guid_matches(episode.episode_id, item_id))
-                {
-                    return Ok(Some(ItemLookup::Episode(FoundEpisode {
-                        library: library.clone(),
-                        series: detail.clone(),
-                        episode: episode.clone(),
-                        season: season_detail,
-                    })));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
+pub(super) type Reading = PlayerReading<StoreLibraryRepository>;
 
 pub(super) fn all_title_cards_for_library(
     state: &ApiState,
     actor: &ActorContext,
+    library: &PlayerLibrary,
+    context: &'static str,
+) -> std::result::Result<Vec<PlayerTitleCard>, Response> {
+    let reading = state.app.player_reading(actor).map_err(|error| {
+        warn!(%error, library_id = %library.id, context, "failed to open jellyfin-compatible library");
+        StatusCode::FORBIDDEN.into_response()
+    })?;
+    title_cards(&reading, library, context)
+}
+
+pub(super) fn title_cards(
+    reading: &Reading,
     library: &PlayerLibrary,
     context: &'static str,
 ) -> std::result::Result<Vec<PlayerTitleCard>, Response> {
@@ -199,7 +149,7 @@ pub(super) fn all_title_cards_for_library(
                 warn!(%error, context, "failed to build internal jellyfin-compatible library page");
                 StatusCode::INTERNAL_SERVER_ERROR.into_response()
             })?;
-        let page_result = match state.app.player_library(actor, &library.slug, page) {
+        let page_result = match reading.library(&library.slug, page) {
             Ok(Some(page_result)) => page_result,
             Ok(None) => return Ok(cards),
             Err(error) => {

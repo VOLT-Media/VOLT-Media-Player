@@ -23,7 +23,7 @@ use volt_server_core::library::model::{
 };
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
-use crate::images_compat::image_tag;
+use crate::images_compat::poster_tags;
 use crate::item_lookup_compat::{LookupItemKind, lookup_item_kind};
 
 mod collections;
@@ -1310,14 +1310,6 @@ fn library_item(library: &PlayerLibrary, server_id: &str, include_user_data: boo
     }
 }
 
-/// Apps only ask for a poster when the item carries a tag for it.
-fn poster_tags(poster_url: Option<&str>) -> BTreeMap<String, String> {
-    poster_url
-        .map(|url| ("Primary".to_string(), image_tag(url)))
-        .into_iter()
-        .collect()
-}
-
 fn title_item(
     state: &ApiState,
     actor: &ActorContext,
@@ -1511,7 +1503,7 @@ fn season_item(
     server_id: &str,
     include_user_data: bool,
 ) -> ItemResponse {
-    season_ancestor_item(
+    let mut item = season_ancestor_item(
         series,
         jellyfin_guid_string(season.season_id),
         season.season_slug.as_str(),
@@ -1520,7 +1512,11 @@ fn season_item(
         season.episode_count,
         server_id,
         include_user_data,
-    )
+    );
+    if let Some(user_data) = &mut item.user_data {
+        user_data.played = season.played;
+    }
+    item
 }
 
 fn episode_item(

@@ -3084,12 +3084,21 @@ async fn local_video_artwork_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    let source = match kind.as_str() {
+    local_video_artwork_response(&state, &actor, &kind, &id).await
+}
+
+pub(crate) async fn local_video_artwork_response(
+    state: &ApiState,
+    actor: &volt_server_core::authz::model::ActorContext,
+    kind: &str,
+    id: &str,
+) -> Response {
+    let source = match kind {
         "source" => match id.parse::<MediaSourceId>() {
-            Ok(id) => state.app.playback_media_source(&actor, id),
+            Ok(id) => state.app.playback_media_source(actor, id),
             Err(_) => return StatusCode::NOT_FOUND.into_response(),
         },
-        "episode" => state.app.file_media_source(&actor, &id),
+        "episode" => state.app.file_media_source(actor, id),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     let source = match source {
@@ -3179,10 +3188,14 @@ async fn cached_artwork_handler(
     State(state): State<ApiState>,
     AxumPath((key, variant)): AxumPath<(String, String)>,
 ) -> Response {
+    cached_artwork_response(&state, &key, &variant).await
+}
+
+pub(crate) async fn cached_artwork_response(state: &ApiState, key: &str, variant: &str) -> Response {
     let Some(path) = volt_server_core::metadata::artwork_cache::ArtworkCache::asset_path(
         state.app.config(),
-        &key,
-        &variant,
+        key,
+        variant,
     ) else {
         return StatusCode::NOT_FOUND.into_response();
     };

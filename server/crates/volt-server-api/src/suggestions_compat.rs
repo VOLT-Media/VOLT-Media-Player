@@ -13,6 +13,7 @@ use volt_server_core::authz::model::ActorContext;
 use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
+use crate::images_compat::poster_tags;
 use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Debug, Default, Deserialize)]
@@ -231,7 +232,7 @@ fn title_item(card: PlayerTitleCard, parent_id: String, server_id: &str) -> Base
         sort_name: card.title,
         production_year,
         premiere_date: None,
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(card.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltRef", card.title_ref.as_str()),
