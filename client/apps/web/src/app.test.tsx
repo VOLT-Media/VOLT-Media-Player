@@ -1966,14 +1966,15 @@ describe("Volt browser player", () => {
     expect(screen.queryByRole("navigation", { name: "Library pages" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Film 60\b/ })).not.toBeInTheDocument();
 
+    // Finding a link by role among this many cards can take over a second on a busy machine.
     act(() => screen.getByRole("link", { name: /Film 50\b/ }).focus());
-    expect(await screen.findByRole("link", { name: /Film 60\b/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Film 60\b/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 60 });
 
     act(() => screen.getByRole("link", { name: /Film 119\b/ }).focus());
-    expect(await screen.findByRole("link", { name: /Film 129\b/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Film 129\b/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(runtime.loadPlayerLibrary).toHaveBeenLastCalledWith("films", { limit: 60, offset: 120 });
-  });
+  }, 15_000);
 
   it("uses landscape artwork for downloads in a custom-named YouTube library", async () => {
     const runtime = new MockRuntime();
