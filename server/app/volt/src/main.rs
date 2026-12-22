@@ -1,5 +1,7 @@
 mod commands;
 
+use std::ffi::OsStr;
+use std::io::IsTerminal;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -71,5 +73,31 @@ fn init_tracing() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
+        .with_ansi(use_color(
+            std::io::stderr().is_terminal(),
+            std::env::var_os("NO_COLOR").as_deref(),
+        ))
         .try_init();
+}
+
+/// Colour codes are only for people watching a terminal: in a file they are noise.
+/// Any non-empty `NO_COLOR` turns them off there too (https://no-color.org).
+fn use_color(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
+    is_terminal && no_color.is_none_or(OsStr::is_empty)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::use_color;
+
+    #[test]
+    fn logs_have_color_only_in_a_terminal_that_wants_it() {
+        assert!(use_color(true, None));
+        assert!(use_color(true, Some(OsStr::new(""))));
+        assert!(!use_color(true, Some(OsStr::new("1"))));
+        assert!(!use_color(false, None));
+        assert!(!use_color(false, Some(OsStr::new(""))));
+    }
 }
