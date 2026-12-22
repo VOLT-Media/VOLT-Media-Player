@@ -297,7 +297,9 @@ final class NativeVideo: NSObject, ObservableObject {
         seeks += 1
         seeking = true
         let current = generation, number = seeks
-        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        // "Now" in a broadcast is not an exact time.
+        let tolerance: CMTime = time.isNumeric ? .zero : .positiveInfinity
+        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
             Task { @MainActor in
                 guard let self, current == self.generation, number == self.seeks else { return }
                 if !finished, !retrying { return self.jump(to: time, retrying: true) }
