@@ -1597,7 +1597,7 @@ fn hls_seek_rotates_generation_and_preserves_requested_position_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_failures_should_not_leak_worker_capacity() -> Result<()> {
     run_async_datastore_case(startup_failures_should_not_leak_worker_capacity_case).await
 }
@@ -1675,7 +1675,7 @@ async fn startup_failures_should_not_leak_worker_capacity_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_player_that_went_away_does_not_keep_the_next_viewer_out() -> Result<()> {
     let temp = tempdir()?;
     let root = temp.path();
@@ -1791,7 +1791,7 @@ fn playback_decision_should_transcode_when_client_resolution_limit_is_exceeded_c
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hls_start_should_fail_when_workspace_budget_is_exhausted() -> Result<()> {
     run_async_datastore_case(hls_start_should_fail_when_workspace_budget_is_exhausted_case).await
 }
@@ -1850,7 +1850,7 @@ async fn hls_start_should_fail_when_workspace_budget_is_exhausted_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn operations_dashboard_should_reflect_live_hls_transcode_sessions() -> Result<()> {
     run_async_datastore_case(operations_dashboard_should_reflect_live_hls_transcode_sessions_case)
         .await
@@ -1929,7 +1929,7 @@ async fn operations_dashboard_should_reflect_live_hls_transcode_sessions_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn hls_start_should_use_a_lease_scoped_work_directory() -> Result<()> {
     run_async_datastore_case(hls_start_should_use_a_lease_scoped_work_directory_case).await
 }

@@ -52,7 +52,7 @@ fn viewer_access_token(app: &App) -> Result<String> {
     access_token(app, "viewer", "plugins-compat-viewer")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn plugin_discovery_should_require_elevation() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         plugin_discovery_should_require_elevation_case(config, expected_engine).await
@@ -98,7 +98,7 @@ async fn plugin_discovery_should_require_elevation_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn plugin_discovery_should_return_registered_plugins_and_empty_packages() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         plugin_discovery_should_return_registered_plugins_and_empty_packages_case(
@@ -157,7 +157,7 @@ async fn plugin_discovery_should_return_registered_plugins_and_empty_packages_ca
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn plugin_control_routes_should_return_not_found_for_missing_plugins() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         plugin_control_routes_should_return_not_found_for_missing_plugins_case(
@@ -229,7 +229,7 @@ async fn plugin_control_routes_should_return_not_found_for_missing_plugins_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn repository_updates_should_replace_plugin_repositories() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         repository_update_case(config, expected_engine).await
@@ -348,7 +348,7 @@ async fn repository_update_case(config: AppConfig, expected_engine: DatastoreEng
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn plugin_images_should_return_not_found_without_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         plugin_images_should_return_not_found_without_authentication_case(config, expected_engine)

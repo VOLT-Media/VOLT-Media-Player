@@ -90,7 +90,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn trailers_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         trailers_should_require_authentication_case(config, expected_engine).await
@@ -113,7 +113,7 @@ async fn trailers_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn trailers_should_return_empty_jellyfin_query_result() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         trailers_empty_query_result_case(config, expected_engine).await
@@ -145,7 +145,7 @@ async fn trailers_empty_query_result_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn trailers_should_validate_query_and_user_visibility() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         trailers_validate_query_and_user_visibility_case(config, expected_engine).await

@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 mod support;
 
 use anyhow::{Context, Result};
@@ -174,7 +178,7 @@ fn enriched_episode_metadata() -> ResolvedEpisodeMetadata {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_image_routes_should_redirect_to_primary_poster_url() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_image_routes_case(config, "images-compat", expected_engine).await
@@ -182,7 +186,7 @@ async fn item_image_routes_should_redirect_to_primary_poster_url() -> Result<()>
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_and_named_facet_image_routes_should_report_absent_images() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         user_and_named_facet_image_routes_case(config, "images-absence", expected_engine).await
@@ -1275,8 +1279,7 @@ async fn item_image_routes_case(
             "#
         ),
     )));
-    let native_upload_next = tokio::spawn(async move { native_upload_stream.next().await });
-    tokio::task::yield_now().await;
+    let native_upload_next = listen(async move { native_upload_stream.next().await }).await;
 
     let native_upload_response = router
         .clone()
@@ -1511,8 +1514,7 @@ async fn item_image_routes_case(
             })),
         ),
     ));
-    let graphql_clear_next = tokio::spawn(async move { graphql_clear_stream.next().await });
-    tokio::task::yield_now().await;
+    let graphql_clear_next = listen(async move { graphql_clear_stream.next().await }).await;
 
     let clear_artwork_response = schema
         .execute(
@@ -1607,8 +1609,7 @@ async fn item_image_routes_case(
             "#
         ),
     )));
-    let native_delete_next = tokio::spawn(async move { native_delete_stream.next().await });
-    tokio::task::yield_now().await;
+    let native_delete_next = listen(async move { native_delete_stream.next().await }).await;
 
     let native_delete_response = router
         .clone()

@@ -73,7 +73,7 @@ async fn post_malformed_json_status(
     Ok(response.status())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_routes_should_allow_first_time_setup_without_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         startup_routes_should_allow_first_time_setup_without_authentication_case(
@@ -210,7 +210,7 @@ async fn startup_routes_should_allow_first_time_setup_without_authentication_cas
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_user_should_bootstrap_volt_owner() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         startup_user_should_bootstrap_volt_owner_case(config, expected_engine).await
@@ -270,7 +270,7 @@ async fn startup_user_should_bootstrap_volt_owner_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_routes_should_require_admin_after_setup() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         startup_routes_after_setup_case(config, expected_engine).await
@@ -504,7 +504,7 @@ async fn startup_routes_after_setup_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_user_should_reject_empty_password() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         startup_user_should_reject_empty_password_case(config, expected_engine).await
@@ -548,7 +548,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_user_should_only_accept_the_owner_from_the_server_itself() -> Result<()> {
     let temp = tempdir()?;
     let app = Arc::new(App::new(test_config(temp.path()))?);

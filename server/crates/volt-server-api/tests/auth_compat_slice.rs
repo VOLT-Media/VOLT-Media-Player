@@ -46,7 +46,7 @@ where
     run_postgres_case(case).await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn auth_provider_routes_should_require_elevated_auth() -> Result<()> {
     run_datastore_case(auth_provider_routes_should_require_elevated_auth_case).await
 }
@@ -75,7 +75,7 @@ async fn auth_provider_routes_should_require_elevated_auth_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn auth_provider_routes_should_return_jellyfin_default_providers_for_owner() -> Result<()> {
     run_datastore_case(auth_provider_routes_should_return_jellyfin_default_providers_for_owner_case)
         .await
@@ -137,7 +137,7 @@ async fn auth_provider_routes_should_return_jellyfin_default_providers_for_owner
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn api_key_routes_should_create_list_delete_and_authenticate_keys() -> Result<()> {
     run_datastore_case(api_key_routes_case).await
 }

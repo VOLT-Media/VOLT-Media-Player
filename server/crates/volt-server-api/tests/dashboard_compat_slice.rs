@@ -88,7 +88,7 @@ async fn get_status(router: axum::Router, uri: &str, token: Option<&str>) -> Res
     Ok(router.oneshot(builder.body(Body::empty())?).await?.status())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn dashboard_configuration_pages_should_require_elevation() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         dashboard_configuration_pages_require_elevation_case(config, expected_engine).await
@@ -129,7 +129,7 @@ async fn dashboard_configuration_pages_require_elevation_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn dashboard_configuration_page_should_report_missing_page() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         dashboard_configuration_page_missing_case(config, expected_engine).await

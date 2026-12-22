@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -165,7 +169,7 @@ fn sign_in_device(
     app.authenticate_access_token(&auth.access_token, false)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn device_graphql_actions_emit_events_and_project_state() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         device_graphql_actions_emit_events_and_project_state_case(config, expected_engine).await
@@ -336,8 +340,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
         }
         "#,
     )));
-    let raw_event_next = tokio::spawn(async move { raw_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let raw_event_next = listen(async move { raw_event_stream.next().await }).await;
 
     let mut device_event_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), DEVICE_EVENTS_SUBSCRIPTION).variables(
@@ -346,8 +349,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let device_event_next = tokio::spawn(async move { device_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let device_event_next = listen(async move { device_event_stream.next().await }).await;
 
     let mut current_device_event_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, actor.clone(), DEVICE_EVENTS_SUBSCRIPTION).variables(
@@ -357,8 +359,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
         ),
     ));
     let current_device_event_next =
-        tokio::spawn(async move { current_device_event_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { current_device_event_stream.next().await }).await;
 
     let rename_json = execute_client_operation(
         &app,
@@ -469,8 +470,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let custom_name_event_next = tokio::spawn(async move { custom_name_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let custom_name_event_next = listen(async move { custom_name_event_stream.next().await }).await;
 
     let custom_name_json = execute_client_operation(
         &app,
@@ -529,8 +529,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
         ),
     ));
     let capabilities_event_next =
-        tokio::spawn(async move { capabilities_event_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { capabilities_event_stream.next().await }).await;
 
     let capabilities_json = execute_client_operation(
         &app,
@@ -620,8 +619,7 @@ async fn device_graphql_actions_emit_events_and_project_state_case(
             })),
         ),
     ));
-    let delete_event_next = tokio::spawn(async move { delete_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let delete_event_next = listen(async move { delete_event_stream.next().await }).await;
 
     let delete_json = execute_client_operation(
         &app,

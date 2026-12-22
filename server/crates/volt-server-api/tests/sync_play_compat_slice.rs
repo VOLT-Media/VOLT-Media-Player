@@ -35,7 +35,7 @@ fn owner_access_token(app: &App) -> Result<String> {
     Ok(auth.access_token)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn sync_play_read_routes_should_match_empty_group_state() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         sync_play_read_routes_case(config, expected_engine).await

@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 mod support;
 
 use std::{future::Future, sync::Arc};
@@ -169,7 +173,7 @@ async fn get(
     Ok((status, headers, body))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn trickplay_routes_should_serve_playlist_and_tile() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         trickplay_routes_case(config, &root, expected_engine).await
@@ -177,7 +181,7 @@ async fn trickplay_routes_should_serve_playlist_and_tile() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn derive_pending_trickplay_artifacts_graphql_emits_event_and_exposes_tiles() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         derive_pending_trickplay_artifacts_graphql_case(config, &root, expected_engine).await
@@ -326,8 +330,7 @@ async fn derive_pending_trickplay_artifacts_graphql_case(
             }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let derive_response = schema
         .execute(

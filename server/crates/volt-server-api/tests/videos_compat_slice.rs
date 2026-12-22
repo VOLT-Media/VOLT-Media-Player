@@ -517,7 +517,7 @@ where
     result
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_additional_parts_should_return_empty_query_result_for_known_video() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         video_additional_parts_case(config, &root, expected_engine).await
@@ -574,7 +574,7 @@ async fn video_additional_parts_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playback_info_should_return_session_id_that_video_stream_route_reuses() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         playback_info_stream_reuse_case(config, &root, expected_engine).await
@@ -582,7 +582,7 @@ async fn playback_info_should_return_session_id_that_video_stream_route_reuses()
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_stream_should_allow_playback_when_download_is_disabled() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         video_stream_should_allow_playback_when_download_is_disabled_case(
@@ -595,7 +595,7 @@ async fn video_stream_should_allow_playback_when_download_is_disabled() -> Resul
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_merge_versions_should_move_secondary_sources_to_primary() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         video_merge_versions_case(config, &root, expected_engine).await
@@ -1045,7 +1045,7 @@ async fn video_stream_should_allow_playback_when_download_is_disabled_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn jellyfin_playstate_routes_should_record_start_progress_and_stop() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         jellyfin_playstate_routes_case(config, &root, expected_engine).await
@@ -1176,7 +1176,7 @@ async fn jellyfin_playstate_routes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn active_encoding_stop_should_stop_matching_session() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         active_encoding_stop_case(config, &root, expected_engine).await
@@ -1248,7 +1248,7 @@ async fn active_encoding_stop_case(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playback_info_hls_url_should_redirect_to_master_manifest_lease() -> Result<()> {
     run_datastore_case(|mut config, root, expected_engine| async move {
         config.media_ffmpeg_path = Some(fake_ffmpeg_binary(&root)?);
@@ -1354,7 +1354,7 @@ async fn playback_info_hls_url_case(
 }
 
 #[cfg(unix)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn legacy_hls_routes_should_redirect_to_lease_playlist_and_segments() -> Result<()> {
     run_datastore_case(|mut config, root, expected_engine| async move {
         config.media_ffmpeg_path = Some(fake_ffmpeg_binary(&root)?);

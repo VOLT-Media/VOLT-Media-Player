@@ -48,7 +48,7 @@ fn create_library_path(base: &std::path::Path, name: &str) -> Result<String> {
     Ok(path.canonicalize()?.to_string_lossy().into_owned())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn viewer_is_null_unauthenticated_and_auth_providers_are_public() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_public",
@@ -91,7 +91,7 @@ async fn viewer_is_null_unauthenticated_and_auth_providers_are_public_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bootstrap_owner_returns_refreshable_native_payload() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_bootstrap",
@@ -154,7 +154,7 @@ async fn bootstrap_owner_returns_refreshable_native_payload_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn sign_in_returns_payload_and_authenticated_viewer_can_be_queried() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_sign_in",
@@ -288,7 +288,7 @@ async fn sign_in_returns_payload_and_authenticated_viewer_can_be_queried_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn refresh_session_rotates_credentials_and_sign_out_revokes_current_session() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_refresh_session",
@@ -450,7 +450,7 @@ fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> 
     Ok(url.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_queries_are_filtered_by_scoped_access_and_mutations_are_denied_without_manage()
 -> Result<()> {
     run_datastore_case(
@@ -584,7 +584,7 @@ async fn library_queries_are_filtered_by_scoped_access_and_mutations_are_denied_
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn users_queries_include_policy_and_user_lookup_requires_users_read() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_user_policy",
@@ -698,7 +698,7 @@ async fn users_queries_include_policy_and_user_lookup_requires_users_read_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn change_my_password_rotates_current_credentials_and_revokes_other_sessions() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_change_password",
@@ -790,7 +790,7 @@ async fn change_my_password_rotates_current_credentials_and_revokes_other_sessio
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn set_user_disabled_rejects_disabling_the_last_enabled_admin() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_disable_user",
@@ -846,7 +846,7 @@ async fn set_user_disabled_rejects_disabling_the_last_enabled_admin_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn rotate_jwt_signing_key_requires_admin_and_invalidates_access_tokens() -> Result<()> {
     run_datastore_case(
         "volt_api_identity_rotate_jwt",
@@ -949,7 +949,7 @@ async fn rotate_jwt_signing_key_requires_admin_and_invalidates_access_tokens_cas
     );
     Ok(())
 }
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn ownership_transfer_requires_current_owner_and_preserves_admin_access() -> Result<()> {
     use volt_server_core::identity::model::{DeviceRegistration, SignInCommand};
 
@@ -989,7 +989,7 @@ async fn ownership_transfer_requires_current_owner_and_preserves_admin_access() 
         Ok(())
     }).await
 }
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn owner_rotation_revokes_existing_credentials_and_allows_new_sign_in() -> Result<()> {
     use volt_server_core::identity::model::{
         DeviceRegistration, RefreshSessionCommand, SignInCommand,
@@ -1087,7 +1087,7 @@ async fn owner_rotation_revokes_existing_credentials_and_allows_new_sign_in() ->
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn forced_reset_and_independent_viewing_rules() -> Result<()> {
     use volt_server_core::identity::{model::{SignInCommand,DeviceRegistration,RefreshSessionCommand},profile::{AgeGroup,PinChange,ViewingRule}};
     run_datastore_case("volt_api_account_policy", "account policy", |config, engine| async move {

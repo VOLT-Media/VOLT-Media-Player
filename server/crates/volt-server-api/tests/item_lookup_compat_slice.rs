@@ -281,7 +281,7 @@ fn station_eleven_episode_metadata() -> ResolvedEpisodeMetadata {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_lookup_should_return_external_id_infos_and_local_remote_search_matches() -> Result<()>
 {
     run_datastore_case(|config, root, expected_engine| async move {

@@ -192,7 +192,7 @@ async fn post_json_status(
     Ok(response.status())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_refresh_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         library_refresh_should_require_authentication_case(config, expected_engine).await
@@ -215,7 +215,7 @@ async fn library_refresh_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_refresh_should_require_admin_actor() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         library_refresh_should_require_admin_actor_case(config, expected_engine).await
@@ -239,7 +239,7 @@ async fn library_refresh_should_require_admin_actor_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_refresh_should_scan_configured_roots() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         library_refresh_case(config, &root, "library-refresh-owner", expected_engine).await
@@ -247,7 +247,7 @@ async fn library_refresh_should_scan_configured_roots() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_media_updated_should_accept_authenticated_actor() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         library_media_updated_should_accept_authenticated_actor_case(config, expected_engine).await
@@ -282,7 +282,7 @@ async fn library_media_updated_should_accept_authenticated_actor_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_media_updated_should_authorize_before_parsing_body() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -319,7 +319,7 @@ async fn library_media_updated_should_authorize_before_parsing_body() -> Result<
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_media_updated_should_scan_matching_root() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         library_media_updated_case(config, &root, expected_engine).await
@@ -371,7 +371,7 @@ async fn library_media_updated_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_provider_update_notifications_should_accept_authenticated_requests() -> Result<()>
 {
     run_datastore_case(|config, root, expected_engine| async move {

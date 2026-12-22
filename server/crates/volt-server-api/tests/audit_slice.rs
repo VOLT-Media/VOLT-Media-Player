@@ -266,7 +266,7 @@ fn seed_direct_play_movie(
     Ok(movie_id.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn audit_log_requires_operations_read_and_returns_entries_for_admin() -> Result<()> {
     run_datastore_case(
         "volt_api_audit_log",
@@ -440,7 +440,7 @@ async fn audit_log_requires_operations_read_and_returns_entries_for_admin_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn audit_log_rejects_excessive_page_limits() -> Result<()> {
     run_datastore_case(
         "volt_api_audit_limit",
@@ -495,7 +495,7 @@ async fn audit_log_rejects_excessive_page_limits_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn register_device_mutation_writes_an_audit_row() -> Result<()> {
     run_datastore_case(
         "volt_api_audit_register_device",
@@ -551,7 +551,7 @@ async fn register_device_mutation_writes_an_audit_row_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn start_playback_mutation_writes_an_audit_row() -> Result<()> {
     run_datastore_case(
         "volt_api_audit_start_playback",
@@ -671,7 +671,7 @@ async fn start_playback_mutation_writes_an_audit_row_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn activity_filters_hide_renewals_and_name_people() -> Result<()> {
     run_datastore_case(
         "volt_api_audit_activity",

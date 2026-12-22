@@ -91,7 +91,7 @@ fn viewer_access_token(app: &App, client_device_id: &str) -> Result<String> {
     Ok(auth.access_token)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_ping_should_return_server_name_for_get_and_post() -> Result<()> {
     run_datastore_case(system_ping_should_return_server_name_for_get_and_post_case).await
 }
@@ -130,7 +130,7 @@ async fn system_ping_should_return_server_name_for_get_and_post_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_process_control_routes_should_authenticate_and_report_unsupported() -> Result<()> {
     run_datastore_case(
         system_process_control_routes_should_authenticate_and_report_unsupported_case,
@@ -238,7 +238,7 @@ async fn system_process_control_routes_should_authenticate_and_report_unsupporte
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_logs_should_require_admin_and_expose_only_log_files() -> Result<()> {
     run_datastore_case(system_logs_should_require_admin_and_expose_only_log_files_case).await
 }
@@ -334,7 +334,7 @@ async fn system_logs_should_require_admin_and_expose_only_log_files_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_storage_should_require_admin_and_report_configured_folders() -> Result<()> {
     run_datastore_case(system_storage_should_require_admin_and_report_configured_folders_case).await
 }
@@ -404,7 +404,7 @@ async fn system_storage_should_require_admin_and_report_configured_folders_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_info_should_allow_setup_and_require_auth_after_startup() -> Result<()> {
     run_datastore_case(system_info_should_allow_setup_and_require_auth_after_startup_case).await
 }
@@ -473,7 +473,7 @@ async fn system_info_should_allow_setup_and_require_auth_after_startup_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_endpoint_should_require_authentication_and_report_local_network() -> Result<()> {
     run_datastore_case(system_endpoint_should_require_authentication_and_report_local_network_case)
         .await
@@ -552,7 +552,7 @@ async fn system_endpoint_should_require_authentication_and_report_local_network_
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn get_utc_time_should_return_parseable_time_sync_payload() -> Result<()> {
     run_datastore_case(get_utc_time_should_return_parseable_time_sync_payload_case).await
 }
@@ -585,7 +585,7 @@ async fn get_utc_time_should_return_parseable_time_sync_payload_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn public_system_info_should_describe_server_before_and_after_startup() -> Result<()> {
     run_datastore_case(public_system_info_should_describe_server_before_and_after_startup_case)
         .await

@@ -73,7 +73,7 @@ fn stub_technical_details() -> MediaSourceTechnicalDetails {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn search_status_requires_operations_read_and_reports_foundation_state() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         search_status_requires_operations_read_and_reports_foundation_state_case(
@@ -85,7 +85,7 @@ async fn search_status_requires_operations_read_and_reports_foundation_state() -
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn search_query_uses_catalog_fallback_when_backend_is_disabled() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         search_query_uses_catalog_fallback_when_backend_is_disabled_case(

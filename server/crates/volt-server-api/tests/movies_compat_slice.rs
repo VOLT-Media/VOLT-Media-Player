@@ -194,7 +194,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn movie_recommendations_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         movie_recommendations_should_require_authentication_case(config, expected_engine).await
@@ -217,7 +217,7 @@ async fn movie_recommendations_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn movie_recommendations_should_return_user_signal_categories() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         movie_recommendations_signal_categories_case(config, &root, expected_engine).await
@@ -274,7 +274,7 @@ async fn movie_recommendations_signal_categories_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn movie_recommendations_should_validate_query_and_user_visibility() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         movie_recommendations_validate_query_and_user_visibility_case(config, expected_engine).await

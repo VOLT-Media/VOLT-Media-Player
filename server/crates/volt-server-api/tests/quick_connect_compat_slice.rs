@@ -92,7 +92,7 @@ async fn request_with_headers(
 
 const TV_AUTHORIZATION: &str = r#"MediaBrowser Client="Volt TV", Device="Living Room TV", DeviceId="tv-device-1", Version="1.2.3""#;
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_connect_enabled_should_report_true_without_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -106,7 +106,7 @@ async fn quick_connect_enabled_should_report_true_without_authentication() -> Re
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_connect_should_sign_in_a_device_after_a_user_approves_its_code() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -207,7 +207,7 @@ async fn quick_connect_should_sign_in_a_device_after_a_user_approves_its_code() 
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_connect_unknown_secret_and_code_are_not_found() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -237,7 +237,7 @@ async fn quick_connect_unknown_secret_and_code_are_not_found() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_connect_routes_should_validate_required_values() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         quick_connect_routes_should_validate_required_values_case(config, expected_engine).await
@@ -297,7 +297,7 @@ async fn quick_connect_routes_should_validate_required_values_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn quick_connect_authorize_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         quick_connect_authorize_should_require_authentication_case(

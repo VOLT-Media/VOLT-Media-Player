@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -228,7 +232,7 @@ fn signed_in_owner(app: &Arc<App>) -> Result<SignedInOwner> {
     })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn session_graphql_actions_emit_typed_events() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         session_graphql_actions_emit_typed_events_case(config, expected_engine).await
@@ -344,8 +348,7 @@ async fn session_graphql_actions_emit_typed_events_case(
         }
         "#,
     )));
-    let raw_event_next = tokio::spawn(async move { raw_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let raw_event_next = listen(async move { raw_event_stream.next().await }).await;
 
     let mut refreshed_event_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, owner.actor.clone(), SESSION_EVENTS_SUBSCRIPTION).variables(
@@ -354,8 +357,7 @@ async fn session_graphql_actions_emit_typed_events_case(
             })),
         ),
     ));
-    let refreshed_event_next = tokio::spawn(async move { refreshed_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let refreshed_event_next = listen(async move { refreshed_event_stream.next().await }).await;
 
     let mut current_session_event_stream = Box::pin(schema.clone().execute_stream(
         graphql_request(&app, owner.actor.clone(), SESSION_EVENTS_SUBSCRIPTION).variables(
@@ -365,8 +367,7 @@ async fn session_graphql_actions_emit_typed_events_case(
         ),
     ));
     let current_session_event_next =
-        tokio::spawn(async move { current_session_event_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { current_session_event_stream.next().await }).await;
 
     let refresh_response = schema
         .execute(
@@ -479,8 +480,7 @@ async fn session_graphql_actions_emit_typed_events_case(
             })),
         ),
     ));
-    let revoked_event_next = tokio::spawn(async move { revoked_event_stream.next().await });
-    tokio::task::yield_now().await;
+    let revoked_event_next = listen(async move { revoked_event_stream.next().await }).await;
 
     let sign_out_response = schema
         .execute(

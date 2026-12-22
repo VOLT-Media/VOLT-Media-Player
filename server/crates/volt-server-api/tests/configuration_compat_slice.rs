@@ -55,7 +55,7 @@ fn viewer_access_token(app: &App) -> Result<String> {
     access_token(app, "viewer", "configuration-compat-viewer")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_configuration_should_require_authentication_after_setup() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         system_configuration_should_require_authentication_after_setup_case(config, expected_engine)
@@ -102,7 +102,7 @@ async fn system_configuration_should_require_authentication_after_setup_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn configuration_writes_should_authorize_before_parsing_body() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         let app = Arc::new(App::new(config)?);
@@ -163,7 +163,7 @@ async fn configuration_writes_should_authorize_before_parsing_body() -> Result<(
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn system_configuration_should_return_jellyfin_style_config() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         system_configuration_should_return_jellyfin_style_config_case(
@@ -249,7 +249,7 @@ async fn system_configuration_should_return_jellyfin_style_config_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn named_configuration_should_return_known_read_models() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         named_configuration_should_return_known_read_models_case(config, &root, expected_engine)
@@ -324,7 +324,7 @@ async fn named_configuration_should_return_known_read_models_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn configuration_writes_should_persist_and_merge_with_defaults() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         configuration_writes_should_persist_and_merge_with_defaults_case(

@@ -50,7 +50,7 @@ fn viewer_access_token(app: &App) -> Result<String> {
     access_token(app, "viewer", "backup-compat-viewer")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn backup_read_routes_should_match_absent_backup_state() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         backup_read_routes_case(config, expected_engine).await

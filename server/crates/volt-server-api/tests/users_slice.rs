@@ -256,7 +256,7 @@ async fn authenticate_by_name(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn authenticate_by_name_should_issue_jellyfin_result_and_bearer_token() -> Result<()> {
     run_datastore_case(authenticate_by_name_should_issue_jellyfin_result_and_bearer_token_case)
         .await
@@ -418,7 +418,7 @@ async fn authenticate_by_name_should_issue_jellyfin_result_and_bearer_token_case
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn users_routes_should_protect_private_list_and_expose_public_users() -> Result<()> {
     run_datastore_case(users_routes_should_protect_private_list_and_expose_public_users_case).await
 }
@@ -477,7 +477,7 @@ async fn users_routes_should_protect_private_list_and_expose_public_users_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn authenticate_user_route_should_issue_jellyfin_result_for_user_id() -> Result<()> {
     run_datastore_case(authenticate_user_route_case).await
 }
@@ -588,7 +588,7 @@ async fn authenticate_user_route_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_creation_should_create_jellyfin_user() -> Result<()> {
     run_datastore_case(user_creation_case).await
 }
@@ -749,7 +749,7 @@ async fn user_creation_case(config: AppConfig, expected_engine: DatastoreEngine)
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_delete_should_remove_jellyfin_user() -> Result<()> {
     run_datastore_case(user_delete_case).await
 }
@@ -910,7 +910,7 @@ async fn user_delete_case(config: AppConfig, expected_engine: DatastoreEngine) -
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_update_should_rename_jellyfin_user() -> Result<()> {
     run_datastore_case(user_update_case).await
 }
@@ -1280,7 +1280,7 @@ async fn user_update_case(config: AppConfig, expected_engine: DatastoreEngine) -
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_policy_should_update_jellyfin_policy_fields() -> Result<()> {
     run_datastore_case(user_policy_update_case).await
 }
@@ -1553,7 +1553,7 @@ async fn user_policy_update_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_password_should_update_self_and_admin_target() -> Result<()> {
     run_datastore_case(user_password_update_case).await
 }
@@ -1801,7 +1801,7 @@ async fn user_password_update_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn forgot_password_routes_should_return_jellyfin_shapes() -> Result<()> {
     run_datastore_case(forgot_password_routes_should_return_jellyfin_shapes_case).await
 }
@@ -1871,7 +1871,7 @@ async fn forgot_password_routes_should_return_jellyfin_shapes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn authenticate_by_name_should_reject_bad_password() -> Result<()> {
     run_datastore_case(authenticate_by_name_should_reject_bad_password_case).await
 }

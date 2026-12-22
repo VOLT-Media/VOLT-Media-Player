@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use anyhow::{Context, Result};
 use async_graphql::Request as GraphqlRequest;
 use axum::body::{Body, to_bytes};
@@ -95,7 +99,7 @@ fn stub_technical_details() -> volt_model::library::MediaSourceTechnicalDetails 
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_data_compat_routes_should_read_and_update_item_state() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         user_data_compat_routes_case(config, "user-data-compat", expected_engine).await
@@ -275,8 +279,7 @@ async fn user_data_compat_routes_case(
         ),
     );
     let user_item_data_next_response =
-        tokio::spawn(async move { user_item_data_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { user_item_data_stream.next().await }).await;
 
     let favorite_response = router
         .clone()

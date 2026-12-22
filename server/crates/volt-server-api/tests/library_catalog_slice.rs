@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -456,7 +460,7 @@ fn seed_incomplete_movie_and_series(
     Ok((movie_id, series_id))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_roots_expose_scan_job_ids() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_scan_job",
@@ -504,7 +508,7 @@ async fn library_roots_expose_scan_job_ids_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_ingest_candidates_query_returns_discovered_sources() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_candidates",
@@ -621,7 +625,7 @@ async fn library_ingest_candidates_query_returns_discovered_sources_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_ingest_candidates_query_honors_pagination() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_candidates_page",
@@ -692,7 +696,7 @@ async fn library_ingest_candidates_query_honors_pagination_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_ingest_candidates_query_supports_operator_filters() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_candidate_filters",
@@ -796,7 +800,7 @@ async fn library_ingest_candidates_query_supports_operator_filters_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn library_root_pipeline_summaries_query_reports_counts_and_requires_permissions()
 -> Result<()> {
     run_datastore_case(
@@ -939,7 +943,7 @@ async fn library_root_pipeline_summaries_query_reports_counts_and_requires_permi
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn movies_and_movie_query_expose_resolved_catalog_entries() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_movies",
@@ -1063,7 +1067,7 @@ async fn movies_and_movie_query_expose_resolved_catalog_entries_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn user_item_data_tracks_favorite_and_played_state() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_user_item_data",
@@ -1231,8 +1235,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut user_item_stream = Box::pin(schema.clone().execute_stream(request_with_actor(
         &format!(
@@ -1258,8 +1261,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
         ),
         authenticated_actor.clone(),
     )));
-    let user_item_next = tokio::spawn(async move { user_item_stream.next().await });
-    tokio::task::yield_now().await;
+    let user_item_next = listen(async move { user_item_stream.next().await }).await;
 
     let favorite_json = execute_client_operation(
         &schema,
@@ -1418,8 +1420,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
             authenticated_actor.clone(),
         )));
     let playable_user_item_next =
-        tokio::spawn(async move { playable_user_item_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { playable_user_item_stream.next().await }).await;
 
     let playable_rating_response = schema
         .execute(request_with_actor(
@@ -1513,8 +1514,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut all_user_item_stream = Box::pin(schema.clone().execute_stream(request_with_actor(
         r#"
@@ -1536,8 +1536,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
         "#,
         authenticated_actor.clone(),
     )));
-    let all_user_item_next = tokio::spawn(async move { all_user_item_stream.next().await });
-    tokio::task::yield_now().await;
+    let all_user_item_next = listen(async move { all_user_item_stream.next().await }).await;
 
     let rating_response = schema
         .execute(request_with_actor(
@@ -1619,8 +1618,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let mut filtered_user_item_stream =
         Box::pin(schema.clone().execute_stream(request_with_actor(
@@ -1647,8 +1645,7 @@ async fn user_item_data_tracks_favorite_and_played_state_case(
             authenticated_actor.clone(),
         )));
     let filtered_user_item_next =
-        tokio::spawn(async move { filtered_user_item_stream.next().await });
-    tokio::task::yield_now().await;
+        listen(async move { filtered_user_item_stream.next().await }).await;
 
     let requested_last_played_at_ms = 1_725_000_000_123_u64;
     let played_json = execute_client_operation(
@@ -1928,7 +1925,7 @@ fn latest_user_item_data_event_payload(app: &App) -> Result<UserItemDataUpdated>
     Ok(serde_json::from_value(event_log_entry.payload)?)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn series_queries_expose_resolved_episode_hierarchy() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_series",
@@ -2078,8 +2075,7 @@ async fn series_queries_expose_resolved_episode_hierarchy_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let update_response = schema
         .execute(admin_request(
@@ -2240,8 +2236,7 @@ async fn series_queries_expose_resolved_episode_hierarchy_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let season_update_response = schema
         .execute(admin_request(
@@ -2319,8 +2314,7 @@ async fn series_queries_expose_resolved_episode_hierarchy_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let episode_update_response = schema
         .execute(admin_request(
@@ -2403,7 +2397,7 @@ async fn series_queries_expose_resolved_episode_hierarchy_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn movie_query_exposes_enriched_metadata_refs_and_provenance() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_movie_metadata",
@@ -2592,8 +2586,7 @@ async fn movie_query_exposes_enriched_metadata_refs_and_provenance_case(
         }
         "#,
     )));
-    let next_response = tokio::spawn(async move { stream.next().await });
-    tokio::task::yield_now().await;
+    let next_response = listen(async move { stream.next().await }).await;
 
     let root_id = root.id.to_string();
     let mut library_stream = Box::pin(schema.clone().execute_stream(admin_request(
@@ -2626,8 +2619,7 @@ async fn movie_query_exposes_enriched_metadata_refs_and_provenance_case(
             "#
         ),
     )));
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let update_response = schema
         .execute(admin_request(
@@ -2802,7 +2794,7 @@ async fn movie_query_exposes_enriched_metadata_refs_and_provenance_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn player_queries_expose_library_home_title_and_season_surfaces() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_player",
@@ -3708,7 +3700,7 @@ async fn player_queries_expose_library_home_title_and_season_surfaces_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn incomplete_movie_and_series_detail_queries_return_null() -> Result<()> {
     run_datastore_case(
         "volt_api_library_catalog_incomplete_details",

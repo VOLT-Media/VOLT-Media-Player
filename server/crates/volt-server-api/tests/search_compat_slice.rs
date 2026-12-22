@@ -115,7 +115,7 @@ fn movie_metadata(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn search_hints_should_return_jellyfin_compatible_media_hints() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         search_hints_case(config, &root, expected_engine).await

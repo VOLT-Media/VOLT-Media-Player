@@ -63,7 +63,7 @@ async fn post_document(
     Ok((status, body.to_vec()))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn client_log_document_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         client_log_document_should_require_authentication_case(config, expected_engine).await
@@ -86,7 +86,7 @@ async fn client_log_document_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn client_log_document_should_write_bounded_text_file() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         client_log_document_should_write_bounded_text_file_case(config, &root, expected_engine)
@@ -122,7 +122,7 @@ async fn client_log_document_should_write_bounded_text_file_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn client_log_document_should_reject_oversized_upload() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         client_log_document_should_reject_oversized_upload_case(config, expected_engine).await

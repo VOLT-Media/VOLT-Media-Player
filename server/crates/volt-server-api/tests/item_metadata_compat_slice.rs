@@ -317,7 +317,7 @@ fn movie_genres(app: &App, movie_id: &str) -> Result<Vec<String>> {
     anyhow::bail!("app datastore is not configured")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_metadata_compat_should_refresh_items_and_list_remote_image_providers() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         item_metadata_case(config, &root, expected_engine).await

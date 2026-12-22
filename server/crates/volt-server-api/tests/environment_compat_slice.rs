@@ -85,7 +85,7 @@ fn viewer_access_token(app: &App) -> Result<String> {
     access_token(app, "viewer", "environment-compat-viewer")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn environment_routes_should_allow_first_time_setup_without_authentication() -> Result<()> {
     run_datastore_case(environment_routes_should_allow_first_time_setup_without_authentication_case)
         .await
@@ -123,7 +123,7 @@ async fn environment_routes_should_allow_first_time_setup_without_authentication
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn environment_routes_should_require_admin_after_setup() -> Result<()> {
     run_datastore_case(environment_routes_should_require_admin_after_setup_case).await
 }
@@ -162,7 +162,7 @@ async fn environment_routes_should_require_admin_after_setup_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn environment_routes_should_browse_host_paths_for_admins() -> Result<()> {
     run_datastore_case(environment_routes_should_browse_host_paths_for_admins_case).await
 }
@@ -297,7 +297,7 @@ async fn environment_routes_should_browse_host_paths_for_admins_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn validate_path_should_check_files_directories_and_writability() -> Result<()> {
     run_datastore_case(validate_path_should_check_files_directories_and_writability_case).await
 }

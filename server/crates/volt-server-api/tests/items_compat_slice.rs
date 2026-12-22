@@ -218,7 +218,7 @@ fn assert_jellyfin_guid(value: &str) {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn items_compat_routes_should_browse_user_library_items() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         items_compat_routes_case(config, "items-compat", expected_engine).await

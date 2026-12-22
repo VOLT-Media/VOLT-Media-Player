@@ -160,7 +160,7 @@ async fn request(
     Ok((status, headers, body))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn audio_routes_should_stream_existing_media_source() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         audio_routes_case(config, &root, expected_engine).await
@@ -168,7 +168,7 @@ async fn audio_routes_should_stream_existing_media_source() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn audio_stream_should_allow_playback_when_download_is_disabled() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         audio_stream_should_allow_playback_when_download_is_disabled_case(

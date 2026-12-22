@@ -237,7 +237,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_facets_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_facets_should_require_authentication_case(config, expected_engine).await
@@ -269,7 +269,7 @@ async fn item_facets_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_facets_should_return_empty_results_for_unsupported_families() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_facets_should_return_empty_results_for_unsupported_families_case(
@@ -305,7 +305,7 @@ async fn item_facets_should_return_empty_results_for_unsupported_families_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_facets_should_return_catalog_studios() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         studio_facets_case(config, &root, expected_engine).await
@@ -313,7 +313,7 @@ async fn item_facets_should_return_catalog_studios() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn item_facets_should_reject_invalid_user_id() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         item_facets_should_reject_invalid_user_id_case(config, expected_engine).await
@@ -347,7 +347,7 @@ async fn item_facets_should_reject_invalid_user_id_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn named_item_facets_should_return_catalog_studio() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         named_item_facets_should_return_catalog_studio_case(config, &root, expected_engine).await
@@ -355,7 +355,7 @@ async fn named_item_facets_should_return_catalog_studio() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn named_genres_should_resolve_jellyfin_slug_character() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         named_genres_should_resolve_jellyfin_slug_character_case(config, &root, expected_engine)

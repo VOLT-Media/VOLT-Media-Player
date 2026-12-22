@@ -36,7 +36,7 @@ fn owner_access_token(app: &App, client_device_id: &str) -> Result<String> {
     Ok(auth.access_token)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn collection_routes_should_create_add_and_remove_items() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         collection_routes_case(config, expected_engine).await

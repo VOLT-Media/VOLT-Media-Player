@@ -155,7 +155,7 @@ async fn get_status(router: axum::Router, uri: &str, token: Option<&str>) -> Res
     Ok(response.status())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_attachments_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         video_attachments_should_require_authentication_case(config, expected_engine).await
@@ -186,7 +186,7 @@ async fn video_attachments_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_attachments_should_validate_route_values() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         video_attachments_should_validate_route_values_case(config, expected_engine).await
@@ -245,7 +245,7 @@ async fn video_attachments_should_validate_route_values_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn video_attachments_should_validate_persisted_source_and_attachment_index() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         persisted_attachment_case(config, &root, "video-attachments-owner", expected_engine).await

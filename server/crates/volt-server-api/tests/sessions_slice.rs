@@ -40,7 +40,7 @@ fn assert_default_jellyfin_session_nullable_fields(session: &Value) {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn sessions_should_return_current_session_and_accept_capabilities() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         sessions_capabilities_case(config, expected_engine).await
@@ -454,7 +454,7 @@ async fn sessions_capabilities_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn sessions_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         sessions_should_require_authentication_case(config, expected_engine).await

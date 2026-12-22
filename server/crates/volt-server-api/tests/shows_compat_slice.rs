@@ -132,7 +132,7 @@ fn resolved_episode_metadata(
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn shows_compat_routes_should_list_seasons_and_episodes() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         shows_compat_routes_case(config, &root, expected_engine).await

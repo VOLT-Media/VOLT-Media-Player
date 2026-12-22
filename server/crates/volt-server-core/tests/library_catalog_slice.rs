@@ -1116,7 +1116,7 @@ fn scan_and_probe_with_action_should_record_library_audit_entries_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scan_root_job_emits_walk_summary_and_supports_cancellation() -> Result<()> {
     run_async_datastore_case(scan_root_job_emits_walk_summary_and_supports_cancellation_case).await
 }

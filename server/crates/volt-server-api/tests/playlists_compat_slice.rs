@@ -36,7 +36,7 @@ fn owner_access_token(app: &App, client_device_id: &str) -> Result<String> {
     Ok(auth.access_token)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playlist_routes_should_create_update_and_mutate_items() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         playlist_routes_case(config, expected_engine).await

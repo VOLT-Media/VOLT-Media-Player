@@ -75,7 +75,7 @@ fn assert_datastore_engine(app: &App, expected_engine: DatastoreEngine) {
     assert_eq!(app.datastore().engine(), expected_engine);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_tasks_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         scheduled_tasks_should_require_authentication_case(config, expected_engine).await
@@ -116,7 +116,7 @@ async fn scheduled_tasks_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_tasks_should_require_elevation() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let (app, router) = router_with_config(config)?;
@@ -140,7 +140,7 @@ async fn scheduled_tasks_should_require_elevation() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_task_trigger_updates_should_authorize_before_parsing_body() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         let (app, router) = router_with_config(config)?;
@@ -191,7 +191,7 @@ async fn scheduled_task_trigger_updates_should_authorize_before_parsing_body() -
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_tasks_should_expose_volt_jobs() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         scheduled_tasks_should_expose_volt_jobs_case(config, expected_engine).await
@@ -263,7 +263,7 @@ async fn scheduled_tasks_should_expose_volt_jobs_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_task_actions_should_map_to_volt_jobs() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         scheduled_task_actions_should_map_to_volt_jobs_case(config, expected_engine).await
@@ -389,7 +389,7 @@ async fn scheduled_task_actions_should_map_to_volt_jobs_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn scheduled_task_trigger_updates_should_persist_daily_trigger() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         scheduled_task_trigger_updates_should_persist_daily_trigger_case(config, expected_engine)

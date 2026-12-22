@@ -648,7 +648,7 @@ fn creating_a_root_writes_one_matching_event_log_row_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn durable_event_sequence_comes_from_the_database_not_the_live_counter() -> Result<()> {
     run_sqlite_async_case(|config, root| async move {
         durable_event_sequence_comes_from_the_database_not_the_live_counter_case(
@@ -661,7 +661,7 @@ async fn durable_event_sequence_comes_from_the_database_not_the_live_counter() -
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn durable_event_sequence_comes_from_the_database_not_the_live_counter_with_postgres_when_env_url_is_available()
 -> Result<()> {
     run_postgres_async_case(|config, root| async move {
@@ -709,7 +709,7 @@ async fn durable_event_sequence_comes_from_the_database_not_the_live_counter_cas
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn successful_add_emits_the_same_event_live_that_was_recorded_durably() -> Result<()> {
     run_sqlite_async_case(|config, root| async move {
         successful_add_emits_the_same_event_live_that_was_recorded_durably_case(
@@ -722,7 +722,7 @@ async fn successful_add_emits_the_same_event_live_that_was_recorded_durably() ->
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn successful_add_emits_the_same_event_live_that_was_recorded_durably_with_postgres_when_env_url_is_available()
 -> Result<()> {
     run_postgres_async_case(|config, root| async move {
@@ -771,7 +771,7 @@ async fn successful_add_emits_the_same_event_live_that_was_recorded_durably_case
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn live_events_advance_past_the_latest_durable_sequence() -> Result<()> {
     run_sqlite_async_case(|config, root| async move {
         live_events_advance_past_the_latest_durable_sequence_case(
@@ -784,7 +784,7 @@ async fn live_events_advance_past_the_latest_durable_sequence() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn live_events_advance_past_the_latest_durable_sequence_with_postgres_when_env_url_is_available()
 -> Result<()> {
     run_postgres_async_case(|config, root| async move {

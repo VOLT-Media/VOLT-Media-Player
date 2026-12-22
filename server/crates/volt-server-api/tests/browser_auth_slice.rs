@@ -80,7 +80,7 @@ fn cookie_pair(set_cookie: &str) -> String {
         .to_string()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn browser_auth_flow_sets_rotates_and_clears_refresh_cookie() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_flow",
@@ -237,7 +237,7 @@ async fn browser_auth_flow_sets_rotates_and_clears_refresh_cookie_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn refresh_browser_session_requires_cookie() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_refresh_cookie",
@@ -283,7 +283,7 @@ async fn refresh_browser_session_requires_cookie_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn invalid_access_token_returns_structured_unauthenticated_error() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_invalid_token",
@@ -332,7 +332,7 @@ async fn invalid_access_token_returns_structured_unauthenticated_error_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn graphql_endpoint_emits_explicit_cors_headers_for_allowed_dev_origin() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_cors",
@@ -396,7 +396,7 @@ async fn graphql_endpoint_emits_explicit_cors_headers_for_allowed_dev_origin_cas
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn token_pair_sign_in_remains_available_without_browser_cookie_side_effects() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_token_pair",
@@ -459,7 +459,7 @@ async fn token_pair_sign_in_remains_available_without_browser_cookie_side_effect
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn browser_password_change_rotates_cookie_and_access_token() -> Result<()> {
     run_datastore_case(
         "volt_api_browser_auth_password_change",

@@ -149,7 +149,7 @@ fn seed_movie(app: &Arc<App>, token: &str, root: &std::path::Path) -> Result<Str
     Ok(movie.id.to_string())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn playstate_routes_should_start_update_ping_and_stop_playback() -> Result<()> {
     #[cfg_attr(not(unix), allow(unused_mut))]
     run_datastore_case(|mut config, root, expected_engine| async move {

@@ -292,7 +292,7 @@ async fn get_json(
     Ok((status, value))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn filters_should_require_authentication() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         filters_should_require_authentication_case(config, expected_engine).await
@@ -321,7 +321,7 @@ async fn filters_should_require_authentication_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn filters_should_return_jellyfin_shapes() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         filters_catalog_case(config, &root, expected_engine).await
@@ -329,7 +329,7 @@ async fn filters_should_return_jellyfin_shapes() -> Result<()> {
     .await
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn filters_should_reject_invalid_user_id() -> Result<()> {
     run_datastore_case(|config, _root, expected_engine| async move {
         filters_should_reject_invalid_user_id_case(config, expected_engine).await

@@ -18,7 +18,7 @@ fn test_config(root: &std::path::Path) -> AppConfig {
     config
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn branding_routes_should_return_public_defaults() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
         exercise_branding_case(config, expected_engine).await

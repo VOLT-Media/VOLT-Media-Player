@@ -1,3 +1,7 @@
+#[path = "support/listen.rs"]
+mod listen;
+use listen::listen;
+
 use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
@@ -326,7 +330,7 @@ fn seed_external_subtitle_artifact(
     Ok((movie_id, media_source_id, sidecar_path, artifact_path))
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn remote_subtitle_routes_should_explain_missing_provider_configuration() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         remote_subtitle_routes_case(config, &root, expected_engine).await
@@ -393,7 +397,7 @@ async fn remote_subtitle_routes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn upload_subtitle_should_create_external_subtitle_artifact() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         upload_subtitle_case(config, &root, expected_engine).await
@@ -478,8 +482,7 @@ async fn upload_subtitle_case(
             }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let response = router
         .clone()
@@ -572,7 +575,7 @@ async fn upload_subtitle_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn delete_subtitle_should_remove_external_subtitle_files() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         delete_subtitle_case(config, &root, expected_engine).await
@@ -620,8 +623,7 @@ async fn delete_subtitle_case(
             }),
         ),
     );
-    let library_next_response = tokio::spawn(async move { library_stream.next().await });
-    tokio::task::yield_now().await;
+    let library_next_response = listen(async move { library_stream.next().await }).await;
 
     let response = router
         .oneshot(
@@ -680,7 +682,7 @@ async fn delete_subtitle_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn fallback_font_routes_should_match_empty_font_configuration() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         fallback_font_routes_case(config, &root, expected_engine).await
@@ -738,7 +740,7 @@ async fn fallback_font_routes_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn subtitle_stream_should_accept_bearer_and_api_key_auth() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         subtitle_stream_case(config, &root, expected_engine).await
@@ -801,7 +803,7 @@ async fn subtitle_stream_case(
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn subtitle_manifest_should_emit_jellyfin_style_stream_entries() -> Result<()> {
     run_datastore_case(|config, root, expected_engine| async move {
         subtitle_manifest_case(config, &root, expected_engine).await
