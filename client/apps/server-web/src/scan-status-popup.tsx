@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect } from "react";
 import { useQuery } from "urql";
 
@@ -100,17 +101,17 @@ export function ScanStatusPanel({ snapshot }: { snapshot?: ScanSnapshot }) {
   if (active.size === 0) return null;
 
   return (
-    <aside className="scan-status-popup" aria-label="Library scans" aria-live="polite">
-      <strong>Library scans</strong>
+    <aside className="scan-status-popup" aria-label={t("Library scans")} aria-live="polite">
+      <strong>{t("Library scans")}</strong>
       <ul>
         {Array.from(active.values(), (run) => {
-          const name = names.get(run.jobId) ?? "Library";
+          const name = names.get(run.jobId) ?? t("Library");
           const percent = run.progressPercent !== null && Number.isFinite(run.progressPercent)
             ? Math.min(100, Math.max(0, run.progressPercent))
             : undefined;
-          const label = run.state === "QUEUED" ? "Queued"
-            : run.state === "CANCEL_REQUESTED" ? "Cancelling"
-            : "Scanning";
+          const label = run.state === "QUEUED" ? t("Queued")
+            : run.state === "CANCEL_REQUESTED" ? t("Cancelling")
+            : t("Scanning");
           return (
             <li key={run.id}>
               <div className="scan-status-heading">
@@ -118,7 +119,7 @@ export function ScanStatusPanel({ snapshot }: { snapshot?: ScanSnapshot }) {
                 <span>{label}{percent === undefined ? "" : ` · ${Math.round(percent)}%`}</span>
               </div>
               {run.state === "RUNNING" && (
-                <progress max={100} value={percent} aria-label={`Scan progress for ${name}`} />
+                <progress max={100} value={percent} aria-label={t("Scan progress for {name}", { name })} />
               )}
               {run.progressMessage && <small>{run.progressMessage}</small>}
             </li>

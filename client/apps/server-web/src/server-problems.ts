@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import type { AuthSnapshot } from "@volt/web-foundation";
 
@@ -40,11 +41,11 @@ export function problemAttention(problem: ServerProblem, auth: AuthSnapshot): At
   const text = `${problem.title}. ${problem.message}`;
   switch (problem.code) {
     case "library_unavailable":
-      return canManageLibrary(auth) ? { text, to: "/admin/library", action: "Open library" } : { text };
+      return canManageLibrary(auth) ? { text, to: "/admin/library", action: t("Open library") } : { text };
     case "backup_failed":
-      return canManageBackups(auth) ? { text, to: "/admin/backups", action: "Open backups" } : { text };
+      return canManageBackups(auth) ? { text, to: "/admin/backups", action: t("Open backups") } : { text };
     case "job_failed":
-      return { text, to: "/admin/tasks", action: "Open tasks" };
+      return { text, to: "/admin/tasks", action: t("Open tasks") };
     default:
       return { text };
   }

@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { syncPlay, type SocketMessage } from "../sync-play";
 
@@ -74,7 +75,7 @@ export type RemoteState = {
 const CONNECTED_KEY = "volt.player.remote.connected";
 /** A TV app that reloads or loses Wi-Fi is back within this time. */
 const MISSING_LIMIT_MS = 30_000;
-const UNREACHABLE = "Can't reach the VOLT server. Check your connection and try again.";
+const UNREACHABLE = msg("Can't reach the VOLT server. Check your connection and try again.");
 
 function readConnected(): RemoteState["connected"] {
   try {
@@ -133,7 +134,7 @@ export class RemoteClient {
       window.clearTimeout(this.missingTimer);
       this.missingTimer = undefined;
     } else {
-      this.missingTimer ??= window.setTimeout(() => this.disconnect(`${connected.name} isn't connected any more.`), MISSING_LIMIT_MS);
+      this.missingTimer ??= window.setTimeout(() => this.disconnect(t("{device} isn't connected any more.", { device: connected.name })), MISSING_LIMIT_MS);
     }
     this.set({ targets, receivedAt: Date.now() });
   }
@@ -163,10 +164,10 @@ export class RemoteClient {
         headers: { authorization: `Bearer ${syncPlay.accessToken() ?? ""}`, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    } catch { throw new Error(UNREACHABLE); }
+    } catch { throw new Error(t(UNREACHABLE)); }
     if (response.ok) return;
     const answer = await response.json().catch(() => null) as { error?: string } | null;
-    throw new Error(answer?.error ?? "That didn't work. Try again.");
+    throw new Error(answer?.error ?? t("That didn't work. Try again."));
   }
 
   play(targetId: string, request: PlayRequest) {

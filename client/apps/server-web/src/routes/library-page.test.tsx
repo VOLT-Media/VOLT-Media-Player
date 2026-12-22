@@ -34,7 +34,8 @@ vi.mock("../invalidation", () => ({
   useReexecuteOnInvalidation: () => {},
 }));
 
-vi.mock("@volt/web-ui", () => ({
+vi.mock("@volt/web-ui", async (importOriginal) => ({
+  rich: (await importOriginal<typeof import("@volt/web-ui")>()).rich,
   EmptyCatalogState: ({ title, body }: { title: string; body: string }) => (
     <div>
       <h3>{title}</h3>

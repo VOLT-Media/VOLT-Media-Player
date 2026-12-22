@@ -1,3 +1,4 @@
+import { locale, msg, t } from "@volt/web-foundation";
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "urql";
@@ -35,24 +36,24 @@ type Entry = ActivityEntry & {
 type Person = { id: string; displayName: string; username: string };
 
 const kinds = [
-  ["SIGN_INS", "Sign-ins and devices"],
-  ["PEOPLE", "People"],
-  ["LIBRARIES", "Libraries and titles"],
-  ["WATCHING", "Watching"],
-  ["SERVER", "Server"],
+  ["SIGN_INS", msg("Sign-ins and devices")],
+  ["PEOPLE", msg("People")],
+  ["LIBRARIES", msg("Libraries and titles")],
+  ["WATCHING", msg("Watching")],
+  ["SERVER", msg("Server")],
 ] as const;
 
 const origins: Record<string, string> = {
-  GRAPHQL: "A VOLT app or browser", HTTP: "Another app", CLI: "The server’s command line", SYSTEM: "The server itself",
+  GRAPHQL: msg("A VOLT app or browser"), HTTP: msg("Another app"), CLI: msg("The server’s command line"), SYSTEM: msg("The server itself"),
 };
 
 function dayLabel(value: number | string): string {
   const date = new Date(Number(value));
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
+  if (days === 0) return t("Today");
+  if (days === 1) return t("Yesterday");
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 function groupByDay(entries: Entry[]): Array<{ day: string; entries: Entry[] }> {
@@ -68,20 +69,21 @@ function groupByDay(entries: Entry[]): Array<{ day: string; entries: Entry[] }> 
 function ActivityRow({ entry }: { entry: Entry }) {
   const note = activityNote(entry);
   const at = new Date(Number(entry.occurredAtMs));
+  const origin = origins[entry.origin];
   return <li className="activity-entry">
-    <time dateTime={at.toISOString()}>{at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>
+    <time dateTime={at.toISOString()}>{at.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" })}</time>
     <div>
       <p>{activitySentence(entry)}{" "}
-        {entry.outcome === "FAILED" && <StatusChip tone="bad">Didn’t work</StatusChip>}
-        {entry.outcome === "DENIED" && <StatusChip tone="warn">Not allowed</StatusChip>}</p>
+        {entry.outcome === "FAILED" && <StatusChip tone="bad">{t("Didn’t work")}</StatusChip>}
+        {entry.outcome === "DENIED" && <StatusChip tone="warn">{t("Not allowed")}</StatusChip>}</p>
       {note && <p className="muted-copy">{note}</p>}
       <details>
-        <summary>Details</summary>
+        <summary>{t("Details")}</summary>
         <KeyValueList items={[
-          { label: "When", value: formatTimestamp(entry.occurredAtMs) },
-          { label: "From", value: `${origins[entry.origin] ?? entry.origin}${entry.actor.requestIsRemote ? ", away from home" : ""}` },
-          ...(entry.deviceName ? [{ label: "Device", value: entry.deviceName }] : []),
-          { label: "Code", value: <code>{entry.action}</code> },
+          { label: t("When"), value: formatTimestamp(entry.occurredAtMs) },
+          { label: t("From"), value: [origin ? t(origin) : entry.origin, entry.actor.requestIsRemote ? t("away from home") : ""].filter(Boolean).join(", ") },
+          ...(entry.deviceName ? [{ label: t("Device"), value: entry.deviceName }] : []),
+          { label: t("Code"), value: <code>{entry.action}</code> },
         ]} />
       </details>
     </div>
@@ -119,27 +121,27 @@ export function AuditPage({ auth }: { auth: AuthSnapshot }) {
   const entries = result.data?.auditLog.nodes ?? [];
   const filtered = !!person || !!kind;
 
-  return <PageSection title="Activity log" description="Who did what on this server, newest first.">
-    {result.error && <div className="error-card" role="alert">Activity could not be loaded. {result.error.message}</div>}
+  return <PageSection title={t("Activity log")} description={t("Who did what on this server, newest first.")}>
+    {result.error && <div className="error-card" role="alert">{t("Activity could not be loaded. {message}", { message: result.error.message })}</div>}
     <div className="activity-filters">
-      {choosePerson && <label>Person<select value={person} onChange={(event) => change("person", event.target.value)}>
-        <option value="">Everyone</option>
+      {choosePerson && <label>{t("Person")}<select value={person} onChange={(event) => change("person", event.target.value)}>
+        <option value="">{t("Everyone")}</option>
         {people.data?.users.map((user) => <option key={user.id} value={user.id}>{user.displayName || user.username}</option>)}
       </select></label>}
-      <label>Type<select value={kind} onChange={(event) => change("type", event.target.value)}>
-        <option value="">Everything</option>
-        {kinds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      <label>{t("Type")}<select value={kind} onChange={(event) => change("type", event.target.value)}>
+        <option value="">{t("Everything")}</option>
+        {kinds.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select></label>
       <label className="choice-row">
         <input type="checkbox" checked={routine} onChange={(event) => change("all", event.target.checked ? "1" : "")} />
-        <span><strong>Show background activity</strong><small>Renewed sign-ins and work VOLT does by itself.</small></span>
+        <span><strong>{t("Show background activity")}</strong><small>{t("Renewed sign-ins and work VOLT does by itself.")}</small></span>
       </label>
     </div>
 
-    {!result.data ? !result.error && <AdminSkeleton label="Loading activity…" />
+    {!result.data ? !result.error && <AdminSkeleton label={t("Loading activity…")} />
       : entries.length === 0
-        ? <EmptyCatalogState title={filtered ? "Nothing matches" : "Nothing here yet"}
-            body={filtered ? "Choose another person or type." : "Sign-ins, changes and playback will appear here."} />
+        ? <EmptyCatalogState title={filtered ? t("Nothing matches") : t("Nothing here yet")}
+            body={filtered ? t("Choose another person or type.") : t("Sign-ins, changes and playback will appear here.")} />
         : <div className="activity-days" aria-busy={result.fetching}>{groupByDay(entries).map(({ day, entries: rows }) => <section key={day} aria-label={day}>
             <h2>{day}</h2>
             <ul className="activity-entries">{rows.map((entry) => <ActivityRow key={entry.eventSequence} entry={entry} />)}</ul>
@@ -147,10 +149,10 @@ export function AuditPage({ auth }: { auth: AuthSnapshot }) {
 
     {(offset > 0 || total > PAGE_SIZE) && <div className="pagination-row">
       <button type="button" className="secondary-button" disabled={offset === 0}
-        onClick={() => change("from", offset > PAGE_SIZE ? String(offset - PAGE_SIZE) : "")}>Newer</button>
-      {entries.length > 0 && <span>{(offset + 1).toLocaleString()} to {(offset + entries.length).toLocaleString()} of {total.toLocaleString()}</span>}
+        onClick={() => change("from", offset > PAGE_SIZE ? String(offset - PAGE_SIZE) : "")}>{t("Newer")}</button>
+      {entries.length > 0 && <span>{t("{first} to {last} of {total}", { first: (offset + 1).toLocaleString(locale()), last: (offset + entries.length).toLocaleString(locale()), total: total.toLocaleString(locale()) })}</span>}
       <button type="button" className="secondary-button" disabled={offset + PAGE_SIZE >= total}
-        onClick={() => change("from", String(offset + PAGE_SIZE))}>Older</button>
+        onClick={() => change("from", String(offset + PAGE_SIZE))}>{t("Older")}</button>
     </div>}
   </PageSection>;
 }

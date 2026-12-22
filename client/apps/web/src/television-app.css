@@ -1,4 +1,4 @@
 .change-server { margin-top: calc(24 * var(--tv-px, 1px)); }
 .change-server-problem { margin: calc(12 * var(--tv-px, 1px)) 0 0; font-size: calc(22 * var(--tv-px, 1px)); }
-[data-device="television"] .saved-dialog[aria-label="Exit VOLT"] h2 { font-size: calc(38 * var(--tv-px, 1px)); }
+[data-device="television"] .saved-dialog h2.exit-question { font-size: calc(38 * var(--tv-px, 1px)); }
 .exit-app-actions button { min-width: calc(180 * var(--tv-px, 1px)); }

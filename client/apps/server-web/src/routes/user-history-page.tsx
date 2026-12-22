@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import "./account-pages.css";
 import { useQuery } from "urql";
 import { expectGraphqlResult } from "../graphql";
@@ -37,7 +38,7 @@ export function UserHistoryPage() {
         }`, {userId:viewer.userId,cursor}, {requestPolicy:"network-only"}).toPromise());
       sessions.push(...data.viewerHistory.sessions);
       cursor = data.viewerHistory.nextCursor;
-      if (cursor && seen.has(cursor)) throw new Error("The server repeated a history page. Try exporting again.");
+      if (cursor && seen.has(cursor)) throw new Error(t("The server repeated a history page. Try exporting again."));
       if (cursor) seen.add(cursor);
     } while (cursor);
     const url = URL.createObjectURL(new Blob(["\uFEFF",historyCsv(sessions)], {type:"text/csv;charset=utf-8"}));
@@ -47,9 +48,9 @@ export function UserHistoryPage() {
       document.body.append(link);link.click();link.remove();
     } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
-  return <PageSection title="Users & history" description="Viewing activity and retained playback history by account.">
-    {result.error && <div role="alert" className="error-card">Could not load users. <button className="secondary-button" onClick={() => retry({requestPolicy:"network-only"})}>Try again</button></div>}
-    {!result.data && !result.error && <AdminSkeleton label="Loading viewers…" />}
+  return <PageSection title={t("Users & history")} description={t("Viewing activity and retained playback history by account.")}>
+    {result.error && <div role="alert" className="error-card">{t("Could not load users.")} <button className="secondary-button" onClick={() => retry({requestPolicy:"network-only"})}>{t("Try again")}</button></div>}
+    {!result.data && !result.error && <AdminSkeleton label={t("Loading viewers…")} />}
     {result.data && <ViewerOverview viewers={result.data.viewerOverview} exportHistory={exportHistory} />}
   </PageSection>;
 }

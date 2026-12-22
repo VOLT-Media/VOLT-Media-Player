@@ -1,3 +1,5 @@
+import { rich } from "@volt/web-ui";
+import { locale, plural, t } from "@volt/web-foundation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, type AnyVariables } from "urql";
 
@@ -84,23 +86,24 @@ const BACKUPS_QUERY = `
 const REPORT_RESTORE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
 function kindLabel(backup: Backup): string {
-  if (backup.uploaded) return "Uploaded";
-  if (backup.details?.trigger === "SCHEDULED") return "Scheduled";
-  if (backup.details?.trigger === "BEFORE_RESTORE") return "Before a restore";
-  return "Made by hand";
-}
-
-function count(value: number | string, one: string, many: string): string {
-  return `${Number(value).toLocaleString()} ${Number(value) === 1 ? one : many}`;
+  if (backup.uploaded) return t("Uploaded");
+  if (backup.details?.trigger === "SCHEDULED") return t("Scheduled");
+  if (backup.details?.trigger === "BEFORE_RESTORE") return t("Before a restore");
+  return t("Made by hand");
 }
 
 function contents(details: NonNullable<Backup["details"]>): string {
   return [
-    count(details.users, "person", "people"),
-    count(details.libraries, "library", "libraries"),
-    count(details.titles, "title", "titles"),
-    ...(details.includesArtwork ? [] : ["no artwork"]),
+    plural(Number(details.users), "{count} person", "{count} people"),
+    plural(Number(details.libraries), "{count} library", "{count} libraries"),
+    plural(Number(details.titles), "{count} title", "{count} titles"),
+    ...(details.includesArtwork ? [] : [t("no artwork")]),
   ].join(", ");
+}
+
+/** 1 January 2024 was a Monday, like the start of the list. */
+function weekdayName(day: Settings["weekday"]): string {
+  return new Date(2024, 0, 1 + WEEKDAYS.indexOf(day)).toLocaleDateString(locale(), { weekday: "long" });
 }
 
 function browserTimezone(): string {
@@ -178,7 +181,7 @@ export function BackupsPage() {
       setNotice(await work());
       invalidate(["operations", "jobs", "audit"]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Something went wrong. Try again.");
+      setError(reason instanceof Error ? reason.message : t("Something went wrong. Try again."));
     } finally {
       setBusy(null);
     }
@@ -197,14 +200,14 @@ export function BackupsPage() {
       setProgress(null);
       if (fileInput.current) fileInput.current.value = "";
     }
-    return `${file.name} was checked and added to the list.`;
+    return t("{file} was checked and added to the list.", { file: file.name });
   });
 
   const saveSettings = (input: Settings) => run("settings", async () => {
     await mutate(`mutation SaveBackupSettings($input: BackupSettingsInput!) {
       saveBackupSettings(input: $input) { frequency }
     }`, { input });
-    return "Backup schedule saved.";
+    return t("Backup schedule saved.");
   });
 
   if (restarting) return <RestartingServer />;
@@ -215,18 +218,18 @@ export function BackupsPage() {
 
   return (
     <PageSection
-      title="Backups"
-      description="Save this server’s accounts, settings, libraries, watch history and artwork, and bring them back when you need them."
+      title={t("Backups")}
+      description={t("Save this server’s accounts, settings, libraries, watch history and artwork, and bring them back when you need them.")}
       actions={data && !data.unsupportedReason ? <div className="row-actions">
         {data.viewerIsOwner && <>
-          <input ref={fileInput} type="file" accept=".voltbackup" hidden aria-label="Backup file"
+          <input ref={fileInput} type="file" accept=".voltbackup" hidden aria-label={t("Backup file")}
             onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} />
           <button type="button" className="secondary-button" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-            {progress == null ? "Upload a backup" : progress < 1 ? `Uploading… ${Math.floor(progress * 100)}%` : "Checking the file…"}
+            {progress == null ? t("Upload a backup") : progress < 1 ? t("Uploading… {value}%", { value: Math.floor(progress * 100) }) : t("Checking the file…")}
           </button>
         </>}
         <button type="button" className="primary-button" disabled={!!busy || running} onClick={() => void start()}>
-          {running ? "Backing up…" : "Back up now"}
+          {running ? t("Backing up…") : t("Back up now")}
         </button>
       </div> : undefined}
     >
@@ -234,45 +237,40 @@ export function BackupsPage() {
       {notice && <div className="notice-card" role="status">{notice}</div>}
       {result.error && !data && <div className="error-card" role="alert">{result.error.message}</div>}
       {data?.lastError && !running && <div className="error-card" role="alert">
-        The last backup did not work. {data.lastError}
+        {t("The last backup did not work. {lastError}", { lastError: data.lastError })}
       </div>}
       {data?.restorePending && <div className="notice-card" role="status">
-        A restore is ready. It takes effect the next time the server starts.
+        {t("A restore is ready. It takes effect the next time the server starts.")}
       </div>}
       {recentRestore && (recentRestore.succeeded
         ? <div className="notice-card" role="status">
-            This server was restored on {formatTimestamp(recentRestore.finishedAtMs)} from the backup made on {formatTimestamp(recentRestore.backupCreatedAtMs)}.
+            {t("This server was restored on {timestamp} from the backup made on {timestamp2}.", { timestamp: formatTimestamp(recentRestore.finishedAtMs), timestamp2: formatTimestamp(recentRestore.backupCreatedAtMs) })}
           </div>
         : <div className="error-card" role="alert">
-            The restore on {formatTimestamp(recentRestore.finishedAtMs)} did not work, so the server kept its own data. {recentRestore.message}
+            {t("The restore on {timestamp} did not work, so the server kept its own data. {message}", { timestamp: formatTimestamp(recentRestore.finishedAtMs), message: recentRestore.message })}
           </div>)}
 
-      {!data ? !result.error && <AdminSkeleton label="Loading backups…" />
-        : data.unsupportedReason ? <EmptyCatalogState title="Back up with PostgreSQL" body={data.unsupportedReason} />
+      {!data ? !result.error && <AdminSkeleton label={t("Loading backups…")} />
+        : data.unsupportedReason ? <EmptyCatalogState title={t("Back up with PostgreSQL")} body={data.unsupportedReason} />
         : <>
-          <Panel title="Saved backups">
+          <Panel title={t("Saved backups")}>
             {data.backups.length === 0
-              ? <EmptyCatalogState title="No backups yet" body="Choose “Back up now” to make the first one." />
+              ? <EmptyCatalogState title={t("No backups yet")} body={t("Choose “Back up now” to make the first one.")} />
               : <BackupTable backups={data.backups} owner={data.viewerIsOwner} disabled={!!busy || running}
                   onChoose={(kind, backup) => { setError(null); setNotice(null); setDialog({ kind, backup }); }} />}
-            <p className="field-help">
-              Kept in <code>{data.directory}</code>. Download a copy to another device now and then, in case this computer’s drive fails.
-              Backups don’t include your media files or recordings.
-            </p>
+            <p className="field-help">{rich("Kept in {folder}. Download a copy to another device now and then, in case this computer’s drive fails. Backups don’t include your media files or recordings.", { folder: <code>{data.directory}</code> })}</p>
           </Panel>
           <ScheduleForm key={JSON.stringify(data.settings)} data={data} accessToken={auth.access_token ?? null}
             saving={busy === "settings"} onSave={saveSettings} />
         </>}
 
-      {dialog?.kind === "delete" && <ConfirmDialog title="Delete this backup?" action="Delete backup" busyLabel="Deleting…"
+      {dialog?.kind === "delete" && <ConfirmDialog title={t("Delete this backup?")} action={t("Delete backup")} busyLabel={t("Deleting…")}
         onClose={() => setDialog(null)}
         onConfirm={async () => {
           await mutate("mutation DeleteBackup($fileName: String!) { deleteBackup(fileName: $fileName) }", { fileName: dialog.backup.fileName });
           invalidate(["operations", "audit"]);
-        }}>
-        The backup from <strong>{formatTimestamp(dialog.backup.createdAtMs)}</strong> will be gone for good.
-      </ConfirmDialog>}
-      {dialog?.kind === "download" && <ConfirmDialog title="Download this backup" action="Download" busyLabel="Preparing…" password
+        }}>{rich("The backup from {date} will be gone for good.", { date: <strong>{formatTimestamp(dialog.backup.createdAtMs)}</strong> })}</ConfirmDialog>}
+      {dialog?.kind === "download" && <ConfirmDialog title={t("Download this backup")} action={t("Download")} busyLabel={t("Preparing…")} password
         onClose={() => setDialog(null)}
         onConfirm={async (password) => {
           const answer = await mutate<{ createBackupDownload: string }>(
@@ -283,19 +281,19 @@ export function BackupsPage() {
           link.download = dialog.backup.fileName;
           link.click();
         }}>
-        The file holds everyone’s accounts and this server’s secret keys. Keep it somewhere only you can open.
+        {t("The file holds everyone’s accounts and this server’s secret keys. Keep it somewhere only you can open.")}
       </ConfirmDialog>}
-      {dialog?.kind === "restore" && <ConfirmDialog title="Restore this backup?" action="Restore and restart" busyLabel="Checking the backup…" password danger
+      {dialog?.kind === "restore" && <ConfirmDialog title={t("Restore this backup?")} action={t("Restore and restart")} busyLabel={t("Checking the backup…")} password danger
         onClose={() => setDialog(null)}
         onConfirm={async (password) => {
           await mutate(
             "mutation RestoreBackup($fileName: String!, $password: String!) { restoreBackup(fileName: $fileName, password: $password) }",
             { fileName: dialog.backup.fileName, password });
           setRestarting(true);
-        }}>
-        Everything on this server goes back to how it was on <strong>{formatTimestamp(dialog.backup.createdAtMs)}</strong>
-        {dialog.backup.details && <> on “{dialog.backup.details.serverName}”</>}. Anything playing will stop while the server restarts,
-        and people sign in with the passwords they had then. VOLT first saves the current data as another backup.
+        }}>{dialog.backup.details
+          ? rich("Everything on this server goes back to how it was on {date} on “{server}”.", { date: <strong>{formatTimestamp(dialog.backup.createdAtMs)}</strong>, server: dialog.backup.details.serverName })
+          : rich("Everything on this server goes back to how it was on {date}.", { date: <strong>{formatTimestamp(dialog.backup.createdAtMs)}</strong> })}{" "}
+        {t("Anything playing will stop while the server restarts, and people sign in with the passwords they had then. VOLT first saves the current data as another backup.")}
       </ConfirmDialog>}
     </PageSection>
   );
@@ -308,32 +306,32 @@ function BackupTable({ backups, owner, disabled, onChoose }: {
   onChoose: (kind: "download" | "restore" | "delete", backup: Backup) => void;
 }) {
   return <div className="table-shell">
-    <table className="responsive-table backups-table" role="table" aria-label="Saved backups">
+    <table className="responsive-table backups-table" role="table" aria-label={t("Saved backups")}>
       <thead role="rowgroup"><tr role="row">
-        <th role="columnheader" scope="col">Made</th>
-        <th role="columnheader" scope="col">Contents</th>
-        <th role="columnheader" scope="col">Size</th>
-        <th role="columnheader" scope="col">Actions</th>
+        <th role="columnheader" scope="col">{t("Made")}</th>
+        <th role="columnheader" scope="col">{t("Contents")}</th>
+        <th role="columnheader" scope="col">{t("Size")}</th>
+        <th role="columnheader" scope="col">{t("Actions")}</th>
       </tr></thead>
       <tbody role="rowgroup">{backups.map((backup) => {
         const made = formatTimestamp(backup.createdAtMs);
         return <tr role="row" key={backup.fileName}>
-          <td role="cell" data-label="Made"><div className="table-stack"><strong>{made}</strong><span>{kindLabel(backup)}</span></div></td>
-          <td role="cell" data-label="Contents">{backup.details
-            ? <div className="table-stack"><span>{contents(backup.details)}</span><span>{backup.details.serverName}, VOLT {backup.details.serverVersion}</span></div>
-            : <div className="table-stack"><StatusChip tone="bad">Can’t be read</StatusChip><span>{backup.fileName} is damaged or isn’t a VOLT backup.</span></div>}</td>
-          <td role="cell" data-label="Size">{formatBytes(Number(backup.sizeBytes))}</td>
-          <td role="cell" data-label="Actions"><div className="row-actions">
+          <td role="cell" data-label={t("Made")}><div className="table-stack"><strong>{made}</strong><span>{kindLabel(backup)}</span></div></td>
+          <td role="cell" data-label={t("Contents")}>{backup.details
+            ? <div className="table-stack"><span>{contents(backup.details)}</span><span>{t("{serverName}, VOLT {serverVersion}", { serverName: backup.details.serverName, serverVersion: backup.details.serverVersion })}</span></div>
+            : <div className="table-stack"><StatusChip tone="bad">{t("Can’t be read")}</StatusChip><span>{t("{fileName} is damaged or isn’t a VOLT backup.", { fileName: backup.fileName })}</span></div>}</td>
+          <td role="cell" data-label={t("Size")}>{formatBytes(Number(backup.sizeBytes))}</td>
+          <td role="cell" data-label={t("Actions")}><div className="row-actions">
             {owner && backup.details && <>
-              <button type="button" className="secondary-button" disabled={disabled} aria-label={`Restore the backup from ${made}`} onClick={() => onChoose("restore", backup)}>Restore</button>
-              <button type="button" className="secondary-button" disabled={disabled} aria-label={`Download the backup from ${made}`} onClick={() => onChoose("download", backup)}>Download</button>
+              <button type="button" className="secondary-button" disabled={disabled} aria-label={t("Restore the backup from {made}", { made })} onClick={() => onChoose("restore", backup)}>{t("Restore")}</button>
+              <button type="button" className="secondary-button" disabled={disabled} aria-label={t("Download the backup from {made}", { made })} onClick={() => onChoose("download", backup)}>{t("Download")}</button>
             </>}
-            <button type="button" className="secondary-button" disabled={disabled} aria-label={`Delete the backup from ${made}`} onClick={() => onChoose("delete", backup)}>Delete</button>
+            <button type="button" className="secondary-button" disabled={disabled} aria-label={t("Delete the backup from {made}", { made })} onClick={() => onChoose("delete", backup)}>{t("Delete")}</button>
           </div></td>
         </tr>;
       })}</tbody>
     </table>
-    {!owner && <p className="permission-note">Only the server owner can download, upload or restore backups.</p>}
+    {!owner && <p className="permission-note">{t("Only the server owner can download, upload or restore backups.")}</p>}
   </div>;
 }
 
@@ -350,45 +348,45 @@ function ScheduleForm({ data, accessToken, saving, onSave }: {
   const time = `${String(draft.hour).padStart(2, "0")}:${String(draft.minute).padStart(2, "0")}`;
   const paused = data.settings.frequency !== "OFF" && data.nextRunAtMs == null && !data.running;
 
-  return <Panel title="Automatic backups">
+  return <Panel title={t("Automatic backups")}>
     <form className="backup-schedule" onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
       <p className="muted-copy" role="status">{paused
-        ? "Automatic backups are turned off in Tasks. Save the schedule to turn them back on."
-        : data.nextRunAtMs != null ? `Next backup: ${formatTimestamp(data.nextRunAtMs)}. If the server is off then, it runs when the server starts.`
-        : data.running ? "A backup is running now." : "Automatic backups are off."}</p>
+        ? t("Automatic backups are turned off in Tasks. Save the schedule to turn them back on.")
+        : data.nextRunAtMs != null ? t("Next backup: {timestamp}. If the server is off then, it runs when the server starts.", { timestamp: formatTimestamp(data.nextRunAtMs) })
+        : data.running ? t("A backup is running now.") : t("Automatic backups are off.")}</p>
       <div className="backup-schedule__row">
-        <label>How often<select value={draft.frequency} onChange={(event) => change({ frequency: event.target.value as Frequency })}>
-          <option value="DAILY">Every day</option>
-          <option value="WEEKLY">Every week</option>
-          <option value="OFF">Never</option>
+        <label>{t("How often")}<select value={draft.frequency} onChange={(event) => change({ frequency: event.target.value as Frequency })}>
+          <option value="DAILY">{t("Every day")}</option>
+          <option value="WEEKLY">{t("Every week")}</option>
+          <option value="OFF">{t("Never")}</option>
         </select></label>
-        {draft.frequency === "WEEKLY" && <label>Day<select value={draft.weekday} onChange={(event) => change({ weekday: event.target.value as Settings["weekday"] })}>
-          {WEEKDAYS.map((day) => <option key={day} value={day}>{day.charAt(0) + day.slice(1).toLowerCase()}</option>)}
+        {draft.frequency === "WEEKLY" && <label>{t("Day")}<select value={draft.weekday} onChange={(event) => change({ weekday: event.target.value as Settings["weekday"] })}>
+          {WEEKDAYS.map((day) => <option key={day} value={day}>{weekdayName(day)}</option>)}
         </select></label>}
         {on && <>
-          <label>Time<input type="time" required value={time} onChange={(event) => {
+          <label>{t("Time")}<input type="time" required value={time} onChange={(event) => {
             const [hour, minute] = event.target.value.split(":").map(Number);
             if (Number.isInteger(hour) && Number.isInteger(minute)) change({ hour, minute });
           }} /></label>
-          <label>Backups to keep<input type="number" required min={1} max={365} value={draft.keep || ""}
+          <label>{t("Backups to keep")}<input type="number" required min={1} max={365} value={draft.keep || ""}
             onChange={(event) => change({ keep: event.target.valueAsNumber || 0 })} /></label>
         </>}
       </div>
-      {on && <p className="field-help">The time is in {draft.timezone === browserTimezone() ? "your time zone, " : ""}{draft.timezone.replaceAll("_", " ")}. Only automatic backups are cleared away; the ones you make or upload stay.</p>}
+      {on && <p className="field-help">{draft.timezone === browserTimezone() ? t("The time is in your time zone, {zone}.", { zone: draft.timezone.replaceAll("_", " ") }) : t("The time is in {zone}.", { zone: draft.timezone.replaceAll("_", " ") })}{" "}{t("Only automatic backups are cleared away; the ones you make or upload stay.")}</p>}
       <label className="toggle-row">
         <input type="checkbox" role="switch" checked={draft.includeArtwork} onChange={(event) => change({ includeArtwork: event.target.checked })} />
-        <span><strong>Include artwork</strong><span className="muted-copy">Makes the file larger. Without it, posters are missing after a move to a new computer. Pictures people upload are always included.</span></span>
+        <span><strong>{t("Include artwork")}</strong><span className="muted-copy">{t("Makes the file larger. Without it, posters are missing after a move to a new computer. Pictures people upload are always included.")}</span></span>
       </label>
-      <label>Backup folder<input value={draft.directory ?? ""} placeholder={data.settings.directory ? "Standard folder" : data.directory}
+      <label>{t("Backup folder")}<input value={draft.directory ?? ""} placeholder={data.settings.directory ? t("Standard folder") : data.directory}
         disabled={!data.viewerIsOwner} spellCheck={false} aria-describedby="backup-folder-help"
         onChange={(event) => change({ directory: event.target.value || null })} /></label>
       <p className="field-help" id="backup-folder-help">{data.viewerIsOwner
-        ? "Leave empty for the standard folder, or choose one on another drive. Backups already made stay where they are."
-        : "Only the server owner can change the folder."}</p>
+        ? t("Leave empty for the standard folder, or choose one on another drive. Backups already made stay where they are.")
+        : t("Only the server owner can change the folder.")}</p>
       {data.viewerIsOwner && (browsing
         ? <ServerFolderPicker accessToken={accessToken} onClose={() => setBrowsing(false)} onSelect={(path) => { change({ directory: path }); setBrowsing(false); }} />
-        : <div><button type="button" className="secondary-button" onClick={() => setBrowsing(true)}>Browse folders</button></div>)}
-      <div><button type="submit" className="primary-button" disabled={saving}>{saving ? "Saving…" : "Save schedule"}</button></div>
+        : <div><button type="button" className="secondary-button" onClick={() => setBrowsing(true)}>{t("Browse folders")}</button></div>)}
+      <div><button type="submit" className="primary-button" disabled={saving}>{saving ? t("Saving…") : t("Save schedule")}</button></div>
     </form>
   </Panel>;
 }
@@ -421,7 +419,7 @@ function ConfirmDialog({ title, action, busyLabel, password = false, danger = !p
       await onConfirm(value);
       onClose();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Something went wrong. Try again.");
+      setError(reason instanceof Error ? reason.message : t("Something went wrong. Try again."));
       setPending(false);
     }
   };
@@ -430,12 +428,12 @@ function ConfirmDialog({ title, action, busyLabel, password = false, danger = !p
     <form className="backup-dialog" onSubmit={(event) => void submit(event)}>
       <h2 id="backup-dialog-title">{title}</h2>
       <p className="muted-copy" id="backup-dialog-text">{children}</p>
-      {password && <div className="dialog-fields"><label>Your password
+      {password && <div className="dialog-fields"><label>{t("Your password")}
         <input type="password" autoComplete="current-password" autoFocus required value={value} disabled={pending} onChange={(event) => setValue(event.target.value)} />
       </label></div>}
       {error && <div className="error-card" role="alert">{error}</div>}
       <div className="dialog-actions">
-        <button type="button" className="secondary-button" disabled={pending} onClick={onClose}>Cancel</button>
+        <button type="button" className="secondary-button" disabled={pending} onClick={onClose}>{t("Cancel")}</button>
         <button type="submit" className={danger ? "secondary-button secondary-button--danger" : "primary-button"} disabled={pending}>{pending ? busyLabel : action}</button>
       </div>
     </form>
@@ -464,11 +462,11 @@ function RestartingServer() {
     let timer = window.setTimeout(() => void check(), 4000);
     return () => { abort.abort(); window.clearTimeout(timer); };
   }, []);
-  return <PageSection title="Restoring your server" description="The backup is good. The server is restarting with its data.">
+  return <PageSection title={t("Restoring your server")} description={t("The backup is good. The server is restarting with its data.")}>
     <div className="notice-card" role="status">
       {slow
-        ? "This is taking longer than usual. This page keeps checking. If nothing changes, look at the VOLT server’s window or log on its computer."
-        : "This page opens again by itself when the server is ready. You may need to sign in with an account from the backup."}
+        ? t("This is taking longer than usual. This page keeps checking. If nothing changes, look at the VOLT server’s window or log on its computer.")
+        : t("This page opens again by itself when the server is ready. You may need to sign in with an account from the backup.")}
     </div>
   </PageSection>;
 }
@@ -484,11 +482,11 @@ function sendBackup(file: File, accessToken: string | null | undefined, onProgre
     request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); };
     request.onload = () => {
       if (request.status === 200) return resolve();
-      let message = "The backup could not be uploaded.";
+      let message = t("The backup could not be uploaded.");
       try { message = JSON.parse(request.responseText).message || message; } catch { /* Not a VOLT answer. */ }
       reject(new Error(message));
     };
-    request.onerror = () => reject(new Error("The connection to the server was lost during the upload."));
+    request.onerror = () => reject(new Error(t("The connection to the server was lost during the upload.")));
     request.send(file);
   });
 }
