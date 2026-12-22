@@ -516,7 +516,7 @@ impl IdentityMutation {
     }
 
     async fn complete_required_password_change(&self, ctx: &Context<'_>, username: String, current_password: String, new_password: String, authenticator_code: Option<String>) -> async_graphql::Result<bool> {
-        app_context(ctx).app.complete_required_password_change(&username, &current_password, &new_password, authenticator_code, request_actor(ctx).request_is_remote).map_err(to_graphql_error)
+        app_context(ctx).app.complete_required_password_change(request_action(ctx), &username, &current_password, &new_password, authenticator_code, request_actor(ctx).request_is_remote).map_err(to_graphql_error)
     }
 
     async fn set_user_password(

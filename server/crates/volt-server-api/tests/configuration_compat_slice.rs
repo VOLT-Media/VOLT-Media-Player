@@ -204,7 +204,7 @@ async fn system_configuration_should_return_jellyfin_style_config_case(
     let config: Value = serde_json::from_slice(&body)?;
     assert_eq!(config["IsStartupWizardCompleted"], true);
     assert_eq!(config["EnableMetrics"], true);
-    assert_eq!(config["ServerName"], "Volt");
+    assert_eq!(config["ServerName"], "VOLT");
     assert_eq!(
         config["PluginRepositories"].as_array().map(Vec::len),
         Some(0)

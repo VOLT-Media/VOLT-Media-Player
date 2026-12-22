@@ -732,7 +732,7 @@ impl VoltNativeRuntime {
         match answered_but_not_volt {
             Some(endpoint) => Err(NativeCallError::new(
                 NativeErrorKind::InvalidInput,
-                format!("Not a Volt server: {endpoint}"),
+                format!("Not a VOLT server: {endpoint}"),
             )
             .with_code(Some(NOT_A_VOLT_SERVER_CODE.to_string()))
             .into_anyhow()),
@@ -2614,7 +2614,7 @@ fn probe_handshake(
     let not_volt = || {
         NativeCallError::new(
             NativeErrorKind::InvalidInput,
-            format!("Not a Volt server: {endpoint}"),
+            format!("Not a VOLT server: {endpoint}"),
         )
         .with_code(Some(NOT_A_VOLT_SERVER_CODE.to_string()))
         .into_anyhow()
@@ -2675,7 +2675,7 @@ fn graphql_transport_error(error: reqwest::Error) -> anyhow::Error {
     } else if error.is_connect() {
         native_error(
             NativeErrorKind::Network,
-            format!("Unable to connect to the Volt server: {error}"),
+            format!("Unable to connect to the VOLT server: {error}"),
         )
     } else {
         native_error(

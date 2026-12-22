@@ -703,7 +703,7 @@ fn authenticated_actor(
 
 fn playlist_error(error: anyhow::Error, context: &'static str) -> Response {
     let message = error.to_string();
-    if message == "playlist not found" {
+    if message == "playlist not found" || message == "title not found" {
         return StatusCode::NOT_FOUND.into_response();
     }
     if message == "forbidden" {

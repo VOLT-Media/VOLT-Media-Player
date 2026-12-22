@@ -13,7 +13,7 @@ use volt_model::identity::events::{
 use volt_model::identity::policy::UserPolicy;
 use volt_server_core::identity::model::{
     AdminGuardError, CreateUserCommand, DeviceRegistration, GrantScopedEntitlementCommand,
-    REFRESH_SESSION_MAX_LIFETIME_MS, RefreshSessionCommand, ScopedEntitlement, SignInCommand,
+    IdentityAuthError, REFRESH_SESSION_MAX_LIFETIME_MS, RefreshSessionCommand, ScopedEntitlement, SignInCommand,
 };
 use volt_server_core::persistence::datastore::DatastoreEngine;
 use volt_server_core::{App, AppConfig};
@@ -102,12 +102,28 @@ fn event_topics(app: &App) -> Result<Vec<String>> {
 }
 
 fn set_session_created_at(app: &App, session_id: impl ToString, created_at_ms: u64) -> Result<()> {
+    set_session_time(app, "sessions set created_at_ms", session_id, created_at_ms)
+}
+
+fn expire_refresh_tokens(app: &App, session_id: impl ToString) -> Result<()> {
+    set_session_time(app, "refresh_tokens set expires_at_ms", session_id, 1)
+}
+
+fn set_session_time(
+    app: &App,
+    column: &str,
+    session_id: impl ToString,
+    time_ms: u64,
+) -> Result<()> {
+    let column = column.to_string();
     let session_id = session_id.to_string();
     if let Some(sqlite) = app.datastore().sqlite_services() {
         let pool = sqlite.pool().clone();
         return run_datastore_future(async move {
-            sqlx::query("update sessions set created_at_ms = ? where session_id = ?")
-                .bind(i64::try_from(created_at_ms)?)
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "update {column} = ? where session_id = ?"
+            )))
+                .bind(i64::try_from(time_ms)?)
                 .bind(session_id)
                 .execute(&pool)
                 .await?;
@@ -117,8 +133,10 @@ fn set_session_created_at(app: &App, session_id: impl ToString, created_at_ms: u
     if let Some(postgres) = app.datastore().postgres_services() {
         let pool = postgres.pool().clone();
         return run_datastore_future(async move {
-            sqlx::query("update sessions set created_at_ms = $1 where session_id = $2")
-                .bind(i64::try_from(created_at_ms)?)
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "update {column} = $1 where session_id = $2"
+            )))
+                .bind(i64::try_from(time_ms)?)
                 .bind(session_id)
                 .execute(&pool)
                 .await?;
@@ -454,9 +472,9 @@ fn remote_access_policy_blocks_remote_sign_in_case(
 }
 
 #[test]
-fn max_active_sessions_blocks_a_second_sign_in() -> Result<()> {
+fn device_limit_counts_only_other_devices_still_signed_in() -> Result<()> {
     let temp = tempdir()?;
-    max_active_sessions_blocks_a_second_sign_in_case(
+    device_limit_case(
         test_config(temp.path().join("volt.sqlite3")),
         temp.path(),
         None,
@@ -464,10 +482,10 @@ fn max_active_sessions_blocks_a_second_sign_in() -> Result<()> {
 }
 
 #[test]
-fn max_active_sessions_blocks_a_second_sign_in_with_postgres_when_env_url_is_available()
+fn device_limit_counts_only_other_devices_still_signed_in_with_postgres_when_env_url_is_available()
 -> Result<()> {
     run_postgres_case(|config, root| {
-        max_active_sessions_blocks_a_second_sign_in_case(
+        device_limit_case(
             config,
             root,
             Some(DatastoreEngine::Postgres),
@@ -475,12 +493,13 @@ fn max_active_sessions_blocks_a_second_sign_in_with_postgres_when_env_url_is_ava
     })
 }
 
-fn max_active_sessions_blocks_a_second_sign_in_case(
+fn device_limit_case(
     config: AppConfig,
     _root: &std::path::Path,
     expected_engine: Option<DatastoreEngine>,
 ) -> Result<()> {
     let app = app_for_config(config, expected_engine)?;
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
     let user = app.create_user(CreateUserCommand {
         username: "limited".to_string(),
         display_name: "Limited".to_string(),
@@ -488,25 +507,63 @@ fn max_active_sessions_blocks_a_second_sign_in_case(
         role: AssignableRole::User,
     })?;
 
-    app.set_user_policy(
-        &app.system_actor(),
-        user.id,
-        UserPolicy {
-            max_active_sessions: Some(1),
-            ..UserPolicy::default()
-        },
-    )?;
+    let limit = |devices| {
+        app.set_user_policy(
+            &app.system_actor(),
+            user.id,
+            UserPolicy {
+                max_active_sessions: devices,
+                ..UserPolicy::default()
+            },
+        )
+    };
+    let sign_in = |device: &str| {
+        app.sign_in(sign_in_command_for_device(
+            "limited",
+            "secret-password",
+            false,
+            device,
+        ))
+    };
+    let limit_reached = |error: anyhow::Error| {
+        error.downcast_ref::<IdentityAuthError>()
+            == Some(&IdentityAuthError::MaxActiveSessionsExceeded)
+    };
+    let refresh = |refresh_token: &str| {
+        app.refresh_session(RefreshSessionCommand {
+            refresh_token: refresh_token.to_string(),
+            request_is_remote: false,
+        })
+    };
 
-    app.sign_in(sign_in_command("limited", "secret-password", false))?;
-    let error = app
-        .sign_in(sign_in_command("limited", "secret-password", false))
-        .expect_err("second sign-in should fail");
+    // Signing in again on the same device never uses up another place.
+    limit(Some(1))?;
+    sign_in("phone")?;
+    let phone = sign_in("phone")?;
+    assert!(limit_reached(sign_in("tablet").unwrap_err()));
+    let phone = refresh(&phone.refresh_token)?;
 
-    assert!(
-        error
-            .to_string()
-            .contains("maximum active sessions exceeded")
-    );
+    // Signing the phone out everywhere makes room.
+    app.revoke_user_sessions(&app.system_actor(), user.id)?;
+    assert!(refresh(&phone.refresh_token).is_err());
+    let tablet = sign_in("tablet")?;
+
+    // So does a sign-in that has run out without anybody signing out.
+    expire_refresh_tokens(&app, tablet.session.id)?;
+    sign_in("phone")?;
+    app.revoke_user_sessions(&app.system_actor(), user.id)?;
+    let tablet = sign_in("tablet")?;
+
+    // Once the limit is lowered, the device used last stays and the other goes.
+    limit(Some(2))?;
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let laptop = sign_in("laptop")?;
+    limit(Some(1))?;
+    assert!(limit_reached(refresh(&tablet.refresh_token).unwrap_err()));
+    refresh(&laptop.refresh_token)?;
+
+    limit(Some(0))?;
+    assert!(limit_reached(sign_in("laptop").unwrap_err()));
     Ok(())
 }
 

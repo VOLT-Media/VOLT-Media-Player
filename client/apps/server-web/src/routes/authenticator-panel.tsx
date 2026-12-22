@@ -59,7 +59,7 @@ export function AuthenticatorPanel({username}:{username:string}) {
         <p>{enabled ? t("On · Sign-ins require an authenticator code or a single-use recovery code.") : t("Use a time-based authenticator app to protect password sign-ins.")}</p>
         <label>{t("Current password for two-step verification")}<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
         {setup && <><p>{t("Scan this with an authenticator app on your phone.")}</p><SetupCode secret={setup.secret} username={username}/>
-          <p>{t("Can't scan it? Add a time-based account named Volt with this setup key instead.")}</p><code>{spacedKey(setup.secret)}</code>
+          <p>{t("Can't scan it? Add a time-based account named VOLT with this setup key instead.")}</p><code>{spacedKey(setup.secret)}</code>
           <p>{t("Save these single-use recovery codes somewhere private before continuing. They appear once.")}</p>
           <ul aria-label={t("Recovery codes")}>{setup.recoveryCodes.map(value=><li key={value}><code>{value}</code></li>)}</ul>
           <div className="card-actions"><button type="button" className="secondary-button" onClick={async()=>{

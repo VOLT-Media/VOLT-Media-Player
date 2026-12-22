@@ -7,6 +7,7 @@ use tracing::warn;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_model::player::{PlayerLibrary, PlayerSearchResults, PlayerTitleCard, PlayerTitleKind};
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::text_search::fold;
 use volt_server_core::library::model::{
     DEFAULT_LIBRARY_BROWSE_PAGE_LIMIT, LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT,
 };
@@ -335,11 +336,13 @@ fn item_type_list(value: Option<&str>) -> Vec<String> {
 }
 
 fn name_matches_search(name: &str, search_term: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    search_term
+    let name = fold(name);
+    let terms = search_term
         .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .all(|term| name.contains(&term))
+        .map(fold)
+        .filter(|term| !term.is_empty())
+        .collect::<Vec<_>>();
+    !terms.is_empty() && terms.iter().all(|term| name.contains(term))
 }
 
 fn browse_page(query: &SearchHintsQuery) -> std::result::Result<LibraryBrowsePage, Response> {

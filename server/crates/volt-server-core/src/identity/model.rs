@@ -234,7 +234,7 @@ pub enum IdentityAuthError {
     UserDisabled,
     #[error("remote access is not allowed")]
     RemoteAccessDenied,
-    #[error("maximum active sessions exceeded")]
+    #[error("This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.")]
     MaxActiveSessionsExceeded,
     #[error("access token is no longer valid")]
     AccessTokenNoLongerValid,

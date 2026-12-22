@@ -70,6 +70,7 @@ pub mod subtitles_compat;
 pub mod suggestions_compat;
 pub mod sync_play_compat;
 pub mod system;
+mod graphql_limits;
 mod television;
 pub mod trailers_compat;
 pub mod trickplay_compat;

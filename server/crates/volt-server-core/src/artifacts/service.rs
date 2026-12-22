@@ -11,6 +11,7 @@ use volt_model::identity::ids::{LibraryId, MediaSourceId};
 use volt_model::library::{
     MediaAttachmentTrack, MediaSourceTechnicalDetails, SubtitleDeliveryKind,
 };
+use volt_model::player::PlayerMediaSubtitle;
 use volt_model::playback::model::{
     PlaybackSubtitleRenderMode, PlaybackSubtitleTrackOption, PlaybackSubtitleTrackStatus,
     PlaybackTrackSwitchPolicy,
@@ -1089,6 +1090,21 @@ struct DiscoveredSidecar {
     is_default: bool,
     is_forced: bool,
     is_sdh: bool,
+}
+
+/// Subtitle files beside a video, which the player offers next to the ones inside it.
+pub(crate) fn subtitle_files_beside(source_path: &str) -> Vec<PlayerMediaSubtitle> {
+    // A video that cannot be found right now has no list to add to.
+    discover_external_sidecars(Path::new(source_path))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|sidecar| PlayerMediaSubtitle {
+            language: sidecar.language,
+            title: sidecar.title,
+            is_forced: sidecar.is_forced,
+            is_sdh: sidecar.is_sdh,
+        })
+        .collect()
 }
 
 fn discover_external_sidecars(source_path: &Path) -> Result<Vec<DiscoveredSidecar>> {

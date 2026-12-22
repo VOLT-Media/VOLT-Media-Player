@@ -1,5 +1,5 @@
 import { rich } from "@volt/web-ui";
-import { currentLanguage, locale, t } from "@volt/web-foundation";
+import { foldText, formatDateTime, t } from "@volt/web-foundation";
 import { AdminSkeleton } from "../ui";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "urql";
@@ -22,16 +22,7 @@ function watchTime(value: number | null | undefined) {
 const played = (session: ViewingSession) => session.positionMs === 0 ? "0m" : formatDurationMs(session.positionMs);
 
 export function readableDate(value: number | string | null) {
-  if (value == null) return t("Never");
-  const date = new Date(Number(value));
-  if (!Number.isFinite(date.getTime())) return t("Unavailable");
-  if (currentLanguage() !== "en") return `${date.toLocaleDateString(locale(), { dateStyle: "medium" })} · ${date.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" })}`;
-  const day = date.getDate();
-  const suffix = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] ?? "th");
-  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
-  const month = date.toLocaleDateString("en-GB", { month: "short" }).slice(0, 3);
-  const time = date.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, "").toLowerCase();
-  return `${weekday}, ${day}${suffix} ${month} ${date.getFullYear()} · ${time}`;
+  return value == null ? t("Never") : formatDateTime(value) || t("Unavailable");
 }
 
 export function platformName(value: string) {
@@ -113,7 +104,8 @@ function ViewerHistory({ viewer, onClose, exportHistory, inline = false }: { vie
 export function ViewerOverview({ viewers, exportHistory }: { viewers: Viewer[]; exportHistory?: ExportHistory }) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Viewer | null>(null);
-  const visible = viewers.filter(viewer => `${viewer.displayName} ${viewer.username}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const search = foldText(filter.trim());
+  const visible = viewers.filter(viewer => foldText(`${viewer.displayName} ${viewer.username}`).includes(search));
   const detail = viewers.find(viewer => viewer.userId === selected?.userId) ?? (exportHistory ? visible[0] : null);
   const list = <Panel title={t("Users overview")}>
     <div className="history-toolbar"><p className="muted-copy">{t("Select a user to see their watch history.")}</p><input type="search" aria-label={t("Find a user")} placeholder={t("Find a user…")} value={filter} onChange={event => setFilter(event.target.value)} /></div>

@@ -251,7 +251,7 @@ fn validate_known_migrations(
 
     if !unknown.is_empty() {
         bail!(
-            "PostgreSQL migrations newer than supported ({max_supported_version}): {}. Please update Volt.",
+            "PostgreSQL migrations newer than supported ({max_supported_version}): {}. Please update VOLT.",
             unknown.join(", ")
         );
     }

@@ -43,7 +43,7 @@ include!(concat!(env!("OUT_DIR"), "/smg_embedded_secret.rs"));
 
 const REGISTRATION_SECRET_MISSING_CODE: &str = "registration_secret_missing";
 const REGISTRATION_SECRET_MISSING_SUMMARY: &str =
-    "SMG registration secret is not embedded in this Volt build";
+    "SMG registration secret is not embedded in this VOLT build";
 
 /// Operator-facing state of the SMG metadata provider. Never carries key material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,10 +128,10 @@ fn provider_status_with(
     };
     let message = match state {
         MetadataProviderState::Unconfigured => {
-            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. Volt uses local titles and video thumbnails. Downloaded YouTube videos can also supply titles and channel names through tags or sidecar files.".to_string()
+            "SMG metadata is disabled because VOLT_SMG_BASE_URL is not set. VOLT uses local titles and video thumbnails. Downloaded YouTube videos can also supply titles and channel names through tags or sidecar files.".to_string()
         }
         MetadataProviderState::RegistrationSecretMissing => {
-            "SMG is configured but this database is not enrolled and this Volt build has no embedded registration secret. Rebuild with VOLT_SMG_REGISTRATION_SECRET set.".to_string()
+            "SMG is configured but this database is not enrolled and this VOLT build has no embedded registration secret. Rebuild with VOLT_SMG_REGISTRATION_SECRET set.".to_string()
         }
         MetadataProviderState::NotEnrolled => {
             "SMG is configured; enrollment will happen on the first metadata request.".to_string()

@@ -59,7 +59,7 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
     <section id="preferences-Language" data-selected={section === "Language"} aria-labelledby="settings-language"><h2 id="settings-language">{t("Language")}</h2><div className="settings-group"><LanguageControl accessToken={auth.access_token} className="settings-row" noteClassName="settings-note" /></div></section>
     <section id="preferences-Appearance" data-selected={section === "Appearance"} aria-labelledby="settings-appearance"><h2 id="settings-appearance">{t("Appearance")}</h2><AppearanceControls /></section>
     <section id="preferences-Server" data-selected={section === "Server"} aria-labelledby="settings-server"><h2 id="settings-server">{t("Server")}</h2><dl className="settings-group">
-      <div><dt>{server?.name ?? t("Volt server")}</dt><dd aria-live="polite">{loading ? t("Connecting…") : server ? <span className="server-online">{t("Connected")}</span> : t("Details unavailable")}</dd></div>
+      <div><dt>{server?.name ?? t("VOLT server")}</dt><dd aria-live="polite">{loading ? t("Connecting…") : server ? <span className="server-online">{t("Connected")}</span> : t("Details unavailable")}</dd></div>
       <div><dt>{t("Address")}</dt><dd>{window.location.host}</dd></div>
       {server?.version && <div><dt>{t("Version")}</dt><dd>{server.version}</dd></div>}
     </dl>{!loading && !server && runtime.loadServerIdentity && <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>{t("Retry server details")}</button>}<ChangeServerButton />{adminRoute && <a className="settings-row" href={adminRoute}>{t("Manage server")} <span aria-hidden="true">›</span></a>}</section>

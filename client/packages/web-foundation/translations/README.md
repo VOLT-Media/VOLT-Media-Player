@@ -22,7 +22,7 @@ rich("Open {address} or <link>read more</link>", { address: <b>{url}</b>, link: 
 - Write whole sentences. Word order differs between languages, so never join pieces.
 - Call these while rendering or handling an event. A list outside a component is read before
   the language is known: mark its text with `msg("…")` there, and show it with `t(item.label)`.
-- Pass `locale()` to `toLocaleString`, `toLocaleDateString` and `Intl`.
+- Show dates and times with `formatDate`, `formatDateTime` or `formatTime` from `../src/dates.ts`, so they look the same everywhere. Pass `locale()` to `toLocaleString` and `Intl` for anything else.
 - The server names its shelves and seasons in English. The player translates those it knows in `apps/web/src/server-words.ts`; add new ones there.
 - Playback errors stay in English until `plainPlaybackError` has read them, because it looks for English words. Translate its answers, not its input.
 - When one English word has two meanings, add a note after `##`, which is never shown: `t("Update##badge")`.

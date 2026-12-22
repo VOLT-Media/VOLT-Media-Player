@@ -277,7 +277,7 @@ impl Extension for TelevisionPlayerOnly {
             )
         }) {
             let mut error = ServerError::new(
-                "Server settings are unavailable on TV. Use Volt on a phone or computer.",
+                "Server settings are unavailable on TV. Use VOLT on a phone or computer.",
                 None,
             );
             let mut extensions = async_graphql::ErrorExtensionValues::default();

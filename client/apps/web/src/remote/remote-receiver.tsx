@@ -44,7 +44,7 @@ function deviceName(kind: string) {
   if (/iPhone/.test(agent)) return "iPhone";
   if (/iPad|Macintosh/.test(agent) && kind === "phone") return "iPad";
   if (/Android/.test(agent)) return t("Android phone");
-  return browserClientDevice().name.replace(/^Volt/, "VOLT");
+  return browserClientDevice().name;
 }
 
 function announce(force = false) {

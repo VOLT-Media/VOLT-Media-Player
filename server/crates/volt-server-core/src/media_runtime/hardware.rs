@@ -894,14 +894,14 @@ fn validate_qsv(
         );
         if !status.supports_full_hardware {
             status.last_error_summary = Some(
-                "Quick Sync passed the synthetic HLS smoke test, but Volt did not validate full-hardware decode for any shipped source profile."
+                "Quick Sync passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
                     .to_string(),
             );
         }
     } else {
         status.validation_state = HardwareAccelerationValidationState::Degraded;
         status.last_error_summary = Some(
-            "Volt detected Quick Sync support in ffmpeg, but the synthetic HLS smoke test failed."
+            "VOLT detected Quick Sync support in ffmpeg, but the synthetic HLS smoke test failed."
                 .to_string(),
         );
         status.decode_profiles = unavailable_decode_profiles(
@@ -983,7 +983,7 @@ fn validate_vaapi(
             );
             if !status.supports_full_hardware {
                 status.last_error_summary = Some(
-                    "VAAPI passed the synthetic HLS smoke test, but Volt did not validate full-hardware decode for any shipped source profile."
+                    "VAAPI passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
                         .to_string(),
                 );
             }
@@ -993,7 +993,7 @@ fn validate_vaapi(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary =
-        Some("Volt detected VAAPI support, but the synthetic HLS smoke test failed.".to_string());
+        Some("VOLT detected VAAPI support, but the synthetic HLS smoke test failed.".to_string());
     status.decode_profiles = unavailable_decode_profiles(
         "VAAPI did not reach fixture-backed decode validation because phase-one smoke validation failed.",
     );
@@ -1057,7 +1057,7 @@ fn validate_nvenc(
         );
         if !status.supports_full_hardware {
             status.last_error_summary = Some(
-                "NVENC passed the synthetic HLS smoke test, but Volt did not validate full-hardware decode for any shipped source profile."
+                "NVENC passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
                     .to_string(),
             );
         }
@@ -1066,7 +1066,7 @@ fn validate_nvenc(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary =
-        Some("Volt detected NVENC support, but the synthetic HLS smoke test failed.".to_string());
+        Some("VOLT detected NVENC support, but the synthetic HLS smoke test failed.".to_string());
     status.decode_profiles = unavailable_decode_profiles(
         "NVENC did not reach fixture-backed decode validation because phase-one smoke validation failed.",
     );
@@ -1089,7 +1089,7 @@ fn validate_amf(
     status.supports_hevc_encode = supports_hevc_encode;
     status.supports_av1_encode = supports_av1_encode;
     status.decode_profiles = unavailable_decode_profiles(
-        "AMD AMF remains encode-only hybrid in this slice until Volt validates a stable full-hardware decode path.",
+        "AMD AMF remains encode-only hybrid in this slice until VOLT validates a stable full-hardware decode path.",
     );
     if !applicable || !supports_encode_only_hybrid {
         return StackValidation { status };
@@ -1106,7 +1106,7 @@ fn validate_amf(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary =
-        Some("Volt detected AMF support, but the synthetic HLS smoke test failed.".to_string());
+        Some("VOLT detected AMF support, but the synthetic HLS smoke test failed.".to_string());
     StackValidation { status }
 }
 
@@ -1124,7 +1124,7 @@ fn validate_v4l2m2m(
     status.supports_h264_encode = supports_h264_encode;
     status.supports_hevc_encode = supports_hevc_encode;
     status.decode_profiles = unavailable_decode_profiles(
-        "V4L2M2M is treated as encode-only hybrid until Volt validates a stable full-hardware decode path.",
+        "V4L2M2M is treated as encode-only hybrid until VOLT validates a stable full-hardware decode path.",
     );
     if !applicable || !supports_encode_only_hybrid {
         return StackValidation { status };
@@ -1147,7 +1147,7 @@ fn validate_v4l2m2m(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary =
-        Some("Volt detected V4L2M2M support, but the synthetic HLS smoke test failed.".to_string());
+        Some("VOLT detected V4L2M2M support, but the synthetic HLS smoke test failed.".to_string());
     StackValidation { status }
 }
 
@@ -1208,7 +1208,7 @@ fn validate_rkmpp(
             );
             if !status.supports_full_hardware {
                 status.last_error_summary = Some(
-                    "RKMPP passed the synthetic HLS smoke test, but Volt did not validate full-hardware decode for any shipped source profile."
+                    "RKMPP passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
                         .to_string(),
                 );
             }
@@ -1222,7 +1222,7 @@ fn validate_rkmpp(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary =
-        Some("Volt detected RKMPP support, but the synthetic HLS smoke test failed.".to_string());
+        Some("VOLT detected RKMPP support, but the synthetic HLS smoke test failed.".to_string());
     status.decode_profiles = unavailable_decode_profiles(
         "RKMPP did not reach fixture-backed decode validation because phase-one smoke validation failed.",
     );
@@ -1291,7 +1291,7 @@ fn validate_videotoolbox(
         );
         if !status.supports_full_hardware {
             status.last_error_summary = Some(
-                "VideoToolbox passed the synthetic HLS smoke test, but Volt did not validate full-hardware decode for any shipped source profile."
+                "VideoToolbox passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
                     .to_string(),
             );
         }
@@ -1300,7 +1300,7 @@ fn validate_videotoolbox(
 
     status.validation_state = HardwareAccelerationValidationState::Degraded;
     status.last_error_summary = Some(
-        "Volt detected VideoToolbox support, but the synthetic HLS smoke test failed.".to_string(),
+        "VOLT detected VideoToolbox support, but the synthetic HLS smoke test failed.".to_string(),
     );
     status.decode_profiles = unavailable_decode_profiles(
         "VideoToolbox did not reach fixture-backed decode validation because phase-one smoke validation failed.",
@@ -1389,7 +1389,7 @@ fn validate_full_hardware_decode_profiles(
             .fixture_bundle_load_error
             .clone()
             .unwrap_or_else(|| {
-                "Volt could not load the checked-in media fixture bundle, so full-hardware decode validation is unavailable."
+                "VOLT could not load the checked-in media fixture bundle, so full-hardware decode validation is unavailable."
                     .to_string()
             });
         return unavailable_decode_profiles(&summary);
@@ -1405,7 +1405,7 @@ fn validate_full_hardware_decode_profiles(
                     full_hardware_supported: false,
                     last_validated_at_ms: None,
                     last_error_summary: Some(
-                        "Volt's checked-in media fixture bundle is missing this source profile."
+                        "VOLT's checked-in media fixture bundle is missing this source profile."
                             .to_string(),
                     ),
                 };
@@ -1548,10 +1548,10 @@ fn initial_status(
                 HardwareAccelerationSelectionReason::NoValidatedHardwareStack
             },
             summary: if environment.ffmpeg_binary_path.is_some() {
-                "Volt is using software transcoding until hardware validation completes."
+                "VOLT is using software transcoding until hardware validation completes."
                     .to_string()
             } else {
-                "Volt could not locate ffmpeg for hardware validation.".to_string()
+                "VOLT could not locate ffmpeg for hardware validation.".to_string()
             },
         },
     }

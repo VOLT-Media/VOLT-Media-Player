@@ -70,7 +70,7 @@ impl MetricsRepository {
         "#
         );
         let now = TimestampMs::now().0;
-        let recent = now.saturating_sub(120_000) as i64;
+        let recent = now.saturating_sub(crate::playback::SILENT_AFTER_MS) as i64;
         let month = now.saturating_sub(30 * 24 * 60 * 60 * 1000) as i64;
         wait_for_sql(async move {
             SqlRuntime::fetch_all(datastore.read_exec(), &sql, &[SqlArg::I64(month), SqlArg::I64(recent)])
@@ -166,7 +166,7 @@ impl MetricsRepository {
                             "ended" | "stopped" | "failed" | "idle"
                         ) && row.opt_i64("stopped_at_ms")?.is_none()
                             && row.i64("last_heartbeat_at_ms")?.max(0) as u64
-                                > now.saturating_sub(120_000),
+                                > now.saturating_sub(crate::playback::SILENT_AFTER_MS),
                     })
                 })
                 .collect::<Result<_>>()?;

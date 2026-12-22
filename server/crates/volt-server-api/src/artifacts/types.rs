@@ -1,11 +1,11 @@
-use async_graphql::{Enum, InputObject, SimpleObject};
+use async_graphql::{ComplexObject, Context, Enum, InputObject, SimpleObject};
 use volt_server_core::artifacts::model::{
     SeekArtifactDeriveReport, SeekArtifactRecord, SeekArtifactStatus, SubtitleArtifactDeriveReport,
     SubtitleArtifactStatus, SubtitleArtifactSummary, TrickplayArtifactDeriveReport,
     TrickplayArtifactRecord, TrickplayArtifactStatus,
 };
 
-use crate::library::types::SubtitleDeliveryKindType;
+use crate::library::types::{SubtitleDeliveryKindType, may_see_file_locations};
 use crate::long::Long;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -158,7 +158,7 @@ impl From<TrickplayArtifactStatus> for TrickplayArtifactStatusType {
 }
 
 #[derive(Debug, Clone, SimpleObject)]
-#[graphql(rename_fields = "camelCase")]
+#[graphql(rename_fields = "camelCase", complex)]
 pub struct SubtitleAssetType {
     pub id: String,
     pub item_id: String,
@@ -175,9 +175,21 @@ pub struct SubtitleAssetType {
     pub delivery_kind: SubtitleDeliveryKindType,
     pub status: SubtitleArtifactStatusType,
     pub url: Option<String>,
+    #[graphql(skip)]
     pub failure_summary: Option<String>,
     pub updated_at_ms: Long,
     pub failed_at_ms: Option<Long>,
+}
+
+#[ComplexObject(rename_fields = "camelCase")]
+impl SubtitleAssetType {
+    /// What went wrong, in the words of the program that read the file. Those often hold the
+    /// folder of the file, so only the people who manage libraries see them.
+    async fn failure_summary(&self, ctx: &Context<'_>) -> Option<&str> {
+        self.failure_summary
+            .as_deref()
+            .filter(|_| may_see_file_locations(ctx))
+    }
 }
 
 #[derive(Debug, Clone, InputObject)]

@@ -528,7 +528,14 @@ async fn guessing_through_the_required_password_change_is_limited() -> Result<()
     let guess = |password: &str| {
         server
             .app
-            .complete_required_password_change("sam", password, "next-password", None, false)
+            .complete_required_password_change(
+                &server.app.system_action_context(),
+                "sam",
+                password,
+                "next-password",
+                None,
+                false,
+            )
             .unwrap_err()
             .to_string()
     };

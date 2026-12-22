@@ -270,7 +270,7 @@ fn startup_configuration(
 fn default_startup_configuration(state: &ApiState) -> StartupConfigurationResponse {
     let config = state.app.config();
     StartupConfigurationResponse {
-        server_name: "Volt".to_string(),
+        server_name: "VOLT".to_string(),
         ui_culture: "en-US".to_string(),
         metadata_country_code: "US".to_string(),
         preferred_metadata_language: metadata_language(&config.smg_default_language),

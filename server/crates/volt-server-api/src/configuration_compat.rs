@@ -607,7 +607,7 @@ fn server_configuration(config: &AppConfig, startup_wizard_completed: bool) -> V
         json!(default_metadata_options()),
     );
     put(&mut body, "SkipDeserializationForBasicTypes", json!(true));
-    put(&mut body, "ServerName", json!("Volt"));
+    put(&mut body, "ServerName", json!("VOLT"));
     put(&mut body, "UICulture", json!("en-US"));
     put(&mut body, "SaveMetadataHidden", json!(false));
     put(&mut body, "ContentTypes", json!([]));

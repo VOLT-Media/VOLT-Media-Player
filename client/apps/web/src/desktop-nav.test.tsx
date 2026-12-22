@@ -95,6 +95,18 @@ it("suggests people by name and opens their page", async () => {
   expect(screen.getByLabelText("Location")).toHaveTextContent("/player/person/tmdb-1");
 });
 
+it("puts titles that start with the typed text first, whatever their accents", async () => {
+  const card = (title: string) => ({ titleRef: `movie:${title}`, title, titleSlug: title, kind: "MOVIE", subtitle: "2001", posterUrl: null });
+  const loadPlayerSearch = vi.fn().mockResolvedValue({ playerSearch: { totalCount: 2,
+    libraries: [{ library: { id: "1", name: "Movies", slug: "movies" }, totalCount: 2, items: [card("Finding Amelie"), card("Amélie")] }] } });
+  render(<MemoryRouter initialEntries={["/player"]}><QuickSearch runtime={{ loadPlayerSearch } as never} /></MemoryRouter>);
+  const field = screen.getByRole("combobox", { name: "Quick search" });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: "amelie" } });
+  const options = await screen.findAllByRole("option");
+  expect(options[0]).toHaveTextContent("Amélie2001");
+});
+
 it("suggests titles while typing and opens the chosen one from the keyboard", async () => {
   const card = (title: string) => ({ titleRef: `movie:${title}`, title, titleSlug: title.toLowerCase(), kind: "MOVIE", subtitle: "2016", posterUrl: null });
   const loadPlayerSearch = vi.fn().mockResolvedValue({ playerSearch: { totalCount: 9,

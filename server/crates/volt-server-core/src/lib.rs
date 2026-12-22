@@ -32,6 +32,7 @@ pub mod recommendations;
 pub mod retention;
 pub mod runtime;
 pub mod rate_limit;
+pub mod sign_in_guard;
 pub mod safe_fs;
 pub mod search;
 pub mod single_sign_on;
@@ -44,6 +45,7 @@ pub use config::AppConfig;
 pub mod media_segments;
 pub mod remote_access;
 pub mod remote_subtitles;
+pub mod text_search;
 pub mod trailers;
 
 pub mod live_tv;

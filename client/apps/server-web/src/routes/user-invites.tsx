@@ -1,4 +1,4 @@
-import { locale, plural, t } from "@volt/web-foundation";
+import { formatDateTime, plural, t } from "@volt/web-foundation";
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "urql";
 
@@ -30,8 +30,7 @@ const DELETE_LINK = `mutation DeleteAccountLink($id: String!) { deleteAccountLin
 const LIFETIME_DAYS = [1, 3, 7, 30];
 
 function when(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? t("soon") : date.toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(value) || t("soon");
 }
 
 /** The finished link. It can't be shown again later, because the server keeps only a fingerprint of it. */

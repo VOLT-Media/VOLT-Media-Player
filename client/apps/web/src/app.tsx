@@ -9,6 +9,7 @@ import { SkipSegmentButton, activeSkippableSegment, chapterSegments, useMediaSeg
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
+import { PageNotFound } from "./not-found";
 import { AudiobookBar, AudiobookProvider } from "./books/audiobook-player";
 import { BookPage, BooksPage, StartedBooks } from "./books/books-page";
 import { BookReader } from "./books/reader";
@@ -346,7 +347,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
   useDownloadsSync(state.runtime, viewer ? { id: viewer.id, name: viewer.display_name } : null,
     state.ready && !state.auth.is_authenticated && state.connection.state === "signed_out", state.auth.access_token);
   if (!state.ready || !state.runtime) {
-    return <BrowseSkeleton label={t("Loading Volt")} hero />;
+    return <BrowseSkeleton label={t("Loading VOLT")} hero />;
   }
 
   const effectiveAuth = state.auth;
@@ -441,7 +442,7 @@ function ProtectedBrowseShell({
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
     <AudiobookProvider accessToken={auth.access_token} onPlaying={() => musicAudio.current?.pause()}>
-    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections|books|plugins)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+(\/season\/[^/]+)?\/?$/.test(location.pathname) && !/^\/player\/(browse|collections|books|plugins)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label={t("Browse shortcuts")}>
@@ -491,12 +492,7 @@ function ProtectedBrowseShell({
             />
             <Route
               path="*"
-              element={
-                <FullPageMessage
-                  title={t("Not found")}
-                  body={t("That player route does not exist.")}
-                />
-              }
+              element={<PageNotFound />}
             />
           </Routes>
           <MusicPage auth={auth} audioRef={musicAudio} visible={location.pathname.replace(/\/$/, "") === "/player/music"} />
@@ -676,7 +672,7 @@ function Sidebar({
         else pendingMenuDestination.current = destination;
       }
     }}>
-      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("Volt home")}>
+      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("VOLT home")}>
         <img className="charged-play" src={chargedPlay} alt="" /><span>VOLT</span>
       </Link>
       <HistoryButtons />
@@ -884,11 +880,13 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
   const remaining = resumable && entry.runtimeMs && entry.runtimeMs > position
     ? t("{time} left", { time: formatRuntime(entry.runtimeMs - position) }) : undefined;
   const episode = entry.playableTitle !== entry.title ? entry.playableTitle : undefined;
+  const name = `${entry.title}${episode ? ` — ${episode}` : ""}`;
   return <article className="continue-card" data-browse-card={television || undefined}>
     <WatchLaunchLink className="continue-play" playableRef={entry.playableRef}
       browseIdentity={entry.playableRef} browsePrimary={television}
       startMode={resumable ? "resume" : "beginning"} ariaDescription={television ? [remaining, CARD_DETAILS_HINT].filter(Boolean).join(". ") : remaining}
-      ariaLabel={`${resumable ? t("Resume") : episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next episode:")})} ${entry.title}${episode ? ` — ${episode}` : ""}`}>
+      ariaLabel={resumable ? t("Resume {title}", { title: name }) : entry.playableRef.startsWith("episode:")
+        ? `${episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next episode:")})} ${name}` : t("Play {title}", { title: name })}>
       <div className="continue-artwork">
         <BrowseArtwork url={entry.backdropUrl ?? entry.posterUrl} title={entry.title} />
         <span className="continue-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5v14l11-7Z" /></svg></span>
@@ -1117,6 +1115,8 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   usePageTitle(page?.library.slug === librarySlug ? page.library.name : null);
   const externalVideos = page?.externalVideos ?? [];
   const titleCount = (page?.totalCount ?? 0) + externalVideos.length;
+  // The server gives the same answer for a library that is hidden from this viewer.
+  if (!loading && !page && !error) return <PageNotFound body={t("There is nothing at this address. If you expected a library here, ask the person who runs this server to share it with you.")} />;
   return (
     <section className="library-catalog-page" ref={scope}>
       <header className="library-heading"><h1>{page?.library.name ?? t("Library")}</h1>
@@ -1124,12 +1124,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
       {error ? <div className="error-card">{error}</div> : null}
       {loading ? (
         <BrowseSkeleton label={t("Loading titles")} />
-      ) : !page ? (
-        <EmptyCatalogState
-          title={t("Library not found")}
-          body={t("That library either does not exist or isn’t visible to the current viewer.")}
-        />
-      ) : (
+      ) : !page ? null : (
         <>
         {externalVideos.length > 0 && <LibraryVideoLinks videos={externalVideos} />}
         <section aria-label={t("Browse library titles")}>
@@ -1188,6 +1183,7 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
     return () => { active = false; };
   }, [librarySlug, runtime, titleSlug, catalogueRevision]);
   usePageTitle(title?.title);
+  if (!loading && !title && !error) return <PageNotFound body={t("This title is no longer available in your library.")} />;
   return <div className="full-title-page">
     <BackLink className="back-link" aria-label={television ? t("Back") : t("Back to library")} to={playerLibraryRoute(librarySlug)}
       onClick={event => {
@@ -1206,7 +1202,7 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
           title.nextUpEntry || title.resumeEntry ? <div className="inline-form">
             {title.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={title.resumeEntry.playableRef} startMode="resume">{episodePlayLabel(title.resumeEntry.playableRef, {title}).replace(/^Play/, "Resume")}</WatchLaunchLink> : null}
             {title.nextUpEntry ? <WatchLaunchLink className={title.resumeEntry ? "secondary-button" : "primary-button"} playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: t("Play next")})}</WatchLaunchLink> : null}
-          </div> : undefined} /> : !error ? <EmptyCatalogState title={t("Title not found")} body={t("This title is no longer available in your library.")} /> : null}
+          </div> : undefined} /> : null}
   </div>;
 }
 
@@ -1254,14 +1250,15 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
   }, [librarySlug, runtime, seasonSlug, titleSlug, catalogueRevision]);
 
   usePageTitle(season ? `${season.title} – ${season.seasonTitle}` : null);
-  return <PageSection title={episodeWords(season?.seasonTitle) || t("Season")} description={season?.title ?? t("Choose your next episode.")}>
+  if (!loading && !season && !error) return <PageNotFound body={t("This season is no longer available.")} />;
+  return <PageSection title={episodeWords(season?.seasonTitle) || t("Season")} description={season?.title}>
     <BackLink className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>{`← ${t("Back to title")}`}</BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
-    {!season ? loading ? <BrowseSkeleton label={t("Loading episodes")} rows={1} /> : !error ? <p>{t("This season is no longer available.")}</p> : null : <div className="detail-stack season-page">
+    {!season ? loading ? <BrowseSkeleton label={t("Loading episodes")} rows={1} /> : null : <div className="detail-stack season-page">
       <section className="season-hero">
         <BrowseArtwork url={season.backdropUrl ?? season.posterUrl} title={season.title} eager />
         <div className="season-copy" ref={seasonHero}><span className="eyebrow">{plural(season.episodes.length, "{count} episode", "{count} episodes")}</span>
-          <h2>{season.title}</h2><p>{season.summary ?? t("Settle in and choose an episode.")}</p>
+          <h2>{season.title}</h2>{season.summary ? <p>{season.summary}</p> : null}
           <div className="preview-actions">
             {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">{t("Resume {title}", { title: season.resumeEntry.playableTitle })}</WatchLaunchLink> : null}
             {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: t("Play next")})}</WatchLaunchLink> :
@@ -1659,6 +1656,7 @@ function ModernWatchPlaybackSurface({
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [latePreparedSubtitle, setLatePreparedSubtitle] = useState<string | null>(null);
   const chromeHideTimerRef = useRef<number | null>(null);
   const lastStagePointerRef = useRef<{ x: number; y: number } | null>(null);
   const handledAutoplayRef = useRef<string | null>(null);
@@ -2479,7 +2477,8 @@ function ModernWatchPlaybackSurface({
         >
           {activeSubtitleTrack?.deliveryUrl ? (
             <track
-              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}`}
+              // Another key loads the track again: it may have asked before the server had it ready.
+              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}-${latePreparedSubtitle === resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}`}
               kind="subtitles"
               label={subtitleTrackLabel(activeSubtitleTrack)}
               src={resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}
@@ -2495,6 +2494,7 @@ function ModernWatchPlaybackSurface({
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}
           fill={pictureFill}
           onPreparing={() => announce(t("Getting the subtitles ready…"))}
+          onReadyAfterWait={setLatePreparedSubtitle}
           onError={() => announce(t("The subtitles could not be loaded."))}
         />
         {!menuOpen && <SkipSegmentButton
@@ -2908,15 +2908,15 @@ function PageSection({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="page-section">
       <div className="page-heading">
-        <span className="eyebrow">Volt</span>
+        <span className="eyebrow">VOLT</span>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description ? <p>{description}</p> : null}
       </div>
       {children}
     </section>
@@ -2968,7 +2968,7 @@ function FullPageMessage({ title, body }: { title: string; body: string }) {
   return (
     <div className="sign-in-page">
       <div className="auth-card">
-        <span className="eyebrow">Volt</span>
+        <span className="eyebrow">VOLT</span>
         <h1>{title}</h1>
         <p>{body}</p>
       </div>

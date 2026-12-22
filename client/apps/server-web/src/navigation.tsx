@@ -71,7 +71,7 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
       document.getElementById("admin-menu-toggle")?.focus();
     }
   }}>
-    <a className="admin-brand" href="/player/" aria-label={t("Volt player")}>
+    <a className="admin-brand" href="/player/" aria-label={t("VOLT player")}>
       <img className="charged-play" src={chargedPlay} alt="" />
       <span><strong>VOLT</strong><small>{t("Server admin")}</small></span>
     </a>
@@ -96,7 +96,7 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
         <div className="nav-group nav-group--account">{pageLink("/admin/account", t("My account"))}</div>
       </nav>
       <div className="admin-rail-footer">
-        <a className="admin-browse-link" href="/player/">{t("← Back to Volt")}</a>
+        <a className="admin-browse-link" href="/player/">{t("← Back to VOLT")}</a>
         <details className="admin-appearance"><summary>{t("Appearance")}</summary><AppearanceControls /></details>
         <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">{t("Sign out")}</button>
         {signOutError && <small className="admin-connection-error" role="alert">{signOutError}</small>}

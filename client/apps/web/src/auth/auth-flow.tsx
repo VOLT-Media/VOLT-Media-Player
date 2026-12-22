@@ -473,7 +473,7 @@ export function AuthFlow({
             ? <ServerFact label={t("Server settings")} value={`${window.location.host}/admin`} />
             : <a className="primary-button" href={ADMIN_SETUP_ROUTE}>{t("Set up your server")}</a>}
           <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
-            {television ? t("Start using Volt") : t("I'll do this later")}
+            {television ? t("Start using VOLT") : t("I'll do this later")}
           </button>
         </AuthCard>
       ) : null}
@@ -614,7 +614,7 @@ function ApprovalCard({
     const denied = request.state === "DENIED";
     return (
       <AuthCard
-        eyebrow={t("Volt server found")}
+        eyebrow={t("VOLT server found")}
         title={denied ? t("Access denied") : t("Access revoked")}
         body={
           denied
@@ -633,7 +633,7 @@ function ApprovalCard({
   const code = request.pairingCode ?? "······";
   return (
     <AuthCard
-      eyebrow={t("Volt server found")}
+      eyebrow={t("VOLT server found")}
       title={t("Waiting for approval")}
       body={t("This server only shows its library to devices its owner has approved.")}
     >
@@ -820,7 +820,7 @@ function AccountSelector({
       {error ? <div className="error-card" role="alert">{error}</div> : null}
       {onDone ? (
         <button type="button" className="secondary-button account-selector-done" onClick={onDone}>
-          {t("Back to Volt")}
+          {t("Back to VOLT")}
         </button>
       ) : null}
     </section>

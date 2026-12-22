@@ -220,11 +220,7 @@ impl IdentityService {
         if request_is_remote && !stored_user.policy.remote_access_allowed {
             return Err(IdentityAuthError::RemoteAccessDenied.into());
         }
-        if let Some(limit) = stored_user.policy.max_active_sessions {
-            if self.store.active_session_count(stored_user.user.id)? >= limit {
-                return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
-            }
-        }
+        // The device limit is checked where the session is created.
         Ok(())
     }
 
@@ -234,11 +230,12 @@ impl IdentityService {
         session: SessionSummary,
         request_is_remote: bool,
     ) -> Result<()> {
-        self.ensure_existing_session_allowed(stored_user, session, request_is_remote)?;
-        if let Some(limit) = stored_user.policy.max_active_sessions {
-            if self.store.active_session_count(stored_user.user.id)? > limit {
-                return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
-            }
+        self.ensure_existing_session_allowed(stored_user, session.clone(), request_is_remote)?;
+        // After the limit is lowered, the devices used most recently stay signed in.
+        if let Some(limit) = stored_user.policy.max_active_sessions
+            && self.store.devices_used_since(&session)? >= limit
+        {
+            return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
         }
         Ok(())
     }

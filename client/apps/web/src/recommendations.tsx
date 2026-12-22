@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { playerTitleRoute, playerWatchRoute } from "@volt/web-foundation";
 import type { PlayerTitleDetail, VoltRuntimeLike } from "./runtime/module";
 import { episodePlayLabel } from "./episode-label";
+import { PageNotFound } from "./not-found";
 import { isTelevision } from "./device";
 import { BrowseArtwork, BrowseShelf, ShelfRail } from "./browse";
 import { BrowseSkeleton } from "./loading";
@@ -180,7 +181,7 @@ function ScopedCategoryDiscovery({ runtime, revision = 0, kind = "all" }: Discov
 
 export function DiscoveryTypePage({runtime,revision=0}: {runtime:VoltRuntimeLike;revision?:number}) {
   const {mediaKind="movies"}=useParams();
-  if(!["movies","shows","anime"].includes(mediaKind)) return <p>{t("That media category does not exist.")}</p>;
+  if(!["movies","shows","anime"].includes(mediaKind)) return <PageNotFound />;
   return <DiscoveryCatalogue key={mediaKind} runtime={runtime} kind={mediaKind} revision={revision} />;
 }
 
@@ -302,7 +303,7 @@ export function PersonalRecommendations({ runtime, revision = 0 }: { runtime: Vo
   const [surface, setSurface] = useBrowseState("recommendation-surface", "for_you");
   return <section className="personal-recommendations" aria-label={t("Personal recommendations")}>
     <div className="shelf-heading"><div><h2>{t("Made for your next watch")}</h2>
-      <p className="recommendation-note">{t("Learns from your viewing. Stored privately on your Volt server.")}</p></div>
+      <p className="recommendation-note">{t("Learns from your viewing. Stored privately on your VOLT server.")}</p></div>
       <label className="recommendation-filter"><span className="sr-only">{t("Recommendation collection")}</span>
         <select value={surface} onChange={e => setSurface(e.target.value)}>{surfaces.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select>
       </label>
@@ -347,7 +348,7 @@ export function RecommendationShelf({ runtime, surface, anchorRef, revision = 0,
       page ? page.items.length ? <BrowseShelf title={shelfName(page.label)}>
         {page.items.map((item, position) => <RecommendationCard key={item.itemRef}
           item={item} page={page} position={position} runtime={runtime} onSelect={onSelect} portraitOnPhone={portraitOnPhone} />)}
-      </BrowseShelf> : <p className="recommendation-note">{surface === "rediscover" || surface === "familiar_favorites" ? t("Your favourites will appear as you watch and revisit titles.") : t("Recommendations will appear as Volt indexes your available library.")}</p> :
+      </BrowseShelf> : <p className="recommendation-note">{surface === "rediscover" || surface === "familiar_favorites" ? t("Your favourites will appear as you watch and revisit titles.") : t("Recommendations will appear as VOLT indexes your available library.")}</p> :
         <BrowseSkeleton label={t("Finding your next watch")} />}
   </div>;
 }

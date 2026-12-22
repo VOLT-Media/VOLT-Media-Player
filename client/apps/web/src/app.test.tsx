@@ -1707,6 +1707,7 @@ describe("Volt browser player", () => {
       ? new Response("#EXTM3U\n#EXTINF:4,\nsegment.ts\n")
       : Response.json({ data: { musicAlbums: [{ id: "album", title: "Album", artist: "Artist", tracks }] } })));
     const view = renderApp(runtime, "/player/music");
+    fireEvent.click(await screen.findByRole("button", { name: "Album Artist" }));
     fireEvent.click(await screen.findByRole("button", { name: "▶ Play album" }));
     const audio = view.container.querySelector("audio")!;
     audio.currentTime = 24;
@@ -2093,6 +2094,72 @@ describe("Volt browser player", () => {
     const play=await screen.findByRole("link",{name:"Play S1 EP2 Station Eleven — Hawk from a Handsaw"});
     expect(play).toHaveAttribute("href","/player/watch/episode%3Aepisode-2");
     expect(screen.queryByRole("heading",{name:"Next Up"})).not.toBeInTheDocument();
+  });
+
+  it.each(["Android TV", "Mozilla/5.0 (Windows NT 10.0) Chrome/153.0"])("announces a film on Continue Watching as a film on %s", async agent => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(agent);
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.playerHome = { ...runtime.playerHome, continueWatching: [{ ...ARRIVAL_CONTINUE, positionMs: 0, resumable: false },
+      { ...NEXT_UP_ENTRY, subtitle: null, seasonSlug: null, positionMs: 0, updatedAtMs: 0, resumable: false }] };
+    renderApp(runtime, "/player");
+    expect(await screen.findByRole("link", { name: "Play Arrival" })).toHaveAttribute("href", "/player/watch/movie%3Amovie-1");
+    // An episode without a number still says that it is one.
+    expect(screen.getByRole("link", { name: "Play next episode: Station Eleven — Hawk from a Handsaw" })).toBeInTheDocument();
+  });
+
+  it.each(["/player/a/b/c/d", "/player/films/arrival/season", "/player/browse/nothing"])("says that %s leads nowhere and offers a way home", async path => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    renderApp(runtime, path);
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByText("There is nothing at this address.")).toBeInTheDocument();
+    expect(document.title).toBe("Page not found · VOLT");
+    expect(window.location.pathname).toBe(path);
+    await userEvent.setup().click(screen.getByRole("link", { name: "Go home" }));
+    expect(await screen.findByRole("region", { name: "Featured title" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/player");
+  });
+
+  it("shows the same page for a library that is unknown or hidden, and gives a TV remote the way home", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Android TV");
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadPlayerLibrary = vi.fn(async () => ({ playerLibrary: null })) as never;
+    renderApp(runtime, "/player/nothing");
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByText(/If you expected a library here, ask the person who runs this server/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Library" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Go home" })).toHaveClass("primary-button");
+  });
+
+  it("reports a library that failed to load as a failure, not as a missing page", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadPlayerLibrary = vi.fn(async () => { throw new Error("offline"); }) as never;
+    renderApp(runtime, "/player/films");
+    expect(await screen.findByText(/offline/)).toHaveClass("error-card");
+    expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+  });
+
+  it("shows the same page for a title or season that is gone", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadPlayerTitle = vi.fn(async () => ({ playerTitle: null })) as never;
+    runtime.loadPlayerSeason = vi.fn(async () => ({ playerSeason: null })) as never;
+    const view = renderApp(runtime, "/player/films/gone");
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByText("This title is no longer available in your library.")).toBeInTheDocument();
+    view.unmount();
+    renderApp(runtime, "/player/shows/gone/season/season-1");
+    expect(await screen.findByText("This season is no longer available.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go home" })).toBeInTheDocument();
+  });
+
+  it("leaves the description out of a title that has none", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    const { playerTitle } = await runtime.loadPlayerTitle("films", "arrival") as { playerTitle: object };
+    runtime.loadPlayerTitle = vi.fn(async () => ({ playerTitle: { ...playerTitle, summary: null } })) as never;
+    renderApp(runtime, "/player/films/arrival");
+    await screen.findByRole("heading", { level: 1, name: "Arrival" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("heading", { name: "About Arrival" })).toBeInTheDocument();
+    expect(document.querySelector(".preview-summary")).toBeNull();
   });
 
   it("makes Continue Watching artwork the resume target with progress over the image", async () => {

@@ -1,4 +1,4 @@
-import { locale, plural, t } from "@volt/web-foundation";
+import { formatDay, formatWeekday, locale, plural, t } from "@volt/web-foundation";
 import { useMemo, useState } from "react";
 import { useQuery } from "urql";
 
@@ -32,8 +32,6 @@ export function watchTimeLabel(milliseconds: number): string {
 }
 
 const playsLabel = (plays: number) => plural(plays, "{count} play", "{count} plays");
-const dayLabel = (time: number, long = false) => new Date(time).toLocaleDateString(locale(), long
-  ? { weekday: "short", day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
 
 /** A round axis maximum and its half-way line, at least `least`. */
 export function axisMaximum(value: number, least = 4): number {
@@ -62,7 +60,7 @@ function ActivityChart({ days, measure }: { days: Day[]; measure: Measure }) {
   const amount = (group: Day) => measure === "plays" ? group.plays : group.watchedMs / HOUR_MS;
   const maximum = axisMaximum(Math.max(...groups.map(amount)), measure === "plays" ? 4 : 1);
   const unit = measure === "plays" ? "" : " h";
-  const name = (group: Day & { endMs: number }) => group.endMs === group.startMs ? dayLabel(group.startMs, true) : t("{first} to {last}", { first: dayLabel(group.startMs), last: dayLabel(group.endMs) });
+  const name = (group: Day & { endMs: number }) => group.endMs === group.startMs ? formatWeekday(group.startMs) : t("{first} to {last}", { first: formatDay(group.startMs), last: formatDay(group.endMs) });
   const shown = active === null ? null : groups[active] ?? null;
   return <figure className="activity-chart">
     <figcaption>{measure === "plays" ? weekly ? t("Plays per week") : t("Plays per day") : weekly ? t("Hours watched per week") : t("Hours watched per day")}</figcaption>
@@ -75,7 +73,7 @@ function ActivityChart({ days, measure }: { days: Day[]; measure: Measure }) {
         {shown && <div className="activity-chart__tooltip" style={{ left: `${(active! + .5) / groups.length * 100}%` }} data-side={active! > groups.length / 2 ? "left" : "right"} aria-hidden="true">
           <strong>{name(shown)}</strong><span>{playsLabel(shown.plays)}</span><span>{watchTimeLabel(shown.watchedMs)}</span></div>}
       </div>
-      <div className="activity-chart__dates" aria-hidden="true"><span>{dayLabel(groups[0]!.startMs)}</span><span>{weekly ? t("This week") : t("Today")}</span></div>
+      <div className="activity-chart__dates" aria-hidden="true"><span>{formatDay(groups[0]!.startMs)}</span><span>{weekly ? t("This week") : t("Today")}</span></div>
     </div>
     <details className="chart-table"><summary>{t("Show as a table")}</summary><div><table><thead><tr><th scope="col">{weekly ? t("Week") : t("Day")}</th><th scope="col">{t("Plays")}</th><th scope="col">{t("Watched")}</th></tr></thead>
       <tbody>{[...groups].reverse().map(group => <tr key={group.startMs}><th scope="row">{name(group)}</th><td>{group.plays.toLocaleString(locale())}</td><td>{watchTimeLabel(group.watchedMs)}</td></tr>)}</tbody></table></div></details>

@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { LANGUAGES } from "@volt/web-foundation";
-import { collect, compare, languages, translationProblem } from "./translations.mjs";
+import { catalogue, collect, compare, languages, translationProblem } from "./translations.mjs";
 
 const header = 'import { msg, plural, t } from "@volt/web-foundation";\n';
 
 describe("translations", () => {
   it("have no mistakes in the code or in any language's file", () => {
     expect(compare().problems).toEqual([]);
+  });
+
+  it("write the product's name as VOLT", () => {
+    const oldSpelling = /(?<![\p{L}\p{N}_])Volt(?![\p{L}\p{N}_])/u;
+    const found = languages.flatMap(language => Object.entries(catalogue(language))
+      .filter(entry => oldSpelling.test(JSON.stringify(entry))).map(([text]) => `${language}.json: ${text}`));
+    expect(found).toEqual([]);
   });
 
   it("cover every language people can pick", () => {

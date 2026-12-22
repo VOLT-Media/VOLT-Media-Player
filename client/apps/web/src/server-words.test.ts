@@ -17,6 +17,6 @@ it("translates the shelf names and season numbers the server sends in English", 
 
 it("still recognises why playback failed when another language is showing", async () => {
   await applyLanguage("de");
-  expect(plainPlaybackError("This video stopped because the server stopped sending it. Check that Volt is still running, then try again."))
+  expect(plainPlaybackError("This video stopped because the server stopped sending it. Check that VOLT is still running, then try again."))
     .toBe("Dein Server sendet dieses Video nicht mehr. Prüfe, ob VOLT noch läuft.");
 });

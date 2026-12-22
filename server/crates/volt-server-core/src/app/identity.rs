@@ -37,6 +37,8 @@ use crate::identity::model::{
     SignInCommand, UpdateUserDisplayNameCommand, UpdateUserNameCommand,
 };
 
+use crate::sign_in_guard::{SignInAttempt, UNNAMED_DEVICE_ID};
+
 use super::{App, MAX_EVENT_HISTORY_LIMIT};
 
 const DEVICE_EVENT_TOPICS: [&str; 4] = [
@@ -101,24 +103,32 @@ impl App {
         self.sign_in_with_factors(action_context,command,pin,None)
     }
     pub fn sign_in_with_factors(&self, action_context:&ActionContext, command:SignInCommand,pin:Option<&str>,factor:Option<&str>)->Result<SessionAuthenticationPayload>{
-        // Failed sign-ins are throttled per username, and only a bounded number of
-        // failures per minute are written to the event and audit logs.
+        // Only a bounded number of failures per minute are written to the event and
+        // audit logs.
         let limits = &self.abuse_limits;
         let attempted_username = command.username.clone();
-        let username_key = attempted_username.trim().to_lowercase();
-        if limits.sign_in_failures.is_limited(&username_key) {
-            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        let device = command.device.client_device_id.clone();
+        let attempt = SignInAttempt {
+            username: &attempted_username,
+            address: action_context.client_address,
+            away_from_home: command.request_is_remote,
+            known_device: (device != UNNAMED_DEVICE_ID
+                && self.identity.has_signed_in_on(&attempted_username, &device)?)
+            .then_some(device.as_str()),
+        };
+        limits.sign_in.begin(&attempt)?;
+        let result = self.identity.sign_in_with_factors(action_context, command, pin, factor);
+        // PINs and two-step codes have their own lockout; this one is for passwords.
+        if !result.as_ref().is_err_and(is_wrong_password) {
+            limits.sign_in.password_was_right(&attempt);
         }
-        match self.identity.sign_in_with_factors(action_context, command, pin, factor) {
+        match result {
             Ok(commit) => {
                 self.publish_action_commit(&commit)?;
                 Ok(self.identity.session_authentication_payload(commit.value))
             }
             Err(error) => {
-                // PIN failures have their own lockout; this limit is for passwords.
-                let password_failure = error.downcast_ref::<IdentityAuthError>().is_some();
                 if let Some(reason_code) = classify_sign_in_error(&error)
-                    && (!password_failure || limits.sign_in_failures.allow(&username_key))
                     && limits.recorded_sign_in_failures.allow("all")
                 {
                     let event = self.identity.record_sign_in_failed(
@@ -784,6 +794,7 @@ impl App {
             "change_my_password",
             self.authz.ensure_authenticated(actor),
         )?;
+        self.confirm_password_of(actor, current_password)?;
         let commit = self.identity.change_my_password_with_action(
             action_context,
             actor,
@@ -826,22 +837,24 @@ impl App {
         self.reset_password_with_action(action_context, actor, user_id, new_password, false)
     }
 
-    pub fn complete_required_password_change(&self, username: &str, current: &str, new: &str, factor: Option<String>, remote: bool) -> Result<bool> {
+    pub fn complete_required_password_change(&self, action_context: &ActionContext, username: &str, current: &str, new: &str, factor: Option<String>, remote: bool) -> Result<bool> {
         // This checks a password without signing in, so it shares sign-in's limit on
         // wrong guesses.
-        let limits = &self.abuse_limits;
-        let username_key = username.trim().to_lowercase();
-        if limits.sign_in_failures.is_limited(&username_key) {
-            return Err(anyhow!("Too many failed sign-in attempts. Try again in a minute."));
+        let attempt = SignInAttempt {
+            username,
+            address: action_context.client_address,
+            away_from_home: remote,
+            known_device: None,
+        };
+        let guard = &self.abuse_limits.sign_in;
+        guard.begin(&attempt)?;
+        let result = self
+            .identity
+            .complete_required_password_change(username, current, new, factor, remote);
+        if !result.as_ref().is_err_and(is_wrong_password) {
+            guard.password_was_right(&attempt);
         }
-        self.identity
-            .complete_required_password_change(username, current, new, factor, remote)
-            .inspect_err(|error| {
-                if error.downcast_ref::<IdentityAuthError>().is_some() {
-                    limits.sign_in_failures.allow(&username_key);
-                }
-            })?;
-        Ok(true)
+        result.map(|()| true)
     }
 
     pub fn reset_password_with_action(&self, action_context: &ActionContext, actor: &ActorContext, user_id: UserId, new_password: &str, must_change: bool) -> Result<bool> {
@@ -1345,6 +1358,13 @@ fn remove_existing_profile_image_files(directory: &Path, keep_path: &Path) -> Re
         }
     }
     Ok(())
+}
+
+fn is_wrong_password(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<IdentityAuthError>(),
+        Some(IdentityAuthError::InvalidCredentials)
+    )
 }
 
 pub(super) fn classify_sign_in_error(error: &anyhow::Error) -> Option<&'static str> {

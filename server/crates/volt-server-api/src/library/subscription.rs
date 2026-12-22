@@ -191,7 +191,9 @@ pub(crate) fn library_event_from_envelope(
             .or(parsed.root)
             .map(crate::library::types::LibraryRootType::from),
         previous_name: parsed.previous_name,
-        previous_path: parsed.previous_path,
+        previous_path: parsed
+            .previous_path
+            .filter(|_| app.may_see_file_locations(actor)),
         previous_collection_type: parsed.previous_collection_type,
         previous_enabled: parsed.previous_enabled,
         scan: parsed.scan,

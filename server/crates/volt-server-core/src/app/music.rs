@@ -5,6 +5,7 @@ use crate::library::service::{LibraryScanExecutionReport, LibraryScanObserver};
 use anyhow::{Result, anyhow, bail};
 use lofty::{
     file::{AudioFile, TaggedFileExt},
+    picture::PictureType,
     prelude::{Accessor, ItemKey},
     probe::Probe,
 };
@@ -15,7 +16,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use uuid::Uuid;
 
@@ -45,6 +46,13 @@ pub struct Album {
     pub artwork_url: Option<String>,
     pub tracks: Vec<Track>,
 }
+/// What a music address leads to.
+#[derive(Debug, Clone)]
+pub enum MusicAsset {
+    File(PathBuf),
+    /// A cover that is stored inside a song.
+    Picture { mime: &'static str, data: Vec<u8> },
+}
 /// One folder of a music library the viewer may play.
 #[derive(Debug, Clone)]
 pub struct MusicFolder {
@@ -63,17 +71,34 @@ impl MusicFolder {
         let resolved = fs::canonicalize(file).ok()?;
         (resolved == *file && resolved.starts_with(&self.directory)).then_some(resolved)
     }
+    /// The picture behind an artwork ID: a file in the folder, or one inside a song.
+    pub fn artwork(&self, asset: &str) -> Option<MusicAsset> {
+        if let Some(file) = self.file(asset) {
+            return Some(MusicAsset::File(file));
+        }
+        let song = self.index.covers.get(asset)?;
+        let resolved = fs::canonicalize(song).ok()?;
+        (resolved == *song && resolved.starts_with(&self.directory))
+            .then(|| cover_inside(&resolved))
+            .flatten()
+    }
 }
 #[derive(Debug, Default)]
 pub(crate) struct Index {
     albums: Vec<Album>,
     files: HashMap<String, PathBuf>,
+    /// Songs whose own picture is the cover of their album, by artwork ID.
+    covers: HashMap<String, PathBuf>,
 }
+/// Whether a song holds a picture, and when the song was last changed. Pictures are large
+/// and folders are read again every few minutes, so each song is only searched once.
+type KnownPictures = Mutex<HashMap<PathBuf, (SystemTime, bool)>>;
 type CachedIndex = Arc<Mutex<Option<(Instant, Arc<Index>)>>>;
 #[derive(Debug, Default)]
 pub(crate) struct MusicCatalog {
     directories: Mutex<HashMap<PathBuf, CachedIndex>>,
     grants: MediaGrants<Index>,
+    pictures: KnownPictures,
 }
 impl MusicCatalog {
     fn cache(&self, dir: &Path) -> CachedIndex {
@@ -93,7 +118,7 @@ impl MusicCatalog {
             return Ok(index.clone());
         }
         let mut progress = LibraryWalkProgress::default();
-        let index = Arc::new(scan(dir, &mut progress, &mut |_| Ok(()))?);
+        let index = Arc::new(scan(dir, &self.pictures, &mut progress, &mut |_| Ok(()))?);
         if progress.unreadable_directories > 0 {
             return Ok(entry.as_ref().map_or(index, |(_, prior)| prior.clone()));
         }
@@ -115,7 +140,7 @@ impl MusicCatalog {
             let cache = self.cache(&dir);
             let mut entry = cache.lock();
             let unreadable_before = progress.unreadable_directories;
-            let index = scan(&dir, &mut progress, &mut |progress| {
+            let index = scan(&dir, &self.pictures, &mut progress, &mut |progress| {
                 if observer.is_cancel_requested()? {
                     bail!("library scan cancelled");
                 }
@@ -183,8 +208,57 @@ pub(crate) fn is_audio(path: &Path) -> bool {
 fn basename(p: &Path) -> &str {
     p.file_name().and_then(|n| n.to_str()).unwrap_or_default()
 }
+/// The front cover inside a song, or else its first picture.
+fn cover_inside(song: &Path) -> Option<MusicAsset> {
+    let media = Probe::open(song).ok()?.read().ok()?;
+    // Pictures that browsers can't show are passed over.
+    let pictures = || {
+        media
+            .tags()
+            .iter()
+            .flat_map(|tag| tag.pictures())
+            .filter_map(|picture| Some((picture, picture_mime(picture.data())?)))
+    };
+    let (picture, mime) = pictures()
+        .find(|(picture, _)| picture.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures().next())?;
+    Some(MusicAsset::Picture { mime, data: picture.data().to_vec() })
+}
+
+/// Files often name the wrong type, so the picture itself decides.
+fn picture_mime(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// An artwork ID for the picture inside `song`, if it has one. The ID changes with the song,
+/// so that apps don't keep showing an old cover.
+fn embedded_cover_id(song: &Path, known: &KnownPictures) -> Option<String> {
+    let changed = fs::metadata(song).and_then(|file| file.modified()).ok()?;
+    let earlier = known.lock().get(song).copied();
+    let has_picture = match earlier {
+        Some((when, has_picture)) if when == changed => has_picture,
+        _ => {
+            let has_picture = cover_inside(song).is_some();
+            known.lock().insert(song.to_owned(), (changed, has_picture));
+            has_picture
+        }
+    };
+    let stamp = changed.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis();
+    has_picture.then(|| {
+        let identity = format!("cover\0{stamp}\0{}", file_id(song));
+        format!("{:x}", Sha256::digest(identity.as_bytes()))
+    })
+}
+
 fn scan(
     root: &Path,
+    known_pictures: &KnownPictures,
     progress: &mut LibraryWalkProgress,
     observe: &mut impl FnMut(&LibraryWalkProgress) -> Result<()>,
 ) -> Result<Index> {
@@ -303,6 +377,7 @@ fn scan(
         progress.unreadable_directories += u64::from(incomplete);
     }
     for ((artist, title), mut tracks) in grouped {
+        observe(progress)?;
         tracks.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
         let album_dir = tracks[0].2.parent().unwrap_or(root);
         let artwork_url = [
@@ -319,6 +394,14 @@ fn scan(
             let id = file_id(&p);
             index.files.insert(id.clone(), p);
             id
+        })
+        .or_else(|| {
+            // The first songs decide: an album whose songs have a picture has it in each of them.
+            tracks.iter().take(3).find_map(|(_, _, song, _)| {
+                let id = embedded_cover_id(song, known_pictures)?;
+                index.covers.insert(id.clone(), song.clone());
+                Some(id)
+            })
         });
         let identity = format!("{}\0{artist}\0{title}", file_id(root));
         index.albums.push(Album {
@@ -408,19 +491,21 @@ impl App {
     pub fn can_download_music(&self, actor: &ActorContext, library: LibraryId) -> bool {
         self.authz.can_download_library(actor, library).is_ok()
     }
-    pub fn music_asset(&self, ticket: Uuid, asset: &str, remote: bool) -> Result<PathBuf> {
+    pub fn music_asset(&self, ticket: Uuid, asset: &str, remote: bool) -> Result<MusicAsset> {
         let grant = self.library.music.grants.get(ticket)?;
         self.ensure_media_grant(&grant, "music", remote)?;
-        let file = grant
-            .index
-            .files
-            .get(asset)
+        let cover = grant.index.covers.get(asset);
+        let file = cover
+            .or_else(|| grant.index.files.get(asset))
             .ok_or_else(|| anyhow!("Unknown music asset"))?;
         let resolved = fs::canonicalize(file)?;
         if resolved != *file || !resolved.starts_with(&grant.directory) {
             bail!("Music asset moved");
         }
-        Ok(resolved)
+        if cover.is_some() {
+            return cover_inside(&resolved).ok_or_else(|| anyhow!("This song has no picture"));
+        }
+        Ok(MusicAsset::File(resolved))
     }
 }
 

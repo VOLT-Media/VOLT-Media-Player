@@ -33,7 +33,7 @@ export function ServerSwitcher({ connection, server, manage }: {
 
   const current = <>
     <i data-online={connection?.state === "ready"} aria-hidden="true" />
-    <span><strong>{server?.name || t("Volt server")}</strong><small>{server?.version && `v${server.version} · `}{status}</small></span>
+    <span><strong>{server?.name || t("VOLT server")}</strong><small>{server?.version && `v${server.version} · `}{status}</small></span>
   </>;
   if (!manage) return <div className="server-switcher"><div className="server-switcher-current" role="status" title={connection?.last_error ?? status}>{current}</div></div>;
   return <div className="server-switcher" ref={root} onKeyDown={event => {

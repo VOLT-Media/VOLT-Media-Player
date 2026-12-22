@@ -1244,7 +1244,7 @@ fn series_summary_from_record(
 }
 
 /// What a title lists under "Media information" for one file.
-pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
+pub(crate) fn media_info(path: &str, details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
     PlayerMediaInfo {
         width: details.width,
         height: details.height,
@@ -1272,6 +1272,7 @@ pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaIn
                 is_forced: track.is_forced,
                 is_sdh: track.is_sdh,
             })
+            .chain(crate::artifacts::service::subtitle_files_beside(path))
             .collect(),
     }
 }

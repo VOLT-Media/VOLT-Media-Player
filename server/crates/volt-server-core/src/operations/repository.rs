@@ -419,7 +419,7 @@ impl MetricsRepository {
                             "ended" | "stopped" | "failed" | "idle"
                         ) && row.opt_i64("stopped_at_ms")?.is_none()
                             && row.i64("last_heartbeat_at_ms")?.max(0) as u64
-                                > now.saturating_sub(120_000),
+                                > now.saturating_sub(crate::playback::SILENT_AFTER_MS),
                     })
                 })
                 .collect()
