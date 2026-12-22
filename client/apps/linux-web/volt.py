@@ -29,7 +29,12 @@ def is_home_network_host(host):
 
 
 def player_url(address):
-    parts = urlsplit(address.strip())
+    address = address.strip()
+    if address and "://" not in address:
+        # People type "192.168.1.50:7070". Plain HTTP is only for the home network.
+        host = urlsplit(f"http://{address}").hostname
+        address = f"{'http' if host and is_home_network_host(host) else 'https'}://{address}"
+    parts = urlsplit(address)
     if (parts.scheme not in {"https", "http"} or not parts.hostname
             or parts.username is not None or parts.query or parts.fragment
             or parts.path.rstrip("/") not in {"", "/player"}):

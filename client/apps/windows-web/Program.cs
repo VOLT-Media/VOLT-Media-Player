@@ -72,7 +72,12 @@ internal static class Program
 
     private static Uri? ToPlayerUrl(string input)
     {
-        if (!Uri.TryCreate(input.Trim(), UriKind.Absolute, out var address)
+        input = input.Trim();
+        // People type "192.168.1.50:7070". Plain HTTP is only for the home network.
+        if (input.Length > 0 && !input.Contains("://", StringComparison.Ordinal))
+            input = (Uri.TryCreate("http://" + input, UriKind.Absolute, out var bare) && IsHomeNetworkHost(bare.Host)
+                ? "http://" : "https://") + input;
+        if (!Uri.TryCreate(input, UriKind.Absolute, out var address)
             || address.Scheme is not ("http" or "https")
             || string.IsNullOrEmpty(address.Host)
             || address.UserInfo.Length > 0
