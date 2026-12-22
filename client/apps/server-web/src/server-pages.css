@@ -24,6 +24,8 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 .server-switcher-list ul { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
 .server-switcher-list p { margin:4px; color:var(--fog); font-size:13px; line-height:1.5; }
 .dialog-heading h2 { margin:0; }
+/* A dialog opened from a page heading would otherwise lose this space to `.page-heading p`. */
+.library-dialog > .muted-copy { margin:0 0 24px; }
 .dialog-body { display:grid; gap:12px; margin-bottom:20px; line-height:1.55; }
 .dialog-body p { margin:0; }
 #root .admin-dialog--wide { width:min(720px,calc(100vw - 32px)); }

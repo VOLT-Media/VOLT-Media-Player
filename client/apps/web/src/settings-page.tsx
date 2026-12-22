@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
+import { AccountSettings } from "./auth/account-settings";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
 const qualities = [["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"],["480","480p"]] as const;
@@ -48,6 +49,7 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
       <Link to={PLAYER_SIGN_IN_ROUTE} state={{ switchAccount: true, from: "/player/settings" }}>Switch</Link>
       <Link to="/player/link">Sign in a device</Link>
     </div>
+    <section id="account-security" data-selected={section === "Account"} aria-label="Account"><AccountSettings key={auth.viewer?.profile.id} runtime={runtime} auth={auth} /></section>
     <section id="preferences-Appearance" data-selected={section === "Appearance"} aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2><AppearanceControls /></section>
     <section id="preferences-Server" data-selected={section === "Server"} aria-labelledby="settings-server"><h2 id="settings-server">Server</h2><dl className="settings-group">
       <div><dt>{server?.name ?? "Volt server"}</dt><dd aria-live="polite">{loading ? "Connecting…" : server ? <span className="server-online">Connected</span> : "Details unavailable"}</dd></div>

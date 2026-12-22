@@ -13,7 +13,7 @@ use volt_model::jobs::{JobDefinition, JobRun, JobRunState, JobSchedule, JobWeekd
 use volt_server_core::authz::model::ActorContext;
 use volt_server_core::jobs::model::{JobFilter, JobRunFilter, JobsPage};
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
 
 const TICKS_PER_SECOND: u64 = 10_000_000;
 const TICKS_PER_MILLISECOND: u64 = 10_000;
@@ -460,7 +460,7 @@ fn elevated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if actor.is_system || (actor.is_authenticated() && actor.is_admin()) {
         return Ok(actor);

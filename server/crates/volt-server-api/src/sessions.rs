@@ -15,7 +15,7 @@ use volt_model::identity::session::SessionSummary;
 use volt_model::identity::user::UserProfile;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_remote_request, request_actor};
+use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -723,7 +723,7 @@ fn authenticated_actor(
     headers: &HeaderMap,
     peer_addr: SocketAddr,
 ) -> std::result::Result<ActorContext, Response> {
-    let request_is_remote = is_remote_request(peer_addr);
+    let request_is_remote = is_away_from_home(peer_addr);
     let actor = request_actor(&state.app, headers, request_is_remote)?;
     if !actor.is_authenticated() && !actor.is_system {
         return Err(StatusCode::UNAUTHORIZED.into_response());

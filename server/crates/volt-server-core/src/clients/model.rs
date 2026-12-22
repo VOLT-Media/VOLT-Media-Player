@@ -99,6 +99,8 @@ pub struct ClientAuthorizationRequestCommand {
 pub enum AutoApproval {
     FirstRun,
     TrustedLoopback,
+    /// The device holds a valid invite or password reset link.
+    AccountLink,
 }
 
 impl AutoApproval {
@@ -106,6 +108,7 @@ impl AutoApproval {
         match self {
             Self::FirstRun => "first_run",
             Self::TrustedLoopback => "trusted_loopback",
+            Self::AccountLink => "account_link",
         }
     }
 }

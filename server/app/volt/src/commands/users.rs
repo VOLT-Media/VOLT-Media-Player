@@ -109,8 +109,11 @@ pub struct SetPolicyArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct SetPasswordArgs {
+    #[arg(long, required_unless_present = "username", conflicts_with = "username")]
+    pub user_id: Option<String>,
+    /// Finds the account by username instead of its id.
     #[arg(long)]
-    pub user_id: String,
+    pub username: Option<String>,
     #[arg(long, default_value_t = false)]
     pub password_stdin: bool,
 }
@@ -240,11 +243,32 @@ pub fn run(app: &App, args: UsersArgs) -> Result<()> {
         }
         UsersCommand::SetPassword(args) => {
             ensure_password_stdin(args.password_stdin)?;
+            let user_id = match (&args.user_id, &args.username) {
+                (Some(user_id), _) => UserId::from_str(user_id)?,
+                (None, Some(username)) => {
+                    let username = username.trim();
+                    let users = app.users(&system_actor)?;
+                    // An older database can hold names that differ only in case, so an
+                    // exact match wins.
+                    users
+                        .iter()
+                        .find(|user| user.profile.username == username)
+                        .or_else(|| {
+                            users
+                                .iter()
+                                .find(|user| user.profile.username.eq_ignore_ascii_case(username))
+                        })
+                        .ok_or_else(|| anyhow::anyhow!("no user is named '{username}'"))?
+                        .profile
+                        .id
+                }
+                (None, None) => bail!("pass --username or --user-id"),
+            };
             let password = read_password_from_stdin()?;
             app.set_user_password_with_action(
                 &action_context,
                 &system_actor,
-                UserId::from_str(&args.user_id)?,
+                user_id,
                 &password,
             )?;
             println!("ok");

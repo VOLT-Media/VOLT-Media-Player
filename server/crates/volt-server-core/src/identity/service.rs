@@ -54,10 +54,12 @@ mod password_change;
 #[error("Change your temporary password to continue.")]
 pub struct PasswordChangeRequired;
 mod events;
+mod account_links;
 mod quick_connect;
 mod tokens;
 
 use self::tokens::{refresh_token_hash, refresh_token_id, verify_refresh_token};
+pub(crate) use self::account_links::NewAccountLink;
 pub(crate) use self::tokens::{hash_secret, verify_secret};
 use crate::identity::profile::{AgeGroup, PinChange, ProfileError, ProfileSettings};
 
@@ -1259,7 +1261,15 @@ impl IdentityService {
         command: UpdateUserNameCommand,
     ) -> Result<ActionCommit<UserAccount>> {
         let mut stored = self.required_user(command.user_id)?;
-        stored.user.username = normalize_non_empty(&command.username, "username")?;
+        let username = validate_username(&command.username)?;
+        if self
+            .store
+            .find_user_by_username(&username)?
+            .is_some_and(|(other, _)| other.user.id != command.user_id)
+        {
+            return Err(AccountValidationError::UsernameTaken.into());
+        }
+        stored.user.username = username;
         let account = stored.account();
         let store = self.store.clone();
         let action_context = action_context.clone();
