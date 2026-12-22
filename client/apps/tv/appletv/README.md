@@ -45,7 +45,7 @@ Subtitles, audio and picture quality are buttons beside the playback bar.
 | `CoreTests` | Tests of `Core`. |
 | `UITests` | Uses the app with a remote in a simulator. |
 
-`ServerAddress.swift` and `NativeProfile.swift` are shared with [the iPhone and Mac app](../../apple-web/README.md). Xcode picks up new files in `VoltTV` by itself.
+`ServerAddress.swift`, `NativeProfile.swift`, `Theme.swift` (colours, corners and the title font) and that font are shared with [the iPhone and Mac app](../../apple-web/README.md). Xcode picks up new files in `VoltTV` by itself.
 
 All GraphQL requests are in `VoltTV/Core/Queries.swift`. The server's own tests check them against its schema and against what a TV may ask for, so a change on either side that breaks the other fails there.
 
