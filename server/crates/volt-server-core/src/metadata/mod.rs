@@ -8,6 +8,7 @@ pub mod smg;
 pub mod title_store;
 pub mod tmdb;
 pub mod people;
+pub mod people_search;
 
 pub mod artwork_cache;
 mod logo;

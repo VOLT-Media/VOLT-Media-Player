@@ -15,6 +15,27 @@ use crate::persistence::sql::runtime::{
     SqlArg, SqlRow, SqlRuntime, SqlTx, StoreDatastore, TxFuture,
 };
 
+/// Scheduled jobs have places of their own to run in, so a backup or the record of what
+/// people watched never waits for a large library to be scanned and matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JobLane {
+    Scheduled,
+    /// Started by a person or by other work on the server.
+    OnRequest,
+}
+
+impl JobLane {
+    pub(crate) const ALL: [Self; 2] = [Self::Scheduled, Self::OnRequest];
+
+    /// The rows of `job_runs` in this lane.
+    pub(crate) fn condition(self) -> &'static str {
+        match self {
+            Self::Scheduled => "trigger_kind = 'schedule'",
+            Self::OnRequest => "trigger_kind <> 'schedule'",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct JobsStore {
     datastore: StoreDatastore,
@@ -176,14 +197,19 @@ impl JobsStore {
         })
     }
 
-    pub fn count_running_runs(&self) -> Result<u32> {
+    pub(crate) fn count_running_runs(&self, lane: JobLane) -> Result<u32> {
         let store = self.clone();
+        let sql = format!(
+            "SELECT COUNT(*) AS total_count
+               FROM job_runs
+              WHERE state IN ('running', 'cancel_requested')
+                AND {}",
+            lane.condition()
+        );
         wait_for_sql(async move {
             let count = SqlRuntime::fetch_optional(
                 store.datastore.read_exec(),
-                "SELECT COUNT(*) AS total_count
-                   FROM job_runs
-                  WHERE state IN ('running', 'cancel_requested')",
+                &sql,
                 &[],
             )
             .await?

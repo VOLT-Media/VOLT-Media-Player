@@ -77,7 +77,7 @@ export function SavedDialog({ label, onClose, children }: { label: string; onClo
       event.preventDefault(); event.stopPropagation(); onClose();
     }}>
     <div className="saved-dialog-body">{children}</div>
-  </dialog>, document.querySelector(".browse-shell") ?? document.body);
+  </dialog>, document.querySelector(".browse-shell") ?? document.querySelector(".volt-presentation") ?? document.body);
 }
 
 function NameForm({ kind, initial = "", action, onSubmit, onCancel }: {

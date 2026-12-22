@@ -435,25 +435,37 @@ impl IdentityService {
         &self,
         actor: &ActorContext,
         password: &str,
-    ) -> Result<super::persistence::VerifiedOwner> {
+    ) -> Result<super::persistence::VerifiedAccount> {
         let owner = actor
             .user_id()
             .ok_or_else(|| anyhow!("authenticated owner required"))?;
-        let session = actor
-            .session
-            .as_ref()
-            .ok_or_else(|| anyhow!("signed-in owner required"))?;
         if !actor.is_admin() || self.owner_user_id()? != Some(owner) {
             bail!("Only the current server owner can perform this action.");
         }
+        self.verify_own_password(actor, password)
+    }
+
+    /// Checks that whoever is using this session knows the account's password.
+    pub(crate) fn verify_own_password(
+        &self,
+        actor: &ActorContext,
+        password: &str,
+    ) -> Result<super::persistence::VerifiedAccount> {
+        let user_id = actor
+            .user_id()
+            .ok_or_else(|| anyhow!("Sign in to manage your account."))?;
+        let session = actor
+            .session
+            .as_ref()
+            .ok_or_else(|| anyhow!("A signed-in session is required."))?;
         let credential = self
             .store
-            .password_credential_for_user(owner)?
+            .password_credential_for_user(user_id)?
             .ok_or_else(|| anyhow!("Invalid current password."))?;
         verify_secret(password, &credential.password_hash)
             .map_err(|_| anyhow!("Invalid current password."))?;
-        Ok(super::persistence::VerifiedOwner {
-            user_id: owner,
+        Ok(super::persistence::VerifiedAccount {
+            user_id,
             session_id: session.id,
             password_hash: credential.password_hash,
         })
@@ -530,7 +542,7 @@ impl IdentityService {
         action_context: &ActionContext,
         audit_actor: AuditActorRef,
         rotated_by_user_id: Option<UserId>,
-        revoke_for_owner: Option<super::persistence::VerifiedOwner>,
+        revoke_for_owner: Option<super::persistence::VerifiedAccount>,
     ) -> Result<ActionCommit<()>> {
         // Keep transaction commit order and the cached signing seed in sync.
         let _rotation = self.signing_key_rotation.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

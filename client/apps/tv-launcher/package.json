@@ -1,0 +1,13 @@
+{
+  "name": "volt-tv-launcher",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.6",
+    "fflate": "0.8.2"
+  }
+}

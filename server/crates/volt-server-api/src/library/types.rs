@@ -5,7 +5,7 @@ use crate::artwork::types::PrimaryArtworkType;
 use crate::audit::types::ConnectionPageInput;
 use crate::context::{app_context, request_actor};
 use crate::personalization::types::PersonalizedItemKindType;
-use volt_model::player::{PlayerSavedTitle, PlayerUserItemKind};
+use volt_model::player::{PlayerLibraryIndexEntry, PlayerSavedTitle, PlayerUserItemKind};
 use volt_server_core::library::jobs::scan_root_job_id;
 use volt_server_core::library::model::{
     IngestCandidateFilter, IngestCandidatesPage, IngestCounts, LibraryBrowsePage,
@@ -520,6 +520,49 @@ impl From<PlayerSavedTitle> for SavedTitleType {
             title_slug: value.title_slug,
             season_slug: value.season_slug,
             playable_ref: value.playable_ref,
+        }
+    }
+}
+
+/// What sorting and filtering a library needs to know about one of its titles.
+#[derive(Debug, Clone, SimpleObject)]
+pub struct PlayerLibraryIndexEntryType {
+    pub title_ref: String,
+    pub title: String,
+    pub sort_title: Option<String>,
+    /// The release year, or the channel of a downloaded video.
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub year: Option<u16>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
+    pub added_at_ms: u64,
+    /// The critics' and viewers' score out of 10.
+    pub rating: Option<f64>,
+    /// A show's is the length of one episode.
+    pub runtime_ms: Option<u64>,
+    /// The best version there is: `4K`, `1080p`, `720p` or `SD`.
+    pub resolution: Option<String>,
+    pub genres: Vec<String>,
+    pub played: bool,
+}
+
+impl From<PlayerLibraryIndexEntry> for PlayerLibraryIndexEntryType {
+    fn from(value: PlayerLibraryIndexEntry) -> Self {
+        Self {
+            title_ref: value.title_ref,
+            title: value.title,
+            sort_title: value.sort_title,
+            subtitle: value.subtitle,
+            poster_url: value.poster_url,
+            year: value.year,
+            release_date: value.release_date,
+            added_at_ms: value.added_at_ms,
+            rating: value.rating,
+            runtime_ms: value.runtime_ms,
+            resolution: value.resolution,
+            genres: value.genres,
+            played: value.played,
         }
     }
 }

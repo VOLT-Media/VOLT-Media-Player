@@ -133,6 +133,7 @@ export type VoltRuntimeLike = {
   stopLiveTv?(sessionId: string): Promise<unknown>;
   prepareTrailer?(itemRef: string): Promise<{ prepareTrailer: { state: string; message?: string | null; streamUrl?: string | null; provider?: string | null } }>;
   loadTitleCredits?(itemId: string): Promise<{ titleCredits?: import("../people").TitleCredit[] | null }>;
+  searchPeople?(query: string, limit?: number): Promise<{ searchPeople?: import("../people").PersonMatch[] }>;
   loadPerson?(id: string): Promise<{ person?: import("../people").Person | null }>;
   lockProfile?(): Promise<boolean>;
   // Client authorisation and multi-account surface. Optional so older
@@ -192,6 +193,7 @@ export type VoltRuntimeLike = {
   loadRecommendationInsights(): Promise<unknown>;
   loadRecommendationTarget(itemRef: string): Promise<unknown>;
   loadPlayerLibrary(librarySlug: string, page?: unknown): Promise<unknown>;
+  loadPlayerLibraryTitles(librarySlug: string, titleRefs: string[]): Promise<{ playerLibraryTitles?: PlayerTitleCard[] }>;
   loadPlayerTitle(librarySlug: string, titleSlug: string): Promise<unknown>;
   loadPlayerSeason(
     librarySlug: string,
@@ -391,7 +393,7 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
   const listeners = new Map<number, (event: RuntimeEvent) => void>();
   let nextListenerId = 1;
   let disposed = false;
-  const browseMethods = new Set(["loadDiscoveryCategories", "loadDiscoveryCategory", "loadDiscoveryCatalog", "loadDiscoveryHome", "loadDiscoveryNavigation", "loadPlayerLibraries", "loadPlayerSearch", "loadPlayerHome", "loadPlayerLibrary", "loadPlayerTitle", "loadPlayerSeason"]);
+  const browseMethods = new Set(["loadDiscoveryCategories", "loadDiscoveryCategory", "loadDiscoveryCatalog", "loadDiscoveryHome", "loadDiscoveryNavigation", "loadPlayerLibraries", "loadPlayerSearch", "searchPeople", "loadPlayerHome", "loadPlayerLibrary", "loadPlayerTitle", "loadPlayerSeason"]);
   const browseCache = new Map<string, { value: unknown; expires: number }>();
   let cacheEpoch = 0;
   let accessEpoch = 0;

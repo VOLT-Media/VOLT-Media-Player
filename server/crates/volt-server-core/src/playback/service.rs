@@ -113,7 +113,7 @@ struct PlaybackRuntimeState {
     live_worker_leases: Mutex<HashSet<StreamLeaseId>>,
     vod_locks: Mutex<HashMap<StreamLeaseId, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     worker_slots: Mutex<HashMap<PlaybackSessionId, std::sync::Weak<()>>>,
-    stopped_streams: Mutex<HashMap<StoppedStreamKey, StoppedStream>>,
+    stopped_streams: Mutex<HashMap<PlaybackSessionId, StoppedStream>>,
 }
 
 /// Players reconnect by themselves when a stream disappears. After an administrator
@@ -121,11 +121,16 @@ struct PlaybackRuntimeState {
 /// player shows the reason instead of quietly starting again.
 const STOPPED_STREAM_HOLD_MS: u64 = 60_000;
 
-type StoppedStreamKey = (UserId, DeviceId, String);
+/// A player that was paused or asleep still gets the reason when it comes back this
+/// much later, so it does not take the stop for a lost connection.
+const STOPPED_STREAM_MEMORY_MS: u64 = 24 * 60 * 60 * 1_000;
 
 #[derive(Debug)]
 struct StoppedStream {
-    until_ms: u64,
+    user_id: UserId,
+    device_id: DeviceId,
+    item_id: String,
+    stopped_at_ms: u64,
     reason: String,
 }
 
@@ -935,9 +940,7 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
-        if matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
-            bail!("playback session has already ended");
-        }
+        self.ensure_session_running(&session)?;
         if input
             .volume_level
             .is_some_and(|volume_level| volume_level > 100)
@@ -993,9 +996,7 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
-        if matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
-            bail!("playback session has already ended");
-        }
+        self.ensure_session_running(&session)?;
 
         let now_ms = TimestampMs::now().0;
         let active_lease_id = session.active_lease_id;
@@ -1030,11 +1031,16 @@ where
         let now_ms = TimestampMs::now().0;
         {
             let mut stopped = self.state.stopped_streams.lock();
-            stopped.retain(|_, stream| stream.until_ms > now_ms);
+            stopped.retain(|_, stream| {
+                now_ms.saturating_sub(stream.stopped_at_ms) < STOPPED_STREAM_MEMORY_MS
+            });
             stopped.insert(
-                (session.user_id, session.device_id, session.item_id.clone()),
+                playback_session_id,
                 StoppedStream {
-                    until_ms: now_ms.saturating_add(STOPPED_STREAM_HOLD_MS),
+                    user_id: session.user_id,
+                    device_id: session.device_id,
+                    item_id: session.item_id.clone(),
+                    stopped_at_ms: now_ms,
                     reason,
                 },
             );
@@ -1044,11 +1050,34 @@ where
     }
 
     fn ensure_stream_not_stopped(&self, decision: &CachedDecision) -> Result<()> {
-        let key = (decision.user_id, decision.device_id, decision.item_id.clone());
         let now_ms = TimestampMs::now().0;
-        match self.state.stopped_streams.lock().get(&key) {
-            Some(stream) if stream.until_ms > now_ms => bail!("{}", stream.reason),
-            _ => Ok(()),
+        let stopped = self.state.stopped_streams.lock();
+        let held = stopped.values().find(|stream| {
+            stream.user_id == decision.user_id
+                && stream.device_id == decision.device_id
+                && stream.item_id == decision.item_id
+                && now_ms.saturating_sub(stream.stopped_at_ms) < STOPPED_STREAM_HOLD_MS
+        });
+        match held {
+            Some(stream) => bail!("{}", stream.reason),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses updates for a finished session, with the administrator's reason when
+    /// that is why it finished.
+    fn ensure_session_running(&self, session: &PlaybackSessionRow) -> Result<()> {
+        if !matches!(session.state, PlaybackState::Ended | PlaybackState::Failed) {
+            return Ok(());
+        }
+        match self
+            .state
+            .stopped_streams
+            .lock()
+            .get(&session.playback_session_id)
+        {
+            Some(stream) => bail!("{}", stream.reason),
+            None => bail!("playback session has already ended"),
         }
     }
 

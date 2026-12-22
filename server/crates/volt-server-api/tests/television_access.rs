@@ -143,3 +143,51 @@ async fn tv_owner_can_browse_but_cannot_read_or_change_server_settings() -> Resu
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn televisions_get_the_page_made_for_them() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut config = AppConfig::default();
+    config.database_path = temp.path().join("volt.sqlite3");
+    config.search_data_dir = temp.path().join("search");
+    config.playback_hls_root_dir = temp.path().join("hls");
+    config.smg_base_url = None;
+    let assets = temp.path().join("web");
+    for (file, content) in [
+        ("player/index.html", "everyone's page"),
+        ("player/tv.html", "television page"),
+        ("player/volt-server.svg", "<svg/>"),
+        ("admin/index.html", "admin page"),
+    ] {
+        let path = assets.join(file);
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(path, content)?;
+    }
+    config.web_asset_dir = Some(assets);
+    let router = build_router(Arc::new(App::new(config)?))
+        .layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 4200))));
+    let samsung = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.5) AppleWebKit/537.36 TV Safari/537.36";
+    let lg = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/68.0.3440.106";
+    let computer = "Mozilla/5.0 (Windows NT 10.0) Chrome/120.0.0.0";
+    for (agent, path, expected) in [
+        (samsung, "/player/?tv-app=tizen", "television page"),
+        (lg, "/player/movies", "television page"),
+        (computer, "/player/", "everyone's page"),
+        // The apps look for this picture to recognise a Volt server.
+        (samsung, "/player/volt-server.svg?t=1", "<svg/>"),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("user-agent", agent)
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let body = to_bytes(response.into_body(), usize::MAX).await?;
+        assert_eq!(String::from_utf8_lossy(&body), expected, "{agent} {path}");
+    }
+    Ok(())
+}

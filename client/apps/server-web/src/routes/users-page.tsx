@@ -23,6 +23,7 @@ const USERS_QUERY = `
       disabled
       role
       isOwner
+      twoStepEnabled
       libraryAccess { allLibraries libraryIds }
       profileSettings { ageGroup pinEnabled maxUkAge hideUnrated }
       policy {

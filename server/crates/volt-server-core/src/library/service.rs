@@ -34,6 +34,10 @@ use crate::library::scanner::filesystem::LocalFilesystemScanner;
 use crate::library::scanner::port::{LibraryScanSink, LibraryScanner};
 use crate::media_runtime::probe::MediaProbeBackend;
 use crate::media_runtime::service::MediaRuntimeService;
+use crate::parallel::map_concurrently;
+
+/// Reading a file's details is mostly waiting for the disk or a network share.
+const PROBES_AT_ONCE: usize = 4;
 
 /// Games libraries were removed along with the bundled emulator (Dec 2026).
 /// Libraries already saved with this type stay in the database so the owner's
@@ -584,10 +588,13 @@ where
             last_probed_source_id: None,
         };
 
-        for source in pending_sources {
+        let results = map_concurrently(&pending_sources, PROBES_AT_ONCE, |source| {
+            self.prober.probe(&source.path)
+        });
+        for (source, result) in pending_sources.into_iter().zip(results) {
             report.attempted_sources += 1;
             report.last_probed_source_id = Some(source.id);
-            match self.prober.probe(&source.path) {
+            match result {
                 Ok(details) => {
                     self.repository.apply_probe_success(source.id, &details)?;
                     report.succeeded_sources += 1;

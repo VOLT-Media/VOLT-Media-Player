@@ -67,6 +67,21 @@ describe("mobile discovery", () => {
     expect(first.closest(".expandable-grid")).toHaveClass("library-video-grid");
     expect(screen.queryByRole("link", { name: /Video 2/ })).toBeNull();
   });
+  it("shows people whose name matches, also when no title does", async () => {
+    const api = runtime();
+    vi.mocked(api.loadPlayerSearch).mockResolvedValue({ playerSearch: { totalCount: 0, libraries: [] } });
+    api.searchPeople = vi.fn(async () => ({ searchPeople: [{ id: "tmdb-1", name: "Amy Adams", photoUrl: null, titleCount: 1 }] }));
+    render(<MemoryRouter initialEntries={["/player/discover?q=amy"]}><DiscoverPage runtime={api} /></MemoryRouter>);
+    const person = await screen.findByRole("link", { name: /Amy Adams/ });
+    expect(person).toHaveAttribute("href", "/player/person/tmdb-1");
+    expect(person).toHaveTextContent("1 title");
+    expect(screen.queryByText(/No results|Nothing matches/)).toBeNull();
+    cleanup();
+    vi.mocked(api.searchPeople).mockRejectedValue(new Error("older server"));
+    vi.mocked(api.loadPlayerSearch).mockResolvedValue({ playerSearch: { totalCount: 1, libraries: [{ library, items: [item], totalCount: 1 }] } });
+    render(<MemoryRouter initialEntries={["/player/discover?q=arr"]}><DiscoverPage runtime={api} /></MemoryRouter>);
+    expect(await screen.findByRole("link", { name: /Arrival/ })).toBeVisible();
+  });
   it("pages large saved lists on the server and uses portrait artwork", async () => {
     const api = runtime();
     const { container } = render(<MemoryRouter><DiscoverPage runtime={api} favoritesOnly /></MemoryRouter>);

@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "urql";
+import { authenticatorLink, spacedKey } from "@volt/web-ui";
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useSessionClient } from "../session";
 import { Panel } from "../ui";
@@ -11,14 +12,14 @@ type Setup = { secret:string; recoveryCodes:string[] };
 function SetupCode({secret,username}:{secret:string;username:string}) {
   const svg=useMemo(()=>{
     const qr=qrcode(0,"M");
-    qr.addData(`otpauth://totp/${encodeURIComponent(`Volt:${username}`)}?secret=${secret}&issuer=Volt`);
+    qr.addData(authenticatorLink(secret,username));
     qr.make();
     return qr.createSvgTag({cellSize:6,margin:2,scalable:true});
   },[secret,username]);
   return <div className="authenticator-qr" role="img" aria-label="QR code for your authenticator app" dangerouslySetInnerHTML={{__html:svg}}/>;
 }
 
-export function AuthenticatorPanel({owner,username="account"}:{owner:boolean;username?:string}) {
+export function AuthenticatorPanel({username}:{username:string}) {
   const client=useSessionClient();
   const [status,refresh]=useQuery<{authenticatorEnabled:boolean}>({query:"query MyAuthenticator { authenticatorEnabled }",requestPolicy:"network-only"});
   const [setup,setSetup]=useState<Setup | null>(null);
@@ -31,7 +32,6 @@ export function AuthenticatorPanel({owner,username="account"}:{owner:boolean;use
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const enabled=status.data?.authenticatorEnabled;
-  if (!owner && !enabled) return null;
   async function submit(e:FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -58,7 +58,7 @@ export function AuthenticatorPanel({owner,username="account"}:{owner:boolean;use
         <p>{enabled ? "On · Sign-ins require an authenticator code or a single-use recovery code." : "Use a time-based authenticator app to protect password sign-ins."}</p>
         <label>Current password for two-step verification<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
         {setup && <><p>Scan this with an authenticator app on your phone.</p><SetupCode secret={setup.secret} username={username}/>
-          <p>Can't scan it? Add a time-based account named Volt with this setup key instead.</p><code>{setup.secret.replace(/(.{4})(?=.)/g,"$1 ")}</code>
+          <p>Can't scan it? Add a time-based account named Volt with this setup key instead.</p><code>{spacedKey(setup.secret)}</code>
           <p>Save these single-use recovery codes somewhere private before continuing. They appear once.</p>
           <ul aria-label="Recovery codes">{setup.recoveryCodes.map(value=><li key={value}><code>{value}</code></li>)}</ul>
           <div className="card-actions"><button type="button" className="secondary-button" onClick={async()=>{

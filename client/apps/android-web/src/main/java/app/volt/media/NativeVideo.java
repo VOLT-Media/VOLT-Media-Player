@@ -23,6 +23,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
@@ -119,8 +120,9 @@ final class NativeVideo {
         }
     }
 
+    /** A negative start joins a broadcast where it is now. */
     @JavascriptInterface public void load(String url, double startMs, int audioTrackOrdinal) {
-        main.post(() -> start(url, (long) Math.max(0, startMs), audioTrackOrdinal));
+        main.post(() -> start(url, startMs < 0 ? C.TIME_UNSET : (long) startMs, audioTrackOrdinal));
     }
 
     @JavascriptInterface public void play() { main.post(() -> { if (exo != null) exo.play(); }); }
@@ -131,7 +133,7 @@ final class NativeVideo {
         main.post(() -> {
             if (exo == null) return;
             seeking = true;
-            exo.seekTo((long) Math.max(0, ms));
+            exo.seekTo(Math.max(0, (long) ms - windowOffsetMs()));
         });
     }
 
@@ -273,6 +275,12 @@ final class NativeVideo {
             }
             @Override public void onPlayerError(PlaybackException error) {
                 if (current != generation) return;
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    // Paused until the server dropped that part of the broadcast: catch up with it.
+                    exo.seekToDefaultPosition();
+                    exo.prepare();
+                    return;
+                }
                 JSONObject extra = new JSONObject();
                 try {
                     extra.put("code", error.errorCode >= 4000 && error.errorCode < 5000 ? 3 : 4);
@@ -357,6 +365,16 @@ final class NativeVideo {
         web.setBackgroundColor(Color.BLACK);
     }
 
+    /**
+     * How far the watchable part of a broadcast has moved since it was opened. ExoPlayer counts
+     * from the start of that part; the page needs positions that stay put. Zero for a film.
+     */
+    private long windowOffsetMs() {
+        Timeline timeline = exo.getCurrentTimeline();
+        return timeline.isEmpty() ? 0
+                : timeline.getWindow(exo.getCurrentMediaItemIndex(), new Timeline.Window()).getPositionInFirstPeriodMs();
+    }
+
     private void emit(String type) { emit(type, null); }
 
     private void emit(String type, JSONObject extra) {
@@ -366,9 +384,15 @@ final class NativeVideo {
             state.put("type", type);
             if (exo != null) {
                 long duration = exo.getDuration();
-                state.put("positionMs", Math.max(0, exo.getCurrentPosition()));
-                state.put("durationMs", duration == C.TIME_UNSET ? -1 : duration);
-                state.put("bufferedMs", Math.max(0, exo.getBufferedPosition()));
+                long offset = windowOffsetMs();
+                state.put("positionMs", offset + Math.max(0, exo.getCurrentPosition()));
+                state.put("durationMs", duration == C.TIME_UNSET ? -1 : offset + duration);
+                state.put("bufferedMs", offset + Math.max(0, exo.getBufferedPosition()));
+                if (exo.isCurrentMediaItemLive() && duration != C.TIME_UNSET) {
+                    state.put("live", true);
+                    state.put("seekStartMs", offset);
+                    state.put("seekEndMs", offset + duration);
+                }
                 state.put("paused", !exo.getPlayWhenReady());
                 state.put("ended", exo.getPlaybackState() == Player.STATE_ENDED);
                 state.put("ready", exo.getPlaybackState() == Player.STATE_READY

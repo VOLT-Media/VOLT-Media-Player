@@ -4,6 +4,7 @@ use volt_server_core::app::{
 };
 use volt_server_core::metadata::artwork_cache::{ArtworkVariant, ProviderArtwork};
 use volt_server_core::metadata::model::{TitleKind, TitleMatch, TitlePin, TitleRef};
+use volt_server_core::metadata::people_search::PersonMatch;
 use volt_server_core::metadata::title_store::{AdminTitlePage, AdminTitleRow, TitleCredit};
 use volt_server_core::metadata::tmdb::TmdbKeySource;
 
@@ -321,15 +322,37 @@ pub struct TitleCreditType {
     pub position: u32,
 }
 
-fn photo_url(id: &str, profile_path: Option<&str>) -> Option<String> {
-    profile_path.map(|_| format!("/artwork/person/{id}"))
+/// A person found by name.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(rename_fields = "camelCase")]
+pub struct PersonMatchType {
+    pub id: String,
+    pub name: String,
+    pub photo_url: Option<String>,
+    /// How many titles of theirs the caller may watch.
+    pub title_count: u32,
+}
+
+impl From<PersonMatch> for PersonMatchType {
+    fn from(person: PersonMatch) -> Self {
+        Self {
+            photo_url: photo_url(&person.id, person.has_photo),
+            id: person.id,
+            name: person.name,
+            title_count: person.title_count,
+        }
+    }
+}
+
+fn photo_url(id: &str, has_photo: bool) -> Option<String> {
+    has_photo.then(|| format!("/artwork/person/{id}"))
 }
 
 impl From<TitleCredit> for TitleCreditType {
     fn from(credit: TitleCredit) -> Self {
         Self {
             person: CreditPersonType {
-                photo_url: photo_url(&credit.person.id, credit.person.profile_path.as_deref()),
+                photo_url: photo_url(&credit.person.id, credit.person.profile_path.is_some()),
                 id: credit.person.id,
                 name: credit.person.name,
             },
@@ -393,7 +416,7 @@ impl From<PersonDetails> for PersonType {
     fn from(details: PersonDetails) -> Self {
         let person = details.person;
         Self {
-            photo_url: photo_url(&person.id, person.profile_path.as_deref()),
+            photo_url: photo_url(&person.id, person.profile_path.is_some()),
             id: person.id,
             name: person.name,
             biography: person.biography,

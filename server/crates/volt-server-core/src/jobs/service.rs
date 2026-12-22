@@ -28,7 +28,7 @@ use crate::jobs::model::{
 };
 use crate::jobs::registry::{JobRegistry, RegisteredJob};
 use crate::jobs::store::{
-    JobsStore, map_definition_row, map_definition_state_row, map_run_row, schedule_json,
+    JobLane, JobsStore, map_definition_row, map_definition_state_row, map_run_row, schedule_json,
 };
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx};
@@ -632,20 +632,22 @@ impl JobsService {
     }
 
     pub fn dispatcher_tick(&self, shutdown: tokio::sync::watch::Receiver<bool>) -> Result<()> {
-        let running = self.inner.store.count_running_runs()?;
-        let available = self.inner.max_concurrent_runs.saturating_sub(running);
-        for _ in 0..available {
-            let Some(run) = self.claim_next_queued_run()? else {
-                break;
-            };
-            let service = self.clone();
-            let shutdown = shutdown.clone();
-            tokio::spawn(async move {
-                if *shutdown.borrow() {
-                    return;
-                }
-                service.execute_claimed_run(run).await;
-            });
+        for lane in JobLane::ALL {
+            let running = self.inner.store.count_running_runs(lane)?;
+            let available = self.inner.max_concurrent_runs.saturating_sub(running);
+            for _ in 0..available {
+                let Some(run) = self.claim_next_queued_run(lane)? else {
+                    break;
+                };
+                let service = self.clone();
+                let shutdown = shutdown.clone();
+                tokio::spawn(async move {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    service.execute_claimed_run(run).await;
+                });
+            }
         }
         Ok(())
     }
@@ -1160,14 +1162,14 @@ impl JobsService {
         Ok(run)
     }
 
-    fn claim_next_queued_run(&self) -> Result<Option<JobRun>> {
+    fn claim_next_queued_run(&self, lane: JobLane) -> Result<Option<JobRun>> {
         let (run, events) =
             self.inner
                 .store
                 .run_in_transaction("claim_next_queued_run", move |tx| {
                     Box::pin(async move {
                         let Some((definition_state, run_id)) =
-                            select_next_queued_run_tx(tx).await?
+                            select_next_queued_run_tx(tx, lane).await?
                         else {
                             return Ok((None, Vec::new()));
                         };
@@ -1397,26 +1399,26 @@ async fn load_recoverable_runs_tx(
     Ok(recovered)
 }
 
+/// The next run of a lane: what a person asked for first, then the longest waiting.
 async fn select_next_queued_run_tx(
     transaction: &mut SqlTx<'_>,
+    lane: JobLane,
 ) -> Result<Option<(StoredJobDefinition, String)>> {
     let queued = SqlRuntime::fetch_optional(
         SqlExec::Tx(transaction),
-        "SELECT job_id, job_run_id
-           FROM job_runs
-          WHERE state = 'queued'
-          ORDER BY
-            CASE trigger_kind
-                WHEN 'manual' THEN 0
-                WHEN 'domain_mutation' THEN 1
-                WHEN 'plugin' THEN 2
-                WHEN 'schedule' THEN 3
-                ELSE 4
-            END,
-            queued_at_ms ASC,
-            job_run_id ASC
-          LIMIT 1",
-        &[],
+        &format!(
+            "SELECT job_id, job_run_id
+               FROM job_runs
+              WHERE state = 'queued'
+                AND {}
+              ORDER BY
+                CASE WHEN requester_is_system = {{}} THEN 0 ELSE 1 END,
+                queued_at_ms ASC,
+                job_run_id ASC
+              LIMIT 1",
+            lane.condition()
+        ),
+        &[SqlArg::Bool(false)],
     )
     .await?
     .map(|row| Ok::<_, anyhow::Error>((row.text("job_id")?, row.text("job_run_id")?)))

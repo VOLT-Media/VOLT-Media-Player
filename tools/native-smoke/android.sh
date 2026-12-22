@@ -59,6 +59,10 @@ adb shell input keyevent KEYCODE_ENTER
 expect 60 "page cookie=no"
 expect 30 "native-profile ok"; expect 60 "native-playing"; expect 30 "native-ended"
 expect 30 "native-seek-to-end-finished"
+echo "== A live channel: join it, go back, and carry on after a long pause"
+expect 30 "native-live-joined now"; expect 30 "native-live-advanced"; expect 15 "native-live-went-back ok"
+adb exec-out screencap -p > "$out/$flavor-live.png"
+expect 50 "native-live-resumed"
 if [[ $flavor == mobile ]]; then
   expect 30 "native-started-at (9|10)"; expect 5 "media cookie=yes"; expect 30 "native-position .* visible" 2
 fi

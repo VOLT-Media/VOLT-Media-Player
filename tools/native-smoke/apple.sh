@@ -11,6 +11,12 @@ make() { # make <destination>
 }
 serve() { log="$out/$1.log"; shift; python3 "$here/smoke_server.py" --log "$log" "$@" & server=$!; n=0; }
 expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
+# The first launch also watches a live channel: join it, go back, and carry on after a long pause.
+expect_live() {
+  [[ $n == 1 ]] || return 0
+  expect 60 "native-live-joined now"; expect 30 "native-live-advanced"; expect 15 "native-live-went-back ok"
+  expect 50 "native-live-resumed"
+}
 # A simulator's first launch can outlast the app's own page timeout, so start the app again then.
 open_app() { # open_app <pages expected in the log>
   for attempt in 1 2 3 4 5; do
@@ -32,7 +38,7 @@ echo "== macOS"
 serve macos
 for cookie in no yes; do
   "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
-  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 60 "native-started-at (9|10)" $n
+  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect_live; expect 60 "native-started-at (9|10)" $n
   expect 5 "media cookie=yes"; expect 30 "native-position 1[46] " $n; sleep 1
   screencapture -x "$out/macos-$cookie.png" || true
   kill $app; wait $app 2>/dev/null || true
@@ -47,7 +53,7 @@ for kind in iPhone iPad; do
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
   serve "$kind"
   for cookie in no yes; do
-    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 90 "native-started-at (9|10)" $n
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect_live; expect 90 "native-started-at (9|10)" $n
     expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
     xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
     # Another app comes to the front: the film and the page following it carry on.
