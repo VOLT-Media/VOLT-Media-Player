@@ -25,6 +25,10 @@ open_app() { # open_app <pages expected in the log>
     echo "the app has not opened its page yet (attempt $attempt)"
   done
 }
+# Shows why the app could not ask for alerts, if that happened.
+alert_problems() { # alert_problems [simctl spawn <device>]
+  "$@" log show --last 5m --style compact --predicate 'subsystem == "app.volt.media"' 2> /dev/null | grep "alerts" || true
+}
 # Alerts are on, as if the page had turned them on, so the app asks for them at launch.
 arguments=(-voltServerAddress http://127.0.0.1:7199 -voltAlertsServer http://127.0.0.1:7199 -voltAlertsKey smoke-key)
 
@@ -44,6 +48,7 @@ for cookie in no yes; do
   screencapture -x "$out/macos-$cookie.png" || true
   kill $app; wait $app 2>/dev/null || true
 done
+alert_problems command
 kill $server
 
 make "generic/platform=iOS Simulator"
@@ -65,6 +70,7 @@ for kind in iPhone iPad; do
     expect 60 "native-started-at 40" $n; expect 60 "native-position .* hidden next" $((n * 4))
     xcrun simctl terminate "$device" app.volt.media
   done
+  alert_problems xcrun simctl spawn "$device"
   kill $server
 
   echo "== $kind: download, watch without the server, report afterwards"
