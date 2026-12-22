@@ -220,11 +220,7 @@ impl IdentityService {
         if request_is_remote && !stored_user.policy.remote_access_allowed {
             return Err(IdentityAuthError::RemoteAccessDenied.into());
         }
-        if let Some(limit) = stored_user.policy.max_active_sessions {
-            if self.store.active_session_count(stored_user.user.id)? >= limit {
-                return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
-            }
-        }
+        // The device limit is checked where the session is created.
         Ok(())
     }
 
@@ -234,11 +230,12 @@ impl IdentityService {
         session: SessionSummary,
         request_is_remote: bool,
     ) -> Result<()> {
-        self.ensure_existing_session_allowed(stored_user, session, request_is_remote)?;
-        if let Some(limit) = stored_user.policy.max_active_sessions {
-            if self.store.active_session_count(stored_user.user.id)? > limit {
-                return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
-            }
+        self.ensure_existing_session_allowed(stored_user, session.clone(), request_is_remote)?;
+        // After the limit is lowered, the devices used most recently stay signed in.
+        if let Some(limit) = stored_user.policy.max_active_sessions
+            && self.store.devices_used_since(&session)? >= limit
+        {
+            return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
         }
         Ok(())
     }
@@ -272,11 +269,23 @@ pub(crate) fn hash_secret(secret: &str) -> Result<String> {
 }
 
 pub(crate) fn verify_secret(secret: &str, password_hash: &str) -> Result<()> {
+    #[cfg(test)]
+    tests::PASSWORD_CHECKS.with(|checks| checks.set(checks.get() + 1));
     let parsed_hash =
         PasswordHash::new(password_hash).map_err(|error| anyhow!(error.to_string()))?;
     Argon2::default()
         .verify_password(secret.as_bytes(), &parsed_hash)
         .map_err(|error| anyhow!(error.to_string()))
+}
+
+/// The hash of a password nobody has, made with the same settings as real ones.
+const UNKNOWN_ACCOUNT_HASH: &str =
+    "$argon2id$v=19$m=19456,t=2,p=1$5Qwi15wxfhVG3gWw2k0Hgg$vM3tRljPCRyHje6q7/OHA40QZ83oYQXsjlFLL6gR2Og";
+
+/// Spends as long as a real check, so that the time taken does not tell whether an
+/// account exists.
+pub(super) fn verify_unknown_account(secret: &str) {
+    let _ = verify_secret(secret, UNKNOWN_ACCOUNT_HASH);
 }
 
 pub(super) fn refresh_token_id(token: &str) -> Result<String> {
@@ -346,8 +355,67 @@ fn access_token_issued_at(claims: &AccessTokenClaims) -> TimestampMs {
 }
 
 #[cfg(test)]
-mod refresh_token_tests {
+mod tests {
+    use std::cell::Cell;
+
     use super::*;
+    use crate::identity::model::DeviceRegistration;
+    use crate::persistence::test_databases::on_each_database;
+
+    thread_local! {
+        /// Password checks made on this thread.
+        pub(super) static PASSWORD_CHECKS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn checks_during(attempt: impl FnOnce()) -> u32 {
+        let before = PASSWORD_CHECKS.get();
+        attempt();
+        PASSWORD_CHECKS.get() - before
+    }
+
+    #[test]
+    fn an_unknown_username_costs_a_password_check_like_a_known_one() -> Result<()> {
+        on_each_database(|_, datastore| {
+            let identity = IdentityService::new(datastore);
+            identity.bootstrap_owner("olga", "Olga", "secret-password")?;
+            for username in ["olga", "nobody"] {
+                let sign_in = SignInCommand {
+                    username: username.to_string(),
+                    password: "wrong-password".to_string(),
+                    device: DeviceRegistration {
+                        client_device_id: "phone".to_string(),
+                        name: "Phone".to_string(),
+                        platform: "web".to_string(),
+                    },
+                    request_is_remote: false,
+                };
+                let checks = checks_during(|| {
+                    let refused = identity.sign_in(sign_in).unwrap_err();
+                    assert!(refused.is::<IdentityAuthError>(), "{refused}");
+                });
+                assert_eq!(checks, 1, "signing in as {username}");
+                let checks = checks_during(|| {
+                    let refused = identity
+                        .complete_required_password_change(username, "wrong", "a-new-one", None, false)
+                        .unwrap_err();
+                    assert!(refused.is::<IdentityAuthError>(), "{refused}");
+                });
+                assert_eq!(checks, 1, "changing the password of {username}");
+            }
+            Ok(())
+        })
+    }
+
+    /// A check takes as long as the settings stored in the hash say.
+    #[test]
+    fn the_unknown_account_hash_uses_the_settings_of_real_passwords() -> Result<()> {
+        let real = hash_secret("secret-password")?;
+        let settings = |hash: &str| hash.rsplitn(3, '$').nth(2).map(str::to_string);
+        assert_eq!(settings(UNKNOWN_ACCOUNT_HASH), settings(&real));
+        assert_eq!(UNKNOWN_ACCOUNT_HASH.len(), real.len());
+        PasswordHash::new(UNKNOWN_ACCOUNT_HASH).map_err(|error| anyhow!(error.to_string()))?;
+        Ok(())
+    }
 
     #[test]
     fn new_refresh_tokens_verify_with_the_fast_hash_and_reject_others() -> Result<()> {

@@ -114,5 +114,5 @@ fn primary_artwork_history_parts(
             "event history limit must be at most {MAX_EVENT_HISTORY_LIMIT}"
         )));
     }
-    Ok((item_id, input.after_sequence.unwrap_or_default(), limit))
+    Ok((item_id, input.after_sequence.unwrap_or_default().0, limit))
 }

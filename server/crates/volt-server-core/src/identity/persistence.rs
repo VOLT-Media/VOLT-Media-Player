@@ -18,8 +18,8 @@ use volt_model::identity::session::{AuthenticationMethod, SessionSummary};
 use volt_model::identity::user::UserProfile;
 
 use crate::identity::model::{
-    AdminGuardError, DeviceRegistration, GrantScopedEntitlementCommand, PasswordCredentialRecord,
-    RefreshTokenRecord, StoredSession, StoredUser, session_summary,
+    AdminGuardError, DeviceRegistration, GrantScopedEntitlementCommand, IdentityAuthError,
+    PasswordCredentialRecord, RefreshTokenRecord, StoredSession, StoredUser, session_summary,
 };
 use crate::persistence::event_store::insert_event_log_row_tx;
 use crate::persistence::sql::blocking::wait_for_sql;
@@ -161,6 +161,20 @@ impl IdentityStore {
         })
     }
 
+    /// Whether the account can be signed in to with a password.
+    pub(crate) fn has_password(&self, user: UserId) -> Result<bool> {
+        let db = self.datastore.clone();
+        wait_for_sql(async move {
+            let row = SqlRuntime::fetch_optional(
+                db.read_exec(),
+                "SELECT has_password FROM password_credentials WHERE user_id = {}",
+                &[SqlArg::Text(user.to_string())],
+            )
+            .await?;
+            Ok(row.map(|row| row.i64("has_password")).transpose()?.unwrap_or(0) != 0)
+        })
+    }
+
     pub fn find_user_by_id(&self, user_id: UserId) -> Result<Option<StoredUser>> {
         let datastore = self.datastore.clone();
         wait_for_sql(async move {
@@ -234,6 +248,45 @@ impl IdentityStore {
                 &[SqlArg::Text(user_id.to_string())],
             )
             .await
+        })
+    }
+
+    /// How many other devices this account has used since `session` and is still
+    /// signed in on.
+    pub(crate) fn devices_used_since(&self, session: &SessionSummary) -> Result<u32> {
+        let datastore = self.datastore.clone();
+        let session = session.clone();
+        wait_for_sql(async move {
+            count_other_devices(
+                datastore.read_exec(),
+                session.user_id,
+                session.device_id,
+                Some(session.last_seen_at),
+            )
+            .await
+        })
+    }
+
+    /// Whether the account has ever had a session on the device.
+    pub(crate) fn has_signed_in_on(&self, user_id: UserId, client_device_id: &str) -> Result<bool> {
+        let datastore = self.datastore.clone();
+        let args = [
+            SqlArg::Text(user_id.to_string()),
+            SqlArg::Text(client_device_id.to_string()),
+        ];
+        wait_for_sql(async move {
+            Ok(count_query(
+                datastore.read_exec(),
+                "
+                SELECT count(*) AS total_count
+                  FROM sessions s
+                  JOIN devices d ON d.device_id = s.device_id
+                 WHERE s.user_id = {} AND d.client_device_id = {}
+                ",
+                &args,
+            )
+            .await?
+                > 0)
         })
     }
 
@@ -324,11 +377,11 @@ impl IdentityStore {
         self.verify_owner_in(tx, owner).await?;
         let updated = SqlRuntime::execute(SqlExec::Tx(tx), "
             UPDATE server_ownership SET user_id = {} WHERE singleton = 1 AND user_id = {}
-              AND EXISTS (SELECT 1 FROM users u JOIN password_credentials p ON p.user_id=u.user_id WHERE u.user_id = {} AND u.role = 'admin' AND u.disabled = {} AND p.must_change=0)
+              AND EXISTS (SELECT 1 FROM users u JOIN password_credentials p ON p.user_id=u.user_id WHERE u.user_id = {} AND u.role = 'admin' AND u.disabled = {} AND p.must_change=0 AND p.has_password=1)
         ", &[SqlArg::Text(recipient.to_string()), SqlArg::Text(owner.user_id.to_string()),
              SqlArg::Text(recipient.to_string()), SqlArg::Bool(false)]).await?;
         if updated != 1 {
-            bail!("Choose an enabled administrator.");
+            bail!("Choose an enabled administrator who has a VOLT password.");
         }
         Ok(())
     }
@@ -1106,7 +1159,7 @@ async fn update_password_tx(
         SqlExec::Tx(tx),
         "
         UPDATE password_credentials
-           SET password_hash = {}, updated_at_ms = {}, must_change = 0
+           SET password_hash = {}, updated_at_ms = {}, must_change = 0, has_password = 1
          WHERE user_id = {}
         ",
         &[
@@ -1637,6 +1690,62 @@ async fn delete_device_tx(tx: &mut SqlTx<'_>, device_id: DeviceId) -> Result<boo
     Ok(deleted > 0)
 }
 
+/// Applies the account's limit on devices signed in at once. Signing in again on a
+/// device that is already signed in never uses up another place.
+async fn ensure_device_allowed(
+    tx: &mut SqlTx<'_>,
+    user_id: UserId,
+    device_id: DeviceId,
+) -> Result<()> {
+    let limit = SqlRuntime::fetch_optional(
+        SqlExec::Tx(&mut *tx),
+        "SELECT max_active_sessions FROM user_policies WHERE user_id = {}",
+        &[SqlArg::Text(user_id.to_string())],
+    )
+    .await?
+    .map(|row| row.opt_i64("max_active_sessions"))
+    .transpose()?
+    .flatten();
+    if let Some(limit) = limit
+        && i64::from(count_other_devices(SqlExec::Tx(tx), user_id, device_id, None).await?) >= limit
+    {
+        return Err(IdentityAuthError::MaxActiveSessionsExceeded.into());
+    }
+    Ok(())
+}
+
+/// Counts the account's devices, other than `device_id`, that can still stay signed
+/// in: signed out and expired sessions do not count. With `used_since`, only those
+/// used after that moment.
+async fn count_other_devices(
+    exec: SqlExec<'_, '_>,
+    user_id: UserId,
+    device_id: DeviceId,
+    used_since: Option<TimestampMs>,
+) -> Result<u32> {
+    count_query(
+        exec,
+        "
+        SELECT count(DISTINCT s.device_id) AS total_count
+          FROM sessions s
+         WHERE s.user_id = {} AND s.device_id <> {} AND s.revoked_at_ms IS NULL
+           AND s.last_seen_at_ms > {}
+           AND EXISTS (
+               SELECT 1 FROM refresh_tokens r
+                WHERE r.session_id = s.session_id AND r.revoked_at_ms IS NULL
+                  AND r.expires_at_ms > {}
+           )
+        ",
+        &[
+            SqlArg::Text(user_id.to_string()),
+            SqlArg::Text(device_id.to_string()),
+            timestamp_arg(used_since.unwrap_or(TimestampMs(0)))?,
+            timestamp_arg(TimestampMs::now())?,
+        ],
+    )
+    .await
+}
+
 async fn create_session_tx(
     tx: &mut SqlTx<'_>,
     user_id: UserId,
@@ -1646,6 +1755,7 @@ async fn create_session_tx(
     // Serialize new sessions (including exchange grants) against administrator password resets.
     let valid = tx.execute("UPDATE password_credentials SET must_change=must_change WHERE user_id={} AND must_change=0", &[SqlArg::Text(user_id.to_string())]).await?;
     if valid != 1 { return Err(super::service::PasswordChangeRequired.into()); }
+    ensure_device_allowed(tx, user_id, device_id).await?;
     let session_id = SessionId::new();
     let now = TimestampMs::now();
     SqlRuntime::execute(

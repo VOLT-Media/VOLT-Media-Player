@@ -136,7 +136,7 @@ function TwoStepForm({ token, username, enabled, onChanged }: FormProps) {
     {setup ? <>
       <p>{t("1. Scan this with an authenticator app on your phone.")}</p>
       <QrCode value={authenticatorLink(setup.secret, username)} label={t("QR code for your authenticator app")} />
-      <p>{rich("Can't scan it? Add an account named Volt with this key: {code}", { code: <code className="settings-key">{spacedKey(setup.secret)}</code> })}</p>
+      <p>{rich("Can't scan it? Add an account named VOLT with this key: {code}", { code: <code className="settings-key">{spacedKey(setup.secret)}</code> })}</p>
       <p>{t("2. Save these recovery codes somewhere private. Each one gets you in once if you lose your phone, and they won't be shown again.")}</p>
       <ul className="settings-codes" aria-label={t("Recovery codes")}>{setup.recoveryCodes.map(value => <li key={value}><code>{value}</code></li>)}</ul>
       <div className="settings-confirm"><button type="button" className="secondary-button" onClick={() => void copy()}>{t("Copy recovery codes")}</button><span role="status">{copied}</span></div>

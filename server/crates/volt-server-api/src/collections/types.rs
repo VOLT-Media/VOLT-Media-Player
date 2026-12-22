@@ -3,6 +3,7 @@ use volt_server_core::collections::model::Collection;
 
 use crate::context::{app_context, request_actor};
 use crate::library::types::{PlayerPlayableType, SavedTitleType};
+use crate::long::Long;
 
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
@@ -12,8 +13,8 @@ pub struct CollectionType {
     pub owner_user_id: String,
     pub parent_id: Option<String>,
     pub is_locked: bool,
-    pub created_at_ms: u64,
-    pub updated_at_ms: u64,
+    pub created_at_ms: Long,
+    pub updated_at_ms: Long,
     pub item_ids: Vec<String>,
 }
 
@@ -25,8 +26,8 @@ impl From<Collection> for CollectionType {
             owner_user_id: value.owner_user_id.to_string(),
             parent_id: value.parent_id,
             is_locked: value.is_locked,
-            created_at_ms: value.created_at.0,
-            updated_at_ms: value.updated_at.0,
+            created_at_ms: Long(value.created_at.0),
+            updated_at_ms: Long(value.updated_at.0),
             item_ids: value.item_ids,
         }
     }
@@ -106,8 +107,8 @@ pub enum CollectionEventKindType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct CollectionEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: CollectionEventKindType,
     pub collection: CollectionType,
 }
@@ -121,7 +122,7 @@ pub struct CollectionEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct CollectionEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<CollectionEventFilterInput>,
 }

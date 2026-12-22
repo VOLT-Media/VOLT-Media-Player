@@ -1,4 +1,4 @@
-import { locale, t } from "@volt/web-foundation";
+import { formatDateTime, t } from "@volt/web-foundation";
 import { AuthenticatorPanel } from "./authenticator-panel";
 import { useQuery } from "urql";
 import "./account-pages.css";
@@ -58,7 +58,7 @@ function TransferOwnership({ ownerId }: {ownerId: string}) {
   const keyStatus=result.data?.serverSigningKeyStatus;
   return <><Panel title={t("Rotate server credentials")}><div className="stack">
     <p>{t("Rotating the signing key ends every session on this server. Everyone, including you, must sign in again.")}</p>
-    {keyStatus && <dl><dt>{t("Key fingerprint")}</dt><dd><code>{keyStatus.fingerprint}</code></dd><dt>{t("Key last set")}</dt><dd>{new Date(keyStatus.updatedAtMs).toLocaleString(locale())}</dd></dl>}
+    {keyStatus && <dl><dt>{t("Key fingerprint")}</dt><dd><code>{keyStatus.fingerprint}</code></dd><dt>{t("Key last set")}</dt><dd>{formatDateTime(keyStatus.updatedAtMs)}</dd></dl>}
     <label>{t("Owner password for key rotation")}<input type="password" autoComplete="current-password" value={rotationPassword} onChange={event=>setRotationPassword(event.target.value)}/></label>
     {rotationPassword && <ConfirmAction label={t("Rotate key and sign everyone out")} confirmLabel={t("Confirm server-wide sign out")} message={t("Replace the key and revoke all existing sessions and refresh tokens on every device?")}
       action={async ()=>{
@@ -139,7 +139,7 @@ export function MyAccountPage({ auth }: { auth: AuthSnapshot }) {
       </Panel>
       <Panel title={t("Language")}><LanguageControl accessToken={auth.access_token} noteClassName="field-help" /></Panel>
       <Panel title={t("Signed-in devices")}>
-        {activeDevices.length > 0 && <ul className="account-device-list">{activeDevices.map(session=><li key={session.id}><div><strong>{session.device?.name || t("Device")}</strong><small>{session.device?.platform} · {new Date(Number(session.lastSeenAtMs)).toLocaleString(locale())}</small></div>{session.id===auth.session?.id && <span>{t("This device")}</span>}</li>)}</ul>}
+        {activeDevices.length > 0 && <ul className="account-device-list">{activeDevices.map(session=><li key={session.id}><div><strong>{session.device?.name || t("Device")}</strong><small>{session.device?.platform} · {formatDateTime(session.lastSeenAtMs)}</small></div>{session.id===auth.session?.id && <span>{t("This device")}</span>}</li>)}</ul>}
         <ConfirmAction label={t("Sign me out everywhere")} message={t("End every session for your account, including this browser?")} confirmLabel={t("Confirm sign out")} action={async () => {
           if (!id) throw new Error(t("Sign in to manage your sessions."));
           await expectGraphqlResult(client.mutation(`mutation RevokeUserSessions($userId: String!) { revokeUserSessions(userId: $userId) }`, {userId:id}).toPromise());
@@ -147,7 +147,7 @@ export function MyAccountPage({ auth }: { auth: AuthSnapshot }) {
         }} />
       </Panel>
       <Panel title={t("Browser session cookie")}>
-        {rotated && <p>{t("Last rotated in this browser · {date}", { date: rotated.toLocaleString(locale()) })}</p>}
+        {rotated && <p>{t("Last rotated in this browser · {date}", { date: formatDateTime(rotated) })}</p>}
         <ConfirmAction label={t("Refresh this browser session")} message={t("Replace the refresh cookie for this browser session?")} confirmLabel={t("Confirm rotation")} action={async () => {
           await refreshBrowserSession(); setRotated(new Date()); setNotice(t("Browser session cookie rotated."));
         }} />

@@ -9,6 +9,7 @@ bundled fixture and reports what the app did. Every line of the log is one fact:
     media cookie=<yes|no>    the native player fetched media, with or without the session
     file <name> <answer>     a phone asked for a download; "released" once it needs no more
     live playlist            the native player asked for the broadcast's playlist
+    live segment <number>    the native player fetched a piece of the broadcast
     feed <key> shown=<ids>   the app asked for new alerts, naming those it has shown
 
 With --downloads the page downloads two episodes instead of playing something. The first
@@ -152,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
     prepared = set()
     interrupted = False
     live_since = None
+    reopened = False
 
     def log_message(self, *_):
         pass
@@ -174,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/player/":
             known = "volt_smoke=1" in self.headers.get("Cookie", "")
             self.note(f"page cookie={'yes' if known else 'no'}")
+            Handler.reopened = Handler.reopened or known
             page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "false" if known else "true")
             self.reply(200, page.encode(), Cache_Control="no-store",
                        Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
@@ -241,7 +244,9 @@ class Handler(BaseHTTPRequestHandler):
         self.note(f"feed {question['token']} shown={','.join(question['shown'])}")
         alert = {"id": "alert-1", "kind": "new_episodes", "group": "series:1", "title": "New episode of Smoke",
                  "body": "Season 1, episode 2", "link": "/player/open/series:1"}
-        alerts = [] if alert["id"] in question["shown"] else [alert]
+        # Android may run the app's job as soon as alerts are on. An alert shown that early would be cleared
+        # when the test force-stops the app, and is rightly not shown again, so it waits for the reopening.
+        alerts = [alert] if self.reopened and alert["id"] not in question["shown"] else []
         self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
 
     def live(self, name):
@@ -259,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         if not found or int(found[1]) >= len(LIVE_SEGMENTS):
             self.reply(404)
             return
+        self.note(f"live segment {int(found[1])}")
         start, size = LIVE_SEGMENTS[int(found[1])]
         self.reply(200, LIVE.read_bytes()[start:start + size], "video/mp2t", Cache_Control="private, no-store")
 

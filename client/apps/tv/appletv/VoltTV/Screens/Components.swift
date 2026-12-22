@@ -2,15 +2,6 @@ import CoreImage.CIFilterBuiltins
 import ImageIO
 import SwiftUI
 
-enum Theme {
-    static let accent = Color(red: 0x5F / 255, green: 0xD3 / 255, blue: 0xD0 / 255)
-    static let background = Color(red: 0x0B / 255, green: 0x0C / 255, blue: 0x12 / 255)
-    static let surface = Color(red: 0x19 / 255, green: 0x2B / 255, blue: 0x35 / 255)
-    static let text = Color(red: 0xF4 / 255, green: 0xF5 / 255, blue: 0xF0 / 255)
-    static let muted = Color(red: 0x9A / 255, green: 0xAE / 255, blue: 0xB6 / 255)
-    static let warning = Color(red: 1, green: 0.7, blue: 0.6)
-}
-
 /// The one cyan ring that shows where the remote is.
 private struct FocusRing: ViewModifier {
     let focused: Bool
@@ -19,25 +10,28 @@ private struct FocusRing: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(RoundedRectangle(cornerRadius: radius + 7).stroke(Theme.accent, lineWidth: 5).padding(-7).opacity(focused ? 1 : 0))
+            .overlay(RoundedRectangle(cornerRadius: radius + 6).stroke(Theme.accent, lineWidth: 4).padding(-6).opacity(focused ? 1 : 0))
             .scaleEffect(focused && !reduceMotion ? 1.05 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
     }
 }
 
 extension View {
-    func focusRing(_ focused: Bool, radius: CGFloat = 14) -> some View { modifier(FocusRing(focused: focused, radius: radius)) }
+    func focusRing(_ focused: Bool, radius: CGFloat = Theme.posterRadius) -> some View { modifier(FocusRing(focused: focused, radius: radius)) }
 }
 
-/// A plain button: solid while focused, and quiet otherwise.
+/// A button: cyan for the main action, quiet otherwise, and white while the remote is on it.
 struct ActionStyle: ButtonStyle {
     var prominent = false
+    /// The chosen one of a row of choices.
+    var chosen = false
 
-    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, prominent: prominent) }
+    func makeBody(configuration: Configuration) -> some View { Label(configuration: configuration, prominent: prominent, chosen: chosen) }
 
     private struct Label: View {
         let configuration: Configuration
         let prominent: Bool
+        let chosen: Bool
         @Environment(\.isFocused) private var focused
         @Environment(\.isEnabled) private var enabled
 
@@ -46,9 +40,10 @@ struct ActionStyle: ButtonStyle {
                 .font(.callout.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 32).padding(.vertical, 18)
-                .foregroundStyle(focused ? Color.black : Theme.text)
-                .background(focused ? Theme.text : prominent ? Theme.accent.opacity(0.35) : Theme.surface, in: RoundedRectangle(cornerRadius: 14))
-                .focusRing(focused)
+                .foregroundStyle(focused || prominent || chosen ? Theme.background : Theme.text)
+                .background(focused || chosen ? Theme.text : prominent ? Theme.accent : Theme.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2).opacity(focused || prominent || chosen ? 0 : 1))
+                .focusRing(focused, radius: 100)
                 .opacity(enabled ? configuration.isPressed ? 0.7 : 1 : 0.4)
         }
     }
@@ -123,7 +118,7 @@ struct Card: View {
             case .person: return CGSize(width: 190, height: 190)
             }
         }
-        var radius: CGFloat { self == .person ? size.width / 2 : 14 }
+        var radius: CGFloat { self == .person ? size.width / 2 : Theme.posterRadius }
     }
     let shape: Shape
     let title: String
@@ -189,7 +184,7 @@ struct ProgressLine: View {
 
 struct WatchedMark: View {
     var body: some View {
-        Image(systemName: "checkmark").font(.caption2.bold()).foregroundStyle(.black).padding(8).background(Theme.accent, in: Circle())
+        Image(systemName: "checkmark").font(.caption2.bold()).foregroundStyle(Theme.background).padding(8).background(Theme.accent, in: Circle())
     }
 }
 
@@ -242,7 +237,7 @@ struct QRCode: View {
     var body: some View {
         if let image = Self.make(text) {
             Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFit().padding(24)
-                .background(.white, in: RoundedRectangle(cornerRadius: 20))
+                .background(.white, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
         }
     }
 

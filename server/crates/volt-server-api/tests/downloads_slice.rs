@@ -209,7 +209,7 @@ const OPTIONS: &str = "query($refs: [String!]!, $profile: PlaybackProfileInputTy
 const START: &str = "mutation($refs: [String!]!, $quality: DownloadQuality!, $profile: PlaybackProfileInputType!) {
     startDownloads(itemRefs: $refs, quality: $quality, profile: $profile) {
         downloads { id url itemRef title container needsPreparing durationMs positionMs } message } }";
-const SYNC: &str = "mutation($now: Int!, $entries: [OfflineProgressInput!]!) {
+const SYNC: &str = "mutation($now: Long!, $entries: [OfflineProgressInput!]!) {
     syncDownloads(deviceNowMs: $now, entries: $entries) {
         itemRef positionMs played updatedAtMs allowed } }";
 

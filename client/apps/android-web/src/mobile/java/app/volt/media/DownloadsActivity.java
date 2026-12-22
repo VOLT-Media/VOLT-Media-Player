@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.text.format.Formatter;
@@ -30,8 +29,6 @@ import java.util.Locale;
 
 /** The titles on this phone. It needs neither the server nor a connection. */
 public final class DownloadsActivity extends Activity {
-    private static final int TITLE = 0xFFFFFFFF, DETAIL = 0xFFB8BCC8, WARNING = 0xFFFFB4A9, BACKGROUND = 0xFF101218;
-
     private Downloads downloads;
     private final Rows rows = new Rows();
     private final LruCache<String, Bitmap> posters = new LruCache<>(40);
@@ -46,7 +43,7 @@ public final class DownloadsActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setFitsSystemWindows(true);
-        page.setBackgroundColor(BACKGROUND);
+        page.setBackgroundColor(getColor(R.color.ink));
         setContentView(page);
 
         LinearLayout bar = new LinearLayout(this);
@@ -55,13 +52,14 @@ public final class DownloadsActivity extends Activity {
         ImageButton back = icon(R.drawable.ic_back, "Back");
         back.setOnClickListener(view -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView heading = text(24, TITLE);
+        TextView heading = text(24, R.color.paper);
         heading.setText("Downloads");
+        Look.title(heading, 22);
         if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         bar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(bar);
 
-        storage = text(14, DETAIL);
+        storage = text(14, R.color.fog);
         storage.setPadding(dp(16), 0, dp(16), dp(4));
         page.addView(storage);
         wifiOnly = new Switch(this);
@@ -86,7 +84,7 @@ public final class DownloadsActivity extends Activity {
             if (item.state.equals(Downloads.DONE)) play(item, false); else menu(item);
         });
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        empty = text(16, DETAIL);
+        empty = text(16, R.color.fog);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(dp(32), dp(32), dp(32), dp(32));
         page.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -174,7 +172,7 @@ public final class DownloadsActivity extends Activity {
     private TextView text(int size, int color) {
         TextView text = new TextView(this);
         text.setTextSize(size);
-        text.setTextColor(color);
+        text.setTextColor(getColor(color));
         return text;
     }
 
@@ -252,7 +250,7 @@ public final class DownloadsActivity extends Activity {
                 long bytes = 0;
                 for (Downloads.Item item : show.episodes) bytes += item.bytes;
                 row.detail.setText((show.episodes.size() == 1 ? "1 episode, " : show.episodes.size() + " episodes, ") + size(bytes));
-                row.detail.setTextColor(DETAIL);
+                row.detail.setTextColor(getColor(R.color.fog));
                 row.progress.setVisibility(View.GONE);
                 row.more.setImageResource(R.drawable.ic_delete);
                 row.more.setContentDescription("Delete " + show.name());
@@ -267,7 +265,7 @@ public final class DownloadsActivity extends Activity {
             row.title.setText(item.title);
             String place = item.subtitle();
             row.detail.setText(place.isEmpty() ? detail(item) : place + "\n" + detail(item));
-            row.detail.setTextColor(item.state.equals(Downloads.FAILED) ? WARNING : DETAIL);
+            row.detail.setTextColor(getColor(item.state.equals(Downloads.FAILED) ? R.color.amber : R.color.fog));
             boolean done = item.state.equals(Downloads.DONE);
             int percent = done ? item.durationMs <= 0 ? 0 : (int) (Downloads.startPosition(item) * 100 / item.durationMs)
                     : item.state.equals(Downloads.PREPARING) ? item.preparing : item.percent();
@@ -288,18 +286,19 @@ public final class DownloadsActivity extends Activity {
             // A focusable button inside would otherwise take the tap away from the row.
             line.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             row.poster = new ImageView(DownloadsActivity.this);
+            row.poster.setClipToOutline(true);
             row.poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            row.poster.setBackgroundColor(Color.DKGRAY);
+            row.poster.setBackgroundResource(R.drawable.poster);
             LinearLayout.LayoutParams picture = new LinearLayout.LayoutParams(dp(56), dp(84));
             picture.setMarginEnd(dp(16));
             line.addView(row.poster, picture);
             LinearLayout words = new LinearLayout(DownloadsActivity.this);
             words.setOrientation(LinearLayout.VERTICAL);
-            row.title = text(16, TITLE);
+            row.title = text(16, R.color.paper);
             row.title.setMaxLines(2);
             row.title.setEllipsize(TextUtils.TruncateAt.END);
             words.addView(row.title);
-            row.detail = text(14, DETAIL);
+            row.detail = text(14, R.color.fog);
             words.addView(row.detail);
             row.progress = new ProgressBar(DownloadsActivity.this, null, android.R.attr.progressBarStyleHorizontal);
             words.addView(row.progress, new LinearLayout.LayoutParams(-1, dp(12)));

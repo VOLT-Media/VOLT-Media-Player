@@ -241,6 +241,46 @@ async fn accounts_can_be_removed_but_never_the_owner() -> Result<()> {
 }
 
 #[tokio::test]
+async fn the_guided_setup_remembers_where_an_administrator_stopped() -> Result<()> {
+    let server = Server::new()?;
+    let owner = server.actor("owner")?;
+    server.app.create_user(CreateUserCommand {
+        username: "sam".to_string(),
+        display_name: "Sam".to_string(),
+        password: PASSWORD.to_string(),
+        role: AssignableRole::User,
+    })?;
+    let sam = server.actor("sam")?;
+
+    const READ: &str = "{ setupGuide { started finished visited } }";
+    const SAVE: &str = "mutation($visited: SetupStep, $finished: Boolean) { updateSetupGuide(visited: $visited, finished: $finished) { started finished visited } }";
+    assert_eq!(
+        server.ok(&owner, READ, json!({})).await?["setupGuide"],
+        json!({ "started": false, "finished": false, "visited": [] })
+    );
+    // Opening it counts as starting, so nobody is sent back to it unasked.
+    server.ok(&owner, SAVE, json!({})).await?;
+    for step in ["LIBRARIES", "NAME", "LIBRARIES"] {
+        server.ok(&owner, SAVE, json!({ "visited": step })).await?;
+    }
+    server.ok(&owner, SAVE, json!({ "finished": true })).await?;
+    assert_eq!(
+        server.ok(&owner, READ, json!({})).await?["setupGuide"],
+        json!({ "started": true, "finished": true, "visited": ["NAME", "LIBRARIES"] })
+    );
+
+    server.refused(&sam, READ, json!({})).await;
+    server.refused(&sam, SAVE, json!({ "finished": false })).await;
+    assert!(
+        server
+            .app
+            .configuration_override(&sam, "volt-setup-guide")
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn server_name_links_and_api_keys_are_kept_for_administrators() -> Result<()> {
     let server = Server::new()?;
     let owner = server.actor("owner")?;

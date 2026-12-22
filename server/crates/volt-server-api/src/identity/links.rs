@@ -1,4 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::path::Path;
 use std::str::FromStr;
 
 use async_graphql::{Context, Enum, InputObject, Object, SimpleObject};
@@ -6,7 +7,7 @@ use uuid::Uuid;
 use volt_model::identity::ids::{LibraryId, UserId};
 use volt_server_core::clients::model::ClientAuthorizationRequestCommand;
 use volt_server_core::identity::links::{
-    AcceptInviteCommand, AccountLink, AccountLinkError, AccountLinkKind, AccountLinkPreview,
+    AcceptInviteCommand, AccountLink, AccountLinkKind, AccountLinkPreview,
     CreateInviteCommand, CreatedAccountLink, InviteLibraries,
 };
 use volt_server_core::identity::model::DeviceRegistration;
@@ -96,14 +97,29 @@ impl From<CreatedAccountLink> for CreatedAccountLinkType {
 }
 
 /// The address this computer would use to reach the wider network. Connecting a UDP
-/// socket only picks a route; nothing is sent.
-fn home_network_host() -> Option<String> {
+/// socket only picks a route; nothing is sent. Inside a container that is usually an
+/// address only the host can reach, which would be worse than none.
+pub(crate) fn home_network_host() -> Option<String> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(address) if address.is_private() => Some(address.to_string()),
+        IpAddr::V4(address) if address.is_private() && !(in_container() && is_container_bridge(address)) => {
+            Some(address.to_string())
+        }
         _ => None,
     }
+}
+
+fn in_container() -> bool {
+    ["/.dockerenv", "/run/.containerenv"]
+        .iter()
+        .any(|marker| Path::new(marker).exists())
+}
+
+/// Docker hands out 172.16.0.0/12 and Podman 10.88.0.0/16 unless told otherwise.
+fn is_container_bridge(address: Ipv4Addr) -> bool {
+    let [first, second, ..] = address.octets();
+    (first == 172 && (16..32).contains(&second)) || (first == 10 && second == 88)
 }
 
 /// What the person holding a link sees before using it.
@@ -296,10 +312,8 @@ impl AccountLinksMutation {
         device: DeviceRegistrationInput,
     ) -> async_graphql::Result<String> {
         let app = &app_context(ctx).app;
-        let link = app.account_link_preview(&token).map_err(to_graphql_error)?;
-        if link.is_none_or(|link| link.kind != AccountLinkKind::PasswordReset) {
-            return Err(to_graphql_error(AccountLinkError::Unavailable));
-        }
+        app.validate_password_reset(&token, &new_password)
+            .map_err(to_graphql_error)?;
         approve_linked_device(ctx, &token, device)?;
         app.reset_password_with_link(
             request_action(ctx),

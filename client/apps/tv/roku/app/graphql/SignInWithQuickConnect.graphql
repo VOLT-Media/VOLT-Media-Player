@@ -1,0 +1,5 @@
+mutation SignInWithQuickConnect($secret: String!, $device: DeviceRegistrationInput!) {
+  signInWithQuickConnect(secret: $secret, device: $device) {
+    viewer { id username displayName } accessToken refreshToken accessTokenExpiresAtMs
+  }
+}

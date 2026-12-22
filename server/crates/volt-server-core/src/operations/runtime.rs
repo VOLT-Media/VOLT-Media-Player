@@ -241,7 +241,6 @@ fn process_tree(root: Pid, parents: &HashMap<Pid, Option<Pid>>) -> HashSet<Pid> 
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::time::Duration;
 
     use tempfile::tempdir;
@@ -295,7 +294,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let _ = shutdown_tx.send(true);
         runtime.wait().await;
-        assert!(PathBuf::from(database_path).exists());
+        assert!(database_path.exists());
         Ok(())
     }
 }

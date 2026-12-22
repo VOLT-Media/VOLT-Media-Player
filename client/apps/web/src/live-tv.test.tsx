@@ -172,6 +172,14 @@ it("shows a skeleton while fetching the guide, then filters server-owned channel
     screen.getByRole("button", { name: "Watch Volt News" }),
   ).toBeInTheDocument();
 });
+it("finds a channel without typing its accents", async () => {
+  const channels = [channel, { ...channel, id: "tele", name: "Télé Québec", number: "9" }];
+  render(<LiveTvPage runtime={runtime({ loadLiveTv: vi.fn().mockResolvedValue({ liveTv: { enabled: true, channels } }) })} />);
+  fireEvent.click(await screen.findByRole("button", { name: /All channels/ }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tele quebec" } });
+  expect(screen.getByRole("button", { name: "Watch Télé Québec" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Watch Volt News" })).toBeNull();
+});
 it("plays a Volt stream and releases the tuner on close", async () => {
   const startLiveTv = vi.fn().mockResolvedValue({
       startLiveTv: {
@@ -223,7 +231,8 @@ it("opens current programmes fullscreen, steps channels and restores the guide c
   expect(dialog).toHaveTextContent("Up next · Weather");
   expect(video).not.toHaveAttribute("controls");
   await waitFor(() => expect(transport).toBeEnabled());
-  expect(transport).toHaveFocus();
+  // The focus follows just after the button can be used.
+  await waitFor(() => expect(transport).toHaveFocus());
   fireEvent.click(transport);
   expect(play).toHaveBeenCalledTimes(2);
 

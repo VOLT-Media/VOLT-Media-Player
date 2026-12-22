@@ -1,4 +1,4 @@
-import { msg, t } from "@volt/web-foundation";
+import { accountErrorMessage, msg, t } from "@volt/web-foundation";
 import { createClient as createWsClient } from "graphql-ws";
 import {
   CombinedError,
@@ -178,7 +178,7 @@ export function graphqlErrorMessage(error: CombinedError | Error | null | undefi
     }
     const graphqlMessage = error.graphQLErrors[0]?.message?.trim();
     if (graphqlMessage) {
-      return graphqlMessage;
+      return accountErrorMessage(code, graphqlMessage) ?? graphqlMessage;
     }
     if (error.networkError instanceof Error && error.networkError.message.trim()) {
       return error.networkError.message;

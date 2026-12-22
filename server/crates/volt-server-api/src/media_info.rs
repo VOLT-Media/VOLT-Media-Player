@@ -421,6 +421,7 @@ async fn playback_info_response(
             payload,
             media_source,
             access_token(&headers).as_deref(),
+            state.app.may_see_file_locations(&actor),
         )),
     )
         .into_response()
@@ -534,6 +535,7 @@ async fn open_live_stream_response(
         payload,
         media_source,
         access_token(&headers).as_deref(),
+        state.app.may_see_file_locations(&actor),
     )
     .media_sources;
     let Some(mut media_source) = media_source.pop() else {
@@ -569,6 +571,7 @@ fn playback_info(
     payload: Option<PlaybackStartPayload>,
     media_source: Option<MediaSourceSummary>,
     token: Option<&str>,
+    show_file_details: bool,
 ) -> PlaybackInfoResponse {
     let technical_details = media_source
         .as_ref()
@@ -613,17 +616,32 @@ fn playback_info(
         media_sources: vec![MediaSourceInfoResponse {
             protocol: "File",
             id: source_id,
-            path: media_source.as_ref().map(|source| source.path.clone()),
+            path: media_source.as_ref().map(|source| {
+                if show_file_details {
+                    source.path.clone()
+                } else {
+                    // Apps read the name and the kind of file from this.
+                    source.path.rsplit(['/', '\\']).next().unwrap_or_default().to_string()
+                }
+            }),
             name: source_name,
             source_type: "Default",
             container: technical_details
                 .and_then(|details| details.container.as_deref())
                 .map(container_extension),
-            size: media_source.as_ref().map(|source| source.file_size_bytes),
-            is_remote: false,
-            e_tag: media_source
+            size: media_source
                 .as_ref()
-                .map(|source| source.source_signature_value.clone()),
+                .filter(|_| show_file_details)
+                .map(|source| source.file_size_bytes),
+            is_remote: false,
+            // The signature itself holds the size of the file.
+            e_tag: media_source.as_ref().map(|source| {
+                if show_file_details {
+                    source.source_signature_value.clone()
+                } else {
+                    crate::images_compat::image_tag(&source.source_signature_value)
+                }
+            }),
             run_time_ticks: technical_details.and_then(|details| {
                 details
                     .duration_ms

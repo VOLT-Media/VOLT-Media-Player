@@ -85,6 +85,8 @@ pub use receiver::{CHROMECAST_FAMILY, JELLYFIN_FAMILY};
 use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;
+/// A title counts as begun after this much of it.
+const STARTED_AFTER_MS: u64 = 5_000;
 const VARIANT_PLAYLIST_NAME: &str = "variant.m3u8";
 const INIT_SEGMENT_NAME: &str = "init.mp4";
 
@@ -157,6 +159,7 @@ struct CachedDecision {
     output_video_codec: HlsOutputVideoCodec,
     tone_map_hdr_to_sdr: bool,
     native_vod: bool,
+    transport_stream: bool,
     /// Where the stream is played besides this client (see `receiver`).
     receiver: ReceiverAccess,
     expires_at_ms: u64,
@@ -325,6 +328,7 @@ where
                     selected.recommended_method,
                     PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
                 ),
+            transport_stream: native_vod::needs_transport_stream(&input.playback_profile),
             receiver: ReceiverAccess::for_profile(&input.playback_profile),
             expires_at_ms: now_ms + Duration::from_secs(DECISION_TTL_SECS).as_millis() as u64,
         };
@@ -392,8 +396,13 @@ where
         self.bookmark_for_item(user_id, &item)
     }
 
-    pub fn recent_bookmarks(&self, user_id: UserId, limit: u32) -> Result<Vec<PlaybackBookmark>> {
-        self.store.recent_bookmarks(user_id, limit)
+    /// Titles that `user_id` really began, not ones that were opened and closed again.
+    pub(crate) fn started_bookmarks(
+        &self,
+        user_id: UserId,
+        limit: u32,
+    ) -> Result<Vec<PlaybackBookmark>> {
+        self.store.recent_bookmarks(user_id, STARTED_AFTER_MS, limit)
     }
 
     pub(crate) fn decision_item_for_actor(
@@ -613,7 +622,7 @@ where
         })?;
         if decision.native_vod {
             self.prepare_native_vod(&decision, &lease)?;
-            decision_value["native_vod"] = serde_json::Value::Bool(true);
+            native_vod::record(&mut decision_value, decision.transport_stream);
         }
         decision.receiver.record(&mut decision_value);
         let decision_json = serde_json::to_string(&decision_value)?;
@@ -1962,7 +1971,7 @@ fn media_source_runtime_ms(source: &MediaSourceRecord) -> Result<Option<u64>> {
     source
         .technical_details_json
         .as_deref()
-        .map(|details_json| serde_json::from_str::<MediaSourceTechnicalDetails>(details_json))
+        .map(serde_json::from_str::<MediaSourceTechnicalDetails>)
         .transpose()
         .map_err(|error| {
             anyhow!(

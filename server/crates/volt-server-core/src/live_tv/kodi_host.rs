@@ -155,7 +155,7 @@ pub fn address(config: &AppConfig) -> Result<String> {
         let _ = child.kill();
         let _ = child.wait();
         bail!(
-            "Volt could not start the Python plug-in host. Check VOLT_PLUGIN_PYTHON and server data-directory permissions"
+            "VOLT could not start the Python plug-in host. Check VOLT_PLUGIN_PYTHON and server data-directory permissions"
         );
     };
     let url = url.to_string();

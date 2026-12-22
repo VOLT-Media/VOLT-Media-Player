@@ -39,6 +39,7 @@ impl App {
             .map_err(|error| anyhow!(error.to_string()))?;
         if section_key.starts_with(crate::live_tv::SECTION)
             || section_key == super::administration::SERVER_LINKS_SECTION
+            || section_key == super::setup_guide::SETUP_GUIDE_SECTION
         {
             self.authz.can_manage_configuration(actor).map_err(|e| anyhow!(e.to_string()))?;
         }

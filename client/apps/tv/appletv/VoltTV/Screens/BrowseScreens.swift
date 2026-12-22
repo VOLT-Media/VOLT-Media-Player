@@ -175,7 +175,7 @@ struct ListScreen: View {
         Loader { try await (isPlaylist ? $0.playlist(id) : $0.collection(id)) } content: { list in
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
-                    Text(list.name).font(.title2.bold())
+                    Text(list.name).font(Theme.title(44, relativeTo: .title2))
                     if list.rows.isEmpty { Notice(title: "Nothing in here yet", message: "Add titles to it in VOLT on a phone or computer.").focusable() }
                     if isPlaylist, !list.rows.isEmpty {
                         Button("Play all") { play(list, from: 0) }.buttonStyle(ActionStyle(prominent: true))

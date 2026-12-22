@@ -3,13 +3,15 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
 import { ChangeServerButton } from "../television-app";
-import { OwnerSetupElsewhere, rich } from "@volt/web-ui";
+import { OwnerSetupElsewhere, SingleSignOnButton, rich } from "@volt/web-ui";
 import { AuthCard, NewAccountForm, OtherWayButton, SignInForm } from "./forms";
+import { singleSignOnAppHelp } from "./single-sign-on";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
-  ADMIN_LIBRARY_ROUTE,
+  ADMIN_SETUP_ROUTE,
   PLAYER_ROOT_ROUTE,
+  PLAYER_SIGN_IN_ROUTE,
   browserDeviceId,
   t,
 } from "@volt/web-foundation";
@@ -464,14 +466,14 @@ export function AuthFlow({
           eyebrow={t("All set")}
           title={t("Welcome, {name}", { name: auth.viewer?.profile.display_name ?? t("owner") })}
           body={television
-            ? t("Your server is ready. Add your first library from a phone or computer, and it will show up here.")
-            : t("Your server is ready. Next, tell Volt where your films, shows and music are kept.")}
+            ? t("Your account is ready. Finish setting up from a phone or computer, and your films and shows will appear here.")
+            : t("Your account is ready. Next, add your films, shows and music, and connect your TV or phone. Setup takes you through it one step at a time.")}
         >
           {television
             ? <ServerFact label={t("Server settings")} value={`${window.location.host}/admin`} />
-            : <a className="primary-button" href={ADMIN_LIBRARY_ROUTE}>{t("Add your first library")}</a>}
+            : <a className="primary-button" href={ADMIN_SETUP_ROUTE}>{t("Set up your server")}</a>}
           <button className={television ? "primary-button" : "secondary-button"} type="button" autoFocus={television} onClick={() => navigate(destination, { replace: true })}>
-            {television ? t("Start using Volt") : t("I'll do this later")}
+            {television ? t("Start using VOLT") : t("I'll do this later")}
           </button>
         </AuthCard>
       ) : null}
@@ -548,6 +550,9 @@ export function AuthFlow({
             setError(null);
             setStage({ kind: "quick-connect" });
           }}
+          otherWay={television ? null : (
+            <SingleSignOnButton request={accountRequest} returnTo={destination} signInPath={PLAYER_SIGN_IN_ROUTE} appHelp={singleSignOnAppHelp} />
+          )}
           onSubmit={(username, password, pin, twoFactorCode) =>
             run(t("Signing in…"), async () => {
               if (twoFactorCode) await runtime.signInBrowser(username, password, device, pin, twoFactorCode);
@@ -609,7 +614,7 @@ function ApprovalCard({
     const denied = request.state === "DENIED";
     return (
       <AuthCard
-        eyebrow={t("Volt server found")}
+        eyebrow={t("VOLT server found")}
         title={denied ? t("Access denied") : t("Access revoked")}
         body={
           denied
@@ -628,7 +633,7 @@ function ApprovalCard({
   const code = request.pairingCode ?? "······";
   return (
     <AuthCard
-      eyebrow={t("Volt server found")}
+      eyebrow={t("VOLT server found")}
       title={t("Waiting for approval")}
       body={t("This server only shows its library to devices its owner has approved.")}
     >
@@ -815,7 +820,7 @@ function AccountSelector({
       {error ? <div className="error-card" role="alert">{error}</div> : null}
       {onDone ? (
         <button type="button" className="secondary-button account-selector-done" onClick={onDone}>
-          {t("Back to Volt")}
+          {t("Back to VOLT")}
         </button>
       ) : null}
     </section>

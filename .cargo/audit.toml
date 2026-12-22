@@ -1,0 +1,18 @@
+# Known problems `cargo audit` should not report again. Only list one here after checking
+# that VOLT cannot reach the faulty code, or that no fixed version exists; update instead
+# whenever that is possible. Anything not listed still fails the check.
+[advisories]
+ignore = [
+    # rsa: leaks private keys by timing. VOLT holds no RSA private key; it only checks sign-in tokens with public ones.
+    "RUSTSEC-2023-0071",
+    # crypto-bigint (p256, p384): uneven timing on secret numbers. VOLT only checks signatures with it, which uses none.
+    "RUSTSEC-2026-0387",
+    # curve25519-dalek: wrong results in AVX-512 code that 4.1.3 only builds on nightly Rust. VOLT is built with stable.
+    "RUSTSEC-2026-0620",
+    # chrono: unmaintained, no known fault and no fixed version. cedar-policy and sqlx need it too.
+    "RUSTSEC-2026-0543",
+    # chrono-tz: unmaintained, no known fault and no fixed version.
+    "RUSTSEC-2026-0555",
+    # paste (through lofty): unmaintained, no known fault. Only runs while compiling, and the newest lofty still needs it.
+    "RUSTSEC-2024-0436",
+]

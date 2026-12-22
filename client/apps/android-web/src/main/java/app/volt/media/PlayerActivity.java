@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -68,7 +69,7 @@ public final class PlayerActivity extends Activity {
         open = this;
         root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(getColor(R.color.ink));
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -165,41 +166,63 @@ public final class PlayerActivity extends Activity {
         closePlayer();
         updateTelevisionWindow();
         root.removeAllViews();
+        root.setBackgroundColor(getColor(R.color.ink));
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        int pad = Look.dp(this, 24);
         form.setPadding(pad, pad, pad, pad);
+        form.setClipToPadding(false);
         int width = Math.min(getResources().getDisplayMetrics().widthPixels, pad * 25);
         root.addView(form, new FrameLayout.LayoutParams(width, -2, Gravity.CENTER));
+        TextView heading = new TextView(this);
+        heading.setText("Connect to Volt");
+        Look.title(heading, 24);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        form.addView(heading);
         TextView label = new TextView(this);
         label.setText("Volt server address");
-        label.setTextSize(24);
+        label.setTextSize(13);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setTextColor(getColor(R.color.fog));
+        label.setPadding(0, pad, 0, Look.dp(this, 8));
         form.addView(label);
         EditText address = new EditText(this);
+        address.setId(View.generateViewId());
+        label.setLabelFor(address.getId());
+        Look.field(address);
         address.setSingleLine();
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setHint("https://volt.example.com");
         address.setText(saved);
         form.addView(address);
-        if (!message.isEmpty()) {
-            TextView error = new TextView(this);
-            error.setText(message);
-            form.addView(error);
-        }
-        Button connect = new Button(this);
-        connect.setText("Connect");
-        form.addView(connect);
+        TextView error = new TextView(this);
+        error.setText(message);
+        error.setTextColor(getColor(R.color.amber));
+        error.setPadding(0, Look.dp(this, 12), 0, 0);
+        error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        error.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        form.addView(error);
+        // A button leaves room for its focus ring, so it starts that much further to the left.
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(-2, -2);
+        place.setMargins(-Look.dp(this, Look.RING_DP), Look.dp(this, 14), 0, 0);
+        Button connect = Look.button(this, "Connect", true);
+        form.addView(connect, place);
         connect.setOnClickListener(v -> {
             try {
                 URI selected = parseServer(address.getText().toString());
                 getPreferences(MODE_PRIVATE).edit().putString("server", selected.toString()).apply();
                 openServer(selected);
             } catch (IllegalArgumentException e) {
-                address.setError("Enter the server address, including its port if needed. Servers outside your home network need https://.");
+                error.setText("Enter the server address, including its port if needed. Servers outside your home network need https://.");
+                error.setVisibility(View.VISIBLE);
             }
         });
         Button watch = OfflineTitles.button(this);
-        if (watch != null) form.addView(watch);
+        if (watch != null) {
+            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-2, -2);
+            below.setMargins(-Look.dp(this, Look.RING_DP), 0, 0, 0);
+            form.addView(watch, below);
+        }
         address.setOnEditorActionListener((v, action, event) -> { connect.performClick(); return true; });
         if (saved.isEmpty()) address.requestFocus(); else connect.requestFocus();
     }

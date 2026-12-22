@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Draws subtitles the way the person set them in VOLT, the same as on every other device. -->
+<component name="SubtitleView" extends="Group">
+  <interface>
+    <!-- size, color, background and position, from ReadPreferences. -->
+    <field id="choices" type="assocarray" onChange="Restyle" />
+    <field id="topText" type="string" onChange="Draw" />
+    <field id="bottomText" type="string" onChange="Draw" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/player/SubtitleView.brs" />
+</component>

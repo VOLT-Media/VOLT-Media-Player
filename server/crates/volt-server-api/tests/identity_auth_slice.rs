@@ -1105,10 +1105,10 @@ async fn forced_reset_and_independent_viewing_rules() -> Result<()> {
         assert!(app.refresh_session(RefreshSessionCommand{refresh_token:old.refresh_token,request_is_remote:false}).is_err());
         let err=app.sign_in(command("viewer","temporary-password")).unwrap_err();
         assert!(err.is::<volt_server_core::identity::service::PasswordChangeRequired>());
-        assert!(app.complete_required_password_change("viewer","wrong","updated-password",None,false).is_err());
-        assert!(app.complete_required_password_change("viewer","temporary-password","temporary-password",None,false).is_err());
-        assert!(app.complete_required_password_change("viewer","temporary-password","updated-password",None,false)?);
-        assert!(app.complete_required_password_change("viewer","temporary-password","another-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","wrong","updated-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","temporary-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","updated-password",None,false)?);
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","another-password",None,false).is_err());
         assert!(app.sign_in(command("viewer","temporary-password")).is_err());
         app.sign_in(command("viewer","updated-password"))?;
         let query=format!("mutation {{setAccountProfile(input:{{userId:\"{}\",ageGroup:KID,maxUkAge:12,hideUnrated:false}}){{maxUkAge hideUnrated}}}}",user.id);
@@ -1125,4 +1125,74 @@ async fn forced_reset_and_independent_viewing_rules() -> Result<()> {
         assert!(!only_rated.allows(None)); assert!(only_rated.allows(Some("18")));
         Ok(())
     }).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_that_is_easy_to_guess_is_refused_wherever_it_is_set() -> Result<()> {
+    run_datastore_case("volt_api_easy_passwords", "easy passwords", |config, engine| async move {
+        easy_passwords_case(config, engine).await
+    })
+    .await
+}
+
+async fn easy_passwords_case(config: AppConfig, expected_engine: DatastoreEngine) -> Result<()> {
+    use volt_server_core::identity::model::{DeviceRegistration, SignInCommand};
+
+    const DEVICE: &str = r#"{ clientDeviceId: "web-1", name: "Web", platform: "web" }"#;
+    let (app, schema) = test_schema_with_config(config)?;
+    assert_datastore_engine(&app, expected_engine);
+    let refusals = async |mutation: String, actor| {
+        let response = schema.execute(request_with_actor(&app, &mutation, actor)).await;
+        let body = serde_json::to_value(&response)?;
+        assert_eq!(body["errors"].as_array().map(Vec::len), Some(1), "{mutation}: {body}");
+        anyhow::Ok(body["errors"][0]["extensions"]["code"].as_str().unwrap_or_default().to_string())
+    };
+    let anonymous = || volt_server_core::authz::model::ActorContext::anonymous(false);
+    let set_up = |password: &str| {
+        format!(r#"mutation {{ bootstrapOwner(input: {{ username: "owner", displayName: "Owner", password: "{password}", device: {DEVICE} }}) {{ accessToken }} }}"#)
+    };
+    assert_eq!(refusals(set_up("short"), anonymous()).await?, "PASSWORD_TOO_SHORT");
+    assert_eq!(refusals(set_up("password"), anonymous()).await?, "PASSWORD_TOO_COMMON");
+    assert!(app.owner_bootstrap_allowed()?, "the owner can try again");
+
+    app.bootstrap_owner("owner", "Owner", "owner-password")?;
+    let owner = app.sign_in(SignInCommand {
+        username: "owner".to_string(),
+        password: "owner-password".to_string(),
+        device: DeviceRegistration {
+            client_device_id: "web-1".to_string(),
+            name: "Web".to_string(),
+            platform: "web".to_string(),
+        },
+        request_is_remote: false,
+    })?;
+    let owner = app.authenticate_access_token(&owner.access_token, false)?;
+    let viewer = app.create_user(CreateUserCommand {
+        username: "viewer-olga".to_string(),
+        display_name: "Olga".to_string(),
+        password: "first-password".to_string(),
+        role: AssignableRole::User,
+    })?;
+    app.reset_password_with_action(
+        &app.system_action_context(),
+        &owner,
+        viewer.id,
+        "temporary-password",
+        true,
+    )?;
+
+    for (password, code) in [("short", "PASSWORD_TOO_SHORT"), ("Password1", "PASSWORD_TOO_COMMON")] {
+        for mutation in [
+            format!(r#"mutation {{ createUser(input: {{ username: "sam", displayName: "Sam", password: "{password}" }}) {{ id }} }}"#),
+            format!(r#"mutation {{ setUserPassword(input: {{ userId: "{}", newPassword: "{password}" }}) }}"#, viewer.id),
+            format!(r#"mutation {{ changeMyPassword(input: {{ currentPassword: "owner-password", newPassword: "{password}" }}) {{ accessToken }} }}"#),
+            format!(r#"mutation {{ completeRequiredPasswordChange(username: "viewer-olga", currentPassword: "temporary-password", newPassword: "{password}") }}"#),
+        ] {
+            assert_eq!(refusals(mutation.clone(), owner.clone()).await?, code, "{mutation}");
+        }
+    }
+    let own_name = format!(r#"mutation {{ setUserPassword(input: {{ userId: "{}", newPassword: "Viewer-Olga" }}) }}"#, viewer.id);
+    assert_eq!(refusals(own_name, owner.clone()).await?, "PASSWORD_TOO_COMMON");
+    assert_eq!(app.users(&owner)?.len(), 2, "no account came from a refused password");
+    Ok(())
 }

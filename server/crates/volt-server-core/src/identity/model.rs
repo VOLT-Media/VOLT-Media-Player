@@ -234,7 +234,7 @@ pub enum IdentityAuthError {
     UserDisabled,
     #[error("remote access is not allowed")]
     RemoteAccessDenied,
-    #[error("maximum active sessions exceeded")]
+    #[error("This account is signed in on as many devices as it is allowed. Sign out on another device first, or ask the person who runs the server.")]
     MaxActiveSessionsExceeded,
     #[error("access token is no longer valid")]
     AccessTokenNoLongerValid,
@@ -307,6 +307,8 @@ pub enum AccountValidationError {
     UsernameTaken,
     #[error("password must be at least 8 characters")]
     PasswordTooShort,
+    #[error("That password is easy to guess. Choose a less common one.")]
+    PasswordTooCommon,
     #[error("account creation is not allowed on this server")]
     AccountCreationDisabled,
 }
@@ -317,6 +319,7 @@ impl AccountValidationError {
             Self::InvalidUsername => "INVALID_USERNAME",
             Self::UsernameTaken => "USERNAME_TAKEN",
             Self::PasswordTooShort => "PASSWORD_TOO_SHORT",
+            Self::PasswordTooCommon => "PASSWORD_TOO_COMMON",
             Self::AccountCreationDisabled => "ACCOUNT_CREATION_DISABLED",
         }
     }

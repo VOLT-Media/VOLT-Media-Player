@@ -119,11 +119,11 @@ impl PeopleSearch {
 
 /// Lower-case words without accents. Dots and apostrophes join, so "J.J." is "jj".
 fn words(value: &str) -> Vec<String> {
-    value
+    let letters = value
         .nfkd()
-        .filter(|character| !is_combining_mark(*character) && !matches!(character, '.' | '\'' | '’'))
-        .collect::<String>()
-        .to_lowercase()
+        .filter(|character| !is_combining_mark(*character) && *character != '.')
+        .collect::<String>();
+    crate::text_search::fold(&letters)
         .split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_string)

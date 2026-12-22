@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import Combine
+import os
 import WebKit
 
 #if os(iOS)
@@ -55,6 +56,7 @@ final class PlayerSurface: PlatformView {
 @MainActor
 final class NativeVideo: NSObject, ObservableObject {
     static let handlerName = "voltNative"
+    private static let log = Logger(subsystem: "app.volt.media", category: "player")
 
     @Published private(set) var isActive = false
     @Published private(set) var isFullscreen = false
@@ -203,7 +205,25 @@ final class NativeVideo: NSObject, ObservableObject {
             // Asking before the item loads avoids fetching the beginning of the film first.
             if startMs > 0 { item.seek(to: Self.time(startMs), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
             self.player.replaceCurrentItem(with: item)
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled, current == self.generation, !self.ready else { return }
+            self.reportSlowStart(item)
         }
+    }
+
+    /// AVPlayer can wait for ever without an error, so the device's log says what it had by then.
+    private func reportSlowStart(_ item: AVPlayerItem) {
+        let error = item.error as NSError?
+        let problems = item.errorLog()?.events.map { "\($0.errorDomain) \($0.errorStatusCode)" } ?? []
+        Self.log.error("""
+            not ready after 20 s: broadcast=\(self.isBroadcast) item=\(item.status.rawValue) \
+            control=\(self.player.timeControlStatus.rawValue) \
+            waiting=\(self.player.reasonForWaitingToPlay?.rawValue ?? "none", privacy: .public) \
+            loaded=\(item.loadedTimeRanges.count) seekable=\(item.seekableTimeRanges.count) tracks=\(item.tracks.count) \
+            requests=\(item.accessLog()?.events.count ?? 0) \
+            error=\(error.map { "\($0.domain) \($0.code)" } ?? "none", privacy: .public) \
+            problems=\(problems.joined(separator: ", "), privacy: .public)
+            """)
     }
 
     private func observe(_ item: AVPlayerItem, startMs: Double, audioOrdinal: Int, generation current: Int) {

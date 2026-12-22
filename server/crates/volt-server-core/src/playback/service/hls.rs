@@ -356,7 +356,7 @@ fn transcode_video_profile(codec: HlsOutputVideoCodec) -> Option<&'static str> {
 fn transcode_video_level(codec: HlsOutputVideoCodec, level: Option<&str>) -> Option<u32> {
     level
         .and_then(parse_manifest_video_level)
-        .or_else(|| match codec {
+        .or(match codec {
             HlsOutputVideoCodec::H264 => Some(41),
             HlsOutputVideoCodec::Hevc => Some(120),
             HlsOutputVideoCodec::Av1 => Some(19),

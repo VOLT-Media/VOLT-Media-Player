@@ -1,0 +1,1 @@
+query Libraries { playerLibraries { id name slug kind isMusic } }

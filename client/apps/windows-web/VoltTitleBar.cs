@@ -89,12 +89,12 @@ internal sealed class VoltTitleBar : Panel
             if (hovered || focused)
             {
                 var fill = contrast ? SystemColors.Highlight : AccessibleName == "Close"
-                    ? Color.FromArgb(117, 53, 61) : Color.FromArgb(40, 52, 58);
+                    ? Color.FromArgb(117, 53, 61) : VoltLook.Steel;
                 using var brush = new SolidBrush(fill);
                 g.FillEllipse(brush, -13, -13, 26, 26);
             }
             var ink = contrast ? (hovered || focused ? SystemColors.HighlightText : SystemColors.WindowText)
-                : hovered || focused ? Color.White : Color.FromArgb(184, 192, 198);
+                : hovered || focused ? Color.White : VoltLook.Fog;
             using var pen = new Pen(ink, 1.45f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             switch (AccessibleName)
             {

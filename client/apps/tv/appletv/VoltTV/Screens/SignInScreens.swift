@@ -8,8 +8,8 @@ private struct Panel<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
-            Text("VOLT").font(.headline.weight(.black)).kerning(6).foregroundStyle(Theme.accent)
-            Text(title).font(.title.bold())
+            Text("VOLT").font(Theme.title(34, relativeTo: .headline)).foregroundStyle(Theme.accent)
+            Text(title).font(Theme.title(52))
             if let message { Text(message).foregroundStyle(Theme.muted) }
             content
         }
@@ -27,7 +27,7 @@ private struct FormButtons<Content: View>: View {
 
 private extension View {
     /// The system draws an empty field almost black, which disappears on this background.
-    func visibleField() -> some View { background(Theme.surface, in: Capsule()) }
+    func visibleField() -> some View { background(Theme.surface, in: Capsule()).overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2)) }
 }
 
 private struct RetryButtons: View {
@@ -130,7 +130,7 @@ struct AccountsScreen: View {
             .onExitCommand(perform: unlockSomeoneElse)
         } else {
             VStack(spacing: 60) {
-                Text("Who’s watching?").font(.title.bold())
+                Text("Who’s watching?").font(Theme.title(52))
                 HStack(alignment: .top, spacing: 48) {
                     ForEach(model.saved.accounts) { account in
                         PersonButton(name: account.displayName, symbol: nil) { open(account) }
@@ -216,12 +216,12 @@ private struct QuickConnectForm: View {
             Group {
                 if let request, let origin = model.client?.origin {
                     QRCode(text: "\(origin.absoluteString)/player/link?code=\(request.code)").accessibilityLabel("Code to scan with your phone")
-                } else { RoundedRectangle(cornerRadius: 20).fill(Theme.surface) }
+                } else { RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.surface) }
             }
             .frame(width: 460, height: 460)
             VStack(alignment: .leading, spacing: 28) {
-                Text("VOLT").font(.headline.weight(.black)).kerning(6).foregroundStyle(Theme.accent)
-                Text("Sign in with your phone").font(.title.bold())
+                Text("VOLT").font(Theme.title(34, relativeTo: .headline)).foregroundStyle(Theme.accent)
+                Text("Sign in with your phone").font(Theme.title(52))
                 Text("Scan the code with a phone or computer that’s signed in to VOLT. Or open Settings → Sign in a device there, and enter:")
                     .foregroundStyle(Theme.muted)
                 Text(request?.spacedCode ?? "··· ···").font(.system(size: 88, weight: .bold, design: .monospaced)).foregroundStyle(Theme.accent)

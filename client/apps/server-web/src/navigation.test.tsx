@@ -25,13 +25,21 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Dashboard", "Statistics", "Watching now", "Watch history", "Activity log", "Libraries", "Titles & artwork", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "General", "Playback & encoding", "Remote access", "Webhooks", "Trakt", "Tasks", "Backups", "About & updates", "My account",
+      "Dashboard", "Statistics", "Watching now", "Watch history", "Activity log", "Libraries", "Titles & artwork", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "Single sign-on", "General", "Playback & encoding", "Remote access", "Plugins", "Webhooks", "Trakt", "Tasks", "Backups", "About & updates", "My account",
     ]);
     expect(within(nav).getAllByRole("group").map(group => group.getAttribute("aria-labelledby"))).toEqual([
       "nav-home", "nav-activity", "nav-media", "nav-people", "nav-server",
     ]);
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");
+    expect(screen.getByRole("link", { name: /Back to VOLT/ })).toHaveAttribute("href", "/player/");
+  });
+
+  it("lists the pages that plugins add", () => {
+    const page = { plugin: "requests", page: "manage", where: "admin", title: "Requests", searchText: null, searchButton: null } as const;
+    render(<MemoryRouter initialEntries={["/admin/plugins/requests/manage"]}><AdminNavigation auth={auth()} onSignOut={() => {}} pluginPages={[page]} /></MemoryRouter>);
+    const link = within(screen.getByRole("group", { name: "Plugins" })).getByRole("link", { name: "Requests" });
+    expect(link).toHaveAttribute("href", "/admin/plugins/requests/manage");
+    expect(link).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps the selected section after navigating with a keyboard", async () => {
@@ -50,7 +58,7 @@ describe("server navigation", () => {
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
     expect(screen.queryByText("People")).not.toBeInTheDocument();
     expect(screen.queryByText("Activity")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Volt server/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /VOLT server/ })).not.toBeInTheDocument();
   });
 
   it("switches between saved servers from the menu", async () => {

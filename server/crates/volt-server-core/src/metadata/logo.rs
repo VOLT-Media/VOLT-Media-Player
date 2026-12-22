@@ -80,7 +80,7 @@ pub fn inspect_pam(bytes: &[u8]) -> Result<LogoQuality> {
     if pixels.len() != total * 4 { bail!("truncated logo pixels"); }
     let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
     let (mut transparent, mut visible) = (0usize, 0usize);
-    for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         if pixel[3] <= 8 { transparent += 1; }
         if pixel[3] >= 32 {
             visible += 1;

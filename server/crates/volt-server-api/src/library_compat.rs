@@ -261,7 +261,7 @@ struct MediaFolderItemResponse {
     item_type: &'static str,
     media_type: &'static str,
     is_folder: bool,
-    path: String,
+    path: Option<String>,
     collection_type: Option<String>,
     premiere_date: Option<&'static str>,
     #[serde(flatten)]
@@ -968,13 +968,14 @@ pub(crate) async fn media_folders_handler(
             return StatusCode::FORBIDDEN.into_response();
         }
     };
+    let show_paths = state.app.may_see_file_locations(&actor);
     let mut items = if query.is_hidden == Some(true) {
         Vec::new()
     } else {
         roots
             .into_iter()
             .filter(|root| root.enabled)
-            .map(|root| media_folder_item(root, &server_id))
+            .map(|root| media_folder_item(root, &server_id, show_paths))
             .collect::<Vec<_>>()
     };
     items.sort_by(|left, right| left.name.cmp(&right.name));
@@ -1199,7 +1200,11 @@ fn default_library_options_response(
     }
 }
 
-fn media_folder_item(root: LibraryRootSummary, server_id: &str) -> MediaFolderItemResponse {
+fn media_folder_item(
+    root: LibraryRootSummary,
+    server_id: &str,
+    show_path: bool,
+) -> MediaFolderItemResponse {
     MediaFolderItemResponse {
         name: root.name,
         server_id: server_id.to_string(),
@@ -1207,7 +1212,7 @@ fn media_folder_item(root: LibraryRootSummary, server_id: &str) -> MediaFolderIt
         item_type: "CollectionFolder",
         media_type: "Unknown",
         is_folder: true,
-        path: root.path,
+        path: show_path.then_some(root.path),
         collection_type: root.collection_type,
         premiere_date: None,
         defaults: BaseItemDtoDefaultFields::default(),
@@ -1566,8 +1571,10 @@ fn user_views_response(
             return StatusCode::FORBIDDEN.into_response();
         }
     };
+    let show_paths = state.app.may_see_file_locations(actor);
     let paths_by_id = roots
         .iter()
+        .filter(|_| show_paths)
         .map(|root| (root.id, root.path.clone()))
         .collect::<HashMap<_, _>>();
     let enabled_library_ids = roots

@@ -380,6 +380,27 @@ steps = [
   { kind = "sql", file = "migrations/0052_playback_version_choices.sql" },
 ]
 
+[[migration]]
+version = 53
+description = "single sign on"
+steps = [
+  { kind = "sql", file = "migrations/0053_single_sign_on.sql" },
+]
+
+[[migration]]
+version = 54
+description = "book progress"
+steps = [
+  { kind = "sql", file = "migrations/0054_book_progress.sql" },
+]
+
+[[migration]]
+version = 55
+description = "plugins"
+steps = [
+  { kind = "sql", file = "migrations/0055_plugins.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

@@ -99,7 +99,7 @@ impl PersonalizationMutation {
                 actor,
                 input.item_ref.trim(),
                 input.played,
-                input.last_played_at_ms,
+                input.last_played_at_ms.map(|value| value.0),
             )
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(data.into())
@@ -139,7 +139,7 @@ impl PersonalizationMutation {
                 actor,
                 input.playable_ref.trim(),
                 input.played,
-                input.last_played_at_ms,
+                input.last_played_at_ms.map(|value| value.0),
             )
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(data.map(Into::into))

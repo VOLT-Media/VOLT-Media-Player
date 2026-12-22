@@ -11,6 +11,7 @@ use volt_model::identity::ids::{LibraryId, MediaSourceId};
 use volt_model::library::{
     MediaAttachmentTrack, MediaSourceTechnicalDetails, SubtitleDeliveryKind,
 };
+use volt_model::player::PlayerMediaSubtitle;
 use volt_model::playback::model::{
     PlaybackSubtitleRenderMode, PlaybackSubtitleTrackOption, PlaybackSubtitleTrackStatus,
     PlaybackTrackSwitchPolicy,
@@ -1091,6 +1092,21 @@ struct DiscoveredSidecar {
     is_sdh: bool,
 }
 
+/// Subtitle files beside a video, which the player offers next to the ones inside it.
+pub(crate) fn subtitle_files_beside(source_path: &str) -> Vec<PlayerMediaSubtitle> {
+    // A video that cannot be found right now has no list to add to.
+    discover_external_sidecars(Path::new(source_path))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|sidecar| PlayerMediaSubtitle {
+            language: sidecar.language,
+            title: sidecar.title,
+            is_forced: sidecar.is_forced,
+            is_sdh: sidecar.is_sdh,
+        })
+        .collect()
+}
+
 fn discover_external_sidecars(source_path: &Path) -> Result<Vec<DiscoveredSidecar>> {
     let parent = source_path
         .parent()
@@ -1448,8 +1464,8 @@ fn remove_file_if_exists(path: &Path) -> Result<()> {
 
 fn parse_webvtt_time_range(line: &str) -> Option<(u64, u64)> {
     let (start, end) = line.split_once("-->")?;
-    let start = start.trim().split_whitespace().next()?;
-    let end = end.trim().split_whitespace().next()?;
+    let start = start.split_whitespace().next()?;
+    let end = end.split_whitespace().next()?;
     Some((parse_webvtt_timestamp(start)?, parse_webvtt_timestamp(end)?))
 }
 

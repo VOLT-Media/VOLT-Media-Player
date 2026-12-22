@@ -186,7 +186,7 @@ impl PlaybackQuery {
         let api = app_context(ctx);
         let actor = request_actor(ctx);
         let input = input.unwrap_or_default();
-        let (after_sequence, limit) = playback_history_cursor(input.after_sequence, input.limit)?;
+        let (after_sequence, limit) = playback_history_cursor(input.after_sequence.map(|value| value.0), input.limit)?;
         let filter = PlaybackEventFilter::from_input(&api.app, actor, input.filter)?;
         validate_playback_event_filter(&api.app, actor, &filter)?;
         let events = api
@@ -207,7 +207,7 @@ impl PlaybackQuery {
         let api = app_context(ctx);
         let actor = request_actor(ctx);
         let input = input.unwrap_or_default();
-        let (after_sequence, limit) = playback_history_cursor(input.after_sequence, input.limit)?;
+        let (after_sequence, limit) = playback_history_cursor(input.after_sequence.map(|value| value.0), input.limit)?;
         let filter = PlaybackBookmarkEventFilter::from_input(
             &api.app,
             actor,

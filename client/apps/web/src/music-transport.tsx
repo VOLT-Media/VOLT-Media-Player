@@ -8,6 +8,7 @@ import "./music-transport.css";
 
 type Props = {
   track: Track | undefined;
+  /** The album of `track`. Nothing is named before something plays. */
   album: Album | undefined;
   audio: RefObject<HTMLAudioElement | null>;
   visible: boolean;
@@ -43,16 +44,19 @@ const paths = {
   muted: "M3 9h4l5-4v14l-5-4H3zm13 0 6 6m0-6-6 6",
   back: "m5 9 7 7 7-7",
   stop: "M6 6h12v12H6z",
+  close: "M6 6l12 12M18 6 6 18",
   lyrics: "M4 4h16v12h-8l-5 4v-4H4zm4 4h8m-8 4h5",
+  rewind: "M12 5a8 8 0 1 1-7.6 5.5M12 5l3-3m-3 3 3 3",
+  forward: "M12 5a8 8 0 1 0 7.6 5.5M12 5 9 2m3 3L9 8",
   cast: "M3 16a5 5 0 0 1 5 5m-5-10a10 10 0 0 1 10 10M3 7V4h18v14h-5",
 };
 
-function Icon({ name }: { name: keyof typeof paths }) {
+export function Icon({ name }: { name: keyof typeof paths }) {
   const solid = ["play", "pause", "previous", "next"].includes(name);
   return <svg viewBox="0 0 24 24" aria-hidden="true" fill={solid ? "currentColor" : "none"} stroke={solid ? "none" : "currentColor"} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
-function Action({ name, icon, onClick, disabled, pressed, className = "" }: {
+export function Action({ name, icon, onClick, disabled, pressed, className = "" }: {
   name: string; icon: keyof typeof paths; onClick: () => void;
   disabled?: boolean; pressed?: boolean; className?: string;
 }) {
@@ -80,7 +84,7 @@ function directMusicSource(source: string | undefined) {
   } catch { return false; }
 }
 
-function useAudioState(audio: Props["audio"]) {
+export function useAudioState(audio: Props["audio"]) {
   const [state, setState] = useState(idle);
   const bound = useRef<HTMLAudioElement | null>(null);
   const detach = useRef<() => void>(() => {});
@@ -158,7 +162,7 @@ export function MusicTransport(props: Props) {
   useEffect(() => { setLyricsOpen(false); }, [track?.id, visible]);
 
   if (!track && !visible) return null;
-  const title = track?.title ?? album?.title ?? t("No track selected");
+  const title = track?.title ?? t("No track selected");
   const artist = track?.artist || album?.artist;
   const duration = media.duration || (track?.durationMs ?? 0) / 1000;
   const position = Math.min(media.position, duration);
@@ -186,7 +190,7 @@ export function MusicTransport(props: Props) {
       if (audio.current === node && !(error instanceof DOMException && error.name === "AbortError")) props.onError(t("This track could not be played. Check the server connection and audio format."));
     });
   };
-  const playButton = <Action name={media.playing ? t("Pause") : t("Play")} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue && !album?.tracks.length} />;
+  const playButton = <Action name={media.playing ? t("Pause") : t("Play")} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue} />;
   const stop = <Action name={t("Stop music and clear queue")} icon="stop" onClick={props.onStop} disabled={!track} />;
   const cover = <div className="mt-cover"><MusicArtwork album={album} /></div>;
   const identity = <div className="mt-identity"><strong>{title}</strong>{artist && <small>{artist}</small>}</div>;

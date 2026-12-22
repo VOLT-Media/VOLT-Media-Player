@@ -100,10 +100,10 @@ where
 }
 
 fn authenticated_actor_and_token(app: &App) -> Result<(ActorContext, String)> {
-    app.bootstrap_owner("owner", "Owner", "password")?;
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
     let auth = app.sign_in(SignInCommand {
         username: "owner".to_string(),
-        password: "password".to_string(),
+        password: "secret-password".to_string(),
         device: DeviceRegistration {
             client_device_id: "volt-artifacts-api-tests".to_string(),
             name: "Volt Artifact API Tests".to_string(),

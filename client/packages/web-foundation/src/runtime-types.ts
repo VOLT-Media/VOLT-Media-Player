@@ -486,6 +486,11 @@ export function isMusicLibrary(library: { kind?: string | null; isMusic?: boolea
   return Boolean(library.isMusic) || library.kind?.toLowerCase() === "music";
 }
 
+/** True for a library of books and audiobooks, which has its own pages. */
+export function isBooksLibrary(library: { collectionType?: string | null }): boolean {
+  return library.collectionType?.toLowerCase() === "books";
+}
+
 export type PlayerTitleCard = {
   titleRef: string;
   titleId: string;

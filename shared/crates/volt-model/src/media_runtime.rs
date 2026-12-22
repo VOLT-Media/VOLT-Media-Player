@@ -429,7 +429,7 @@ impl Default for HardwareAccelerationStatus {
             recommendation: HardwareAccelerationRecommendation {
                 execution_path: TranscodeExecutionPath::software(),
                 selection_reason: HardwareAccelerationSelectionReason::NoValidatedHardwareStack,
-                summary: "Volt is using software transcoding because no validated hardware stack is available."
+                summary: "VOLT is using software transcoding because no validated hardware stack is available."
                     .to_string(),
             },
         }

@@ -13,6 +13,7 @@ use crate::authz::model::ActorContext;
 use crate::identity::persistence::VerifiedAccount;
 use crate::identity::profile::{PinChange, ProfileSettings};
 use crate::identity::service::authenticator::Enrollment;
+use crate::sign_in_guard::minutes;
 
 impl App {
     /// Whether the signed-in account uses two-step verification.
@@ -132,29 +133,35 @@ impl App {
         self.save_account_profile(action, actor, user_id, age, pin, None)
     }
 
-    /// Asks for the password again before a sensitive change. A stolen or borrowed
-    /// session gets no more guesses at it than the sign-in page allows.
-    fn confirm_own_password(
+    /// Asks for the password again before a sensitive change.
+    pub(super) fn confirm_own_password(
         &self,
         actor: &ActorContext,
         password: &str,
     ) -> Result<VerifiedAccount> {
         self.account_age_group(actor)?;
-        let username = actor
-            .user_account()
+        self.confirm_password_of(actor, password)
+    }
+
+    /// Checks the password of whoever is signed in. A stolen or borrowed session gets
+    /// no more guesses at it than the sign-in page allows. Nobody else's wrong
+    /// passwords count here.
+    pub(super) fn confirm_password_of(
+        &self,
+        actor: &ActorContext,
+        password: &str,
+    ) -> Result<VerifiedAccount> {
+        let account = actor
+            .user_id()
             .ok_or_else(|| anyhow!("Sign in to manage your account."))?
-            .profile
-            .username
-            .to_lowercase();
-        let failures = &self.abuse_limits.sign_in_failures;
-        if failures.is_limited(&username) {
-            return Err(anyhow!("Too many wrong passwords. Try again in a minute."));
-        }
-        self.identity
-            .verify_own_password(actor, password)
-            .inspect_err(|_| {
-                failures.allow(&username);
-            })
+            .to_string();
+        let guesses = &self.abuse_limits.password_confirmations;
+        guesses.count(account.clone(), String::new()).map_err(|wait| {
+            anyhow!("Too many wrong passwords. Try again in {}.", minutes(&wait))
+        })?;
+        let verified = self.identity.verify_own_password(actor, password)?;
+        guesses.clear(&account, "");
+        Ok(verified)
     }
 
     fn record_two_step_change(

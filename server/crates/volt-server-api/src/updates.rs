@@ -2,6 +2,7 @@ use async_graphql::{Context, Object, SimpleObject};
 use volt_server_core::updates::UpdateStatus;
 
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 
 #[derive(SimpleObject)]
 pub struct AvailableReleaseType {
@@ -16,7 +17,7 @@ pub struct ServerUpdateStatusType {
     available: Option<AvailableReleaseType>,
     checks_enabled: bool,
     checks_locked_off: bool,
-    last_checked_at_ms: Option<u64>,
+    last_checked_at_ms: Option<Long>,
     last_error: Option<String>,
     package_kind: String,
 }
@@ -32,7 +33,7 @@ impl From<UpdateStatus> for ServerUpdateStatusType {
             }),
             checks_enabled: status.checks_enabled,
             checks_locked_off: status.checks_locked_off,
-            last_checked_at_ms: status.last_checked_at_ms,
+            last_checked_at_ms: status.last_checked_at_ms.map(Long),
             last_error: status.last_error,
             package_kind: status.package_kind,
         }

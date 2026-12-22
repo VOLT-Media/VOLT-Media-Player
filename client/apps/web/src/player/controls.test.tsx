@@ -109,6 +109,36 @@ describe("subtitle layer", () => {
     expect(screen.queryByText("Hello")).not.toBeInTheDocument();
   });
 
+  it("asks again when the connection breaks halfway, and says that the first answer was late", async () => {
+    vi.useFakeTimers();
+    const broken = new Response("WEBVTT");
+    vi.spyOn(broken, "text").mockRejectedValue(new TypeError("network error"));
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(broken).mockResolvedValue(new Response(vtt));
+    const video = document.createElement("video");
+    video.currentTime = 1.5;
+    const onError = vi.fn(), onReadyAfterWait = vi.fn(), onPreparing = vi.fn();
+    render(layer(video, { onError, onReadyAfterWait, onPreparing }));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+    expect(onReadyAfterWait).toHaveBeenCalledExactlyOnceWith("/subs.vtt");
+    expect(onError).not.toHaveBeenCalled();
+    expect(onPreparing).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing about one short wait, as for a file beside the video", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValue(new Response(vtt));
+    const quiet = [vi.spyOn(console, "error"), vi.spyOn(console, "warn")];
+    const onError = vi.fn(), onPreparing = vi.fn();
+    const video = document.createElement("video");
+    video.currentTime = 1.5;
+    render(layer(video, { onError, onPreparing }));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+    for (const call of [onError, onPreparing, ...quiet]) expect(call).not.toHaveBeenCalled();
+  });
+
   it("says so once when a track cannot be loaded", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
     const onError = vi.fn();

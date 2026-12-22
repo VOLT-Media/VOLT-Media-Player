@@ -1,0 +1,30 @@
+/* The guided setup keeps the settings pages' look, with its steps where the menu would be. */
+.setup-rail .setup-count { margin:0 0 8px; padding:0 14px; color:var(--fog); font:600 12px/1.45 var(--font-body); }
+.setup-menu { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
+#root .setup-menu .nav-link { justify-content:flex-start; gap:12px; }
+.setup-menu i { display:grid; flex:none; place-items:center; width:24px; height:24px; box-sizing:border-box; border:1px solid var(--steel); border-radius:50%; font:600 12px/1 var(--font-body); }
+.setup-menu .current i { border-color:var(--primary); }
+.setup-menu [data-state=done] i { color:var(--ink); background:var(--primary); border-color:var(--primary); }
+.setup-menu .nav-link > span { display:grid; }
+.setup-menu small { color:var(--fog); font-size:12px; font-weight:400; }
+#root .setup-rail .setup-leave { margin-top:auto; }
+#root .setup-shell .page-wrap { max-width:900px; margin:0 auto; }
+.setup-step .remote-access { max-width:none; }
+.setup-step .panel-card p { margin:0; }
+.setup-step .panel-card__body { display:grid; gap:16px; }
+.setup-step .panel-card__body > button { justify-self:start; }
+.setup-form { display:grid; gap:20px; }
+.setup-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
+.setup-actions > .secondary-button:first-child { margin-right:auto; }
+.setup-connect { display:flex; flex-wrap:wrap; align-items:center; gap:24px; }
+.setup-connect .remote-steps { flex:1 1 320px; overflow-wrap:anywhere; }
+.setup-change { display:inline-flex; align-items:center; text-decoration:none; }
+@media(max-width:720px) {
+  .setup-rail nav { grid-column:1/-1; grid-row:2; padding-top:10px; }
+  #root .setup-rail .setup-leave { grid-column:2; grid-row:1; margin:0; }
+  .setup-rail .setup-count { padding:0; }
+  .setup-menu { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  #root .setup-menu .nav-link { justify-content:center; padding:4px; }
+  .setup-menu .nav-link > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .setup-actions > * { flex:1 1 140px; text-align:center; }
+}

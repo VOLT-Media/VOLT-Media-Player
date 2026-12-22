@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Finds the VOLT server: the ones in the home network, or an address someone types. -->
+<component name="ConnectScreen" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/components/ui/typing.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/ConnectScreen.brs" />
+</component>

@@ -10,7 +10,9 @@ pub struct PlaybackArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum PlaybackCommand {
+    /// Clear out expired playback sessions and temporary files nothing is using.
     Cleanup,
+    /// Delete all temporary playback files. Refuses while any of them are in use.
     ResetHlsWorkdir,
 }
 

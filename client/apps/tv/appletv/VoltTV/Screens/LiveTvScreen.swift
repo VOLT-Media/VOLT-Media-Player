@@ -59,8 +59,9 @@ private struct RowStyle: ButtonStyle {
         @Environment(\.isFocused) private var focused
 
         var body: some View {
-            label.background(Theme.surface.opacity(focused ? 1 : 0.5), in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.accent, lineWidth: 5).padding(-6).opacity(focused ? 1 : 0))
+            label.background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius).strokeBorder(Theme.line, lineWidth: 2))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius + 6).stroke(Theme.accent, lineWidth: 4).padding(-6).opacity(focused ? 1 : 0))
         }
     }
 }

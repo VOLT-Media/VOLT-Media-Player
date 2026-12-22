@@ -5,13 +5,19 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::sign_in_guard::{GrowingWait, SignInGuard};
+
 /// The server's limits for unauthenticated or cheap-to-repeat requests.
 #[derive(Debug)]
 pub struct AbuseLimits {
-    /// Failed sign-ins per username per minute before sign-in is refused.
-    pub sign_in_failures: RateLimiter,
+    /// Wrong passwords at sign-in, per account and place.
+    pub sign_in: SignInGuard,
+    /// Wrong passwords typed by somebody already signed in, per account.
+    pub password_confirmations: GrowingWait,
     /// Failed sign-ins written to the event and audit logs per minute.
     pub recorded_sign_in_failures: RateLimiter,
+    /// Trips to the single sign-on provider per device per minute.
+    pub single_sign_on_starts: RateLimiter,
     /// New client pairing requests per network address per minute.
     pub pairing_requests: RateLimiter,
     /// When each playback session last wrote a progress event.
@@ -55,8 +61,10 @@ impl Coalescer {
 impl Default for AbuseLimits {
     fn default() -> Self {
         Self {
-            sign_in_failures: RateLimiter::new(10, Duration::from_secs(60)),
+            sign_in: SignInGuard::default(),
+            password_confirmations: GrowingWait::default(),
             recorded_sign_in_failures: RateLimiter::new(120, Duration::from_secs(60)),
+            single_sign_on_starts: RateLimiter::new(20, Duration::from_secs(60)),
             pairing_requests: RateLimiter::new(20, Duration::from_secs(60)),
             progress_events: Coalescer::new(Duration::from_secs(10)),
         }
@@ -97,12 +105,12 @@ impl RateLimiter {
         Self::bump(&mut entries, key, now, self.window, self.limit)
     }
 
-    /// Whether `key` has used up its hits for the current window, without counting one.
-    pub fn is_limited(&self, key: &str) -> bool {
-        let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        entries.get(key).is_some_and(|(started, count)| {
-            Instant::now().duration_since(*started) < self.window && *count >= self.limit
-        })
+    /// Takes back one hit counted for `key`.
+    pub fn give_back(&self, key: &str) {
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((_, count)) = entries.get_mut(key) {
+            *count = count.saturating_sub(1);
+        }
     }
 
     /// Forgets the hits counted for `key`.

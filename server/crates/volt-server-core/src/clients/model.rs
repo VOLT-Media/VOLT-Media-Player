@@ -204,7 +204,7 @@ pub struct ServerIdentity {
     pub account_creation_allowed: bool,
 }
 
-pub const DEFAULT_SERVER_NAME: &str = "Volt";
+pub const DEFAULT_SERVER_NAME: &str = "VOLT";
 pub const SERVER_VERSION: &str = crate::updates::CURRENT_VERSION;
 
 /// Normalises user-entered pairing codes: case-insensitive, separators optional.

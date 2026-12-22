@@ -37,9 +37,7 @@ const SETTLE: Duration = Duration::from_millis(200);
 const CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// A play that ends normally gets its own event within this time.
 const ENDED_QUIETLY_AFTER_MS: i64 = 20_000;
-/// Players report every few seconds, also while paused. After this long without a word
-/// the device is off or its tab is closed.
-const SILENT_AFTER_MS: i64 = 90_000;
+const SILENT_AFTER_MS: i64 = crate::playback::SILENT_AFTER_MS as i64;
 
 const TOPICS: [&str; 11] = [
     PLAYBACK_STARTED_TOPIC,

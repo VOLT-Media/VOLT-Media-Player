@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::str::FromStr;
 
 use anyhow::{Result, anyhow, bail};
@@ -113,14 +114,22 @@ pub struct ActionContext {
     pub correlation_id: Uuid,
     pub origin: AuditOrigin,
     pub request_is_remote: bool,
+    /// Where the request came from, when it came over the network.
+    pub client_address: Option<IpAddr>,
 }
 
 impl ActionContext {
+    pub fn from_address(mut self, address: IpAddr) -> Self {
+        self.client_address = Some(address);
+        self
+    }
+
     pub fn graphql(request_is_remote: bool) -> Self {
         Self {
             correlation_id: Uuid::now_v7(),
             origin: AuditOrigin::Graphql,
             request_is_remote,
+            client_address: None,
         }
     }
 
@@ -129,6 +138,7 @@ impl ActionContext {
             correlation_id: Uuid::now_v7(),
             origin: AuditOrigin::Http,
             request_is_remote,
+            client_address: None,
         }
     }
 
@@ -137,6 +147,7 @@ impl ActionContext {
             correlation_id: Uuid::now_v7(),
             origin: AuditOrigin::Cli,
             request_is_remote: false,
+            client_address: None,
         }
     }
 
@@ -145,6 +156,7 @@ impl ActionContext {
             correlation_id: Uuid::now_v7(),
             origin: AuditOrigin::System,
             request_is_remote: false,
+            client_address: None,
         }
     }
 }

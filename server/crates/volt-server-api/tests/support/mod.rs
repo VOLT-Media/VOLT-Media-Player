@@ -84,14 +84,39 @@ where
     }
     .await;
 
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DROP SCHEMA IF EXISTS {schema} CASCADE"
-    )))
-    .execute(&admin_pool)
-    .await
-    .context("drop postgres test schema")?;
+    drop_schema(&admin_pool, &schema)
+        .await
+        .context("drop postgres test schema")?;
 
     result
+}
+
+/// The app's background work can still be using the tables when a test ends.
+/// PostgreSQL then stops one side with a deadlock error, which asks for another try.
+async fn drop_schema(pool: &sqlx::PgPool, schema: &str) -> sqlx::Result<()> {
+    const DEADLOCK: &str = "40P01";
+    let mut tries_left = 5;
+    loop {
+        let dropped = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA IF EXISTS {schema} CASCADE"
+        )))
+        .execute(pool)
+        .await;
+        match dropped {
+            Err(error)
+                if tries_left > 0
+                    && error
+                        .as_database_error()
+                        .and_then(|error| error.code())
+                        .as_deref()
+                        == Some(DEADLOCK) =>
+            {
+                tries_left -= 1;
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            other => return other.map(|_| ()),
+        }
+    }
 }
 
 fn postgres_url_with_search_path(raw_url: &str, schema: &str) -> Result<String> {

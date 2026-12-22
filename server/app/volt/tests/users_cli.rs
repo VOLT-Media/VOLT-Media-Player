@@ -51,6 +51,35 @@ fn bootstrap_owner_creates_the_first_owner_and_list_shows_it() -> Result<()> {
 }
 
 #[test]
+fn a_password_that_is_easy_to_guess_is_refused_with_the_reason() -> Result<()> {
+    let temp = tempdir()?;
+    let database_path = temp.path().join("volt.sqlite3");
+
+    let output = command_for(&database_path)?
+        .args([
+            "users",
+            "bootstrap-owner",
+            "--username",
+            "owner",
+            "--display-name",
+            "Owner",
+            "--password-stdin",
+        ])
+        .write_stdin("password1\n")
+        .assert()
+        .failure()
+        .get_output()
+        .stderr
+        .clone();
+    let stderr = String::from_utf8(output)?;
+
+    assert!(stderr.contains("That password is easy to guess."), "{stderr}");
+    let app = App::new(test_config(database_path))?;
+    assert!(app.owner_bootstrap_allowed()?);
+    Ok(())
+}
+
+#[test]
 fn create_and_grant_global_commands_accept_exact_values() -> Result<()> {
     let temp = tempdir()?;
     let database_path = temp.path().join("volt.sqlite3");

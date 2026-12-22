@@ -1,0 +1,17 @@
+query Library($slug: String!, $page: ConnectionPageInput) {
+  playerLibrary(slug: $slug, page: $page) {
+    totalCount
+    items {
+      titleRef titleId kind title titleSlug playableRef runtimeMs summary subtitle posterUrl backdropUrl
+      bookmark { positionMs runtimeMs resumable }
+      resumeEntry {
+        playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl
+        positionMs runtimeMs resumable
+      }
+      nextUpEntry {
+        playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl runtimeMs
+      }
+      userData { itemRef isFavorite played }
+    }
+  }
+}

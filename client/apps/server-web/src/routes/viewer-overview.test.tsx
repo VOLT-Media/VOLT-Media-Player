@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const query = vi.hoisted(() => vi.fn());
 vi.mock("urql", () => ({ useQuery: query }));
 vi.mock("../session", () => ({ useHandleGraphqlError: () => {} }));
+import { formatDateTime } from "@volt/web-foundation";
 import { ViewerOverview, readableDate, type Viewer } from "./viewer-overview";
 import { ResourceGraph } from "./resource-graph";
 
@@ -65,11 +66,16 @@ describe("Users overview", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledWith({ requestPolicy: "network-only" });
   });
-  it("formats local dates with a month, ordinal and 12-hour time", () => {
-    expect(readableDate(viewers[0].lastSeenAtMs)).toBe("Sat, 19th Sep 2026 · 9:11pm");
-    expect(readableDate(new Date(2026, 8, 21, 0, 4).getTime())).toContain("21st Sep 2026");
-    expect(readableDate(new Date(2026, 8, 12).getTime())).toContain("12th Sep");
+  it("finds a name with accents typed without them", async () => {
+    render(<ViewerOverview viewers={[...viewers, { ...viewers[1], userId: "three", username: "zoe", displayName: "Zoë Müller" }]} />);
+    await userEvent.type(screen.getByRole("searchbox"), "MULLER");
+    expect(screen.getByRole("button", { name: "View Zoë Müller watch history" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "View New user watch history" })).toBeNull();
+  });
+  it("says when someone was last seen, or that they never were", () => {
+    expect(readableDate(viewers[0].lastSeenAtMs)).toBe(formatDateTime(new Date(2026, 8, 19, 21, 11)));
     expect(readableDate(null)).toBe("Never");
+    expect(readableDate("broken")).toBe("Unavailable");
   });
 });
 

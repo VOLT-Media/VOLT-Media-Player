@@ -34,7 +34,7 @@ use crate::audit::model::{
 use crate::authz::model::ActorContext;
 use crate::identity::model::{
     ACCESS_TOKEN_TTL_SECS, AccountValidationError, AdminGuardError, MAX_USERNAME_CHARS,
-    MIN_SELF_SERVICE_PASSWORD_CHARS,AccessTokenClaims, AuthenticatedSession, ChangeMyPasswordCommand,
+    AccessTokenClaims, AuthenticatedSession, ChangeMyPasswordCommand,
     CreateUserCommand, DeleteUserCommand, GrantGlobalEntitlementCommand,
     GrantScopedEntitlementCommand, IdentityAuthError, JWT_AUDIENCE, JWT_ISSUER,
     PasswordChangeOutcome, PasswordCredentialRecord, REFRESH_SESSION_MAX_LIFETIME_MS,
@@ -42,6 +42,7 @@ use crate::identity::model::{
     SetUserPasswordCommand, SetUserPolicyCommand, SetUserRoleCommand, SignInCommand, StoredUser,
     TokenBundle, UpdateUserDisplayNameCommand, UpdateUserNameCommand,
 };
+use crate::identity::password_rules::check_new_password;
 use crate::identity::persistence::IdentityStore;
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
 use crate::persistence::sql::runtime::StoreDatastore;
@@ -56,9 +57,12 @@ pub struct PasswordChangeRequired;
 mod events;
 mod account_links;
 mod quick_connect;
+mod single_sign_on;
 mod tokens;
 
-use self::tokens::{refresh_token_hash, refresh_token_id, verify_refresh_token};
+use self::tokens::{
+    refresh_token_hash, refresh_token_id, verify_refresh_token, verify_unknown_account,
+};
 pub(crate) use self::account_links::NewAccountLink;
 pub(crate) use self::tokens::{hash_secret, verify_secret};
 use crate::identity::profile::{AgeGroup, PinChange, ProfileError, ProfileSettings};
@@ -137,6 +141,7 @@ impl IdentityService {
             role: Role::Admin,
             disabled: false,
         };
+        check_new_password(password, &user.username)?;
         let password_hash = hash_secret(password)?;
         self.store
             .create_user(user.clone(), &password_hash, &UserPolicy::default())?;
@@ -211,6 +216,7 @@ impl IdentityService {
             role: Role::Admin,
             disabled: false,
         };
+        check_new_password(password, &user.username)?;
         let password_hash = hash_secret(password)?;
         let store = self.store.clone();
         let action_context = action_context.clone();
@@ -270,7 +276,9 @@ impl IdentityService {
             role: command.role.into(),
             disabled: false,
         };
-        let password_hash = hash_secret(&normalize_non_empty(&command.password, "password")?)?;
+        let password = normalize_non_empty(&command.password, "password")?;
+        check_new_password(&password, &user.username)?;
+        let password_hash = hash_secret(&password)?;
         self.store
             .create_user(user.clone(), &password_hash, &UserPolicy::default())?;
         self.refresh_cached_password_credential(user.id)?;
@@ -296,9 +304,6 @@ impl IdentityService {
         display_name: &str,
         password: &str,
     ) -> Result<ActionCommit<UserProfile>> {
-        if password.chars().count() < MIN_SELF_SERVICE_PASSWORD_CHARS {
-            return Err(AccountValidationError::PasswordTooShort.into());
-        }
         self.create_user_with_audit_action(
             action_context,
             audit_actor,
@@ -334,7 +339,9 @@ impl IdentityService {
             role: command.role.into(),
             disabled: false,
         };
-        let password_hash = hash_secret(&normalize_non_empty(&command.password, "password")?)?;
+        let password = normalize_non_empty(&command.password, "password")?;
+        check_new_password(&password, &user.username)?;
+        let password_hash = hash_secret(&password)?;
         let store = self.store.clone();
         let action_context = action_context.clone();
         let audit_actor = audit_actor.clone();
@@ -383,6 +390,14 @@ impl IdentityService {
         })?;
         self.refresh_cached_password_credential(user.id)?;
         Ok(commit)
+    }
+
+    /// Whether the account behind `username` has ever been signed in on the device.
+    pub(crate) fn has_signed_in_on(&self, username: &str, client_device_id: &str) -> Result<bool> {
+        match self.store.find_user_by_username(username.trim())? {
+            Some((found, _)) => self.store.has_signed_in_on(found.user.id, client_device_id),
+            None => Ok(false),
+        }
     }
 
     pub(crate) fn list_users(&self) -> Result<Vec<UserAccount>> {
@@ -621,7 +636,10 @@ impl IdentityService {
         let (stored_user, password_credential) = self
             .store
             .find_user_by_username(&username)?
-            .ok_or(IdentityAuthError::InvalidCredentials)?;
+            .ok_or_else(|| {
+                verify_unknown_account(&command.password);
+                IdentityAuthError::InvalidCredentials
+            })?;
         verify_secret(&command.password, &password_credential.password_hash)
             .map_err(|_| IdentityAuthError::InvalidCredentials)?;
         self.ensure_session_allowed(&stored_user, command.request_is_remote)?;
@@ -1709,6 +1727,7 @@ impl IdentityService {
             .ok_or_else(|| anyhow!("session not found"))?;
 
         let new_password = normalize_non_empty(&command.new_password, "new password")?;
+        check_new_password(&new_password, &stored_user.user.username)?;
         let new_hash = hash_secret(&new_password)?;
         self.store.update_password(user_id, &new_hash)?;
         self.invalidate_cached_password_credential(user_id)?;
@@ -1773,6 +1792,7 @@ impl IdentityService {
             .ok_or_else(|| anyhow!("session not found"))?;
 
         let new_password = normalize_non_empty(&command.new_password, "new password")?;
+        check_new_password(&new_password, &stored_user.user.username)?;
         let new_hash = hash_secret(&new_password)?;
         let token_bundle = self.issue_token_bundle(&stored_user.user, &current_session)?;
         let (refresh_token_id, refresh_token_hash) =
@@ -1887,8 +1907,9 @@ impl IdentityService {
     }
 
     pub fn set_user_password(&self, command: SetUserPasswordCommand) -> Result<u32> {
-        self.required_user(command.user_id)?;
+        let user = self.required_user(command.user_id)?.user;
         let password = normalize_non_empty(&command.new_password, "new password")?;
+        check_new_password(&password, &user.username)?;
         let password_hash = hash_secret(&password)?;
         self.store
             .update_password(command.user_id, &password_hash)?;
@@ -1909,8 +1930,9 @@ impl IdentityService {
 
     pub(crate) fn reset_password_with_action(&self, action_context: &ActionContext, audit_actor: AuditActorRef,
         command: SetUserPasswordCommand, must_change: bool, protect_owner: bool) -> Result<ActionCommit<u32>> {
-        self.required_user(command.user_id)?;
+        let user = self.required_user(command.user_id)?.user;
         let password = normalize_non_empty(&command.new_password, "new password")?;
+        check_new_password(&password, &user.username)?;
         let password_hash = hash_secret(&password)?;
         let store = self.store.clone();
         let action_context = action_context.clone();
@@ -2053,6 +2075,7 @@ impl IdentityService {
     }
 
     pub fn change_password(&self, user_id: UserId, password: &str) -> Result<()> {
+        check_new_password(password, &self.required_user(user_id)?.user.username)?;
         let password_hash = hash_secret(password)?;
         self.store.update_password(user_id, &password_hash)?;
         self.invalidate_cached_password_credential(user_id)?;

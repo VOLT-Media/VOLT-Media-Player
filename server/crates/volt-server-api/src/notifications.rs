@@ -161,6 +161,7 @@ async fn inbox(caller: Caller) -> Response {
                 "notifications": notifications,
                 "preferences": inbox.preferences,
                 "hearsServerProblems": inbox.hears_server_problems,
+                "hearsPlugins": inbox.hears_plugins,
                 "pushPublicKey": inbox.push_public_key,
                 "browserRegistered": inbox.browser_registered,
                 "appRegistered": inbox.app_registered,

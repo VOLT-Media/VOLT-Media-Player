@@ -16,6 +16,11 @@ finish() {
     grep -m3 "reason=" "$out/$flavor-exits.txt" || true
     grep -A20 -E "FATAL EXCEPTION|Fatal signal|ANR in|am_crash" "$out/$flavor-logcat.txt" | head -80 || true
     grep -E "ActivityManager.*(Killing|died|$package)|ActivityTaskManager.*$package" "$out/$flavor-logcat.txt" | tail -30 || true
+    echo "== What Android does with the app's jobs, such as downloads"
+    grep -E "VoltDownloads|JobScheduler.*$package" "$out/$flavor-logcat.txt" | tail -20 || true
+    adb shell dumpsys jobscheduler "$package" > "$out/$flavor-jobs.txt" || true
+    grep -iE -A45 "^ *JOB #" "$out/$flavor-jobs.txt" | head -120 || true
+    adb shell dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo" | cut -c1-300 | head -5 || true
   fi
   kill $server
 }
@@ -157,6 +162,8 @@ if [[ $flavor == mobile ]]; then
     adb shell uiautomator dump /sdcard/shade.xml > /dev/null 2>&1 || true
     spot=$(adb shell cat /sdcard/shade.xml 2> /dev/null | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ' || true)
     [[ -n $spot ]] && break
+    # Without Play services a dozen other apps complain, which can push this alert further down.
+    adb shell input swipe 540 1600 540 1100 400
   done
   [[ -n $spot ]] || { echo "::error::could not find the alert on the screen"; adb shell cat /sdcard/shade.xml | grep -oE '(text|package)="[^"]+"' | uniq || true; exit 1; }
   read -r left top right bottom <<< "$spot"

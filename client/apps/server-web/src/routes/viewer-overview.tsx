@@ -1,5 +1,5 @@
 import { rich } from "@volt/web-ui";
-import { currentLanguage, locale, t } from "@volt/web-foundation";
+import { foldText, formatDateTime, t } from "@volt/web-foundation";
 import { AdminSkeleton } from "../ui";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "urql";
@@ -10,6 +10,10 @@ import type { ViewingSession } from "./streaming-analytics";
 export type Viewer = { userId: string; username: string; displayName: string; lastSeenAtMs: number | null;
   playsLast30Days?: number; measuredWatchMs?: number | null; movies: number; tv: number; anime: number; plays: number; activeStreams: number };
 
+/** Shared by every page that lists accounts or what they played. */
+export const VIEWER_FIELDS = "{ userId username displayName lastSeenAtMs movies tv anime plays playsLast30Days measuredWatchMs activeStreams }";
+export const SESSION_FIELDS = "{ id userId userName deviceName platform title mode state positionMs runtimeMs startedAtMs updatedAtMs active }";
+
 function watchTime(value: number | null | undefined) {
   if (value == null) return t("Unavailable");
   return value === 0 ? "0m" : formatDurationMs(value);
@@ -18,16 +22,7 @@ function watchTime(value: number | null | undefined) {
 const played = (session: ViewingSession) => session.positionMs === 0 ? "0m" : formatDurationMs(session.positionMs);
 
 export function readableDate(value: number | string | null) {
-  if (value == null) return t("Never");
-  const date = new Date(Number(value));
-  if (!Number.isFinite(date.getTime())) return t("Unavailable");
-  if (currentLanguage() !== "en") return `${date.toLocaleDateString(locale(), { dateStyle: "medium" })} · ${date.toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" })}`;
-  const day = date.getDate();
-  const suffix = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] ?? "th");
-  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
-  const month = date.toLocaleDateString("en-GB", { month: "short" }).slice(0, 3);
-  const time = date.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s/g, "").toLowerCase();
-  return `${weekday}, ${day}${suffix} ${month} ${date.getFullYear()} · ${time}`;
+  return value == null ? t("Never") : formatDateTime(value) || t("Unavailable");
 }
 
 export function platformName(value: string) {
@@ -44,7 +39,7 @@ export function stateName(session: ViewingSession) {
   return session.positionMs > 0 ? t("Part watched") : t("Not started");
 }
 
-const HISTORY_QUERY = `query ViewerHistory($userId: String!, $cursor: String) { viewerHistory(userId: $userId, cursor: $cursor, limit: 40) }`;
+const HISTORY_QUERY = `query ViewerHistory($userId: String!, $cursor: String) { viewerHistory: viewerSessions(userId: $userId, cursor: $cursor, limit: 40) { sessions ${SESSION_FIELDS} nextCursor } }`;
 type HistoryPage = { sessions: ViewingSession[]; nextCursor: string | null };
 
 function HistoryBatch({ userId, cursor, last, onMore }: { userId: string; cursor: string | null; last: boolean; onMore: (cursor: string) => void }) {
@@ -109,7 +104,8 @@ function ViewerHistory({ viewer, onClose, exportHistory, inline = false }: { vie
 export function ViewerOverview({ viewers, exportHistory }: { viewers: Viewer[]; exportHistory?: ExportHistory }) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Viewer | null>(null);
-  const visible = viewers.filter(viewer => `${viewer.displayName} ${viewer.username}`.toLowerCase().includes(filter.trim().toLowerCase()));
+  const search = foldText(filter.trim());
+  const visible = viewers.filter(viewer => foldText(`${viewer.displayName} ${viewer.username}`).includes(search));
   const detail = viewers.find(viewer => viewer.userId === selected?.userId) ?? (exportHistory ? visible[0] : null);
   const list = <Panel title={t("Users overview")}>
     <div className="history-toolbar"><p className="muted-copy">{t("Select a user to see their watch history.")}</p><input type="search" aria-label={t("Find a user")} placeholder={t("Find a user…")} value={filter} onChange={event => setFilter(event.target.value)} /></div>

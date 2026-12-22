@@ -7,6 +7,14 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
+url.workspace = true
 volt-model = { path = "../../../shared/crates/volt-model" }
 volt-plugin-api = { path = "../volt-plugin-api" }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+wat = "1.264.0"

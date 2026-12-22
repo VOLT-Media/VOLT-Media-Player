@@ -1,12 +1,13 @@
 # Runs every automated test on each pull request:
 #
 #   server   the whole Rust workspace, against SQLite and PostgreSQL
+#   lint     clippy, Rust's linter, over the whole workspace
 #   player   type check and unit tests for the web player
 #   admin    type check and unit tests for server administration
 #   add-ons  the Kodi add-on worker
-#   tv-apps  the Samsung, LG and VIDAA packages
+#   tv-apps  the Samsung, LG, VIDAA and Roku packages
 #   browser  a real server and Chromium, from first owner to a playing movie,
-#            then the LG app in the browser of a 2020 TV
+#            then the LG app in the browser of a 2020 TV, and the Roku app in a simulator
 #
 # "All tests" is the one check to require in branch protection. The native apps
 # have their own workflow, and release packages come from release.yml.
@@ -67,6 +68,23 @@ jobs:
         run: cargo nextest run --workspace --locked --no-run
       - name: Run the tests
         run: cargo nextest run --workspace --locked --no-fail-fast
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check links between the documentation pages
+        run: python3 tools/check-doc-links.py
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-lint
+      # Only clippy's errors fail this for now. Once the planned reformat is in, add
+      # `-- -D warnings` here and a `cargo fmt --all --check` step.
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked
 
   player:
     name: Player
@@ -147,7 +165,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: client/apps/tv-launcher/package-lock.json
+          cache-dependency-path: |
+            client/apps/tv-launcher/package-lock.json
+            client/apps/tv/roku/package-lock.json
       - run: npm ci
       - name: Run the tests
         run: npm test
@@ -155,6 +175,12 @@ jobs:
         run: |
           node build.mjs webos --output "$RUNNER_TEMP/tv/lg"
           node build.mjs tizen --output "$RUNNER_TEMP/tv/samsung"
+      - name: Check and package the Roku app
+        working-directory: client/apps/tv/roku
+        run: |
+          npm ci
+          npm run check
+          node build.mjs --output "$RUNNER_TEMP/tv/roku"
       # For trying on your own TV. The Samsung one still has to be signed.
       - uses: actions/upload-artifact@v7
         with:
@@ -162,6 +188,7 @@ jobs:
           path: |
             ${{ runner.temp }}/tv/lg/*.ipk
             ${{ runner.temp }}/tv/samsung/*.wgt
+            ${{ runner.temp }}/tv/roku/*.zip
           if-no-files-found: error
 
   browser:
@@ -179,6 +206,7 @@ jobs:
             client/apps/web/package-lock.json
             client/apps/server-web/package-lock.json
             client/apps/tv-launcher/package-lock.json
+            client/apps/tv/roku/package-lock.json
       - name: Install FFmpeg
         run: |
           sudo apt-get update -q
@@ -215,6 +243,14 @@ jobs:
         run: |
           npm ci
           node older-browser.check.mjs
+      - name: Use the Roku app with a remote
+        working-directory: client/apps/tv/roku
+        env:
+          VOLT_BINARY: ${{ github.workspace }}/target/debug/volt
+          PICTURES: ${{ github.workspace }}/.tmp/roku
+        run: |
+          npm ci
+          npm test
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -222,13 +258,14 @@ jobs:
           path: |
             client/apps/web/test-results
             .tmp/older-tv
+            .tmp/roku
           include-hidden-files: true
           if-no-files-found: ignore
 
   all:
     name: All tests
     if: always()
-    needs: [server, player, admin, addons, tv-apps, browser]
+    needs: [server, lint, player, admin, addons, tv-apps, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

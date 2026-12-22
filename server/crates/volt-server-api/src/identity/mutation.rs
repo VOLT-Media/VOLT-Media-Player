@@ -27,7 +27,7 @@ use volt_server_core::identity::model::{DeviceRegistration, RefreshSessionComman
 
 // Session ownership follows the authenticated install, not a caller-supplied
 // device label. Otherwise revoking that install could leave its sessions alive.
-fn registered_client_device_id(ctx: &Context<'_>, submitted: String) -> String {
+pub(crate) fn registered_client_device_id(ctx: &Context<'_>, submitted: String) -> String {
     ctx.data_opt::<RequestClient>()
         .and_then(|request| request.client.as_ref())
         .map_or(submitted, |client| client.client_device_id.clone())
@@ -516,7 +516,7 @@ impl IdentityMutation {
     }
 
     async fn complete_required_password_change(&self, ctx: &Context<'_>, username: String, current_password: String, new_password: String, authenticator_code: Option<String>) -> async_graphql::Result<bool> {
-        app_context(ctx).app.complete_required_password_change(&username, &current_password, &new_password, authenticator_code, request_actor(ctx).request_is_remote).map_err(to_graphql_error)
+        app_context(ctx).app.complete_required_password_change(request_action(ctx), &username, &current_password, &new_password, authenticator_code, request_actor(ctx).request_is_remote).map_err(to_graphql_error)
     }
 
     async fn set_user_password(
@@ -714,6 +714,12 @@ fn graphql_error_code(error: &AnyhowError) -> Option<&'static str> {
     }
 
     if let Some(error) = error.downcast_ref::<volt_server_core::identity::links::AccountLinkError>() {
+        return Some(error.code());
+    }
+
+    if let Some(error) =
+        error.downcast_ref::<volt_server_core::single_sign_on::SingleSignOnError>()
+    {
         return Some(error.code());
     }
 

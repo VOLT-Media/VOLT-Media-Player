@@ -12,6 +12,7 @@ use volt_model::operations::{
 };
 
 use crate::context::{app_context, request_actor};
+use crate::long::Long;
 use crate::operations::types::{
     OperationsEventFilterInput, OperationsEventKindType, OperationsEventType,
 };
@@ -80,8 +81,8 @@ pub(super) fn operations_event_from_envelope(event: EventEnvelope) -> Option<Ope
         HARDWARE_ACCELERATION_POLICY_CHANGED_TOPIC => {
             let payload: HardwareAccelerationPolicyChanged = parse_operations_payload(&event)?;
             Some(OperationsEventType {
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
                 event_kind: OperationsEventKindType::HardwareAccelerationPolicyChanged,
                 hardware_acceleration_status: payload.status.into(),
             })
@@ -89,8 +90,8 @@ pub(super) fn operations_event_from_envelope(event: EventEnvelope) -> Option<Ope
         HARDWARE_ACCELERATION_REVALIDATED_TOPIC => {
             let payload: HardwareAccelerationRevalidated = parse_operations_payload(&event)?;
             Some(OperationsEventType {
-                sequence: event.sequence,
-                occurred_at_ms: event.occurred_at.0,
+                sequence: Long(event.sequence),
+                occurred_at_ms: Long(event.occurred_at.0),
                 event_kind: OperationsEventKindType::HardwareAccelerationRevalidated,
                 hardware_acceleration_status: payload.status.into(),
             })

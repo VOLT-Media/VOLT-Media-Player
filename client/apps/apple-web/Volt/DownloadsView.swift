@@ -37,13 +37,15 @@ struct DownloadsView: View {
             List {
                 Section {
                     Toggle("Download over Wi-Fi only", isOn: Binding(get: { downloads.wifiOnly }, set: { Downloader.shared.setWifiOnly($0) }))
+                        .listRowBackground(Theme.surface)
                 } footer: {
                     Text("\(size(downloads.visible.reduce(0) { $0 + $1.bytes })) used, \(size(downloads.freeBytes)) free")
                 }
                 if downloads.visible.isEmpty {
                     Text(downloads.account == nil ? "Connect to your server and sign in to see your downloads."
                          : "Nothing here yet. Open a film or a season in Volt and choose Download to watch it without a connection.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
+                        .listRowBackground(Theme.surface)
                 }
                 ForEach(groups) { group in
                     if group.name.isEmpty {
@@ -64,6 +66,8 @@ struct DownloadsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Downloads")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete from this device?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -73,6 +77,8 @@ struct DownloadsView: View {
                 Text(deletion.ids.count == 1 ? deletion.name : "\(deletion.ids.count) episodes of \(deletion.name)")
             }
         }
+        .tint(Theme.accent)
+        .preferredColorScheme(.dark)
         .onAppear { Downloader.shared.run() }
     }
 
@@ -86,6 +92,7 @@ struct DownloadsView: View {
                 }
                 .accessibilityLabel("More for \(item.title)")
             }
+            .listRowBackground(Theme.surface)
             .swipeActions {
                 Button("Delete", role: .destructive) { downloads.remove([item.id]) }
             }
@@ -126,16 +133,16 @@ private struct DownloadRow: View {
             if item.seriesTitle == nil {
                 Group {
                     if let poster, let image = UIImage(contentsOfFile: poster.path) { Image(uiImage: image).resizable().scaledToFill() }
-                    else { Color.secondary.opacity(0.2) }
+                    else { Theme.line }
                 }
                 .frame(width: 48, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
                 .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title).lineLimit(2)
-                if let place { Text(place).font(.footnote).foregroundStyle(.secondary) }
-                Text(detail).font(.footnote).foregroundStyle(item.state == .failed ? Color.red : .secondary)
+                if let place { Text(place).font(.footnote).foregroundStyle(Theme.muted) }
+                Text(detail).font(.footnote).foregroundStyle(item.state == .failed ? Theme.warning : Theme.muted)
                 if let progress { ProgressView(value: progress) }
             }
             Spacer(minLength: 0)

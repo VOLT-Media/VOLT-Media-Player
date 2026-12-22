@@ -31,6 +31,8 @@ export type UserRecord = {
   policy: UserPolicy;
   profileSettings?: AccountProfile;
   twoStepEnabled?: boolean;
+  /** Their account at the sign-in service that is connected, if any. */
+  singleSignOnAccount?: string | null;
   libraryAccess?: LibraryAccess;
 };
 
@@ -189,6 +191,13 @@ function SignInPanel({ user, self, mayResetTwoStep, sessions, currentSessionId, 
         message={t("Only do this if {displayName} lost their authenticator and recovery codes. Their password alone will be enough to sign in until they set it up again.", { displayName: user.displayName })}
         action={() => revoke("mutation ResetAuthenticator($userId: String!) { resetAuthenticator(userId: $userId) }", { userId: user.id })} />}
       {user.twoStepEnabled && user.isOwner && !self && <p className="muted-copy">{t("Only the owner can turn this off.")}</p>}
+    </>}
+    {user.singleSignOnAccount && <>
+      <h3>{t("Single sign-on")}</h3>
+      <p className="muted-copy">{t("Connected as {account}.", { account: user.singleSignOnAccount })}</p>
+      {mayResetTwoStep && <ConfirmAction key={`single-sign-on-${user.id}`} label={t("Disconnect")} confirmLabel={t("Confirm disconnect")}
+        message={t("{displayName} can’t sign in as {account} any more. They need a VOLT password, so make them a reset link if they never had one.", { displayName: user.displayName, account: user.singleSignOnAccount })}
+        action={() => revoke("mutation DisconnectUserSingleSignOn($userId: String!) { disconnectUserSingleSignOn(userId: $userId) }", { userId: user.id })} />}
     </>}
     <h3>{t("Signed-in devices")}</h3>
     {!sessionsLoaded ? <p role="status">{t("Loading…")}</p> : !sessions.length ? <p className="muted-copy">{t("Not signed in anywhere.")}</p> :

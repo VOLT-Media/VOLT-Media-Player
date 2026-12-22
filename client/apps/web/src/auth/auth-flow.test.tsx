@@ -73,7 +73,7 @@ class FakeAuthRuntime {
     pollAfterSeconds: 3,
     nextPollDelayMs: 5,
   }));
-  clientAuthorizationStatus = vi.fn(async () => ({
+  clientAuthorizationStatus = vi.fn(async (): Promise<unknown> => ({
     state: "PENDING",
     pairingCode: "K7P-4QX",
     pollAfterSeconds: 3,
@@ -216,14 +216,21 @@ describe("browser auth flow", () => {
   it("replaces a temporary password before retrying sign-in with the new credentials", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.signInBrowser.mockRejectedValueOnce(new Error("Change your temporary password to continue."));
-    const request=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
+    const request=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
     try {
       const user=userEvent.setup();
       renderFlow(runtime);
       await user.type(await screen.findByLabelText("Username"),"alex");
       await user.type(screen.getByLabelText("Password"),"fixture-password");
       await user.click(screen.getByRole("button",{name:"Sign in"}));
-      await user.type(await screen.findByLabelText("New password"),"new-fixture-password");
+      request.mockImplementationOnce(async()=>new Response(JSON.stringify({data:null,errors:[{message:"server words",extensions:{code:"PASSWORD_TOO_COMMON"}}]})));
+      await user.type(await screen.findByLabelText("New password"),"password1");
+      await user.type(screen.getByLabelText("Confirm new password"),"password1");
+      await user.click(screen.getByRole("button",{name:"Change password"}));
+      expect(await screen.findByRole("alert")).toHaveTextContent("That password is easy to guess. Choose a less common one.");
+      await user.clear(screen.getByLabelText("New password"));
+      await user.clear(screen.getByLabelText("Confirm new password"));
+      await user.type(screen.getByLabelText("New password"),"new-fixture-password");
       await user.type(screen.getByLabelText("Confirm new password"),"new-fixture-password");
       await user.click(screen.getByRole("button",{name:"Change password"}));
       expect(request).toHaveBeenCalled();
@@ -394,7 +401,7 @@ describe("browser auth flow", () => {
     await user.click(screen.getByRole("button", { name: "Create owner" }));
 
     expect(await screen.findByRole("heading", { name: "Welcome, Alex Owner" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add your first library" })).toHaveAttribute("href", "/admin/library");
+    expect(screen.getByRole("link", { name: "Set up your server" })).toHaveAttribute("href", "/admin/setup");
     await user.click(screen.getByRole("button", { name: "I'll do this later" }));
     expect(await screen.findByRole("heading", { name: "Home for Alex Owner" })).toBeInTheDocument();
     expect(runtime.bootstrapOwnerBrowser).toHaveBeenCalledWith(
@@ -555,7 +562,7 @@ describe("browser auth flow", () => {
   it("treats servers without a handshake as already approved", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.handshake = vi.fn(async () => {
-      throw new Error("Not a Volt server: http://localhost (HTTP 404)");
+      throw new Error("Not a VOLT server: http://localhost (HTTP 404)");
     });
     runtime.loadServerIdentity = vi.fn(async () => {
       throw new Error("unknown field serverIdentity");

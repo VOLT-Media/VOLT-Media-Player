@@ -1,6 +1,6 @@
 import { msg, t } from "@volt/web-foundation";
 import { useState } from "react";
-import { AppearanceControls } from "@volt/web-ui";
+import { AppearanceControls, pluginPageRoute, type OpenablePluginPage } from "@volt/web-ui";
 import { Link, useLocation } from "react-router-dom";
 import type { AuthSnapshot, ConnectionSnapshot } from "@volt/web-foundation";
 import { isAdmin, canManageBackups, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
@@ -14,6 +14,8 @@ type Props = {
   connection?: ConnectionSnapshot;
   server?: { name: string; version: string } | null;
   updateAvailable?: boolean;
+  /** Pages that plugins add. */
+  pluginPages?: OpenablePluginPage[];
 };
 
 export type AdminPageLink = { to: string; label: string; allowed: (auth: AuthSnapshot) => boolean };
@@ -41,11 +43,13 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   { label: msg("People"), pages: [
     { to: "/admin/users", label: msg("Users"), allowed: canManageUsers },
     { to: "/admin/clients", label: msg("Devices"), allowed: canManageUsers },
+    { to: "/admin/single-sign-on", label: msg("Single sign-on"), allowed: isAdmin },
   ] },
   { label: msg("Server"), pages: [
     { to: "/admin/settings", label: msg("General"), allowed: isAdmin },
     { to: "/admin/hardware-acceleration", label: msg("Playback & encoding"), allowed: canReadOperations },
     { to: "/admin/remote-access", label: msg("Remote access"), allowed: isAdmin },
+    { to: "/admin/plugins", label: msg("Plugins"), allowed: isAdmin },
     { to: "/admin/webhooks", label: msg("Webhooks"), allowed: isAdmin },
     { to: "/admin/trakt", label: "Trakt", allowed: isAdmin },
     { to: "/admin/tasks", label: msg("Tasks"), allowed: canReadOperations },
@@ -54,7 +58,7 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   ] },
 ];
 
-export function AdminNavigation({ auth, onSignOut, signOutError, connection, server, updateAvailable }: Props) {
+export function AdminNavigation({ auth, onSignOut, signOutError, connection, server, updateAvailable, pluginPages = [] }: Props) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const currentPath = location.pathname.replace(/\/$/, "");
@@ -67,7 +71,7 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
       document.getElementById("admin-menu-toggle")?.focus();
     }
   }}>
-    <a className="admin-brand" href="/player/" aria-label={t("Volt player")}>
+    <a className="admin-brand" href="/player/" aria-label={t("VOLT player")}>
       <img className="charged-play" src={chargedPlay} alt="" />
       <span><strong>VOLT</strong><small>{t("Server admin")}</small></span>
     </a>
@@ -85,10 +89,14 @@ export function AdminNavigation({ auth, onSignOut, signOutError, connection, ser
             {pages.map(page => pageLink(page.to, t(page.label), page.to === "/admin/about" && updateAvailable ? t("Update##badge") : undefined))}
           </div>;
         })}
+        {pluginPages.length > 0 && <div className="nav-group" role="group" aria-labelledby="nav-plugins">
+          <h2 className="nav-group-label" id="nav-plugins">{t("Plugins")}</h2>
+          {pluginPages.map(page => pageLink(pluginPageRoute("admin", page.plugin, page.page), page.title))}
+        </div>}
         <div className="nav-group nav-group--account">{pageLink("/admin/account", t("My account"))}</div>
       </nav>
       <div className="admin-rail-footer">
-        <a className="admin-browse-link" href="/player/">{t("← Back to Volt")}</a>
+        <a className="admin-browse-link" href="/player/">{t("← Back to VOLT")}</a>
         <details className="admin-appearance"><summary>{t("Appearance")}</summary><AppearanceControls /></details>
         <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">{t("Sign out")}</button>
         {signOutError && <small className="admin-connection-error" role="alert">{signOutError}</small>}

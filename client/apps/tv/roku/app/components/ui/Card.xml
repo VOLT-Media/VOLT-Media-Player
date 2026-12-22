@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A picture with a name below it, for rows and grids. The picture keeps 10 pixels free around it for the focus ring. -->
+<component name="Card" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="Show" />
+    <field id="itemHasFocus" type="boolean" onChange="Light" />
+    <field id="rowListHasFocus" type="boolean" onChange="Light" />
+    <field id="gridHasFocus" type="boolean" onChange="Light" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/shared/addresses.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/pictures.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/draw.brs" />
+  <script type="text/brightscript" uri="pkg:/components/ui/Card.brs" />
+</component>

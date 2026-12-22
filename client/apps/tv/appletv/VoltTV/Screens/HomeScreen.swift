@@ -57,7 +57,7 @@ private struct HomeRows: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(spotlight?.title ?? "Welcome, \(model.account?.displayName ?? "you")").font(.title2.bold()).lineLimit(1)
+            Text(spotlight?.title ?? "Welcome, \(model.account?.displayName ?? "you")").font(Theme.title(44, relativeTo: .title2)).lineLimit(1)
             Text(spotlight?.detail ?? " ").font(.callout).foregroundStyle(Theme.muted).lineLimit(1)
             Text(spotlight?.summary ?? " ").font(.callout).lineLimit(2, reservesSpace: true).frame(maxWidth: 1100, alignment: .leading)
             Text("Press to play. Hold for details.").font(.caption2).foregroundStyle(Theme.muted)

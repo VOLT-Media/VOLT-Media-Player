@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything the app says to a VOLT server, and who is signed in. One of these runs as long as the app. -->
+<component name="ServerTask" extends="Task">
+  <interface>
+    <!-- True once it listens. Requests from before that are lost. -->
+    <field id="ready" type="boolean" value="false" />
+    <field id="request" type="node" alwaysNotify="true" />
+    <field id="origin" type="string" />
+    <field id="serverName" type="string" />
+    <field id="clientToken" type="string" />
+    <!-- For pictures, which Roku fetches by itself. Renewed along with everything else. -->
+    <field id="accessToken" type="string" />
+    <!-- People who are signed in on this Roku: { userId, displayName } -->
+    <field id="accounts" type="array" />
+    <field id="userId" type="string" />
+    <!-- The visit is over: "signedOut" or "notApproved". -->
+    <field id="interrupted" type="string" alwaysNotify="true" />
+    <!-- Goes up when something was watched or marked, so screens behind catch up. -->
+    <field id="changes" type="integer" value="0" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/shared/text.brs" />
+  <script type="text/brightscript" uri="pkg:/components/shared/addresses.brs" />
+  <script type="text/brightscript" uri="pkg:/components/net/ServerTask.brs" />
+  <script type="text/brightscript" uri="pkg:/components/net/session.brs" />
+</component>

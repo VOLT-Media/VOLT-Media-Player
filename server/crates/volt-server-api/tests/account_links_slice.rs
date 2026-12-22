@@ -258,6 +258,10 @@ async fn mistakes_do_not_spend_an_invite_or_approve_the_device() -> Result<()> {
     let short = server.send(HOME, &[], ACCEPT, short).await?;
     assert_eq!(short.code(), "PASSWORD_TOO_SHORT", "{}", short.body);
     assert!(short.cookies.is_empty());
+    let mut common = accept_variables(&token, "sam", "sam-phone");
+    common["input"]["password"] = json!("12345678");
+    let common = server.send(HOME, &[], ACCEPT, common).await?;
+    assert_eq!(common.code(), "PASSWORD_TOO_COMMON", "{}", common.body);
     assert!(server.app.client_for_device_id("sam-phone")?.is_none());
 
     let joined = server.accept(&token, "sam", "sam-phone").await?;
@@ -406,6 +410,13 @@ async fn a_reset_link_sets_a_new_password_once_and_ends_other_sessions() -> Resu
     let wrong_kind = server.accept(&token, "alex", "alex-phone").await?;
     assert_eq!(wrong_kind.code(), "ACCOUNT_LINK_UNAVAILABLE");
 
+    // A password that is refused does not use up the link or approve the device.
+    let common = server
+        .send(HOME, &[], USE_RESET, use_link(&token, "Password1"))
+        .await?;
+    assert_eq!(common.code(), "PASSWORD_TOO_COMMON", "{}", common.body);
+    assert!(server.app.client_for_device_id("sam-laptop")?.is_none());
+
     let reset = server
         .send(HOME, &[], USE_RESET, use_link(&token, "brand-new-password"))
         .await?;
@@ -528,7 +539,14 @@ async fn guessing_through_the_required_password_change_is_limited() -> Result<()
     let guess = |password: &str| {
         server
             .app
-            .complete_required_password_change("sam", password, "next-password", None, false)
+            .complete_required_password_change(
+                &server.app.system_action_context(),
+                "sam",
+                password,
+                "next-password",
+                None,
+                false,
+            )
             .unwrap_err()
             .to_string()
     };

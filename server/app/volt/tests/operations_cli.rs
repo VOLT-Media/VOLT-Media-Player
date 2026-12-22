@@ -76,3 +76,18 @@ fn playback_cleanup_command_reports_removed_workdirs() -> Result<()> {
     assert!(!hls_root.join("orphan-session").exists());
     Ok(())
 }
+
+#[test]
+fn logs_sent_to_a_file_or_pipe_have_no_color_codes() -> Result<()> {
+    let temp = tempdir()?;
+    let output = command_for(&temp.path().join("volt.sqlite3"))?
+        .env("RUST_LOG", "debug")
+        .env_remove("NO_COLOR")
+        .arg("db")
+        .output()?;
+
+    assert!(output.status.success());
+    assert!(!output.stderr.is_empty(), "nothing was logged");
+    assert!(!output.stderr.contains(&0x1b), "the log has colour codes");
+    Ok(())
+}

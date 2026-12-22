@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Volt desktop player for GTK 3 and WebKitGTK 4.1."""
+import ctypes
 import ipaddress
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -10,6 +11,39 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, GLib, Gtk, WebKit2
+
+
+# The same colours, buttons and fields as in web-ui/src/controls.css.
+STYLE = b"""
+.volt-player { background: #0B0C12; }
+.volt { background: #16181F; color: #F4F5F0; font-family: Inter, sans-serif; font-size: 15px; }
+.volt .title { font-family: "Unbounded ExtraBold", Inter, sans-serif; font-weight: 800; font-size: 22px; }
+.volt .field-name { color: #A6AAB8; font-weight: 600; font-size: 13px; }
+.volt .problem { color: #FFB547; }
+.volt entry { min-height: 44px; padding: 0 14px; border: 1px solid #2A2D38; border-radius: 10px;
+  background: #0B0C12; color: #F4F5F0; caret-color: #5FD3D0; box-shadow: none; }
+.volt entry:focus { border-color: #5FD3D0; box-shadow: inset 0 0 0 1px #5FD3D0; }
+.volt entry selection { background: #5FD3D0; color: #0B0C12; }
+.volt button { min-height: 42px; padding: 0 20px; border: 1px solid #2A2D38; border-radius: 99px;
+  background: #16181F; color: #F4F5F0; font-weight: 600; font-size: 14px; box-shadow: none; text-shadow: none;
+  outline-color: #5FD3D0; outline-style: solid; outline-width: 3px; outline-offset: 3px; -gtk-outline-radius: 99px; }
+.volt button:hover { background: #2A2D38; }
+.volt button.primary { border-color: #5FD3D0; background: #5FD3D0; color: #0B0C12; font-weight: 700; }
+.volt button.primary:hover { border-color: #72C1B6; background: #72C1B6; }
+"""
+TITLE_FONT = Path(__file__).resolve().parents[3] / "resources/brand/fonts/Unbounded-ExtraBold.ttf"
+
+
+def apply_style():
+    if TITLE_FONT.is_file():
+        try:
+            ctypes.CDLL("libfontconfig.so.1").FcConfigAppFontAddFile(None, str(TITLE_FONT).encode())
+        except OSError:
+            pass  # Titles fall back to Inter or the system's font.
+    provider = Gtk.CssProvider()
+    provider.load_from_data(STYLE)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
 HOME_NETWORK_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost")
@@ -72,12 +106,17 @@ def create_browser():
     policies = WebKit2.WebsitePolicies(autoplay=WebKit2.AutoplayPolicy.ALLOW)
     browser = WebKit2.WebView(web_context=context, website_policies=policies)
     browser.get_settings().set_enable_fullscreen(True)
+    background = Gdk.RGBA()
+    background.parse("#0B0C12")
+    browser.set_background_color(background)
     return browser
 
 
 class Player(Gtk.Window):
     def __init__(self):
         super().__init__(title="Volt")
+        apply_style()
+        self.get_style_context().add_class("volt-player")
         self.set_default_size(1200, 800)
         self.connect("destroy", lambda _: Gtk.main_level() and Gtk.main_quit())
         self.connect("key-press-event", self.on_key)
@@ -162,15 +201,41 @@ class Player(Gtk.Window):
 
     def ask_for_server(self, problem):
         dialog = Gtk.Dialog(title="Connect to Volt", transient_for=self, modal=True)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Connect", Gtk.ResponseType.OK)
-        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.get_style_context().add_class("volt")
+
+        def add(widget, style="", gap=0):
+            if style:
+                widget.get_style_context().add_class(style)
+            widget.set_halign(Gtk.Align.FILL if isinstance(widget, Gtk.Entry) else Gtk.Align.START)
+            widget.set_margin_top(gap)
+            box.add(widget)
+
+        # The buttons sit under the field, so the row GTK keeps for them stays away.
+        dialog.get_action_area().set_no_show_all(True)
+        dialog.get_action_area().hide()
+        box = dialog.get_content_area()
+        box.set_border_width(28)
+        add(Gtk.Label(label="Connect to Volt"), "title")
         entry = Gtk.Entry(text=self.address or "http://localhost:7070", activates_default=True)
         entry.set_width_chars(44)
-        box = dialog.get_content_area()
-        box.set_border_width(12)
-        box.add(entry)
-        message = Gtk.Label(label=problem, wrap=True, max_width_chars=44)
-        box.add(message)
+        name = Gtk.Label(label="Volt server address", mnemonic_widget=entry)
+        add(name, "field-name", 20)
+        add(entry, gap=8)
+        message = Gtk.Label(label=problem, wrap=True, max_width_chars=44, xalign=0)
+        add(message, "problem", 12)
+        message.set_no_show_all(True)
+        message.set_visible(bool(problem))
+        buttons = Gtk.Box(spacing=12)
+        for text, answer in (("Connect", Gtk.ResponseType.OK), ("Cancel", Gtk.ResponseType.CANCEL)):
+            button = Gtk.Button(label=text)
+            button.connect("clicked", lambda _, answer=answer: dialog.response(answer))
+            buttons.add(button)
+            if answer == Gtk.ResponseType.OK:
+                button.get_style_context().add_class("primary")
+                button.set_can_default(True)
+                connect = button
+        add(buttons, gap=20)
+        dialog.set_default(connect)
         dialog.show_all()
         while dialog.run() == Gtk.ResponseType.OK:
             try:
@@ -179,6 +244,7 @@ class Player(Gtk.Window):
                 self.settings_file.write_text(address)
             except (ValueError, OSError) as error:
                 message.set_text(str(error))
+                message.show()
                 continue
             self.address = address
             self.browser.load_uri(address)

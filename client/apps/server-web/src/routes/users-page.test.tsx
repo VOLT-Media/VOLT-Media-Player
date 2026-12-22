@@ -132,6 +132,35 @@ describe("UsersPage roles", () => {
     });
   });
 
+  it("says why a new account's password was refused, and keeps the form open", async () => {
+    const user = userEvent.setup();
+    mutationMock.mockResolvedValue({
+      error: new CombinedError({ graphQLErrors: [{ message: "server words", extensions: { code: "PASSWORD_TOO_COMMON" } }] }),
+    });
+    render(<UsersPage auth={AUTH} />);
+    await user.click(screen.getByRole("button", { name: "+ Add person" }));
+    const form = within(screen.getByRole("form", { name: "Add person" }));
+    await user.type(form.getByLabelText("Username"), "sam");
+    await user.type(form.getByLabelText("Password"), "password1");
+    await user.click(form.getByRole("button", { name: "Create account" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("That password is easy to guess. Choose a less common one.");
+    expect(form.getByLabelText("Username")).toHaveValue("sam");
+  });
+
+  it("says why a new password for someone was refused, and keeps it to correct", async () => {
+    const user = userEvent.setup();
+    mutationMock.mockResolvedValue({
+      error: new CombinedError({ graphQLErrors: [{ message: "server words", extensions: { code: "PASSWORD_TOO_COMMON" } }] }),
+    });
+    render(<UsersPage auth={AUTH} />);
+    await user.click(screen.getByRole("button", { name: "Kid" }));
+    const form = within(screen.getByRole("form", { name: "Reset password" }));
+    await user.type(form.getByLabelText("New password for kid"), "password1");
+    await user.click(form.getByRole("button", { name: "Set password" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("That password is easy to guess. Choose a less common one.");
+    expect(form.getByLabelText("New password for kid")).toHaveValue("password1");
+  });
+
   it("creates an account that only sees the ticked libraries", async () => {
     const user = userEvent.setup();
     mutationMock.mockResolvedValue({ data: { createUser: { id: "u-sam" } } });

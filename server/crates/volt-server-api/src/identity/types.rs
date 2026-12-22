@@ -3,6 +3,7 @@ use volt_model::identity::ids::DeviceId;
 
 use crate::context::{app_context, request_actor};
 use crate::devices::types::DeviceType;
+use crate::long::Long;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 #[graphql(rename_items = "SCREAMING_SNAKE_CASE")]
@@ -206,6 +207,23 @@ impl UserType {
             .map_err(super::mutation::to_graphql_error)
     }
 
+    /// The single sign-on account that is connected, if any. Requires permission to see users.
+    async fn single_sign_on_account(
+        &self,
+        ctx: &Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        app_context(ctx)
+            .app
+            .user_single_sign_on(
+                request_actor(ctx),
+                self.id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+            )
+            .map(|account| account.map(|account| account.label))
+            .map_err(super::mutation::to_graphql_error)
+    }
+
     /// Which libraries this account can watch. Requires permission to see users.
     async fn library_access(
         &self,
@@ -252,8 +270,8 @@ pub enum SessionEventKindType {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct SessionEventType {
-    pub sequence: u64,
-    pub occurred_at_ms: u64,
+    pub sequence: Long,
+    pub occurred_at_ms: Long,
     pub event_kind: SessionEventKindType,
     pub user_id: String,
     pub session_id: Option<String>,
@@ -273,7 +291,7 @@ pub struct SessionEventFilterInput {
 #[derive(Debug, Clone, Default, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct SessionEventHistoryInputType {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<SessionEventFilterInput>,
 }

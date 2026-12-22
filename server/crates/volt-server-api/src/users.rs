@@ -15,7 +15,9 @@ use volt_model::identity::policy::UserPolicy;
 use volt_model::identity::session::SessionAuthenticationPayload;
 use volt_model::identity::user::UserAccount;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::identity::model::{CreateUserCommand, DeviceRegistration, SignInCommand};
+use volt_server_core::identity::model::{
+    AccountValidationError, CreateUserCommand, DeviceRegistration, SignInCommand,
+};
 use volt_server_core::identity::service::library_access::UserLibraryAccess;
 
 use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
@@ -335,14 +337,15 @@ fn authenticate_username_response(
     let client = non_empty_or(authorization.client, "Jellyfin");
     let version = non_empty_or(authorization.version, env!("CARGO_PKG_VERSION"));
     let device_name = non_empty_or(authorization.device, "Jellyfin Client");
-    let device_id = non_empty_or(authorization.device_id, "jellyfin-rest");
+    let device_id = non_empty_or(authorization.device_id, volt_server_core::sign_in_guard::UNNAMED_DEVICE_ID);
     if crate::schema::client_is_blocked(
         state.app.client_for_device_id(&device_id).ok().flatten().as_ref(),
     ) {
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
+    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr))
+        .from_address(peer_addr.ip());
     let factor = headers.get("x-volt-two-factor").and_then(|value|value.to_str().ok());
     let auth = match state.app.sign_in_with_factors(&action, SignInCommand {
         username: username.clone(),
@@ -398,7 +401,7 @@ pub(crate) fn compat_client_identity(headers: &HeaderMap) -> CompatClientIdentit
         client: non_empty_or(authorization.client, "Jellyfin"),
         version: non_empty_or(authorization.version, env!("CARGO_PKG_VERSION")),
         device_name: non_empty_or(authorization.device, "Jellyfin Client"),
-        device_id: non_empty_or(authorization.device_id, "jellyfin-rest"),
+        device_id: non_empty_or(authorization.device_id, volt_server_core::sign_in_guard::UNNAMED_DEVICE_ID),
     }
 }
 
@@ -637,7 +640,7 @@ pub(crate) async fn create_user_by_name_handler(
         Ok(user) => user,
         Err(error) => {
             warn!(%error, "failed to create jellyfin-compatible user");
-            return StatusCode::BAD_REQUEST.into_response();
+            return account_error_response(&error, StatusCode::BAD_REQUEST);
         }
     };
     if let Err(error) = state.app.share_all_libraries(&actor, user.id) {
@@ -806,29 +809,10 @@ pub(crate) async fn update_user_policy_handler(
     StatusCode::NO_CONTENT.into_response()
 }
 
-pub(crate) async fn public_users_handler(State(state): State<ApiState>) -> Response {
-    let actor = state.app.system_actor();
-    let users = match state.app.users(&actor) {
-        Ok(users) => users,
-        Err(error) => {
-            warn!(%error, "failed to list jellyfin-compatible public users");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
-    };
-    let server_id = match server_id(&state, "jellyfin-compatible public users") {
-        Ok(server_id) => server_id,
-        Err(response) => return response,
-    };
-    let query = UsersQuery {
-        is_hidden: Some(false),
-        is_disabled: Some(false),
-    };
-
-    (
-        StatusCode::OK,
-        Json(jellyfin_users(&state, users, &server_id, &query)),
-    )
-        .into_response()
+/// The people a Jellyfin app offers on its sign-in screen. Nobody is signed in yet, so
+/// this never says who has an account; apps then ask for the username.
+pub(crate) async fn public_users_handler() -> Response {
+    (StatusCode::OK, Json(serde_json::json!([]))).into_response()
 }
 
 pub(crate) async fn current_user_handler(
@@ -944,7 +928,7 @@ fn jellyfin_user(state: &ApiState, viewer: &UserAccount, server_id: &str) -> Jel
     JellyfinUserResponse {
         name: viewer.profile.username.clone(),
         server_id: server_id.to_string(),
-        server_name: "Volt".to_string(),
+        server_name: "VOLT".to_string(),
         id: jellyfin_guid_string(&viewer.profile.id),
         primary_image_tag: None,
         has_password: true,
@@ -1155,15 +1139,6 @@ fn update_password_response(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    match state.app.user(&actor, user_id) {
-        Ok(Some(_)) => {}
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            warn!(%error, %user_id, "failed to load jellyfin-compatible user for password update");
-            return StatusCode::FORBIDDEN.into_response();
-        }
-    }
-
     if is_self {
         let current_password = match current_password {
             Some(current_password) => current_password,
@@ -1176,17 +1151,35 @@ fn update_password_response(
             Ok(_) => StatusCode::NO_CONTENT.into_response(),
             Err(error) => {
                 warn!(%error, %user_id, "failed to update jellyfin-compatible current user password");
-                StatusCode::FORBIDDEN.into_response()
+                account_error_response(&error, StatusCode::FORBIDDEN)
             }
         };
+    }
+
+    match state.app.user(&actor, user_id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            warn!(%error, %user_id, "failed to load jellyfin-compatible user for password update");
+            return StatusCode::FORBIDDEN.into_response();
+        }
     }
 
     match state.app.set_user_password(&actor, user_id, &new_password) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => {
             warn!(%error, %user_id, "failed to update jellyfin-compatible user password");
-            StatusCode::FORBIDDEN.into_response()
+            account_error_response(&error, StatusCode::FORBIDDEN)
         }
+    }
+}
+
+/// Says what is wrong with a username or password the server refuses, and answers
+/// `otherwise` to anything else.
+pub(crate) fn account_error_response(error: &anyhow::Error, otherwise: StatusCode) -> Response {
+    match error.downcast_ref::<AccountValidationError>() {
+        Some(refused) => (StatusCode::BAD_REQUEST, refused.to_string()).into_response(),
+        None => otherwise.into_response(),
     }
 }
 

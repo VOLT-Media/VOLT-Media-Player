@@ -17,10 +17,11 @@
     "core-js": "^3.52.0",
     "graphql-ws": "^6.0.6",
     "hls.js": "^1.5.18",
+    "pdfjs-dist": "^6.5.438",
     "qrcode-generator": "^1.5.2",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.6.2"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@csstools/postcss-is-pseudo-class": "^6.0.3",
@@ -37,7 +38,10 @@
     "postcss-selector-parser": "^7.2.1",
     "postcss-value-parser": "^4.2.0",
     "typescript": "^5.8.3",
-    "vite": "^7.1.3",
-    "vitest": "^3.2.4"
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "parse5": "^8.1.1"
   }
 }

@@ -15,6 +15,7 @@ use volt_model::player::{
     PlayerUserItemData,
 };
 use volt_server_core::authz::model::ActorContext;
+use volt_server_core::text_search::fold;
 use volt_server_core::library::commands::{
     UpdateEpisodeMetadata, UpdateMovieMetadata, UpdateSeasonMetadata, UpdateSeriesMetadata,
 };
@@ -1080,8 +1081,7 @@ fn resume_response(
         Ok(home) => home,
         Err(response) => return response,
     };
-    let search_term = normalized_query_value(query.search_term.as_deref())
-        .map(|value| value.to_ascii_lowercase());
+    let search_term = normalized_query_value(query.search_term.as_deref()).map(fold);
     let include_user_data = include_user_data(query);
     let mut items = home
         .continue_watching
@@ -1091,8 +1091,9 @@ fn resume_response(
         .filter(|entry| user_data_filters_match(entry.user_data.as_ref(), query))
         .filter(|entry| {
             search_term.as_ref().is_none_or(|term| {
-                entry.title.to_ascii_lowercase().contains(term)
-                    || entry.playable_title.to_ascii_lowercase().contains(term)
+                !term.is_empty()
+                    && (fold(&entry.title).contains(term)
+                        || fold(&entry.playable_title).contains(term))
             })
         })
         .map(|entry| resume_item(entry, &server_id, include_user_data))

@@ -270,7 +270,7 @@ describe("BrowserTransportAdapter client authorisation", () => {
   it("reports servers without a handshake", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 404 }));
     const adapter = new BrowserTransportAdapter("http://127.0.0.1:7070");
-    await expect(adapter.handshake()).rejects.toThrow(/Not a Volt server/);
+    await expect(adapter.handshake()).rejects.toThrow(/Not a VOLT server/);
   });
 
   it("sends an explicit client token as X-Volt-Client", async () => {

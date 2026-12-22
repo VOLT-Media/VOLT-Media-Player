@@ -9,9 +9,14 @@ import { SkipSegmentButton, activeSkippableSegment, chapterSegments, useMediaSeg
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
+import { PageNotFound } from "./not-found";
+import { AudiobookBar, AudiobookProvider } from "./books/audiobook-player";
+import { BookPage, BooksPage, StartedBooks } from "./books/books-page";
+import { BookReader } from "./books/reader";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { InboxProvider, useInbox } from "./notifications/inbox";
+import { PLUGIN_PAGE_ROUTE, PlayerPluginPage, usePlayerPluginPages } from "./plugins";
 import { NOTIFICATIONS_ROUTE, NotificationsBell, NotificationsPage, OPEN_ROUTE, OpenTitlePage } from "./notifications/page";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
@@ -82,6 +87,7 @@ import {
   PLAYER_HOME_ROUTE,
   PLAYER_ROOT_ROUTE,
   PLAYER_SIGN_IN_ROUTE,
+  SINGLE_SIGN_ON_ROUTE,
   PLAYER_WATCH_ROUTE,
   formatRuntime,
   normalizeAuthSnapshot,
@@ -94,10 +100,11 @@ import {
   resolveBrowserEndpoint,
   subtitleTrackLabel,
   subtitleTrackLanguage,
+  isBooksLibrary,
   isMusicLibrary,
   t, locale, plural,
 } from "@volt/web-foundation";
-import { useLanguage, useSavedLanguage, rich } from "@volt/web-ui";
+import { pluginPageRoute, useLanguage, useSavedLanguage, rich } from "@volt/web-ui";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf, useArtworkUrl } from "./browse";
 import { BrowseSkeleton } from "./loading";
@@ -129,6 +136,7 @@ import { RemoteReceiver, useRemotePlayer } from "./remote/remote-receiver";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
 import { ACCOUNT_LINK_ROUTE, AccountLinkPage } from "./auth/account-link";
+import { SingleSignOnPage } from "./auth/single-sign-on";
 import { readActiveAccount, writeActiveAccount } from "./auth/session";
 
 type AppRuntimeState = {
@@ -339,7 +347,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
   useDownloadsSync(state.runtime, viewer ? { id: viewer.id, name: viewer.display_name } : null,
     state.ready && !state.auth.is_authenticated && state.connection.state === "signed_out", state.auth.access_token);
   if (!state.ready || !state.runtime) {
-    return <BrowseSkeleton label={t("Loading Volt")} hero />;
+    return <BrowseSkeleton label={t("Loading VOLT")} hero />;
   }
 
   const effectiveAuth = state.auth;
@@ -357,6 +365,10 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
       <Route
         path={ACCOUNT_LINK_ROUTE}
         element={<AccountLinkPage runtime={state.runtime} auth={effectiveAuth} />}
+      />
+      <Route
+        path={SINGLE_SIGN_ON_ROUTE}
+        element={<SingleSignOnPage runtime={state.runtime} auth={effectiveAuth} />}
       />
       <Route
         path={`${PLAYER_WATCH_ROUTE}/:playableRef`}
@@ -392,7 +404,7 @@ function sectionTitle(pathname: string, search: string): string | null {
   if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? t("Library") : t("Search"));
   const names: Record<string, string> = {
     [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: t("Home"), "/player/browse/movies": t("Movies"), "/player/browse/shows": t("Shows"),
-    "/player/browse/anime": t("Anime"), "/player/collections": t("Collections"), "/player/my-list": t("My List"), "/player/music": t("Music"),
+    "/player/browse/anime": t("Anime"), "/player/collections": t("Collections"), "/player/my-list": t("My List"), "/player/music": t("Music"), "/player/books": t("Books"),
     "/player/live-tv": t("Live TV"), "/player/settings": t("Settings"), [NOTIFICATIONS_ROUTE]: t("Notifications"),
   };
   return names[path] ?? null;
@@ -429,7 +441,8 @@ function ProtectedBrowseShell({
 
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
-    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <AudiobookProvider accessToken={auth.access_token} onPlaying={() => musicAudio.current?.pause()}>
+    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+(\/season\/[^/]+)?\/?$/.test(location.pathname) && !/^\/player\/(browse|collections|books|plugins)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label={t("Browse shortcuts")}>
@@ -453,11 +466,15 @@ function ProtectedBrowseShell({
             <Route path={PLAYLIST_ROUTE} element={<SavedListPage runtime={runtime} kind="playlist" revision={catalogueRevision} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
+            <Route path="/player/books" element={<BooksPage accessToken={auth.access_token} revision={catalogueRevision} canManage={auth.viewer?.profile.role === "admin"} />} />
+            <Route path="/player/books/:bookId" element={<BookPage accessToken={auth.access_token} />} />
+            <Route path="/player/books/:bookId/read" element={<BookReader accessToken={auth.access_token} />} />
             <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route path={NOTIFICATIONS_ROUTE} element={<NotificationsPage />} />
+            <Route path={PLUGIN_PAGE_ROUTE} element={<PlayerPluginPage runtime={runtime} />} />
             <Route path={OPEN_ROUTE} element={<OpenTitlePage runtime={runtime} />} />
             <Route path={REMOTE_ROUTE} element={<RemotePage />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
@@ -475,20 +492,17 @@ function ProtectedBrowseShell({
             />
             <Route
               path="*"
-              element={
-                <FullPageMessage
-                  title={t("Not found")}
-                  body={t("That player route does not exist.")}
-                />
-              }
+              element={<PageNotFound />}
             />
           </Routes>
           <MusicPage auth={auth} audioRef={musicAudio} visible={location.pathname.replace(/\/$/, "") === "/player/music"} />
+          <AudiobookBar hidden={/^\/player\/books\/[^/]+/.test(location.pathname)} />
         </div>
       </main>
       {!isTelevision(navigator.userAgent) && <RemoteBar />}
       {homeRoute && isTelevision(navigator.userAgent) && <TelevisionHomeHints />}
     </div>
+    </AudiobookProvider>
     </InboxProvider>
   );
 }
@@ -580,14 +594,14 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, youtube: null as string | null, kinds: {} as Record<string, string> });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, books: false, youtube: null as string | null, kinds: {} as Record<string, string> });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
         const libraries = (data as { playerLibraries?: { slug?: string; kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
-        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary),
+        const other = libraries.some(library => !isMusicLibrary(library) && !isBooksLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), books: libraries.some(isBooksLibrary),
           youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null,
           kinds: Object.fromEntries(libraries.map(library => [library.slug ?? "", library.kind?.toUpperCase() ?? ""])) }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true })); });
@@ -618,13 +632,14 @@ function Sidebar({
   // Music appears once a library of that type exists (or while you're on the page).
   const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
 
+  const pluginPages = usePlayerPluginPages(runtime);
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   const path = location.pathname.replace(/\/+$/, "");
   const onDiscover = location.pathname === "/player/discover";
   const section = (to: string) => path === to || path.startsWith(`${to}/`);
   // A library, or a title inside one, belongs to the menu entry that leads to it.
   const librarySlug = path.split("/")[2] ?? "";
-  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
+  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") && !section("/player/books") ? extras.kinds[librarySlug] : undefined;
   const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
     { key: "search", to: "/player/discover", label: t("Search"), icon: "search", extra: true, current: onDiscover && !onLibraries },
@@ -633,6 +648,7 @@ function Sidebar({
     ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: t("Shows"), icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
     ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: t("Anime"), icon: "anime", current: section("/player/browse/anime") } as const] : []),
     ...(showMusicLink ? [{ key: "music", to: "/player/music", label: t("Music"), icon: "music", current: section("/player/music") } as const] : []),
+    ...(extras.books || section("/player/books") ? [{ key: "books", to: "/player/books", label: t("Books"), icon: "books", current: section("/player/books") } as const] : []),
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: t("Library"), icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
@@ -656,7 +672,7 @@ function Sidebar({
         else pendingMenuDestination.current = destination;
       }
     }}>
-      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("Volt home")}>
+      <Link to={PLAYER_HOME_ROUTE} className="browse-brand" aria-label={t("VOLT home")}>
         <img className="charged-play" src={chargedPlay} alt="" /><span>VOLT</span>
       </Link>
       <HistoryButtons />
@@ -677,10 +693,12 @@ function Sidebar({
           {types.shows > 0 && <Link to="/player/browse/shows">{t("Shows")}</Link>}
           {types.anime > 0 && <Link to="/player/browse/anime">{t("Anime")}</Link>}
           <Link to="/player/music">{t("Music")}</Link>
+          {extras.books && <Link to="/player/books">{t("Books")}</Link>}
           {showCollectionsLink && <Link to="/player/collections">{t("Collections")}</Link>}
           {adminRoute && <a href={adminRoute}>{t("Server")}</a>}
         </div>}
         {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>{t("Downloads")}</button> : null}
+        {pluginPages.map(page => <Link key={`${page.plugin}/${page.page}`} to={pluginPageRoute("player", page.plugin, page.page)}>{page.title}</Link>)}
         <Link to="/player/settings">{t("Account & playback settings")}</Link>
         <button
           className="secondary-button"
@@ -808,6 +826,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
               </BrowseShelf></div>}
           </HomeFirstView>
+          <StartedBooks accessToken={auth.access_token} revision={catalogueRevision} />
           <AddonHomeShelves runtime={runtime} />
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>
@@ -861,11 +880,13 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
   const remaining = resumable && entry.runtimeMs && entry.runtimeMs > position
     ? t("{time} left", { time: formatRuntime(entry.runtimeMs - position) }) : undefined;
   const episode = entry.playableTitle !== entry.title ? entry.playableTitle : undefined;
+  const name = `${entry.title}${episode ? ` — ${episode}` : ""}`;
   return <article className="continue-card" data-browse-card={television || undefined}>
     <WatchLaunchLink className="continue-play" playableRef={entry.playableRef}
       browseIdentity={entry.playableRef} browsePrimary={television}
       startMode={resumable ? "resume" : "beginning"} ariaDescription={television ? [remaining, CARD_DETAILS_HINT].filter(Boolean).join(". ") : remaining}
-      ariaLabel={`${resumable ? t("Resume") : episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next episode:")})} ${entry.title}${episode ? ` — ${episode}` : ""}`}>
+      ariaLabel={resumable ? t("Resume {title}", { title: name }) : entry.playableRef.startsWith("episode:")
+        ? `${episodePlayLabel(entry.playableRef, {entry, fallback: t("Play next episode:")})} ${name}` : t("Play {title}", { title: name })}>
       <div className="continue-artwork">
         <BrowseArtwork url={entry.backdropUrl ?? entry.posterUrl} title={entry.title} />
         <span className="continue-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 5v14l11-7Z" /></svg></span>
@@ -883,6 +904,40 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
     {television && <Link className="tv-card-details" data-browse-details data-browse-item={`${entry.playableRef}:details`}
       to={playerTitleRoute(entry.librarySlug, entry.titleSlug)} aria-label={t("Details for {title}", { title: entry.title })}>{t(CARD_DETAILS_HINT)}</Link>}
   </article>;
+}
+
+/** Home with nothing to watch. A server may still hold music or books. */
+function EmptyHome({ runtime, canManageLibrary }: { runtime: VoltRuntimeLike; canManageLibrary: boolean }) {
+  const [listen, setListen] = useState({ music: false, books: false });
+  useEffect(() => {
+    let active = true;
+    void runtime.loadPlayerLibraries?.().then(data => {
+      const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
+      if (active) setListen({ music: libraries.some(isMusicLibrary), books: libraries.some(isBooksLibrary) });
+    }).catch(() => { /* The general message still applies. */ });
+    return () => { active = false; };
+  }, [runtime]);
+  if (listen.music || listen.books) return (
+    <section className="home-feature home-empty">
+      <div className="home-feature-copy">
+        <h2>{t("No films or shows yet")}</h2>
+        <div className="preview-actions">
+          {listen.books && <Link className="primary-button" to="/player/books">{t("Open books")}</Link>}
+          {listen.music && <Link className={listen.books ? "secondary-button" : "primary-button"} to="/player/music">{t("Open music")}</Link>}
+        </div>
+      </div>
+    </section>
+  );
+  return (
+    <section className="home-feature home-empty">
+      <div className="home-feature-copy">
+        <h2>{t("Your library is empty")}</h2>
+        {canManageLibrary
+          ? <a className="primary-button" href="/admin/library">{t("Set up your library")}</a>
+          : <div className="home-empty-note">{t("You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.")}</div>}
+      </div>
+    </section>
+  );
 }
 
 function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: PlayerHome; runtime: VoltRuntimeLike; onPlay: (ref: string, resume: boolean) => void; canManageLibrary: boolean }) {
@@ -919,16 +974,7 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     }).catch(() => { /* The catalogue hero remains available during a detail refresh. */ });
     return () => { active = false; };
   }, [runtime, librarySlug, feature?.titleSlug]);
-  if (!feature) return (
-    <section className="home-feature home-empty">
-      <div className="home-feature-copy">
-        <h2>{t("Your library is empty")}</h2>
-        {canManageLibrary
-          ? <a className="primary-button" href="/admin/library">{t("Set up your library")}</a>
-          : <div className="home-empty-note">{t("You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.")}</div>}
-      </div>
-    </section>
-  );
+  if (!feature) return <EmptyHome runtime={runtime} canManageLibrary={canManageLibrary} />;
   const matchingTitle = home.recentRails.filter((shelf) => shelf.library.slug === librarySlug).flatMap((shelf) => shelf.items)
     .find((title) => title.titleSlug === feature.titleSlug);
   const selection = matchingTitle ?? (detail ? { ...detail, runtimeMs: null } : null);
@@ -1069,6 +1115,8 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
   usePageTitle(page?.library.slug === librarySlug ? page.library.name : null);
   const externalVideos = page?.externalVideos ?? [];
   const titleCount = (page?.totalCount ?? 0) + externalVideos.length;
+  // The server gives the same answer for a library that is hidden from this viewer.
+  if (!loading && !page && !error) return <PageNotFound body={t("There is nothing at this address. If you expected a library here, ask the person who runs this server to share it with you.")} />;
   return (
     <section className="library-catalog-page" ref={scope}>
       <header className="library-heading"><h1>{page?.library.name ?? t("Library")}</h1>
@@ -1076,12 +1124,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
       {error ? <div className="error-card">{error}</div> : null}
       {loading ? (
         <BrowseSkeleton label={t("Loading titles")} />
-      ) : !page ? (
-        <EmptyCatalogState
-          title={t("Library not found")}
-          body={t("That library either does not exist or isn’t visible to the current viewer.")}
-        />
-      ) : (
+      ) : !page ? null : (
         <>
         {externalVideos.length > 0 && <LibraryVideoLinks videos={externalVideos} />}
         <section aria-label={t("Browse library titles")}>
@@ -1140,6 +1183,7 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
     return () => { active = false; };
   }, [librarySlug, runtime, titleSlug, catalogueRevision]);
   usePageTitle(title?.title);
+  if (!loading && !title && !error) return <PageNotFound body={t("This title is no longer available in your library.")} />;
   return <div className="full-title-page">
     <BackLink className="back-link" aria-label={television ? t("Back") : t("Back to library")} to={playerLibraryRoute(librarySlug)}
       onClick={event => {
@@ -1158,7 +1202,7 @@ function PlayerTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
           title.nextUpEntry || title.resumeEntry ? <div className="inline-form">
             {title.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={title.resumeEntry.playableRef} startMode="resume">{episodePlayLabel(title.resumeEntry.playableRef, {title}).replace(/^Play/, "Resume")}</WatchLaunchLink> : null}
             {title.nextUpEntry ? <WatchLaunchLink className={title.resumeEntry ? "secondary-button" : "primary-button"} playableRef={title.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(title.nextUpEntry.playableRef, {title, fallback: t("Play next")})}</WatchLaunchLink> : null}
-          </div> : undefined} /> : !error ? <EmptyCatalogState title={t("Title not found")} body={t("This title is no longer available in your library.")} /> : null}
+          </div> : undefined} /> : null}
   </div>;
 }
 
@@ -1206,14 +1250,15 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
   }, [librarySlug, runtime, seasonSlug, titleSlug, catalogueRevision]);
 
   usePageTitle(season ? `${season.title} – ${season.seasonTitle}` : null);
-  return <PageSection title={episodeWords(season?.seasonTitle) || t("Season")} description={season?.title ?? t("Choose your next episode.")}>
+  if (!loading && !season && !error) return <PageNotFound body={t("This season is no longer available.")} />;
+  return <PageSection title={episodeWords(season?.seasonTitle) || t("Season")} description={season?.title}>
     <BackLink className="back-link" to={playerTitleRoute(librarySlug, titleSlug)}>{`← ${t("Back to title")}`}</BackLink>
     {error ? <div className="error-card" role="alert">{error}</div> : null}
-    {!season ? loading ? <BrowseSkeleton label={t("Loading episodes")} rows={1} /> : !error ? <p>{t("This season is no longer available.")}</p> : null : <div className="detail-stack season-page">
+    {!season ? loading ? <BrowseSkeleton label={t("Loading episodes")} rows={1} /> : null : <div className="detail-stack season-page">
       <section className="season-hero">
         <BrowseArtwork url={season.backdropUrl ?? season.posterUrl} title={season.title} eager />
         <div className="season-copy" ref={seasonHero}><span className="eyebrow">{plural(season.episodes.length, "{count} episode", "{count} episodes")}</span>
-          <h2>{season.title}</h2><p>{season.summary ?? t("Settle in and choose an episode.")}</p>
+          <h2>{season.title}</h2>{season.summary ? <p>{season.summary}</p> : null}
           <div className="preview-actions">
             {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">{t("Resume {title}", { title: season.resumeEntry.playableTitle })}</WatchLaunchLink> : null}
             {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: t("Play next")})}</WatchLaunchLink> :
@@ -1611,6 +1656,7 @@ function ModernWatchPlaybackSurface({
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [latePreparedSubtitle, setLatePreparedSubtitle] = useState<string | null>(null);
   const chromeHideTimerRef = useRef<number | null>(null);
   const lastStagePointerRef = useRef<{ x: number; y: number } | null>(null);
   const handledAutoplayRef = useRef<string | null>(null);
@@ -2431,7 +2477,8 @@ function ModernWatchPlaybackSurface({
         >
           {activeSubtitleTrack?.deliveryUrl ? (
             <track
-              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}`}
+              // Another key loads the track again: it may have asked before the server had it ready.
+              key={`${playback?.lease.id ?? "playback"}-${activeSubtitleTrack.streamIndex}-${latePreparedSubtitle === resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}`}
               kind="subtitles"
               label={subtitleTrackLabel(activeSubtitleTrack)}
               src={resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl)}
@@ -2447,6 +2494,7 @@ function ModernWatchPlaybackSurface({
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}
           fill={pictureFill}
           onPreparing={() => announce(t("Getting the subtitles ready…"))}
+          onReadyAfterWait={setLatePreparedSubtitle}
           onError={() => announce(t("The subtitles could not be loaded."))}
         />
         {!menuOpen && <SkipSegmentButton
@@ -2860,15 +2908,15 @@ function PageSection({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="page-section">
       <div className="page-heading">
-        <span className="eyebrow">Volt</span>
+        <span className="eyebrow">VOLT</span>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description ? <p>{description}</p> : null}
       </div>
       {children}
     </section>
@@ -2920,7 +2968,7 @@ function FullPageMessage({ title, body }: { title: string; body: string }) {
   return (
     <div className="sign-in-page">
       <div className="auth-card">
-        <span className="eyebrow">Volt</span>
+        <span className="eyebrow">VOLT</span>
         <h1>{title}</h1>
         <p>{body}</p>
       </div>

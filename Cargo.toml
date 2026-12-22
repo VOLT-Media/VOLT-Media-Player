@@ -13,6 +13,7 @@ members = [
     "client/bindings/uniffi/volt-client-uniffi",
     "client/bindings/wasm/volt-client-wasm",
 ]
+exclude = ["plugins"]
 default-members = ["server/app/volt"]
 resolver = "3"
 
@@ -29,7 +30,7 @@ async-graphql = "7.0"
 async-graphql-axum = "7.0"
 assert_cmd = "2.1"
 axum = "0.8"
-aws-lc-rs = { version = "=1.17.0", features = ["unstable"] }
+aws-lc-rs = { version = "=1.18.2", features = ["unstable"] }
 base64 = "0.22"
 blake3 = "1"
 cedar-policy = "4.9.1"

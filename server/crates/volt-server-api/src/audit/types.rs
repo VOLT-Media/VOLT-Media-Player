@@ -6,6 +6,8 @@ use volt_server_core::audit::model::{
     AuditOutcome, DEFAULT_AUDIT_LOG_LIMIT, MAX_AUDIT_LOG_LIMIT,
 };
 
+use crate::long::Long;
+
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
 #[graphql(rename_items = "SCREAMING_SNAKE_CASE")]
 pub enum AuditCategoryType {
@@ -77,10 +79,10 @@ pub struct AuditRefType {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct AuditEntryType {
-    pub event_sequence: u64,
+    pub event_sequence: Long,
     pub event_id: String,
     pub event_topic: String,
-    pub occurred_at_ms: u64,
+    pub occurred_at_ms: Long,
     pub correlation_id: String,
     pub category: AuditCategoryType,
     pub action: String,
@@ -114,8 +116,8 @@ pub struct ConnectionPageInput {
 #[derive(Debug, Clone, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct AuditLogFilterInput {
-    pub occurred_after_ms: Option<u64>,
-    pub occurred_before_ms: Option<u64>,
+    pub occurred_after_ms: Option<Long>,
+    pub occurred_before_ms: Option<Long>,
     pub category: Option<AuditCategoryType>,
     pub outcome: Option<AuditOutcomeType>,
     pub origin: Option<AuditOriginType>,
@@ -133,7 +135,7 @@ pub struct AuditLogFilterInput {
 #[derive(Debug, Clone, InputObject)]
 #[graphql(rename_fields = "camelCase")]
 pub struct AuditLogHistoryInput {
-    pub after_sequence: Option<u64>,
+    pub after_sequence: Option<Long>,
     pub limit: Option<i32>,
     pub filter: Option<AuditLogFilterInput>,
 }
@@ -176,8 +178,8 @@ impl TryFrom<AuditLogFilterInput> for AuditLogFilter {
 
     fn try_from(value: AuditLogFilterInput) -> Result<Self, Self::Error> {
         Ok(Self {
-            occurred_after_ms: value.occurred_after_ms,
-            occurred_before_ms: value.occurred_before_ms,
+            occurred_after_ms: value.occurred_after_ms.map(|value| value.0),
+            occurred_before_ms: value.occurred_before_ms.map(|value| value.0),
             category: value.category.map(Into::into),
             outcome: value.outcome.map(Into::into),
             origin: value.origin.map(Into::into),
@@ -249,7 +251,7 @@ pub fn parse_history_input(
         .map(TryInto::try_into)
         .transpose()?
         .unwrap_or_default();
-    Ok((value.after_sequence.unwrap_or_default(), limit, filter))
+    Ok((value.after_sequence.unwrap_or_default().0, limit, filter))
 }
 
 impl AuditEntryType {
@@ -266,10 +268,10 @@ impl AuditEntryType {
             resource_name: name(value.resource.as_ref().map(|resource| resource.id.clone()))
                 .or_else(|| name(item_id)),
             target_name: name(value.target.as_ref().map(|target| target.id.clone())),
-            event_sequence: value.event_sequence,
+            event_sequence: Long(value.event_sequence),
             event_id: value.event_id.to_string(),
             event_topic: value.event_topic,
-            occurred_at_ms: value.occurred_at_ms,
+            occurred_at_ms: Long(value.occurred_at_ms),
             correlation_id: value.correlation_id.to_string(),
             category: match value.category {
                 AuditCategory::Identity => AuditCategoryType::Identity,

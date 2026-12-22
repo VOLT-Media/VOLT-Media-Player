@@ -420,7 +420,7 @@ async fn pending_client_is_approved_by_pairing_code_and_receives_its_token_once(
         .await?
         .json()?;
         assert!(by_cookie["errors"].is_null(), "{by_cookie}");
-        assert_eq!(by_cookie["data"]["serverIdentity"]["name"], "Volt");
+        assert_eq!(by_cookie["data"]["serverIdentity"]["name"], "VOLT");
         assert_eq!(by_cookie["data"]["serverIdentity"]["ownerSetupRequired"], false);
         assert_eq!(by_cookie["data"]["serverIdentity"]["accountCreationAllowed"], false);
 
@@ -429,7 +429,7 @@ async fn pending_client_is_approved_by_pairing_code_and_receives_its_token_once(
             .json()?;
         assert_eq!(handshake["clientAuthorization"], "approved");
         assert_eq!(handshake["ownerSetupRequired"], false);
-        assert_eq!(handshake["serverName"], "Volt");
+        assert_eq!(handshake["serverName"], "VOLT");
         assert!(handshake["serverId"].as_str().is_some_and(|id| !id.is_empty()));
         assert!(handshake["version"].as_str().is_some());
 
@@ -766,6 +766,10 @@ async fn create_account_follows_the_owner_policy() -> Result<()> {
             .await?
             .json()?;
         assert_eq!(error_code(&short), Some("PASSWORD_TOO_SHORT"));
+        let common = graphql(&local, create, input("guest2", "Password1"), &client)
+            .await?
+            .json()?;
+        assert_eq!(error_code(&common), Some("PASSWORD_TOO_COMMON"));
         let blank = graphql(&local, create, input("   ", "long-password"), &client)
             .await?
             .json()?;

@@ -1,0 +1,3 @@
+mutation ReportProgress($input: PlaybackProgressInputType!) {
+  reportPlaybackProgress(input: $input) { id activeLeaseId }
+}

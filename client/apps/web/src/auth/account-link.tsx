@@ -8,13 +8,11 @@ import { accountRequest } from "./account-request";
 import { AuthCard, NewAccountForm, NewPasswordFields, type NewAccountInput } from "./forms";
 import { SESSION_HINT_KEY } from "./quick-connect";
 import {
-  LOCAL_SERVER_ID,
   browserClientDevice,
   errorMessage,
   isClientNotAuthorized,
-  parseServerIdentity,
   passwordProblem,
-  rememberSignedInAccount,
+  rememberOnThisServer,
 } from "./session";
 
 /** Where invite and password reset links land. The token stays in the URL
@@ -89,13 +87,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
   };
 
   const finishSignIn = async () => {
-    let serverId = LOCAL_SERVER_ID;
-    try {
-      serverId = parseServerIdentity(await runtime.loadServerIdentity?.())?.id ?? LOCAL_SERVER_ID;
-    } catch {
-      // The account still works; the picker files it under this server's address.
-    }
-    await rememberSignedInAccount(runtime, serverId);
+    await rememberOnThisServer(runtime);
     navigate(PLAYER_ROOT_ROUTE, { replace: true });
   };
 
@@ -137,16 +129,16 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
         <span>VOLT</span>
       </div>
       {loadError ? (
-        <AuthCard eyebrow="Volt" title={t("Server unavailable")}>
+        <AuthCard eyebrow="VOLT" title={t("Server unavailable")}>
           <div className="error-card" role="alert">{loadError}</div>
           <button className="primary-button" type="button" onClick={() => setAttempt((value) => value + 1)}>{t("Try again")}</button>
         </AuthCard>
       ) : link === undefined ? (
-        <AuthCard eyebrow="Volt" title={t("Opening your link")}><p role="status">{t("Checking the link…")}</p></AuthCard>
+        <AuthCard eyebrow="VOLT" title={t("Opening your link")}><p role="status">{t("Checking the link…")}</p></AuthCard>
       ) : link === null ? (
-        <AuthCard eyebrow="Volt" title={t("This link doesn't work")}
+        <AuthCard eyebrow="VOLT" title={t("This link doesn't work")}
           body={t("It may have expired, been used already or been cancelled. Ask the person who sent it for a new one, and check that the whole link was copied.")}>
-          <Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>{auth.is_authenticated ? t("Go to Volt") : t("Go to sign in")}</Link>
+          <Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>{auth.is_authenticated ? t("Go to VOLT") : t("Go to sign in")}</Link>
         </AuthCard>
       ) : link.kind === "INVITE" ? (
         <NewAccountForm

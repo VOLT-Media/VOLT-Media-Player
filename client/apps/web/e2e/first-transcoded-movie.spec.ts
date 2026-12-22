@@ -68,7 +68,12 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.getByLabel("Confirm password").fill(ownerPassword);
   await page.getByRole("button", { name: "Create owner" }).click();
 
+  // A new owner is taken through setup, and can leave it for later.
+  await expect(page).toHaveURL(/\/admin\/setup$/);
+  await expect(page.getByRole("heading", { name: "Name your server" })).toBeVisible();
+  await page.getByRole("button", { name: "Finish later" }).click();
   await expect(page).toHaveURL(/\/admin\/operations$/);
+  await expect(page.getByRole("link", { name: "Continue setup" })).toBeVisible();
 
   await page.goto("/admin/library");
   await expect(page.getByRole("heading", { name: "Libraries", level: 1 })).toBeVisible();
@@ -89,7 +94,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
     return `${summary?.ingestCounts.resolved ?? -1}:${summary?.metadataCounts.complete ?? -1}:${summary?.seekArtifactCounts.ready ?? -1}`;
   }, { timeout: 90_000 }).toBe("1:1:1");
 
-  await page.getByRole("link", { name: /Back to Volt$/ }).click();
+  await page.getByRole("link", { name: /Back to VOLT$/ }).click();
   await ensurePlayerSignedIn(page);
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await expect(page.getByRole("heading", {name:"Next Up", exact:true})).toHaveCount(0);
@@ -276,7 +281,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.goto("/admin/operations");
   await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
   const adminHeader = page.getByRole("complementary").filter({
-    has: page.getByRole("link", { name: "Volt player" }),
+    has: page.getByRole("link", { name: "VOLT player" }),
   });
   await expect(adminHeader.getByRole("button", { name: "Menu", exact: true })).toBeVisible();
   expect(await adminHeader.evaluate(node => node.getBoundingClientRect().height)).toBeLessThan(85);
@@ -291,7 +296,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await expect(page.getByRole("combobox", { name: "Role for admin" })).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("Invalid Date");
   await adminHeader.getByRole("button", { name: "Menu", exact: true }).click();
-  await page.getByRole("link", { name: /Back to Volt$/ }).click();
+  await page.getByRole("link", { name: /Back to VOLT$/ }).click();
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await verifyMobileBrowse(page);
   await verifyDesktopAndTelevisionDesign(page);

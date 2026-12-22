@@ -209,6 +209,13 @@ impl App {
         )
     }
 
+    /// Checks a reset link and the new password without using the link, so a refused
+    /// password does not approve the device.
+    pub fn validate_password_reset(&self, token: &str, new_password: &str) -> Result<()> {
+        self.usable_link(token, AccountLinkKind::PasswordReset)?;
+        self.identity.validate_password_reset(token, new_password)
+    }
+
     /// Sets a new password through a reset link and returns the username to sign in
     /// with. Two-factor codes and account PINs still apply at sign-in.
     pub fn reset_password_with_link(
@@ -227,8 +234,8 @@ impl App {
         self.publish_action_commit(&commit)?;
         // Failed guesses at the forgotten password must not lock out the new one.
         self.abuse_limits
-            .sign_in_failures
-            .clear(&commit.value.username.to_lowercase());
+            .sign_in
+            .forget_account(&commit.value.username);
         Ok(commit.value.username)
     }
 

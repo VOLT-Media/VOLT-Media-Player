@@ -1,19 +1,22 @@
 //! GraphQL for the server settings pages: library sharing, account removal, the
-//! server's name, links to other VOLT servers, API keys and play statistics.
+//! server's name, links to other VOLT servers, API keys, play statistics and how far
+//! the guided setup got.
 
 use std::str::FromStr;
 use std::sync::Arc;
 
-use async_graphql::{Context, InputObject, Json, Object, SimpleObject};
+use async_graphql::{Context, Enum, InputObject, Json, Object, SimpleObject};
 use serde_json::json;
 use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
 use volt_server_core::api_keys::model::ApiKey;
-use volt_server_core::app::ServerLink;
+use volt_server_core::app::{ServerLink, SetupGuide, SetupStep};
 use volt_server_core::identity::service::library_access::UserLibraryAccess;
 use volt_server_core::operations::model::PlayStatistics;
 
 use crate::context::{app_context, request_action, request_actor};
+use crate::identity::links::home_network_host;
 use crate::identity::mutation::to_graphql_error;
+use crate::operations::types::PlayReportType;
 use crate::sync_play_compat::SyncPlayHub;
 
 /// Which libraries an account can watch. `libraryIds` is empty when
@@ -109,6 +112,43 @@ pub struct CreatedApiKey {
     pub access_token: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+#[graphql(name = "SetupStep", remote = "SetupStep")]
+pub enum SetupStepType {
+    Name,
+    Libraries,
+    Artwork,
+    RemoteAccess,
+    People,
+    Devices,
+}
+
+/// How far the guided setup got.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "SetupGuide")]
+pub struct SetupGuideType {
+    /// Whether anyone has opened it yet.
+    pub started: bool,
+    pub finished: bool,
+    /// Steps someone moved past, done or skipped.
+    pub visited: Vec<SetupStepType>,
+    /// This computer's address on the home network, when it can tell.
+    pub home_network_host: Option<String>,
+}
+
+impl From<Option<SetupGuide>> for SetupGuideType {
+    fn from(guide: Option<SetupGuide>) -> Self {
+        let started = guide.is_some();
+        let guide = guide.unwrap_or_default();
+        Self {
+            started,
+            finished: guide.finished,
+            visited: guide.visited.into_iter().map(SetupStepType::from).collect(),
+            home_network_host: home_network_host(),
+        }
+    }
+}
+
 fn parse_user_id(value: &str) -> async_graphql::Result<UserId> {
     UserId::from_str(value.trim()).map_err(to_graphql_error)
 }
@@ -146,6 +186,14 @@ impl AdministrationQuery {
             .map_err(to_graphql_error)
     }
 
+    async fn setup_guide(&self, ctx: &Context<'_>) -> async_graphql::Result<SetupGuideType> {
+        app_context(ctx)
+            .app
+            .setup_guide(request_actor(ctx))
+            .map(SetupGuideType::from)
+            .map_err(to_graphql_error)
+    }
+
     async fn api_keys(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<ApiKeyType>> {
         app_context(ctx)
             .app
@@ -155,6 +203,7 @@ impl AdministrationQuery {
     }
 
     /// Plays per day and the most played titles, people, devices and stream types.
+    #[graphql(deprecation = "Use `playReport`, which has a typed answer.")]
     async fn play_statistics(
         &self,
         ctx: &Context<'_>,
@@ -166,6 +215,20 @@ impl AdministrationQuery {
             .play_statistics(request_actor(ctx), days, utc_offset_minutes)
             .map(Json)
             .map_err(to_graphql_error)
+    }
+
+    /// Plays per day and the most played titles, people, devices and stream types.
+    async fn play_report(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default = 30)] days: u32,
+        #[graphql(default = 0)] utc_offset_minutes: i32,
+    ) -> async_graphql::Result<PlayReportType> {
+        Ok(self
+            .play_statistics(ctx, days, utc_offset_minutes)
+            .await?
+            .0
+            .into())
     }
 }
 
@@ -258,6 +321,20 @@ impl AdministrationMutation {
             .app
             .save_server_links(request_actor(ctx), links)
             .map(server_link_types)
+            .map_err(to_graphql_error)
+    }
+
+    /// Saves progress through the guided setup. Anything left out stays as it is.
+    async fn update_setup_guide(
+        &self,
+        ctx: &Context<'_>,
+        visited: Option<SetupStepType>,
+        finished: Option<bool>,
+    ) -> async_graphql::Result<SetupGuideType> {
+        app_context(ctx)
+            .app
+            .update_setup_guide(request_actor(ctx), visited.map(SetupStep::from), finished)
+            .map(|guide| SetupGuideType::from(Some(guide)))
             .map_err(to_graphql_error)
     }
 

@@ -129,44 +129,65 @@ internal static class Program
         using var dialog = new Form
         {
             Text = "Connect to VOLT",
+            AutoScaleMode = AutoScaleMode.Dpi,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = VoltLook.Graphite,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
+            ShowIcon = false,
             StartPosition = FormStartPosition.CenterParent,
         };
+        int Px(int size) => dialog.LogicalToDeviceUnits(size);
+        dialog.HandleCreated += (_, _) => VoltLook.ApplyFrame(dialog);
         var content = new TableLayoutPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            Padding = new Padding(16),
+            // A button leaves room for its focus ring, so everything else starts that much further in.
+            Padding = new Padding(Px(28 - PillButton.Ring), Px(28), Px(28), Px(28 - PillButton.Ring)),
         };
-        var label = new Label { Text = "&VOLT server address", AutoSize = true };
-        var address = new TextBox
+        var title = VoltLook.Title("Connect to VOLT");
+        title.Margin = new Padding(Px(PillButton.Ring - 2), 0, 0, Px(20));
+        var label = new Label
         {
-            Text = currentServer?.AbsoluteUri ?? DefaultServer,
-            Width = 360,
-            AccessibleName = "VOLT server address",
+            Text = "&VOLT server address",
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 9.5f),
+            ForeColor = VoltLook.Fog,
+            Margin = new Padding(Px(PillButton.Ring - 2), 0, 0, Px(8)),
+        };
+        var field = new RoundedField { Size = new Size(Px(420), Px(46)), Margin = new Padding(Px(PillButton.Ring), 0, 0, 0) };
+        var address = field.Box;
+        address.Text = currentServer?.AbsoluteUri ?? DefaultServer;
+        address.AccessibleName = "VOLT server address";
+        var problem = new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(Px(420), 0),
+            Font = new Font("Segoe UI", 9.5f),
+            ForeColor = VoltLook.Amber,
+            Margin = new Padding(Px(PillButton.Ring - 2), Px(12), 0, 0),
+            Visible = false,
         };
         var buttons = new FlowLayoutPanel
         {
             AutoSize = true,
-            FlowDirection = FlowDirection.RightToLeft,
-            Dock = DockStyle.Fill,
-            Margin = new Padding(0, 10, 0, 0),
+            Margin = new Padding(0, Px(14), 0, 0),
         };
-        var connect = new Button { Text = "Connect", AutoSize = true };
-        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var connect = new PillButton("Connect", primary: true);
+        var cancel = new PillButton("Cancel", primary: false) { DialogResult = DialogResult.Cancel };
         Uri? playerUrl = null;
         connect.Click += (_, _) =>
         {
             playerUrl = ToPlayerUrl(address.Text);
             if (playerUrl is null)
             {
-                MessageBox.Show(dialog, "Enter a complete address, such as http://127.0.0.1:7070. Servers outside your home network need an https:// address.",
-                    "VOLT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                problem.Text = "Enter a complete address, such as http://127.0.0.1:7070. Servers outside your home network need an https:// address.";
+                problem.Visible = true;
+                address.AccessibleDescription = problem.Text;
                 address.Focus();
                 return;
             }
@@ -175,8 +196,10 @@ internal static class Program
         };
         buttons.Controls.Add(connect);
         buttons.Controls.Add(cancel);
+        content.Controls.Add(title);
         content.Controls.Add(label);
-        content.Controls.Add(address);
+        content.Controls.Add(field);
+        content.Controls.Add(problem);
         content.Controls.Add(buttons);
         dialog.Controls.Add(content);
         dialog.ActiveControl = address;

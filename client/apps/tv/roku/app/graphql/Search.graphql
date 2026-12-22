@@ -1,0 +1,20 @@
+query Search($query: String!, $page: ConnectionPageInput, $favoritesOnly: Boolean) {
+  playerSearch(query: $query, page: $page, favoritesOnly: $favoritesOnly) {
+    totalCount
+    libraries {
+      library { id name slug kind }
+      items {
+        titleRef titleId kind title titleSlug playableRef runtimeMs summary subtitle posterUrl backdropUrl
+        bookmark { positionMs runtimeMs resumable }
+        resumeEntry {
+          playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl
+          positionMs runtimeMs resumable
+        }
+        nextUpEntry {
+          playableRef itemKind itemId librarySlug titleSlug title playableTitle subtitle posterUrl backdropUrl runtimeMs
+        }
+        userData { itemRef isFavorite played }
+      }
+    }
+  }
+}

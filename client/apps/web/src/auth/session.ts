@@ -1,5 +1,5 @@
 import { browserPlatform, isTelevision } from "../device";
-import { browserDeviceId, locale, msg, normalizeAuthSnapshot, normalizeFromUnknown, t, type DeviceRegistration } from "@volt/web-foundation";
+import { PASSWORD_MIN_LENGTH, accountErrorMessage, browserDeviceId, locale, msg, normalizeAuthSnapshot, normalizeFromUnknown, t, type DeviceRegistration } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "../runtime/module";
 
 // Browser-side models for the client authorisation contract in
@@ -48,7 +48,7 @@ export type SavedAccount = {
 };
 
 export const CLIENT_NOT_AUTHORIZED = "CLIENT_NOT_AUTHORIZED";
-export const PASSWORD_MIN_LENGTH = 8;
+export { PASSWORD_MIN_LENGTH };
 /** Used when the server does not (yet) report an id for itself. */
 export const LOCAL_SERVER_ID = "local";
 
@@ -71,9 +71,9 @@ export function browserClientDevice(): DeviceRegistration {
 
 function browserDeviceName(): string {
   const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  if (isTelevision(agent)) return /web0s/i.test(agent) ? "Volt on LG TV" : /tizen/i.test(agent) ? "Volt on Samsung TV" : "Volt on TV";
+  if (isTelevision(agent)) return /web0s/i.test(agent) ? "VOLT on LG TV" : /tizen/i.test(agent) ? "VOLT on Samsung TV" : "VOLT on TV";
   const mobile = /iPad/.test(agent) ? "iPad" : /iPhone/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : null;
-  if (mobile) return `Volt on ${mobile}`;
+  if (mobile) return `VOLT on ${mobile}`;
   const browser = /Edg\//.test(agent)
     ? "Edge"
     : /Firefox\//.test(agent)
@@ -83,7 +83,7 @@ function browserDeviceName(): string {
         : /Safari\//.test(agent)
           ? "Safari"
           : null;
-  return browser ? `Volt on ${browser}` : "Volt Browser";
+  return browser ? `VOLT on ${browser}` : "VOLT Browser";
 }
 
 export type ActiveAccount = { serverId: string; userId: string };
@@ -134,6 +134,17 @@ export async function rememberSignedInAccount(runtime: VoltRuntimeLike, serverId
   writeActiveAccount({ serverId, userId: profile.id });
 }
 
+/** The same, for sign-ins that don't know this server's id yet. */
+export async function rememberOnThisServer(runtime: VoltRuntimeLike): Promise<void> {
+  let serverId = LOCAL_SERVER_ID;
+  try {
+    serverId = parseServerIdentity(await runtime.loadServerIdentity?.())?.id ?? LOCAL_SERVER_ID;
+  } catch {
+    // The account still works; the picker files it under this server's address.
+  }
+  await rememberSignedInAccount(runtime, serverId);
+}
+
 export function isClientNotAuthorized(error: unknown): boolean {
   if (!error) return false;
   const code = (error as { code?: unknown }).code;
@@ -142,9 +153,6 @@ export function isClientNotAuthorized(error: unknown): boolean {
 
 const FRIENDLY_ERRORS: Record<string, string> = {
   ACCOUNT_CREATION_DISABLED: msg("This server doesn't allow new accounts. Ask the owner to create one for you."),
-  INVALID_USERNAME: msg("Usernames need 1–64 characters and no control characters."),
-  USERNAME_TAKEN: msg("That username is already taken."),
-  PASSWORD_TOO_SHORT: msg("Passwords need at least {count} characters."),
   CLIENT_STATE_CONFLICT: msg("This browser's approval changed on the server. Try again."),
   ACCOUNT_LINK_UNAVAILABLE: msg("This link has expired or was already used. Ask for a new one."),
   DEVICE_BLOCKED: msg("The server owner has blocked this browser. Ask them to allow it first."),
@@ -154,9 +162,9 @@ const FRIENDLY_ERRORS: Record<string, string> = {
 /** Human wording for the server's `extensions.code` values. */
 export function errorMessage(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && FRIENDLY_ERRORS[code]) return t(FRIENDLY_ERRORS[code]!, { count: PASSWORD_MIN_LENGTH });
-  if (/invalid username or password/i.test(String(error))) return t("That username and password don't match. Check both and try again.");
-  if (/invalid current password/i.test(String(error))) return t("That isn't your current password.");
+  if (typeof code === "string" && FRIENDLY_ERRORS[code]) return t(FRIENDLY_ERRORS[code]!);
+  const aboutAccount = accountErrorMessage(code, String(error));
+  if (aboutAccount) return aboutAccount;
   if (error instanceof Error) return error.message;
   return String(error);
 }

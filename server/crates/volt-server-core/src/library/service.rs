@@ -52,6 +52,7 @@ pub struct LibraryService<R, S = LocalFilesystemScanner, P = FfprobeMediaSourceP
     repository: R,
     scanner: S,
     pub(crate) music: Arc<crate::app::music::MusicCatalog>,
+    pub(crate) books: Arc<crate::books::catalog::BookCatalog>,
     prober: P,
     content_filter: crate::library::content_filter::ContentFilter,
 }
@@ -84,6 +85,7 @@ where
     pub fn with_default_ports(repository: R, config: &AppConfig) -> Self {
         Self {
             music: Default::default(),
+            books: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -102,6 +104,7 @@ where
     pub fn with_media_runtime(repository: R, media_runtime: &MediaRuntimeService) -> Self {
         Self {
             music: Default::default(),
+            books: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner: LocalFilesystemScanner,
@@ -119,6 +122,7 @@ where
     pub fn new(repository: R, scanner: S, prober: P) -> Self {
         Self {
             music: Default::default(),
+            books: Default::default(),
             content_filter: Default::default(),
             repository,
             scanner,
@@ -529,6 +533,9 @@ where
         let paths = self.root_paths(root.id)?;
         if root.collection_type.as_deref() == Some("music") {
             return self.music.refresh(root.id, &paths, observer);
+        }
+        if root.collection_type.as_deref() == Some(crate::books::COLLECTION_TYPE) {
+            return self.books.refresh(root.id, &paths, observer);
         }
         if root.collection_type.as_deref() == Some(RETIRED_GAMES_COLLECTION_TYPE) {
             // Never walk the owner's game files as if they were videos.
@@ -1237,7 +1244,7 @@ fn series_summary_from_record(
 }
 
 /// What a title lists under "Media information" for one file.
-pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
+pub(crate) fn media_info(path: &str, details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
     PlayerMediaInfo {
         width: details.width,
         height: details.height,
@@ -1265,6 +1272,7 @@ pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaIn
                 is_forced: track.is_forced,
                 is_sdh: track.is_sdh,
             })
+            .chain(crate::artifacts::service::subtitle_files_beside(path))
             .collect(),
     }
 }

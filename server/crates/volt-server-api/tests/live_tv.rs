@@ -296,7 +296,8 @@ async fn dvr_records_tuner_packets_and_recovers_scheduled_work() -> Result<()> {
     let interrupted_id = interrupted["id"].as_str().unwrap();
     let partial = directory.path().join(format!("volt-{interrupted_id}.part"));
     tokio::time::timeout(Duration::from_secs(8), async {
-        while !partial.exists() {
+        // Wait for picture data, not only the file: the signal is cut next.
+        while std::fs::metadata(&partial).map_or(0, |file| file.len()) == 0 {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     })
