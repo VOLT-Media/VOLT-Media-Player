@@ -3,6 +3,7 @@ import { AppearanceControls } from "@volt/web-ui";
 import { Link, useLocation } from "react-router-dom";
 import type { AuthSnapshot, ConnectionSnapshot } from "@volt/web-foundation";
 import { isAdmin, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
+import { ServerSwitcher } from "./server-switcher";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 
 type Props = {
@@ -12,27 +13,42 @@ type Props = {
   server?: { name: string; version: string } | null;
 };
 
+export type AdminPageLink = { to: string; label: string; allowed: (auth: AuthSnapshot) => boolean };
+
+/**
+ * The menu. To add a page, put one line in the group it belongs to and one
+ * Route in app.tsx. Groups with nothing the account may open are left out.
+ */
+export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
+  { label: "Home", pages: [
+    { to: "/admin/operations", label: "Dashboard", allowed: canReadOperations },
+  ] },
+  { label: "Activity", pages: [
+    { to: "/admin/watching", label: "Watching now", allowed: canReadOperations },
+    { to: "/admin/users/history", label: "Watch history", allowed: canManageUsers },
+    { to: "/admin/audit", label: "Activity log", allowed: canReadOperations },
+  ] },
+  { label: "Media", pages: [
+    { to: "/admin/library", label: "Libraries", allowed: canManageLibrary },
+    { to: "/admin/tv-guide", label: "Live TV & DVR", allowed: isAdmin },
+    { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin },
+  ] },
+  { label: "People", pages: [
+    { to: "/admin/users", label: "Users", allowed: canManageUsers },
+    { to: "/admin/clients", label: "Devices", allowed: canManageUsers },
+  ] },
+  { label: "Server", pages: [
+    { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: canReadOperations },
+  ] },
+];
+
 export function AdminNavigation({ auth, onSignOut, connection, server }: Props) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const monitoring = canReadOperations(auth);
-  const people = canManageUsers(auth);
-  const links = [
-    { to: "/admin/operations", label: "Overview", allowed: monitoring },
-    { to: "/admin/watching", label: "Watching now", allowed: monitoring },
-    { to: "/admin/users/history", label: "Users & history", allowed: people },
-    { to: "/admin/users", label: "Manage users", allowed: people },
-    { to: "/admin/clients", label: "Devices", allowed: people },
-    { to: "/admin/library", label: "Libraries", allowed: canManageLibrary(auth) },
-    { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: monitoring },
-    { to: "/admin/tv-guide", label: "Live TV & DVR", allowed: isAdmin(auth) },
-    { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin(auth) },
-    { to: "/admin/account", label: "My account", allowed: true },
-    { to: "/admin/audit", label: "Activity log", allowed: monitoring },
-  ];
   const currentPath = location.pathname.replace(/\/$/, "");
-  const state = connection?.state ?? "restoring";
-  const status = state === "ready" ? "Connected" : state === "restoring" ? "Connecting…" : "Connection interrupted";
+  const pageLink = (to: string, label: string) =>
+    <Link key={to} to={to} onClick={() => setMenuOpen(false)} aria-current={currentPath === to ? "page" : undefined}
+      className={currentPath === to ? "nav-link current" : "nav-link"}>{label}</Link>;
   return <aside className="sidebar admin-rail" data-open={menuOpen} onKeyDown={event => {
     if (event.key === "Escape" && menuOpen) {
       setMenuOpen(false);
@@ -46,21 +62,24 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
     <button className="admin-menu-toggle" id="admin-menu-toggle" aria-controls="admin-rail-content" aria-expanded={menuOpen}
       onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? "Close menu" : "Menu"}</button>
     <div className="admin-rail-content" id="admin-rail-content">
-      <nav className="nav-list" aria-label="Server navigation">
-        {links.filter(link => link.allowed).map(link =>
-          <Link key={link.to} to={link.to} onClick={() => setMenuOpen(false)} aria-current={currentPath === link.to ? "page" : undefined}
-            className={currentPath === link.to ? "nav-link current" : "nav-link"}>{link.label}</Link>
-        )}
+      <ServerSwitcher connection={connection} server={server} manage={isAdmin(auth)} />
+      <nav className="nav-groups" aria-label="Server navigation">
+        {adminSections.map(section => {
+          const pages = section.pages.filter(page => page.allowed(auth));
+          if (!pages.length) return null;
+          const id = `nav-${section.label.toLowerCase()}`;
+          return <div className="nav-group" role="group" aria-labelledby={id} key={section.label}>
+            <h2 className="nav-group-label" id={id}>{section.label}</h2>
+            {pages.map(page => pageLink(page.to, page.label))}
+          </div>;
+        })}
+        <div className="nav-group nav-group--account">{pageLink("/admin/account", "My account")}</div>
       </nav>
       <div className="admin-rail-footer">
         <a className="admin-browse-link" href="/player/">← Back to Volt</a>
         <details className="admin-appearance"><summary>Appearance</summary><AppearanceControls /></details>
         <button className="secondary-button secondary-button--sidebar" onClick={onSignOut} type="button">Sign out</button>
-        <div className="admin-server-state" title={connection?.last_error ?? status} role="status">
-          <strong><i data-online={state === "ready"} />{server?.name || "Volt server"}</strong>
-          <small>{server?.version && `v${server.version} · `}{status}</small>
-          {connection?.last_error && <small>{connection.last_error}</small>}
-        </div>
+        {connection?.last_error && <small className="admin-connection-error" role="status">{connection.last_error}</small>}
       </div>
     </div>
   </aside>;
