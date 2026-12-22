@@ -133,7 +133,7 @@ if [[ $flavor == mobile ]]; then
     done
     echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
   }
-  shot() { adb exec-out screencap -p > "$out/$flavor-$1.png"; echo "SHOT $1 $(base64 -w0 "$out/$flavor-$1.png")"; }
+  shot() { adb exec-out screencap -p > "$out/$flavor-$1.png"; }
   playing() { # playing <title> <seconds>: the system reports it as playing
     for ((i = 0; i < $2; i++)); do
       state > "$out/$flavor-media-session.txt"
