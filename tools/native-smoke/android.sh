@@ -6,8 +6,12 @@ package=app.volt.media; [[ $flavor == television ]] && package=app.volt.media.tv
 activity="$package/app.volt.media.PlayerActivity"; log="$out/$flavor.log"
 mkdir -p "$out"
 python3 "$here/smoke_server.py" --port 7199 --log "$log" & server=$!
-finish() { adb exec-out screencap -p > "$out/$flavor-last.png" || true
-  adb logcat -d > "$out/$flavor-logcat.txt" || true; grep -E "VoltTemp|VoltMedia|AudioTrack|MediaSession|ForegroundService|AndroidRuntime|MediaCodec.*rror" "$out/$flavor-logcat.txt" | tail -60 || true; echo "-- end of life"; grep -E " [EF] |ActivityManager|libc|DEBUG|Zygote|am_|cr_|WindowManager|ActivityTaskManager" "$out/$flavor-logcat.txt" | grep -v VoltTemp | tail -80 || true; adb shell dumpsys activity exit-info "$package" | head -40 || true; adb shell dumpsys audio | grep -A12 -i "focus stack" || true; kill $server; }
+finish() {
+  adb exec-out screencap -p > "$out/$flavor-last.png" || true
+  adb logcat -d > "$out/$flavor-logcat.txt" || true
+  adb shell dumpsys activity exit-info "$package" > "$out/$flavor-exits.txt" || true
+  kill $server
+}
 trap finish EXIT
 expect() { bash "$here/expect.sh" "$log" "$@"; }
 alive() {

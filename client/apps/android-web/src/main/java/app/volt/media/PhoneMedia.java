@@ -176,11 +176,6 @@ final class PhoneMedia {
                         button(CommandButton.ICON_SKIP_BACK_10, Player.COMMAND_SEEK_BACK, "Back 10 seconds"),
                         button(CommandButton.ICON_SKIP_FORWARD_10, Player.COMMAND_SEEK_FORWARD, "Forward 10 seconds")))
                 .setCallback(new MediaSession.Callback() {
-                    // TEMPORARY
-                    @Override public int onPlayerCommandRequest(MediaSession session, MediaSession.ControllerInfo controller, int command) {
-                        android.util.Log.w("VoltTemp", "command " + command + " from " + controller);
-                        return MediaSession.Callback.super.onPlayerCommandRequest(session, controller, command);
-                    }
                     @Override public MediaSession.ConnectionResult onConnect(MediaSession session,
                             MediaSession.ControllerInfo controller) {
                         // The system, headsets and this app may control playback; other apps may not.
@@ -252,7 +247,6 @@ final class PhoneMedia {
         @Override public boolean isCommandAvailable(int command) { return commands.contains(command); }
         /** A stopped ExoPlayer cannot resume, and the page would still show it playing. */
         @Override public void stop() {
-            android.util.Log.w("VoltTemp", "session stop", new Throwable()); // TEMPORARY
             if (video != null) pause();
             else super.stop();
         }

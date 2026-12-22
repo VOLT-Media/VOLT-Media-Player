@@ -212,7 +212,6 @@ final class NativeVideo {
                 .setWakeMode(phone == null ? C.WAKE_MODE_NONE : C.WAKE_MODE_NETWORK)
                 .build();
         exo.setVolume(volume);
-        exo.addAnalyticsListener(new androidx.media3.exoplayer.util.EventLogger("VoltTemp"));
         exo.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
                 if (current != generation) return;
