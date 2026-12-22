@@ -35,12 +35,8 @@ fn retention_for_config(
     config: AppConfig,
     expected_engine: DatastoreEngine,
 ) -> Result<EventRetentionService> {
-    let datastore = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(DatastoreAssembly::connect(
-            config.datastore_config(MigrationMode::Apply)?,
-        ))?;
+    let settings = config.datastore_config(MigrationMode::Apply)?;
+    let datastore = run_datastore_future(async move { DatastoreAssembly::connect(settings).await })?;
     assert_eq!(datastore.engine(), expected_engine);
     Ok(EventRetentionService::new(datastore.retention_store()))
 }

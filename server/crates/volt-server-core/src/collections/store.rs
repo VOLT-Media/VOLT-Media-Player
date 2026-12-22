@@ -58,8 +58,7 @@ impl CollectionStore {
             let rows = SqlRuntime::fetch_all(
                 datastore.read_exec(),
                 "
-                SELECT DISTINCT
-                       collections.collection_id,
+                SELECT collections.collection_id,
                        collections.name,
                        collections.owner_user_id,
                        collections.parent_id,
@@ -67,9 +66,8 @@ impl CollectionStore {
                        collections.created_at_ms,
                        collections.updated_at_ms
                   FROM collections
-                  JOIN collection_items
-                    ON collection_items.collection_id = collections.collection_id
-                 WHERE collection_items.item_id = {}
+                 WHERE collections.collection_id IN (
+                       SELECT collection_id FROM collection_items WHERE item_id = {})
                  ORDER BY lower(collections.name) ASC,
                           collections.name ASC,
                           collections.collection_id ASC

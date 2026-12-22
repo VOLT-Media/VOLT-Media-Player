@@ -344,6 +344,14 @@ steps = [
   { kind = "sql", file = "migrations/0047_title_matching.sql" },
 ]
 
+[[migration]]
+version = 48
+description = "library integrity"
+steps = [
+  { kind = "sql", file = "migrations/0048_library_integrity.sqlite.sql", engine = "sqlite" },
+  { kind = "sql", file = "migrations/0048_library_integrity.postgres.sql", engine = "postgres" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"
