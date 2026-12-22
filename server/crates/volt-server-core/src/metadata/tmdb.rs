@@ -132,7 +132,7 @@ pub fn normalize_key(value: &str) -> Result<String> {
 pub enum TmdbError {
     #[error("No TMDB key is set.")]
     MissingKey,
-    #[error("TMDB did not accept the key. Check it in Titles & artwork.")]
+    #[error("TMDB did not accept the key. Check that you copied all of it.")]
     KeyRejected,
     #[error("TMDB is limiting requests. Try again in a minute.")]
     RateLimited,

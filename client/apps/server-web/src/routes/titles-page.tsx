@@ -159,7 +159,7 @@ export function TitlesPage({ auth }: { auth: AuthSnapshot }) {
       {page?.items.length === 0 && (filtered
         ? <EmptyCatalogState title={needsMatch && !search ? "Every title has a match" : "No titles found"} body={needsMatch && !search ? "Nothing here needs fixing." : "Try another name or clear the filters."} />
         : <EmptyCatalogState title="No titles yet" body="Films and shows appear here once a library has been scanned." />)}
-      {page && page.total > 0 && <p className="muted-copy" role="status">{countLabel(page.total, needsMatch)}</p>}
+      {page && page.total > 0 && <p className="muted-copy titles-count" role="status">{countLabel(page.total, needsMatch)}</p>}
       {page && page.items.length > 0 && <ul className="titles-grid" aria-label="Titles">
         {page.items.map(item => <li key={item.id}>
           <button type="button" className="title-card" onClick={() => open(item.id)}>
@@ -184,7 +184,13 @@ function countLabel(total: number, needsMatch: boolean) {
   return needsMatch ? `${titles} ${total === 1 ? "needs" : "need"} a match` : titles;
 }
 
-function Poster({ url, title }: { url: string | null; title: string }) {
+/** Thumbnails taken from a video need the sign-in token, which a plain image cannot send. */
+function pictureUrl(url: string | null) {
+  return url?.startsWith("/artwork/local/") ? null : url;
+}
+
+function Poster({ url: address, title }: { url: string | null; title: string }) {
+  const url = pictureUrl(address);
   const [failed, setFailed] = useState<string | null>(null);
   return <span className="title-poster" aria-hidden="true">
     {url && failed !== url
@@ -222,7 +228,7 @@ function SourcesPanel({ canEdit }: { canEdit: boolean }) {
     {sources && <div className="metadata-sources">
       {none && <p className="muted-copy">No source is connected yet, so titles use their file names. {canEdit ? "Add a free TMDB key to get posters and descriptions." : "An administrator can connect one."}</p>}
       <div className="metadata-source">
-        <div><strong>VOLT metadata service</strong><small>{sources.smgReady ? "Used first" : sources.smgMessage}</small></div>
+        <div><strong>VOLT metadata service</strong><small>{sources.smgReady ? "Used first" : sources.smgConfigured ? sources.smgMessage : "Not included in this version of VOLT"}</small></div>
         <StatusChip tone={sources.smgReady ? "good" : "neutral"}>{sources.smgReady ? "Connected" : "Not connected"}</StatusChip>
       </div>
       <div className="metadata-source">
@@ -422,7 +428,8 @@ function ArtworkView({ title, busy, onPick, onUpload, onReset }: {
   const [shown, setShown] = useState(24);
   const [result] = useQuery<{ titleArtworkOptions: ArtworkOption[] }>({ query: ARTWORK_QUERY, variables: { id: title.id }, requestPolicy: "network-only" });
   const options = result.data?.titleArtworkOptions.filter(option => option.slot === slot) ?? [];
-  const current = slot === "POSTER" ? title.posterUrl : title.backgroundUrl;
+  // The poster in use is already at the top of the dialog.
+  const background = slot === "BACKGROUND" ? pictureUrl(title.backgroundUrl) : null;
   const name = slot === "POSTER" ? "poster" : "background";
   const uploadId = useId();
   return <div className="stack">
@@ -430,7 +437,7 @@ function ArtworkView({ title, busy, onPick, onUpload, onReset }: {
       <button type="button" aria-pressed={slot === "POSTER"} onClick={() => { setSlot("POSTER"); setShown(24); }}>Poster</button>
       <button type="button" aria-pressed={slot === "BACKGROUND"} onClick={() => { setSlot("BACKGROUND"); setShown(24); }}>Background</button>
     </div>
-    {current && <figure className={`current-artwork current-artwork--${name}`}><img src={current} alt={`Current ${name}`} /><figcaption>In use now</figcaption></figure>}
+    {background && <figure className="current-artwork"><img src={background} alt="Current background" /><figcaption>In use now</figcaption></figure>}
     <div>
       <label className="secondary-button artwork-upload" htmlFor={uploadId} aria-disabled={busy}>Upload a {name}</label>
       <input id={uploadId} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}

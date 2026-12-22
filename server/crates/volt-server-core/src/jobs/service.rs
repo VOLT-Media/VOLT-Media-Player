@@ -648,7 +648,14 @@ impl JobsService {
     }
 
     async fn execute_claimed_run(&self, run: JobRun) {
-        if let Err(error) = self.execute_run(run.clone()) {
+        // Jobs read files, the network and other programs, so they get a thread of their own.
+        // A job that panics is recorded as failed instead of staying "running" for good.
+        let service = self.clone();
+        let claimed = run.clone();
+        let result = tokio::task::spawn_blocking(move || service.execute_run(claimed))
+            .await
+            .unwrap_or_else(|error| Err(anyhow!("the job stopped unexpectedly: {error}")));
+        if let Err(error) = result {
             warn!(
                 job_id = %run.job_id,
                 job_run_id = %run.id,
