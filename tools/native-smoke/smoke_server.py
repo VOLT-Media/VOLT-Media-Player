@@ -64,7 +64,7 @@ const native = bridge => {
   // A broadcast on every app: join it, let it move on, go back, and pause until that part is gone.
   let part = '', joined = 0, opened = 0;
   const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1);
-    setTimeout(() => { if (part === 'join') { say('RELOAD'); bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); } }, 25000); };
+    setTimeout(() => { if (part === 'join') { say('RELOAD'); bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); } }, 35000); };
   const broadcast = s => {
     const seconds = ms => (ms / 1000).toFixed(1);
     if (s.type === 'loadedmetadata') bridge.play();

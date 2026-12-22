@@ -96,6 +96,12 @@ final class NativeVideo: NSObject, ObservableObject {
         surface.playerLayer.player = player
         surface.playerLayer.videoGravity = .resizeAspect
         surface.playerLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
+        #if os(iOS)
+        for name in [AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.mediaServicesWereLostNotification] {
+            NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
+                .sink { [weak self] note in MainActor.assumeIsolated { self?.trace(note.name.rawValue) } }.store(in: &observers)
+        }
+        #endif
         nowPlaying.perform = { [weak self] command in self?.perform(command) }
         player.publisher(for: \.timeControlStatus).dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] status in MainActor.assumeIsolated { self?.timeControlChanged(status) } }
@@ -204,10 +210,18 @@ final class NativeVideo: NSObject, ObservableObject {
             if startMs > 0 { item.seek(to: Self.time(startMs), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
             self.player.replaceCurrentItem(with: item)
             self.trace("item set")
-            for _ in 0..<30 {
+            for turn in 0..<30 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard current == self.generation, !self.ready else { return }
-                self.trace("waiting")
+                self.trace("waiting \(turn)")
+                if turn == 8 {
+                    // Does a second player open what this one can't?
+                    let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
+                    self.probe = AVPlayer(playerItem: item)
+                }
+                if turn > 8, let item = self.probe?.currentItem {
+                    self.emit("trace", ["message": "second player: item=\(item.status.rawValue) loaded=\(item.loadedTimeRanges.count) error=\(String(describing: item.error))"])
+                }
             }
         }
     }
@@ -242,6 +256,7 @@ final class NativeVideo: NSObject, ObservableObject {
     }
 
     // TEMPORARY
+    private var probe: AVPlayer?
     private func trace(_ step: String) {
         let item = player.currentItem
         let access = item?.accessLog()?.events.last.map { "\($0.numberOfMediaRequests) requests \($0.numberOfBytesTransferred) bytes" } ?? "none"
