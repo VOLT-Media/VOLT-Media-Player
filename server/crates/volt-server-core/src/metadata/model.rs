@@ -253,6 +253,15 @@ impl From<TitleKind> for volt_model::library::LibraryItemKind {
     }
 }
 
+/// A title somebody asks for, with what is needed to recognise it later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WantedTitle {
+    pub details: TitleMatch,
+    /// Its ids in every database the source knows, `details.reference` included.
+    pub references: Vec<TitleRef>,
+    pub certificate: Option<String>,
+}
+
 /// One search result an admin can pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitleMatch {

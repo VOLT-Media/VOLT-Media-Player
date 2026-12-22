@@ -8,6 +8,7 @@ import { televisionWatchState } from "./tv-browse-playback";
 import { BrowseSkeleton } from "./loading";
 import { ExpandableTitles } from "./title-preview";
 import { findPeople, PeopleResults, type PersonMatch } from "./people";
+import { AskForTitle } from "./requests/ask-for-title";
 import { reportInteraction } from "./recommendations";
 import { TelevisionKeyboard } from "./tv-keyboard";
 import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
@@ -198,6 +199,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
       <h2>{library.name}</h2><ExpandableTitles items={items} librarySlug={library.slug} title={library.name} runtime={runtime} grid portrait
         onPlay={(ref, resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`, { state: { autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid() } })} />
     </section>)}
+    {!favoritesOnly && !loading && result && offset === 0 && <AskForTitle runtime={runtime} query={query.trim()} />}
     {(offset > 0 || result?.libraries.some(library => offset + library.items.length < library.totalCount)) && <nav className="mobile-pagination" aria-label="Result pages">
       <button className="secondary-button" disabled={loading || offset === 0} onClick={() => changeParam("offset", String(Math.max(0, offset - PAGE_SIZE)))}>Previous</button>
       <span>Page {Math.floor(offset / PAGE_SIZE) + 1}</span>

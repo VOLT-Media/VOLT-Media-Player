@@ -112,6 +112,17 @@ const phrases: Record<string, Phrase> = {
   add_collection_items: ["added", "add", entry => `titles to ${named("collection")(entry)}`],
   remove_collection_items: ["removed", "remove", entry => `titles from ${named("collection")(entry)}`],
 
+  approve_title_request: ["approved", "approve", entry => `the request for ${title(entry)}`],
+  decline_title_request: ["declined", "decline", entry => `the request for ${title(entry)}`],
+  send_title_request: ["sent", "send", entry => `the request for ${title(entry)} again`],
+  finish_title_request: ["marked", "mark", entry => `the request for ${title(entry)} as added`],
+  remove_title_request: ["removed", "remove", entry => `the request for ${title(entry)}`],
+  allow_title_requests: ["turned on", "turn on", plain("requests for movies and shows")],
+  stop_title_requests: ["turned off", "turn off", plain("requests for movies and shows")],
+  set_title_requests: ["changed", "change", plain("whether people can ask for movies and shows")],
+  link_request_service: ["linked", "link", entry => text(entry, "title") ?? "Radarr or Sonarr"],
+  unlink_request_service: ["unlinked", "unlink", entry => text(entry, "title") ?? "Radarr or Sonarr"],
+
   // Watching
   start_playback: ["started", "start", title],
   end_playback_session: ["finished", "finish", title],

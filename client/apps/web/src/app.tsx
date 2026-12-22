@@ -11,6 +11,7 @@ import { MusicPage } from "./music-page";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { InboxProvider, useInbox } from "./notifications/inbox";
+import { REQUESTS_ROUTE, RequestsPage } from "./requests/page";
 import { NOTIFICATIONS_ROUTE, NotificationsBell, NotificationsPage, OPEN_ROUTE, OpenTitlePage } from "./notifications/page";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
@@ -453,6 +454,7 @@ function ProtectedBrowseShell({
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route path={NOTIFICATIONS_ROUTE} element={<NotificationsPage />} />
+            <Route path={REQUESTS_ROUTE} element={<RequestsPage runtime={runtime} />} />
             <Route path={OPEN_ROUTE} element={<OpenTitlePage runtime={runtime} />} />
             <Route path={REMOTE_ROUTE} element={<RemotePage />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
@@ -676,6 +678,7 @@ function Sidebar({
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
         {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>Downloads</button> : null}
+        <Link to={REQUESTS_ROUTE}>Requests</Link>
         <Link to="/player/settings">Account & playback settings</Link>
         <button
           className="secondary-button"

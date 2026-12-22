@@ -9,6 +9,11 @@ pub const RECORDING_COMPLETED_TOPIC: &str = "live_tv.recording_completed";
 pub const RECORDING_FAILED_TOPIC: &str = "live_tv.recording_failed";
 pub const SERVER_PROBLEM_RAISED_TOPIC: &str = "server.problem_raised";
 pub const SERVER_PROBLEM_CLEARED_TOPIC: &str = "server.problem_cleared";
+pub const TITLE_REQUESTED_TOPIC: &str = "requests.created";
+pub const TITLE_REQUEST_WITHDRAWN_TOPIC: &str = "requests.withdrawn";
+pub const TITLE_REQUEST_DECIDED_TOPIC: &str = "requests.decided";
+pub const TITLE_REQUEST_SEND_FAILED_TOPIC: &str = "requests.send_failed";
+pub const TITLE_REQUEST_ARRIVED_TOPIC: &str = "requests.arrived";
 
 /// The most titles one `LibraryTitlesAdded` lists. `total_count` has the real number.
 pub const MAX_TITLES_PER_EVENT: usize = 100;
@@ -94,4 +99,53 @@ pub struct ServerProblem {
     pub key: String,
     pub title: String,
     pub message: String,
+}
+
+/// A movie or show that is not in a library yet, or was not when it was asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestedTitle {
+    pub request_id: String,
+    pub title: String,
+    pub year: Option<i32>,
+}
+
+/// Somebody asked the owner for a title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleRequested {
+    pub request: RequestedTitle,
+    pub user_id: String,
+}
+
+/// Nobody wants the title any more, or the owner removed the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleRequestWithdrawn {
+    pub request: RequestedTitle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleRequestDecided {
+    pub request: RequestedTitle,
+    pub approved: bool,
+    pub reason: Option<String>,
+    /// Everybody who asked for it.
+    pub user_ids: Vec<String>,
+}
+
+/// An approved request could not be passed on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleRequestSendFailed {
+    pub request: RequestedTitle,
+    /// `Radarr` or `Sonarr`.
+    pub service: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TitleRequestArrived {
+    pub request: RequestedTitle,
+    /// `movie:<id>` or `series:<id>`. Empty when the owner said so by hand.
+    pub item_ref: Option<String>,
+    pub library_root_id: Option<String>,
+    /// The people who asked for it and can watch it now.
+    pub user_ids: Vec<String>,
 }

@@ -380,6 +380,13 @@ steps = [
   { kind = "sql", file = "migrations/0052_playback_version_choices.sql" },
 ]
 
+[[migration]]
+version = 53
+description = "title requests"
+steps = [
+  { kind = "sql", file = "migrations/0053_title_requests.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"

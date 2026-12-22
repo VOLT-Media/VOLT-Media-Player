@@ -180,6 +180,7 @@ pub struct QueryRoot(
     crate::updates::UpdatesQuery,
     crate::downloads::DownloadsQuery,
     crate::integrations::IntegrationsQuery,
+    crate::requests::RequestsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -207,6 +208,7 @@ pub struct MutationRoot(
     crate::updates::UpdatesMutation,
     crate::downloads::DownloadsMutation,
     crate::integrations::IntegrationsMutation,
+    crate::requests::RequestsMutation,
 );
 
 #[derive(MergedSubscription, Default)]

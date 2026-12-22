@@ -151,6 +151,7 @@ mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+pub mod requests;
 mod integrations;
 mod updates;
 
@@ -220,6 +221,7 @@ pub struct App {
     personalization: PersonalizationService,
     recommendations: crate::recommendations::service::RecommendationService,
     notifications: NotificationService,
+    requests: crate::requests::RequestService,
     playback: PlaybackService<StoreLibraryRepository>,
     #[allow(dead_code)]
     transcode: TranscodeService,
@@ -471,6 +473,14 @@ impl App {
             )?,
         );
         let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
+        let requests = crate::requests::RequestService::new(
+            datastore.datastore(),
+            identity.clone(),
+            notifications.clone(),
+            configuration.clone(),
+            event_bus.clone(),
+            config.listen_addr.port(),
+        );
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -490,6 +500,7 @@ impl App {
                 .with_artwork(artwork.clone()),
             personalization,
             notifications,
+            requests,
             playback,
             transcode,
             artifacts,
@@ -570,6 +581,7 @@ impl App {
         handles.extend(self.integrations.spawn(shutdown.clone()));
         handles.extend(self.spawn_server_events(shutdown.clone()));
         handles.extend(self.notifications.spawn(shutdown.clone()));
+        handles.extend(self.requests.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));

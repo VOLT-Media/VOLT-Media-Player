@@ -78,10 +78,7 @@ pub(super) fn episodes(series: &str, episodes: &[TitleLine]) -> (String, String)
 }
 
 pub(super) fn movies(movies: &[TitleLine]) -> (String, String) {
-    let name = |movie: &TitleLine| match movie.year {
-        Some(year) => format!("{} ({year})", movie.title),
-        None => movie.title.clone(),
-    };
+    let name = |movie: &TitleLine| named(&movie.title, movie.year);
     if let [movie] = movies {
         return (
             format!("New movie: {}", movie.title),
@@ -93,6 +90,14 @@ pub(super) fn movies(movies: &[TitleLine]) -> (String, String) {
         names.push(format!("{} more", movies.len() - LISTED_MOVIES));
     }
     (format!("{} new movies", movies.len()), joined(&names))
+}
+
+/// "Dune (2021)".
+pub(super) fn named(title: &str, year: Option<i32>) -> String {
+    match year {
+        Some(year) => format!("{title} ({year})"),
+        None => title.to_string(),
+    }
 }
 
 /// "4 to 6" for a run of three or more, otherwise "1, 3 and 7".

@@ -57,7 +57,7 @@ export function NotificationSettings() {
     try { await savePreferences(token(), preferences); }
     catch (reason) { setError(problem(reason, "That couldn’t be saved. Try again.")); await refresh(); }
   }
-  const toggle = (label: string, name: "newMovies" | "recordings" | "serverProblems") =>
+  const toggle = (label: string, name: "newMovies" | "recordings" | "requests" | "serverProblems") =>
     <label className="settings-row">{label}<input role="switch" type="checkbox" checked={inbox.preferences[name]}
       onChange={event => void save({ [name]: event.currentTarget.checked })} /></label>;
   return <div className="settings-group notification-settings">
@@ -69,6 +69,7 @@ export function NotificationSettings() {
       </select></label>
     {toggle("New movies", "newMovies")}
     {toggle("My recordings", "recordings")}
+    {toggle("Requests", "requests")}
     {inbox.hearsServerProblems ? toggle("Server problems", "serverProblems") : null}
     {isTelevision(navigator.userAgent) ? null : <DeviceAlertsSettings />}
     {error ? <p className="settings-note" role="alert">{error}</p> : null}

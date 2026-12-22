@@ -3,7 +3,8 @@
 //! The server sits inside the home, so an address must not become a way to reach
 //! things its owner didn't mean. The host is looked up once per request, every answer
 //! is checked, and the connection is pinned to the answers that passed. Redirects are
-//! never followed and response bodies are never read or shown.
+//! never followed. A webhook's answer is never read; [`Destination::json`] is for
+//! services whose answer VOLT needs, and only its caller sees that.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
@@ -14,6 +15,9 @@ use url::{Host, Url};
 const MAX_ADDRESS_LENGTH: usize = 2048;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// A service that asks others before it answers needs longer.
+const JSON_TIMEOUT: Duration = Duration::from_secs(45);
+const MAX_JSON_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -35,6 +39,13 @@ pub struct Destination {
 pub struct Answer {
     pub status: u16,
     pub retry_after: Option<Duration>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsonAnswer {
+    pub status: u16,
+    /// Empty when the answer isn't JSON, such as a sign-in page.
+    pub body: Option<serde_json::Value>,
 }
 
 /// Checks what can be checked without looking the host up.
@@ -159,35 +170,72 @@ impl Destination {
 
     /// Sends one request. The error is a sentence for the person who set it up.
     pub async fn post(&self, headers: &[(&str, String)], body: String) -> Result<Answer> {
+        let response = self
+            .send(reqwest::Method::POST, headers, Some(body), REQUEST_TIMEOUT)
+            .await?;
+        Ok(Answer {
+            status: response.status().as_u16(),
+            retry_after: retry_after(response.headers()),
+        })
+    }
+
+    /// Sends one request and reads the answer, up to a limit.
+    pub async fn json(
+        &self,
+        method: reqwest::Method,
+        headers: &[(&str, String)],
+        body: Option<String>,
+    ) -> Result<JsonAnswer> {
+        let mut response = self.send(method, headers, body, JSON_TIMEOUT).await?;
+        let status = response.status().as_u16();
+        let mut read = Vec::new();
+        while let Some(part) = response
+            .chunk()
+            .await
+            .map_err(|_| anyhow::anyhow!("The connection was lost before the answer was complete."))?
+        {
+            if read.len() + part.len() > MAX_JSON_BYTES {
+                bail!("The answer was too large.");
+            }
+            read.extend_from_slice(&part);
+        }
+        Ok(JsonAnswer { status, body: serde_json::from_slice(&read).ok() })
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        headers: &[(&str, String)],
+        body: Option<String>,
+        timeout: Duration,
+    ) -> Result<reqwest::Response> {
         let host = self.url.host_str().context("The address needs a host name.")?;
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .user_agent(concat!("VOLT-Server/", env!("CARGO_PKG_VERSION")))
             .resolve_to_addrs(host, &self.addresses)
             .build()?;
-        let mut request = client
-            .post(self.url.clone())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body);
+        let mut request = client.request(method, self.url.clone());
+        if let Some(body) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body);
+        }
         for (name, value) in headers {
             request = request.header(*name, value);
         }
         // The address can hold a secret, so the library's own error text is dropped.
-        let response = match request.send().await {
-            Ok(response) => response,
+        match request.send().await {
+            Ok(response) => Ok(response),
             Err(error) if error.is_timeout() => bail!("It didn’t answer in time."),
             Err(_) if self.url.scheme() == "https" => {
                 bail!("VOLT couldn’t make a secure connection to it.")
             }
             Err(_) => bail!("VOLT couldn’t connect to it."),
-        };
-        Ok(Answer {
-            status: response.status().as_u16(),
-            retry_after: retry_after(response.headers()),
-        })
+        }
     }
 }
 

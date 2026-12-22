@@ -780,7 +780,7 @@ impl App {
 }
 
 /// Reads an id out of the search box: `tt0133093`, `tmdb:603`, or a page address.
-fn reference_from_search(kind: TitleKind, query: &str) -> Option<TitleRef> {
+pub(super) fn reference_from_search(kind: TitleKind, query: &str) -> Option<TitleRef> {
     let lower = query.to_ascii_lowercase();
     if is_imdb_id(&lower) {
         return Some(TitleRef::new("imdb", lower));

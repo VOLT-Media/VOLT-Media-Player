@@ -92,6 +92,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "titleCredits"
                 | "person"
                 | "searchPeople"
+                | "myTitleRequests"
+                | "searchRequestableTitles"
                 | "playerHome"
                 | "playerLibrary"
                 | "playerLibraryIndex"
@@ -155,6 +157,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "renameCurrentDevice"
                 | "updateDeviceCapabilities"
                 | "prepareTrailer"
+                | "requestTitle"
+                | "withdrawTitleRequest"
                 | "startLiveTv"
                 | "stopLiveTv"
                 | "scheduleLiveTvRecording"
@@ -318,6 +322,10 @@ mod tests {
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",
             "mutation { deleteLiveTvRecording(id: \"1\") }",
+            "query { myTitleRequests }",
+            "query { searchRequestableTitles(query: \"dune\") }",
+            "mutation { requestTitle(kind: MOVIE, reference: \"tmdb:1\") }",
+            "mutation { withdrawTitleRequest(id: \"1\") }",
             "query { titleCredits(itemId: \"1\") { position } }",
             "query { searchPeople(query: \"al\") { id } }",
             "query { playerLibraryIndex(slug: \"films\") { titleRef } }",

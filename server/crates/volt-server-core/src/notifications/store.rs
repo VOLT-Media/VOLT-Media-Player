@@ -44,6 +44,8 @@ pub(super) enum DraftText {
         title: String,
         body: String,
         link: String,
+        /// The title whose picture to show.
+        item: Option<String>,
     },
     Episodes {
         series_id: String,
@@ -69,7 +71,7 @@ impl DraftText {
     fn target(&self) -> (String, Option<String>) {
         let open = |item: &str| format!("/player/open/{item}");
         match self {
-            Self::Fixed { link, .. } => (link.clone(), None),
+            Self::Fixed { link, item, .. } => (link.clone(), item.clone()),
             Self::Episodes { series_id, .. } => {
                 let item = format!("series:{series_id}");
                 (open(&item), Some(item))
@@ -188,8 +190,8 @@ impl NotificationStore {
         })
     }
 
-    /// The problem has gone, so its notification no longer needs attention.
-    pub fn settle(&self, group_key: String, cursor: u64, now_ms: u64) -> Result<()> {
+    /// The matter is closed, so its notification no longer needs attention.
+    pub fn settle(&self, group_key: String, cursor: Option<u64>, now_ms: u64) -> Result<()> {
         let now_ms = i64::try_from(now_ms)?;
         self.write("settle_notifications", move |tx| {
             let group_key = group_key.clone();
@@ -199,7 +201,7 @@ impl NotificationStore {
                     &[SqlArg::I64(now_ms), SqlArg::Text(group_key)],
                 )
                 .await?;
-                advance(tx, Some(cursor)).await
+                advance(tx, cursor).await
             })
         })
     }
@@ -281,11 +283,12 @@ impl NotificationStore {
         self.execute(
             "save_notification_preferences",
             "INSERT INTO notification_preferences
-                (user_id, new_episodes, new_movies, recordings, server_problems, updated_at_ms)
-             VALUES ({}, {}, {}, {}, {}, {})
+                (user_id, new_episodes, new_movies, recordings, server_problems, requests, updated_at_ms)
+             VALUES ({}, {}, {}, {}, {}, {}, {})
              ON CONFLICT (user_id) DO UPDATE SET
                 new_episodes = excluded.new_episodes, new_movies = excluded.new_movies,
                 recordings = excluded.recordings, server_problems = excluded.server_problems,
+                requests = excluded.requests,
                 updated_at_ms = excluded.updated_at_ms",
             vec![
                 SqlArg::Text(user.to_string()),
@@ -293,6 +296,7 @@ impl NotificationStore {
                 SqlArg::I64(preferences.new_movies.into()),
                 SqlArg::I64(preferences.recordings.into()),
                 SqlArg::I64(preferences.server_problems.into()),
+                SqlArg::I64(preferences.requests.into()),
                 SqlArg::I64(i64::try_from(now_ms)?),
             ],
         )
@@ -706,6 +710,7 @@ fn preferences(row: &SqlRow) -> Result<NotificationPreferences> {
         new_movies: row.i64("new_movies")? != 0,
         recordings: row.i64("recordings")? != 0,
         server_problems: row.i64("server_problems")? != 0,
+        requests: row.i64("requests")? != 0,
     })
 }
 

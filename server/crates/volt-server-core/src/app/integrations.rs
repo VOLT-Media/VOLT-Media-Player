@@ -17,6 +17,7 @@ impl App {
     /// Called by the web server once it knows where it listens.
     pub fn set_http_port(&self, port: u16) {
         self.integrations.webhooks().set_own_port(port);
+        self.requests.set_own_port(port);
     }
 
     pub fn webhooks(&self, actor: &ActorContext) -> Result<Vec<Webhook>> {
@@ -133,7 +134,7 @@ impl App {
         self.integrations.trakt().unlink(trakt_user(actor)?).await
     }
 
-    fn owner_changes(
+    pub(super) fn owner_changes(
         &self,
         context: &ActionContext,
         actor: &ActorContext,

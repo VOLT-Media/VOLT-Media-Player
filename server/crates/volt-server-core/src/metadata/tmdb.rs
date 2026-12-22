@@ -21,7 +21,7 @@ use super::filename::split_movie_title_and_year;
 use super::matching::{MatchCandidate, MatchSelection, pick_match};
 use super::model::{
     EnrichmentOutcome, EpisodeSeed, MovieSeed, ResolvedEpisodeMetadata, ResolvedExternalRef,
-    ResolvedMovieMetadata, ResolvedSeriesMetadata, TitleKind, TitleMatch, TitleRef,
+    ResolvedMovieMetadata, ResolvedSeriesMetadata, TitleKind, TitleMatch, TitleRef, WantedTitle,
 };
 use super::service::MetadataEnrichmentProvider;
 use super::title_store::TitleStore;
@@ -887,6 +887,36 @@ impl MetadataEnrichmentProvider for TmdbMetadataProvider {
                 &[self.language_query()],
             )?
             .and_then(|details| self.title_match(kind, &details)))
+    }
+
+    fn wanted_title(&self, kind: TitleKind, reference: &TitleRef) -> Result<Option<WantedTitle>> {
+        let Some(id) = self.tmdb_id(kind, reference)? else {
+            return Ok(None);
+        };
+        let ratings = match kind {
+            TitleKind::Movie => "release_dates",
+            TitleKind::Series => "content_ratings",
+        };
+        let details = self.get(
+            &format!("/{}/{id}", segment(kind)),
+            &[
+                self.language_query(),
+                ("append_to_response", format!("external_ids,{ratings}")),
+            ],
+        )?;
+        Ok(details
+            // Search leaves these out as well.
+            .filter(|details| details["adult"] != true)
+            .and_then(|details| {
+                Some(WantedTitle {
+                    details: self.title_match(kind, &details)?,
+                    references: external_refs(id, &details["external_ids"])
+                        .into_iter()
+                        .map(|reference| TitleRef::new(reference.namespace, reference.value))
+                        .collect(),
+                    certificate: certificate(kind, &details),
+                })
+            }))
     }
 
     fn artwork_options(

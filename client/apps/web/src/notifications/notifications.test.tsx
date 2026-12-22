@@ -41,7 +41,7 @@ beforeEach(() => {
   refuse = () => null;
   inbox = {
     notifications: [entry("dark"), entry("seen", { read: true })],
-    preferences: { newEpisodes: "following", newMovies: false, recordings: true, serverProblems: true },
+    preferences: { newEpisodes: "following", newMovies: false, recordings: true, serverProblems: true, requests: true },
     hearsServerProblems: false, pushPublicKey: "BAEC", browserRegistered: false, appRegistered: false,
   };
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {

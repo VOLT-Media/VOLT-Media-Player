@@ -1,6 +1,6 @@
 /** The server's notifications API. */
 
-export type NotificationKind = "new_episodes" | "new_movies" | "recording" | "server_problem";
+export type NotificationKind = "new_episodes" | "new_movies" | "recording" | "server_problem" | "request";
 
 export type InboxNotification = {
   id: string;
@@ -18,6 +18,7 @@ export type NotificationPreferences = {
   newMovies: boolean;
   recordings: boolean;
   serverProblems: boolean;
+  requests: boolean;
 };
 
 export type Inbox = {

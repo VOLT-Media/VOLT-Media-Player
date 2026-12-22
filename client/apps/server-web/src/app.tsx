@@ -36,6 +36,7 @@ import { StreamingAnalytics } from "./routes/streaming-analytics";
 import { OperationsPage } from "./routes/operations-page";
 import { SignInPage } from "./routes/sign-in-page";
 import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
+import { ADMIN_REQUESTS_ROUTE, RequestsPage } from "./routes/requests-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { SettingsPage } from "./routes/settings-page";
 import { ADMIN_TRAKT_ROUTE, TraktPage } from "./routes/trakt-page";
@@ -127,6 +128,7 @@ function ProtectedShell({
             <Route path={ADMIN_TRAKT_ROUTE} element={isAdmin(auth) ? <TraktPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TITLES_ROUTE} element={canManageLibrary(auth) ? <TitlesPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_REQUESTS_ROUTE} element={isAdmin(auth) ? <RequestsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_ABOUT_ROUTE} element={canReadOperations(auth) ? <AboutPage canManage={isAdmin(auth)} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />

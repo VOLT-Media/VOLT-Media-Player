@@ -309,7 +309,7 @@ impl NotificationService {
 
     /// Whether `actor` may know about a title: it is in one of their libraries and their
     /// viewing rule allows it.
-    pub(super) fn may_see(
+    pub(crate) fn may_see(
         &self,
         actor: &ActorContext,
         library: Option<LibraryId>,

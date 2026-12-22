@@ -8,6 +8,7 @@ pub enum NotificationKind {
     NewMovies,
     Recording,
     ServerProblem,
+    Request,
 }
 
 impl NotificationKind {
@@ -17,6 +18,7 @@ impl NotificationKind {
             Self::NewMovies => "new_movies",
             Self::Recording => "recording",
             Self::ServerProblem => "server_problem",
+            Self::Request => "request",
         }
     }
 
@@ -26,6 +28,7 @@ impl NotificationKind {
             Self::NewMovies,
             Self::Recording,
             Self::ServerProblem,
+            Self::Request,
         ]
         .into_iter()
         .find(|kind| kind.as_str() == value)
@@ -65,6 +68,13 @@ pub struct NotificationPreferences {
     pub new_movies: bool,
     pub recordings: bool,
     pub server_problems: bool,
+    /// Their own requests, and for the owner everybody's.
+    #[serde(default = "on")]
+    pub requests: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Default for NotificationPreferences {
@@ -74,6 +84,7 @@ impl Default for NotificationPreferences {
             new_movies: false,
             recordings: true,
             server_problems: true,
+            requests: true,
         }
     }
 }

@@ -11,7 +11,8 @@ use volt_model::identity::ids::{SessionId, UserId};
 use volt_model::server_events::{
     AddedTitle, AddedTitleKind, LIBRARY_TITLES_ADDED_TOPIC, LibraryTitlesAdded,
     RECORDING_COMPLETED_TOPIC, RECORDING_FAILED_TOPIC, RecordingFinished,
-    SERVER_PROBLEM_CLEARED_TOPIC, SERVER_PROBLEM_RAISED_TOPIC, ServerProblem, ServerProblemCode,
+    RequestedTitle, SERVER_PROBLEM_CLEARED_TOPIC, SERVER_PROBLEM_RAISED_TOPIC, ServerProblem,
+    ServerProblemCode, TITLE_REQUEST_DECIDED_TOPIC, TitleRequestDecided,
 };
 
 use super::model::{DeviceOwner, EpisodeAlerts, Notification, NotificationPreferences};
@@ -428,6 +429,33 @@ fn recordings_tell_only_their_owner() {
         let mut titles = home.unread_titles(home.member);
         titles.sort();
         assert_eq!(titles, ["Recorded: News", "Recording failed: News"]);
+        assert!(home.inbox(home.owner).is_empty());
+    });
+}
+
+#[test]
+fn request_answers_can_be_turned_off() {
+    at_home(|home| {
+        let decided = TitleRequestDecided {
+            request: RequestedTitle {
+                request_id: "a".into(),
+                title: "Dune".into(),
+                year: Some(2021),
+            },
+            approved: true,
+            reason: None,
+            user_ids: vec![home.member.to_string(), home.owner.to_string()],
+        };
+        let hears = |requests| {
+            let preferences = NotificationPreferences { requests, ..Default::default() };
+            home.prefers(home.member, preferences);
+            home.events.record(TITLE_REQUEST_DECIDED_TOPIC, &decided).unwrap();
+            home.dispatch(NOW);
+            home.unread_titles(home.member)
+        };
+        assert!(hears(false).is_empty());
+        assert_eq!(hears(true), ["Approved: Dune"]);
+        // The owner gave that answer.
         assert!(home.inbox(home.owner).is_empty());
     });
 }
