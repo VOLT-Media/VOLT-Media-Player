@@ -1,7 +1,7 @@
 <#
 Installs, starts, upgrades and removes VOLT Player and VOLT Server from their MSI and EXE installers.
 
-  ./tools/package-tests/windows.ps1 -Packages dist -Version 0.1.0-ci.7 -Numeric 0.1.0 -MediaTools C:\ffmpeg\bin -OutputDirectory out
+  ./tools/package-tests/windows.ps1 -Packages dist -Version 0.1.0-ci.7 -Numeric 0.1.0 -OutputDirectory out
 
 Needs administrator rights and a computer without VOLT, such as a GitHub runner. There may be no
 released version to upgrade from, so the older one is made here from the same files.
@@ -10,7 +10,6 @@ param(
     [Parameter(Mandatory)][string]$Packages,
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$Numeric,
-    [Parameter(Mandatory)][string]$MediaTools,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
@@ -76,7 +75,7 @@ function Remove([string]$Product, [string]$Folder, [string]$Kind) {
     Check ((Entries $Product).Count -eq 0) "$Product ($Kind) is gone from Installed apps"
     Check ((Shortcuts $Product).Count -eq 0) "$Product ($Kind) leaves no shortcuts"
     Check ((Running $Folder).Count -eq 0) "$Product ($Kind) leaves nothing running"
-    $left = @(Get-ChildItem $Folder -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'ffmpeg.exe', 'ffprobe.exe' })
+    $left = @(Get-ChildItem $Folder -Recurse -File -ErrorAction SilentlyContinue)
     Check ($left.Count -eq 0) "$Product ($Kind) leaves no program files$(if ($left.Count) { ": $($left[0..4].FullName -join ', ')" })"
     Running $Folder | Stop-Process -Force
     Remove-Item $Folder -Recurse -Force -ErrorAction SilentlyContinue
@@ -116,11 +115,8 @@ foreach ($kind in 'msi', 'exe') {
     Setup "$out\installers\Volt-Server-0.0.1-$($suffix[$kind])"
     Check (Test-Path "$folder\Volt_Server.exe") 'the server is in Program Files'
     Check ((Shortcuts 'VOLT Server').Count -ge 1) "the server has shortcuts: $((Shortcuts 'VOLT Server').FullName -join ', ')"
-    if (!(Test-Path "$folder\resources\media-tools\ffmpeg.exe")) {
-        # What the server admin tells an owner to do.
-        New-Item -ItemType Directory "$folder\resources\media-tools" -Force | Out-Null
-        Copy-Item "$MediaTools\ffmpeg.exe", "$MediaTools\ffprobe.exe" "$folder\resources\media-tools"
-    }
+    $tools = "$folder\resources\media-tools"
+    Check (!(@("$tools\ffmpeg.exe", "$tools\ffprobe.exe", "$tools\licenses\ffmpeg\LICENSE.txt", "$tools\licenses\ffmpeg\SOURCE.txt") | Where-Object { !(Test-Path $_) })) 'FFmpeg and its licence come with the server'
     Open-Server $folder
     # The second round finds what the first one left: removing VOLT must keep the owner's data.
     Server $(if ($kind -eq 'msi') { 'setup' } else { 'verify' })
