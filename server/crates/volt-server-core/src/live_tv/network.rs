@@ -524,7 +524,7 @@ pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> 
     }
     let url = Url::parse(&source.url)?.join("manage")?;
     if url.host_str() != Some("127.0.0.1") || url.scheme() != "http" {
-        bail!("Repository management requires the local Volt plug-in host");
+        bail!("Repository management requires the local VOLT plug-in host");
     }
     let response = Client::builder()
         .no_proxy()
@@ -542,7 +542,7 @@ pub fn manage_kodi(source: &Source, action: &str, value: &str) -> Result<Value> 
         bail!("Kodi catalogue is too large");
     }
     let result: Value = serde_json::from_slice(&bytes)
-        .context("The Volt plug-in host returned an invalid response")?;
+        .context("The VOLT plug-in host returned an invalid response")?;
     if !status.is_success() {
         bail!(
             "{}",

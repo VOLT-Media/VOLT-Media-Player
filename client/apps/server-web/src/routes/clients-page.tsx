@@ -2,7 +2,7 @@ import { AdminSkeleton } from "../ui";
 import { useState, type FormEvent } from "react";
 import { useQuery, type AnyVariables } from "urql";
 
-import { browserDeviceId, type AuthSnapshot, locale, t } from "@volt/web-foundation";
+import { browserDeviceId, type AuthSnapshot, formatDateTime, t } from "@volt/web-foundation";
 
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useInvalidation, useReexecuteOnInvalidation } from "../invalidation";
@@ -63,12 +63,6 @@ type AccessPolicy = {
   accountCreationAllowed: boolean;
   trustLoopbackClients: boolean;
 };
-
-function formatDateTime(value: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString(locale()) : "—";
-}
 
 function clientLabel(client: ClientRecord): string {
   return `${client.name} (${client.platform})`;
@@ -266,7 +260,7 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                         </span>
                       </td>
                       <td role="cell" data-label={t("Address")}>{entry.remoteAddress ?? "—"}</td>
-                      <td role="cell" data-label={t("Requested")}>{formatDateTime(entry.requestedAt)}</td>
+                      <td role="cell" data-label={t("Requested")}>{formatDateTime(entry.requestedAt) || "—"}</td>
                       <td role="cell" data-label={t("Decision")}>
                         <div className="row-actions">
                           <button
@@ -381,11 +375,11 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                     <td role="cell" data-label={t("Address")}>{entry.remoteAddress ?? "—"}</td>
                     <td role="cell" data-label={t("Approved")}>
                       <div className="table-stack">
-                        <span>{formatDateTime(entry.decidedAt)}</span>
+                        <span>{formatDateTime(entry.decidedAt) || "—"}</span>
                         <span>{entry.decidedBy ? t("by {displayName}", { displayName: entry.decidedBy.displayName }) : t("automatically")}</span>
                       </div>
                     </td>
-                    <td role="cell" data-label={t("Last seen")}>{formatDateTime(entry.lastSeenAt)}</td>
+                    <td role="cell" data-label={t("Last seen")}>{formatDateTime(entry.lastSeenAt) || "—"}</td>
                     <td role="cell" data-label={t("Access")}>
                       {entry.clientDeviceId === thisDevice ? <StatusChip tone="good">{t("This device")}</StatusChip> : confirmRevokeId === entry.id ? (
                         <div className="row-actions">
@@ -462,7 +456,7 @@ export function ClientsPage({ auth }: { auth: AuthSnapshot }) {
                     </td>
                     <td role="cell" data-label={t("Decided")}>
                       <div className="table-stack">
-                        <span>{formatDateTime(entry.decidedAt)}</span>
+                        <span>{formatDateTime(entry.decidedAt) || "—"}</span>
                         {entry.decidedBy ? <span>{t("by {displayName}", { displayName: entry.decidedBy.displayName })}</span> : null}
                       </div>
                     </td>

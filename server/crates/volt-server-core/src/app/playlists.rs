@@ -39,6 +39,7 @@ impl App {
         if !actor.is_admin() && input.owner_user_id != actor_user_id {
             bail!("forbidden");
         }
+        self.ensure_titles_visible(actor, &input.item_ids)?;
         let commit = self.playlists.create_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -132,6 +133,14 @@ impl App {
         {
             bail!("forbidden");
         }
+        if let Some(ids) = &input.item_ids {
+            let added = ids
+                .iter()
+                .filter(|id| !playlist.items.iter().any(|item| item.item_id == **id))
+                .cloned()
+                .collect::<Vec<_>>();
+            self.ensure_titles_visible(actor, &added)?;
+        }
         let commit = self.playlists.update_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -197,6 +206,7 @@ impl App {
         if !can_edit_playlist(actor, &playlist) {
             bail!("forbidden");
         }
+        self.ensure_titles_visible(actor, &item_ids)?;
         let commit = self.playlists.add_items_with_action(
             action_context,
             AuditActorRef::from_actor(actor),

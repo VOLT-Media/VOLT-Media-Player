@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { currentLanguage, locale, t } from "@volt/web-foundation";
+import { currentLanguage, formatDateTime, t } from "@volt/web-foundation";
 import "./plugin-page.css";
 
 /** What a plugin's page says, as volt-plugin-api/src/view.rs describes it. */
@@ -53,8 +53,7 @@ const reasonOf = (reason: unknown) => reason instanceof Error ? reason.message :
 
 /** Plugins write a moment as <time:milliseconds>, because only this device knows its own time zone. */
 function words(text: string) {
-  return text.replace(/<time:(\d{1,15})>/g, (_, moment) =>
-    new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(Number(moment)));
+  return text.replace(/<time:(\d{1,15})>/g, (_, moment) => formatDateTime(moment));
 }
 
 export type PluginDialogProps = { title: string; busy: boolean; onClose: () => void; children: ReactNode };

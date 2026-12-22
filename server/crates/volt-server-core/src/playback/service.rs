@@ -85,6 +85,8 @@ pub use receiver::{CHROMECAST_FAMILY, JELLYFIN_FAMILY};
 use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;
+/// A title counts as begun after this much of it.
+const STARTED_AFTER_MS: u64 = 5_000;
 const VARIANT_PLAYLIST_NAME: &str = "variant.m3u8";
 const INIT_SEGMENT_NAME: &str = "init.mp4";
 
@@ -394,8 +396,13 @@ where
         self.bookmark_for_item(user_id, &item)
     }
 
-    pub fn recent_bookmarks(&self, user_id: UserId, limit: u32) -> Result<Vec<PlaybackBookmark>> {
-        self.store.recent_bookmarks(user_id, limit)
+    /// Titles that `user_id` really began, not ones that were opened and closed again.
+    pub(crate) fn started_bookmarks(
+        &self,
+        user_id: UserId,
+        limit: u32,
+    ) -> Result<Vec<PlaybackBookmark>> {
+        self.store.recent_bookmarks(user_id, STARTED_AFTER_MS, limit)
     }
 
     pub(crate) fn decision_item_for_actor(

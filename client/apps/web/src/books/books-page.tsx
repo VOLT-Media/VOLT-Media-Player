@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { msg, t } from "@volt/web-foundation";
+import { foldText, msg, t } from "@volt/web-foundation";
 import { BrowseShelf } from "../browse";
 import { isTelevision } from "../device";
 import { BrowseSkeleton } from "../loading";
@@ -56,11 +56,11 @@ export function BooksPage({ accessToken, revision, canManage }: { accessToken: s
   const started = useMemo(() => (books ?? []).filter(book => book.progress && !book.progress.finished)
     .sort((a, b) => b.progress!.updatedAtMs - a.progress!.updatedAtMs), [books]);
   const found = useMemo(() => {
-    const words = search.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const words = foldText(search).split(/\s+/).filter(Boolean);
     const value = ORDERS[order][1];
     return (books ?? [])
       .filter(book => kind === "all" || (book.format === "AUDIO") === (kind === "audio"))
-      .filter(book => { const text = [book.title, book.author, book.narrator, book.series].join(" ").toLocaleLowerCase(); return words.every(word => text.includes(word)); })
+      .filter(book => { const text = foldText([book.title, book.author, book.narrator, book.series].join(" ")); return words.every(word => text.includes(word)); })
       .sort((a, b) => value(a).localeCompare(value(b), undefined, { numeric: true }) || a.title.localeCompare(b.title));
   }, [books, kind, order, search]);
   const both = books?.some(book => book.format === "AUDIO") && books.some(book => book.format !== "AUDIO");

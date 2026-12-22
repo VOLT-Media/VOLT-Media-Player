@@ -128,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
             result, status = {"error": str(exc)[:200]}, 400
         except (RuntimeError, OSError):
             result, status = (
-                {"error": "Volt could not apply the request. Reload the catalogue."},
+                {"error": "VOLT could not apply the request. Reload the catalogue."},
                 502,
             )
         body = json.dumps(result).encode()

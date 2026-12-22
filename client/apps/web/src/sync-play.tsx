@@ -396,7 +396,7 @@ export function WatchTogetherPanel({ itemId, positionMs, title }: { itemId: stri
       ) : (
         <div className="watch-together-body">
           {state.notice ? <p className="watch-settings-note" role="status">{state.notice}</p> : null}
-          <p className="watch-settings-note">{t("Play, pause and seek stay in step for everyone in the group, on any Volt or Jellyfin app.")}</p>
+          <p className="watch-settings-note">{t("Play, pause and seek stay in step for everyone in the group, on any VOLT or Jellyfin app.")}</p>
           <button type="button" className="watch-control-button watch-control-button-primary" disabled={busy}
             onClick={() => void run(() => syncPlay.create(t("Watching {title}", { title }), itemId, positionMs))}>{t("Start a group")}</button>
           {groups && groups.length > 0 ? (

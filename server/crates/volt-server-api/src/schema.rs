@@ -264,6 +264,7 @@ fn build_schema_with(
     .data(ResponseCookies::default())
     .data(quick_connect)
     .data(sync_play)
+    .extension(crate::graphql_limits::RequestLimits)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
@@ -1163,7 +1164,7 @@ async fn web_fallback_handler(
             || approved_client_for_headers(&state.app, &headers)
                 .is_some_and(|client| crate::television::television_platform(&client.platform)))
     {
-        return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Volt</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to Volt</a></body>")).into_response();
+        return (StatusCode::FORBIDDEN, Html("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>VOLT</title><body style='background:#071016;color:#edf7f6;font:24px system-ui;padding:8vw'><h1>Watch on your TV</h1><p>Server settings are available on a phone or computer.</p><a href='/player/' style='color:#73cbc9'>Back to VOLT</a></body>")).into_response();
     }
     let Some(web_assets) = state.web_assets.as_ref() else {
         return StatusCode::NOT_FOUND.into_response();
@@ -2515,7 +2516,14 @@ fn build_cors_layer(config: &AppConfig) -> CorsLayer {
 
     CorsLayer::new()
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::HEAD, Method::POST, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             AUTHORIZATION,
             CONTENT_TYPE,
@@ -2681,6 +2689,9 @@ const MAX_TOP_LEVEL_GRAPHQL_FIELDS: usize = 64;
 /// Rejects operations that multiply server work through aliases: too many
 /// top-level fields, or an expensive field selected more than once.
 fn graphql_request_within_limits(request: &async_graphql::Request) -> bool {
+    if !crate::graphql_limits::within_limits(&request.query) {
+        return false;
+    }
     let Ok(document) = async_graphql::parser::parse_query(&request.query) else {
         // Let the executor report the syntax error.
         return true;

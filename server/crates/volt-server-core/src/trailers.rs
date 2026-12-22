@@ -202,7 +202,7 @@ impl TrailerCache {
             },
         ) {
             return TrailerStatus::unavailable(
-                "No trailer is available right now. Volt will check again automatically.",
+                "No trailer is available right now. VOLT will check again automatically.",
             );
         }
         if identity.imdb_id.is_none()
@@ -258,7 +258,7 @@ impl TrailerCache {
                     tracing::warn!(title = %identity.title, %error, "trailer resolution unavailable");
                     let _ = fs::write(Self::failure_path(&key), b"{\"state\":\"UNAVAILABLE\"}");
                     if let Some(job) = jobs.get_mut(&key) {
-                        job.failure = Some("No trailer is available right now. Volt will check again automatically.".into());
+                        job.failure = Some("No trailer is available right now. VOLT will check again automatically.".into());
                     }
                 }
             }
@@ -309,7 +309,7 @@ impl TrailerCache {
                 if !valid_video_url(&source.url) {
                     continue;
                 }
-                set_job_message(destination, "Downloading the trailer to Volt…");
+                set_job_message(destination, "Downloading the trailer to VOLT…");
                 match self.download_encode(&source, &temporary, started, Some(destination)) {
                     Ok(duration) => {
                         let bytes = fs::metadata(temporary.join("trailer.mp4"))?.len();

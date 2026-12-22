@@ -36,7 +36,7 @@ export function ServerFolderPicker({ accessToken, onSelect, onClose }: {
         if (!response.ok) {
           throw new Error(response.status === 401 || response.status === 403
             ? t("You do not have permission to browse server folders.")
-            : t("Volt could not open this location. Try another folder or enter the path manually."));
+            : t("VOLT could not open this location. Try another folder or enter the path manually."));
         }
         const entries: Directory[] = await response.json();
         if (!abort.signal.aborted) setDirectories(entries);

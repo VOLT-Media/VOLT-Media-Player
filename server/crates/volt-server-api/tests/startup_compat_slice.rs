@@ -119,7 +119,7 @@ async fn startup_routes_should_allow_first_time_setup_without_authentication_cas
     assert_eq!(configuration.status(), StatusCode::OK);
     let body = to_bytes(configuration.into_body(), usize::MAX).await?;
     let config: Value = serde_json::from_slice(&body)?;
-    assert_eq!(config["ServerName"], "Volt");
+    assert_eq!(config["ServerName"], "VOLT");
     assert_eq!(config["UICulture"], "en-US");
 
     let user = router

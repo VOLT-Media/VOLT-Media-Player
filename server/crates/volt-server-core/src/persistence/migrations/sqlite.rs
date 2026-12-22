@@ -313,13 +313,13 @@ fn validate_known_migrations(
     }
     if !unknown.is_empty() {
         problems.push(format!(
-            "unsupported migration keys: {}. Please update Volt or restore a compatible database snapshot.",
+            "unsupported migration keys: {}. Please update VOLT or restore a compatible database snapshot.",
             unknown.join(", ")
         ));
     }
     if !too_new.is_empty() {
         problems.push(format!(
-            "migrations newer than supported ({max_supported_version}): {}. Please update Volt.",
+            "migrations newer than supported ({max_supported_version}): {}. Please update VOLT.",
             too_new.join(", ")
         ));
     }

@@ -110,7 +110,7 @@ const baseStatus = {
   validationInProgress: false,
   recommendation: {
     selectionReason: "AUTOMATIC_HIGHEST_RANKED_VALIDATED",
-    summary: "Volt selected Quick Sync.",
+    summary: "VOLT selected Quick Sync.",
     executionPath: {
       mode: "FULL_HARDWARE",
       stackKind: "QSV",

@@ -562,7 +562,7 @@ describe("browser auth flow", () => {
   it("treats servers without a handshake as already approved", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.handshake = vi.fn(async () => {
-      throw new Error("Not a Volt server: http://localhost (HTTP 404)");
+      throw new Error("Not a VOLT server: http://localhost (HTTP 404)");
     });
     runtime.loadServerIdentity = vi.fn(async () => {
       throw new Error("unknown field serverIdentity");

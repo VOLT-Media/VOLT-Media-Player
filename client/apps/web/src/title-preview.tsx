@@ -281,7 +281,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       <div className="preview-copy">
         <Heading ref={heading} tabIndex={-1}><TitleIdentity title={title.title} logoUrl={detail?.metadata?.logoUrl} /></Heading>
         <TitleFacts detail={detail} fallback={selected.item} showFormats={!television} formats={formats} durationMs={versions.selected?.durationMs} />
-        <p className="preview-summary">{title.summary ?? t("Open this title to explore what’s available in your library.")}</p>
+        {title.summary ? <p className="preview-summary">{title.summary}</p> : null}
         <div className="preview-actions">
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? t("Resume") : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
           <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />
@@ -327,7 +327,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       </div> : null}
       {fullPage && (!television || tab === "details") && detail ? <MediaInformation detail={detail} version={versions.selected} /> : null}
       {fullPage ? <CastShelf credits={credits} /> : null}
-      {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>{t("About {title}", { title: title.title })}</h3><p className="preview-summary">{title.summary ?? t("A synopsis is not available yet.")}</p>
+      {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>{t("About {title}", { title: title.title })}</h3>{title.summary ? <p className="preview-summary">{title.summary}</p> : null}
         {fullPage ? <dl className="title-facts"><dt>{t("Library")}</dt><dd>{detail?.library.name}</dd><dt>{t("Type")}</dt><dd>{title.kind === "SERIES" ? t("Series") : t("Movie")}</dd>
           {title.subtitle ? <><dt>{title.kind === "MOVIE" && !/^\d{4}$/.test(title.subtitle) ? t("Channel") : t("Released")}</dt><dd>{title.subtitle}</dd></> : null}
           {genres.length ? <><dt>{t("Genres")}</dt><dd>{genres.join(" · ")}</dd></> : null}<CrewFacts credits={credits} /></dl> : <Link to={playerTitleRoute(selected.librarySlug, selected.item.titleSlug)}>{`${t("Open full title details")} →`}</Link>}

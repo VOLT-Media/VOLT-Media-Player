@@ -928,7 +928,7 @@ fn jellyfin_user(state: &ApiState, viewer: &UserAccount, server_id: &str) -> Jel
     JellyfinUserResponse {
         name: viewer.profile.username.clone(),
         server_id: server_id.to_string(),
-        server_name: "Volt".to_string(),
+        server_name: "VOLT".to_string(),
         id: jellyfin_guid_string(&viewer.profile.id),
         primary_image_tag: None,
         has_password: true,

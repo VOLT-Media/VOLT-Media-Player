@@ -268,7 +268,7 @@ fn task_info_response(job: JobDefinition) -> TaskInfoResponse {
         last_execution_result: last_execution_result(&job),
         triggers: task_triggers(&job),
         description: job.description,
-        category: "Volt",
+        category: "VOLT",
         is_hidden: false,
         key: job.id,
     }

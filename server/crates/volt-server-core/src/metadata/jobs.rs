@@ -154,7 +154,7 @@ where
             interval_secs: 6 * 60 * 60,
         },
     );
-    registration.description = Some("Refreshes SMG metadata and encoded local artwork every six hours. Browsing always uses Volt's persisted data.".into());
+    registration.description = Some("Refreshes SMG metadata and encoded local artwork every six hours. Browsing always uses VOLT's persisted data.".into());
     registration.concurrency_policy = JobConcurrencyPolicy::Singleton;
     RegisteredJob {
         registration,

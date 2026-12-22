@@ -133,7 +133,7 @@ where
                     file_size_bytes: source.file_size_bytes,
                     duration_ms: details.duration_ms,
                     media_features: media_features(&details),
-                    media_info: media_info(&details),
+                    media_info: media_info(&source.path, &details),
                     method: recommended_method,
                     is_chosen: Some(source.id) == choice,
                     is_selected: Some(source.id) == selected,

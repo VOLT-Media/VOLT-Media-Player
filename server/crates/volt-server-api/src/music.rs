@@ -9,6 +9,7 @@ use axum::{
 use std::net::SocketAddr;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
+use volt_server_core::app::music::MusicAsset;
 
 #[derive(SimpleObject)]
 pub struct Album {
@@ -96,12 +97,26 @@ pub async fn stream(
     req: Request,
 ) -> Response {
     let app = state.app.clone();
-    let Ok(Ok(file)) = tokio::task::spawn_blocking(move || {
+    let Ok(Ok(asset)) = tokio::task::spawn_blocking(move || {
         app.music_asset(ticket, &asset, is_away_from_home(peer))
     })
     .await
     else {
         return StatusCode::NOT_FOUND.into_response();
+    };
+    let file = match asset {
+        MusicAsset::File(file) => file,
+        MusicAsset::Picture { mime, data } => {
+            return (
+                [
+                    ("content-type", mime),
+                    ("cache-control", "private, no-store"),
+                    ("x-content-type-options", "nosniff"),
+                ],
+                data,
+            )
+                .into_response();
+        }
     };
     match ServeFile::new(file).try_call(req).await {
         Ok(response) => {

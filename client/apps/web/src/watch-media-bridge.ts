@@ -506,7 +506,7 @@ export function useWatchMediaBridge({
         console.error("Volt HLS playback failed", data.type, data.details, data.response?.code);
         runtime.bridgePlaybackFatalError(
           data.type === Hls.ErrorTypes.NETWORK_ERROR
-            ? "This video stopped because the server stopped sending it. Check that Volt is still running, then try again."
+            ? "This video stopped because the server stopped sending it. Check that VOLT is still running, then try again."
             : "This video could not be played on this device.",
           `hls:${data.details ?? "unknown"}`,
         );
