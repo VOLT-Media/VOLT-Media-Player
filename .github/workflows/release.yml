@@ -27,6 +27,8 @@ on:
       - xtask/src/licenses.rs
       - tools/fetch-meilisearch.py
       - tools/package-platforms.ps1
+      - tools/package-tests/**
+      - client/apps/server-tray/**
       - client/apps/android-web/build.gradle
       - client/apps/windows-web/build.ps1
 
@@ -243,6 +245,42 @@ jobs:
           path: dist/upload/*
           if-no-files-found: error
 
+  windows-install:
+    name: Windows install, upgrade and remove
+    needs: [version, windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-windows
+          path: dist/packages
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install WiX, Inno Setup and FFmpeg
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version $env:WIX_VERSION
+          wix extension add --global "WixToolset.UI.wixext/$env:WIX_VERSION"
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          choco install ffmpeg -y --no-progress
+          # Only the server's own folder should provide FFmpeg in these tests.
+          Remove-Item "$env:ChocolateyInstall\bin\ffmpeg.exe", "$env:ChocolateyInstall\bin\ffprobe.exe"
+      - name: Install, start, upgrade and remove
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          NUMERIC: ${{ needs.version.outputs.numeric }}
+        run: |
+          ./tools/package-tests/windows.ps1 -Packages dist/packages -Version $env:VERSION -Numeric $env:NUMERIC `
+            -MediaTools "$env:ChocolateyInstall\lib\ffmpeg\tools\ffmpeg\bin" -OutputDirectory dist/test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: windows-install-logs
+          path: dist/test/*.log
+
   macos:
     name: macOS (DMG, server)
     needs: [version, web]
@@ -300,6 +338,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: packaging/macos/build-macos.sh "$VERSION" "${{ needs.version.outputs.android_code }}" dist/macos
+      - name: Install, start, upgrade and remove
+        run: |
+          brew install --quiet ffmpeg
+          tools/package-tests/macos.sh dist/macos "$RUNNER_TEMP/package-test"
       - uses: actions/upload-artifact@v7
         with:
           name: packages-macos
@@ -436,6 +478,10 @@ jobs:
             sleep 1
           done
           docker logs volt; exit 1
+      - name: Set up, restart and replace the container
+        run: |
+          docker rm -f volt
+          tools/package-tests/docker.sh volt:smoke
       - name: Log in to GitHub Container Registry
         if: needs.version.outputs.push_image == 'true'
         uses: docker/login-action@v4
@@ -506,7 +552,7 @@ jobs:
 
   release:
     name: Draft GitHub release
-    needs: [version, windows, macos, android, docker]
+    needs: [version, windows, windows-install, macos, android, docker]
     if: needs.version.outputs.draft_release == 'true'
     runs-on: ubuntu-latest
     permissions:

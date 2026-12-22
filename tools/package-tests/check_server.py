@@ -4,7 +4,8 @@
     check_server.py setup  <url> <state file> <media folder> [folder as the server sees it]
     check_server.py verify <url> <state file>
 
-`setup` creates the owner, adds a film library, waits for the film and marks it watched.
+`setup` creates the owner unless there is one, adds a film library, waits for the film and
+marks it watched.
 `verify` runs after a restart or an upgrade: the owner can still sign in, and the film
 and its watched mark are still there. Both also play the film and open the web apps.
 """
@@ -37,6 +38,22 @@ def call(url, method="GET", body=None, token=None):
         raise SystemExit(f"{method} {url} answered {error.code}: {error.read()[:300]!r}")
 
 
+def fetch(address):
+    """The content, and the address it came from after any redirects."""
+    with OPENER.open(address, timeout=60) as response:
+        return response.read(), response.url
+
+
+def wait_for_lines(address):
+    """The entries of a playlist, which starts out empty while FFmpeg gets going."""
+    for _ in range(60):
+        lines = [line for line in fetch(address)[0].decode().splitlines() if line and line[0] != "#"]
+        if lines:
+            return lines
+        time.sleep(1)
+    raise SystemExit(f"FAILED: nothing was converted within a minute ({address.split('?')[0]})")
+
+
 def wait_for(what, seconds, attempt):
     """Repeats `attempt` until it returns something, and says how long that took."""
     started = time.monotonic()
@@ -63,21 +80,41 @@ def films(base, token, user):
     return json.loads(call(f"{base}/Users/{user}/Items?{query}", token=token))["Items"]
 
 
+def convert(base, token, film):
+    """Plays the first seconds as an app that needs another format, which runs FFmpeg."""
+    profile = {"DirectPlayProfiles": [], "TranscodingProfiles": [{
+        "Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls"}]}
+    answer = json.loads(call(f"{base}/Items/{film['Id']}/PlaybackInfo", "POST", {
+        "DeviceProfile": profile, "EnableDirectPlay": False, "EnableDirectStream": False}, token))
+    address = f"{base}{answer['MediaSources'][0]['TranscodingUrl']}"
+    while True:
+        # A list of qualities first, then a list of parts, then the first part.
+        content, address = fetch(address)
+        if not content.startswith(b"#EXTM3U"):
+            break
+        lines = wait_for_lines(address)
+        address = urllib.parse.urljoin(address, lines[0])
+    if len(content) < 1000:
+        raise SystemExit(f"FAILED: the converted film starts with only {len(content)} bytes")
+
+
 def use(base, token, film):
     data = call(f"{base}/Videos/{film['Id']}/stream?static=true", token=token)
     if data != FIXTURE.read_bytes():
         raise SystemExit(f"FAILED: the film came back as {len(data)} bytes, not as the file")
+    convert(base, token, film)
     for page in "player", "admin":
         if b"<html" not in call(f"{base}/{page}/").lower():
             raise SystemExit(f"FAILED: /{page}/ is not a web page")
-    print("ok: the film plays, and the player and admin pages open", flush=True)
+    print("ok: the film plays as it is and converted, and the player and admin pages open", flush=True)
 
 
 def setup(base, state, media, seen_as=None):
     folder = Path(media)
     folder.mkdir(parents=True, exist_ok=True)
     shutil.copy(FIXTURE, folder / "Package Test (2020).mp4")
-    call(f"{base}/Startup/User", "POST", OWNER)
+    if not json.loads(call(f"{base}/System/Info/Public"))["StartupWizardCompleted"]:
+        call(f"{base}/Startup/User", "POST", OWNER)
     token, user = sign_in(base)
     print("ok: the owner account works", flush=True)
     query = urllib.parse.urlencode({

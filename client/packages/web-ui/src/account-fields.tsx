@@ -84,6 +84,8 @@ export function OwnerSetupElsewhere({ path, onRetry }: { path: "/player/" | "/ad
         <li>On that computer, open <strong>{`${protocol}//localhost${port ? `:${port}` : ""}${path}`}</strong></li>
         <li>No screen on it? Run this there, type a password, press Enter, then Ctrl+D:
           <code>volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin</code></li>
+        <li>Runs in Docker? Use the same command inside its container:
+          <code>docker exec -it CONTAINER /app/volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin</code></li>
       </ol>
       <button className="primary-button" type="button" autoFocus onClick={onRetry}>I've done that</button>
     </section>

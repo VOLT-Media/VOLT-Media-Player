@@ -24,6 +24,22 @@ VOLT's Windows downloads aren't signed yet, so Windows may show "Unknown publish
 
 VOLT reads and converts media with FFmpeg. If server settings says that FFmpeg is missing, follow the steps shown there: until then, new files stay out of your libraries.
 
+## Run the server with Docker
+
+```sh
+docker run -d --name volt --restart unless-stopped -p 7070:7070 \
+  -v volt-data:/data -v /path/to/your/media:/media:ro \
+  ghcr.io/volt-media/volt-media-player:latest
+```
+
+Create the owner account from the computer Docker runs on. Type a password, press Enter, then Ctrl+D:
+
+```sh
+docker exec -it volt /app/volt users bootstrap-owner --username YOUR_NAME --display-name "Your name" --password-stdin
+```
+
+Then open `http://SERVER_ADDRESS:7070/admin/`, sign in and add a library from the `/media` folder. To update, pull the new image, remove the container and run the first command again: everything VOLT keeps is in `volt-data`. If you use a folder instead of `volt-data`, user 10001 must be able to write to it.
+
 ## Connect to a server
 
 Keep the server PC running while you watch. On another device, join the same home network and use the server PC’s local address. The examples below use `192.168.1.50`. Replace it with your server PC’s address.
