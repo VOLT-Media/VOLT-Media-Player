@@ -14,6 +14,7 @@ import type { AuthSnapshot, DataDomain, MediaSource } from "@volt/web-foundation
 
 import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import { useInvalidation, useJobEvents, useReexecuteOnInvalidation } from "../invalidation";
+import { MediaToolsNotice } from "../media-tools";
 import { canManageLibrary, canManageOperations, canReadOperations } from "../permissions";
 import { useHandleGraphqlError, useSessionClient } from "../session";
 import {
@@ -507,6 +508,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
         <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>
       </div>}
     >
+      {canReadOperations(auth) && <MediaToolsNotice />}
       {localError ? <div className="error-card" role="alert">{localError}</div> : null}
       {scanAll.message && <div className="notice-card" role="status">{scanAll.message}</div>}
       {rootSummariesResult.error && <div className="error-card">

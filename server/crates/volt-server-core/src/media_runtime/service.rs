@@ -3,7 +3,9 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use volt_model::media_runtime::{HardwareAccelerationStatus, MediaRuntimeStatus};
+use volt_model::media_runtime::{
+    HardwareAccelerationStatus, MediaRuntimeState, MediaRuntimeStatus,
+};
 
 use crate::config::AppConfig;
 use crate::media_runtime::hardware::HardwareAccelerationService;
@@ -167,6 +169,15 @@ impl MediaRuntimeBuilder {
             stream_backend.as_ref(),
             false,
         );
+        if status.probe.state != MediaRuntimeState::Ready
+            || status.stream_worker.state != MediaRuntimeState::Ready
+        {
+            tracing::warn!(
+                ffprobe = status.probe.last_error_summary.as_deref().unwrap_or("ready"),
+                ffmpeg = status.stream_worker.last_error_summary.as_deref().unwrap_or("ready"),
+                "FFmpeg is not ready: new files stay out of the libraries and videos cannot be converted until FFmpeg and FFprobe are installed"
+            );
+        }
 
         MediaRuntimeService {
             inner: Arc::new(MediaRuntimeInner {

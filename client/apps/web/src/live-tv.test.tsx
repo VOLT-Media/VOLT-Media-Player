@@ -482,6 +482,41 @@ it("refreshes the tuner guide explicitly without blanking existing channels", as
   await waitFor(() => expect(loadLiveTv).toHaveBeenLastCalledWith(true, true));
   expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
 });
+it("plays a recording from the start without calling it live", async () => {
+  const startLiveTv = vi.fn().mockRejectedValue({ message: "The recording's file is no longer in the recordings folder" });
+  render(
+    <LiveTvPlayer
+      runtime={runtime({ startLiveTv })}
+      channel={{ ...channel, id: "recording:7", name: "Evening News" }}
+      recording
+      onClose={() => {}}
+    />,
+  );
+  // The server's own reason is shown, even when it isn't an Error object.
+  expect(await screen.findByRole("alert")).toHaveTextContent("no longer in the recordings folder");
+  expect(startLiveTv).toHaveBeenCalledWith("recording:7");
+  expect(screen.queryByText("LIVE")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+it("hands the tuner back when the page is closed", async () => {
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: { id: "closing", streamUrl: "/media/live-tv/closing/index.m3u8" },
+        }),
+        stopLiveTv,
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() => expect(waitForLivePlaylist).toHaveBeenCalled());
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  expect(stopLiveTv).toHaveBeenCalledWith("closing");
+});
 
 describe("in the VOLT apps", () => {
   const bridge = () => ({ profile: vi.fn(() => "{}"), load: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), setRate: vi.fn(), stop: vi.fn() });
@@ -520,6 +555,15 @@ describe("in the VOLT apps", () => {
     await waitFor(() => expect(native.stop).toHaveBeenCalled());
     expect(stopLiveTv).toHaveBeenCalledWith("s1");
     expect(document.documentElement.dataset.liveVideo).toBeUndefined();
+  });
+
+  it("plays a recording from its beginning, and does not start it over by itself", async () => {
+    const { native, startLiveTv } = await open({ recording: true, channel: { ...channel, id: "recording:7" } });
+    expect(native.load).toHaveBeenCalledWith(expect.stringContaining("/s1/"), 0, -1);
+    await report({ type: "playing", paused: false });
+    await report({ type: "error", code: 2, paused: true });
+    expect(screen.getByRole("alert")).toHaveTextContent("This recording stopped");
+    expect(startLiveTv).toHaveBeenCalledOnce();
   });
 
   it("reconnects once by itself when a broadcast drops out", async () => {

@@ -80,7 +80,7 @@ pub use offline::{
     OfflineAudioChoice, OfflineDownloadPlan, OfflineMethod, OfflineQuality, OfflineSubtitleChoice,
 };
 pub(crate) use offline::source_details as offline_source_details;
-pub use receiver::CHROMECAST_FAMILY;
+pub use receiver::{CHROMECAST_FAMILY, JELLYFIN_FAMILY};
 use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;

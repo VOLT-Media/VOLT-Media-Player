@@ -11,7 +11,7 @@ use volt_model::library::{
     MediaSubtitleTrack, SubtitleDeliveryKind,
 };
 
-use crate::library::probe::port::MediaSourceProber;
+use crate::library::probe::port::{MediaSourceProber, MediaToolMissing};
 
 const DEFAULT_FFPROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const FFPROBE_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -56,7 +56,11 @@ impl FfprobeMediaSourceProber {
             .arg(path)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()?;
+            .spawn()
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => anyhow::Error::from(MediaToolMissing),
+                _ => error.into(),
+            })?;
         // Drain both pipes while the child runs. Waiting for exit before reading
         // deadlocks on files whose streams/chapters exceed the OS pipe capacity.
         let stdout_pipe = child.stdout.take().expect("piped ffprobe stdout");

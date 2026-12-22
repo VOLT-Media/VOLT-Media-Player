@@ -6,10 +6,8 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use std::net::SocketAddr;
 use tracing::warn;
 use volt_model::identity::ids::{MovieId, UserId};
-use volt_model::player::PlayerTitleKind;
 use volt_server_core::audit::model::ActionContext;
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 use volt_server_core::personalization::model::UserItemData;
 
 use crate::schema::{ApiState, is_away_from_home, is_remote_request, request_actor};
@@ -451,19 +449,6 @@ fn update_user_data_response(
             return StatusCode::FORBIDDEN.into_response();
         }
     };
-    if let Some(playback_position_ticks) = payload.playback_position_ticks {
-        let position_ms = jellyfin_ticks_to_ms(playback_position_ticks);
-        if let Err(response) = set_playback_position_ms_for_item_ref(
-            state,
-            action,
-            actor,
-            &item_ref,
-            position_ms,
-            item_id,
-        ) {
-            return response;
-        }
-    }
     if let Some(is_favorite) = payload.is_favorite {
         data = match state.app.set_user_item_favorite_with_action(
             action,
@@ -504,6 +489,20 @@ fn update_user_data_response(
                 return StatusCode::FORBIDDEN.into_response();
             }
         };
+    }
+    // Last: marking something watched or not clears its position.
+    if let Some(playback_position_ticks) = payload.playback_position_ticks {
+        let position_ms = jellyfin_ticks_to_ms(playback_position_ticks);
+        if let Err(response) = set_playback_position_ms_for_item_ref(
+            state,
+            action,
+            actor,
+            &item_ref,
+            position_ms,
+            item_id,
+        ) {
+            return response;
+        }
     }
     user_item_data_ok_response(state, actor, &item_ref, data)
 }
@@ -565,6 +564,47 @@ fn set_played_response(
     played: bool,
     last_played_at_ms: Option<u64>,
 ) -> Response {
+    if let Err(response) = ensure_requested_user_is_actor(actor, user_id) {
+        return response;
+    }
+    // A season has no record of its own: marking it marks its episodes.
+    if item_id.parse::<MovieId>().is_ok() {
+        let marked = state
+            .app
+            .season_episode_refs(actor, item_id)
+            .and_then(|episodes| {
+                episodes
+                    .map(|episodes| {
+                        state
+                            .app
+                            .set_user_items_played_with_action(action, actor, &episodes, played)
+                    })
+                    .transpose()
+            });
+        match marked {
+            Ok(Some(_)) => {
+                return Json(UserItemDataResponse {
+                    rating: None,
+                    played_percentage: None,
+                    unplayed_item_count: None,
+                    playback_position_ticks: 0,
+                    play_count: 0,
+                    is_favorite: false,
+                    likes: None,
+                    last_played_date: None,
+                    played,
+                    key: item_id.to_string(),
+                    item_id: item_id.to_string(),
+                })
+                .into_response();
+            }
+            Ok(None) => {}
+            Err(error) => {
+                warn!(%error, item_id, played, "failed to mark a season for a jellyfin-compatible app");
+                return StatusCode::FORBIDDEN.into_response();
+            }
+        }
+    }
     let item_ref = match resolve_item_ref(state, actor, user_id, item_id) {
         Ok(item_ref) => item_ref,
         Err(response) => return response,
@@ -594,77 +634,21 @@ fn resolve_item_ref(
     item_id
         .parse::<MovieId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    let libraries = state.app.player_libraries(actor).map_err(|error| {
-        warn!(%error, "failed to list libraries for jellyfin-compatible user data");
-        StatusCode::FORBIDDEN.into_response()
-    })?;
-
-    for library in libraries {
-        let mut offset = 0_u32;
-        loop {
-            let page =
-                LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                    warn!(%error, "failed to build internal jellyfin-compatible user-data page");
-                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-                })?;
-            let page_result = match state.app.player_library(actor, &library.slug, page) {
-                Ok(Some(page_result)) => page_result,
-                Ok(None) => break,
-                Err(error) => {
-                    warn!(
-                        %error,
-                        library_id = %library.id,
-                        item_id,
-                        "failed to scan library for jellyfin-compatible user data"
-                    );
-                    return Err(StatusCode::FORBIDDEN.into_response());
-                }
-            };
-            for card in page_result.items {
-                if jellyfin_guid_matches(item_id, &title_id(&card.title_ref)) {
-                    return Ok(card.title_ref);
-                }
-                if card.kind != PlayerTitleKind::Series {
-                    continue;
-                }
-                let Some(detail) = state
-                    .app
-                    .player_title(actor, &library.slug, &card.title_slug)
-                    .map_err(|error| {
-                        warn!(%error, item_id, "failed to load series while resolving jellyfin-compatible user data");
-                        StatusCode::FORBIDDEN.into_response()
-                    })?
-                else {
-                    continue;
-                };
-                for season in detail.seasons {
-                    let Some(season_detail) = state
-                        .app
-                        .player_season(actor, &library.slug, &detail.title_slug, &season.season_slug)
-                        .map_err(|error| {
-                            warn!(%error, item_id, season_id = %season.season_id, "failed to load season while resolving jellyfin-compatible user data");
-                            StatusCode::FORBIDDEN.into_response()
-                        })?
-                    else {
-                        continue;
-                    };
-                    if let Some(episode) = season_detail
-                        .episodes
-                        .into_iter()
-                        .find(|episode| jellyfin_guid_matches(episode.episode_id, item_id))
-                    {
-                        return Ok(episode.playable_ref);
-                    }
-                }
-            }
-            if page_result.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-                break;
-            }
-            offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-        }
+    let place = state
+        .app
+        .player_item_place(actor, item_id)
+        .map_err(|error| {
+            warn!(%error, item_id, "failed to look up jellyfin-compatible user data item");
+            StatusCode::FORBIDDEN.into_response()
+        })?;
+    match place {
+        Some(place) if place.season_id.is_none() => Ok(place.card.title_ref),
+        Some(place) => place
+            .episode_id
+            .map(|id| format!("episode:{id}"))
+            .ok_or_else(|| StatusCode::NOT_FOUND.into_response()),
+        None => Err(StatusCode::NOT_FOUND.into_response()),
     }
-
-    Err(StatusCode::NOT_FOUND.into_response())
 }
 
 fn user_item_data_ok_response(
@@ -806,16 +790,6 @@ fn jellyfin_guid_string(id: impl std::fmt::Display) -> String {
     let mut value = id.to_string();
     value.retain(|ch| ch != '-');
     value
-}
-
-fn jellyfin_guid_matches(id: impl std::fmt::Display, expected: &str) -> bool {
-    let value = id.to_string();
-    if value.eq_ignore_ascii_case(expected) {
-        return true;
-    }
-
-    let compact: String = value.chars().filter(|ch| *ch != '-').collect();
-    compact.eq_ignore_ascii_case(expected)
 }
 
 fn requested_user_id(

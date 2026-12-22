@@ -194,6 +194,7 @@ fn seed_direct_play_movie(
         "arrival-2016.mp4",
         "Arrival (2016).mp4",
         "mp4",
+        "h264",
         "aac",
     )
 }
@@ -210,6 +211,7 @@ fn seed_hls_remux_movie(
         "arrival-2016.mkv",
         "Arrival (2016).mkv",
         "mkv",
+        "h264",
         "aac",
     )
 }
@@ -226,6 +228,7 @@ fn seed_hls_transcode_movie(
         "arrival-2016.mkv",
         "Arrival (2016).mkv",
         "mkv",
+        "mpeg2video",
         "ac3",
     )
 }
@@ -237,6 +240,7 @@ fn seed_movie_with_source(
     file_name: &str,
     display_name: &str,
     container: &str,
+    video_codec: &str,
     audio_codec: &str,
 ) -> Result<String> {
     let root_path = database_path
@@ -261,7 +265,7 @@ fn seed_movie_with_source(
     let technical_details = MediaSourceTechnicalDetails {
         duration_ms: Some(600_000),
         container: Some(container.to_string()),
-        video_codec: Some("h264".to_string()),
+        video_codec: Some(video_codec.to_string()),
         video_profile: Some("high".to_string()),
         video_level: Some("4.1".to_string()),
         video_bit_depth: Some(8),

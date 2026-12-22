@@ -5,12 +5,18 @@
 //! given `/media/receivers/{lease}` URLs. The lease id in them is random, belongs to
 //! one title for one viewer, and stops working when playback ends, the viewer signs
 //! out, or their access changes. Only leases started for such a TV answer there.
+//!
+//! Jellyfin apps are in the same position: they sign in with a token of their own, are
+//! not approved Volt clients, and hand the address to a video player that sends nothing.
 use serde_json::Value;
 use volt_model::playback::model::{PlaybackProfile, PlaybackSubtitleTrackOption};
 use volt_model::playback::session::StreamDeliveryUrls;
 
 /// `browser_family` of the profile Volt uses for a Chromecast.
 pub const CHROMECAST_FAMILY: &str = "chromecast";
+
+/// `browser_family` of the profile Volt uses for Jellyfin apps.
+pub const JELLYFIN_FAMILY: &str = "Jellyfin";
 
 const DECISION_KEY: &str = "receiver";
 
@@ -22,12 +28,16 @@ pub(super) enum ReceiverAccess {
     AirPlay,
     /// The server started it on a Chromecast.
     Chromecast,
+    /// A Jellyfin app plays it.
+    Jellyfin,
 }
 
 impl ReceiverAccess {
     pub(super) fn for_profile(profile: &PlaybackProfile) -> Self {
         if profile.browser_family.eq_ignore_ascii_case(CHROMECAST_FAMILY) {
             Self::Chromecast
+        } else if profile.browser_family == JELLYFIN_FAMILY {
+            Self::Jellyfin
         } else if profile.supports_air_play == Some(true) {
             Self::AirPlay
         } else {
@@ -40,6 +50,7 @@ impl ReceiverAccess {
         match value.get(DECISION_KEY).and_then(Value::as_str) {
             Some("airplay") => Self::AirPlay,
             Some("chromecast") => Self::Chromecast,
+            Some("jellyfin") => Self::Jellyfin,
             _ => Self::None,
         }
     }
@@ -49,6 +60,7 @@ impl ReceiverAccess {
             Self::None => return,
             Self::AirPlay => "airplay",
             Self::Chromecast => "chromecast",
+            Self::Jellyfin => "jellyfin",
         };
         decision[DECISION_KEY] = Value::String(name.to_string());
     }
@@ -115,6 +127,7 @@ mod tests {
             ReceiverAccess::None,
             ReceiverAccess::AirPlay,
             ReceiverAccess::Chromecast,
+            ReceiverAccess::Jellyfin,
         ] {
             let mut decision = serde_json::json!({ "id": "x" });
             access.record(&mut decision);

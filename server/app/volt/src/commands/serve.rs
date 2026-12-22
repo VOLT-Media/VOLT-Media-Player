@@ -20,8 +20,10 @@ impl Default for ServeArgs {
     }
 }
 
-pub async fn run(config: AppConfig, args: ServeArgs) -> Result<()> {
+pub async fn run(mut config: AppConfig, args: ServeArgs) -> Result<()> {
     let listen = args.listen.unwrap_or(config.listen_addr);
+    // Everything that tells apps where this server is reads the configuration.
+    config.listen_addr = listen;
     loop {
         let app = Arc::new(open(&config).await?);
         app.publish_system_event("server.started")?;

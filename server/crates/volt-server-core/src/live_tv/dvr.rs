@@ -1,4 +1,4 @@
-use super::{Channel, Program, SECTION, Settings, Source, channels, network, stream};
+use super::{Channel, Program, SECTION, Settings, Source, channels, feed, stream};
 use crate::{app::live_tv::edit_lock, configuration::service::ConfigurationService, server_events::ServerEventsService};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -92,6 +92,9 @@ struct Job {
     /// The recording has ended and nobody has been told yet.
     #[serde(default)]
     unreported: bool,
+    /// Readable name of the finished file. Older recordings have none.
+    #[serde(default)]
+    file_name: Option<String>,
 }
 impl Job {
     fn end(&mut self, status: Status, message: Option<String>) {
@@ -100,11 +103,51 @@ impl Job {
         self.unreported = true;
     }
     fn public(&self) -> Value {
-        json!({"id":self.id,"channelId":self.channel_id,"channelName":self.channel_name,"title":self.title,"startsAt":self.starts_at,"endsAt":self.ends_at,"status":self.status,"message":self.message})
+        json!({"id":self.id,"channelId":self.channel_id,"channelName":self.channel_name,"title":self.title,"startsAt":self.starts_at,"endsAt":self.ends_at,"status":self.status,"message":self.message,"fileName":(self.status == Status::Completed).then(|| self.file("ts").file_name().map(|n| n.to_string_lossy().into_owned()))})
     }
     fn file(&self, ext: &str) -> PathBuf {
-        self.directory.join(format!("volt-{}.{}", self.id, ext))
+        match (&self.file_name, ext) {
+            (Some(name), "ts") => self.directory.join(name),
+            _ => self.directory.join(format!("volt-{}.{}", self.id, ext)),
+        }
     }
+}
+/// "Title - Channel - 2026-12-22 2030 [1a2b3c4d].ts", safe on every system.
+fn file_name(title: &str, channel: &str, starts_at: i64, id: &str) -> String {
+    let clean = |text: &str, max: usize| {
+        let text: String = text
+            .chars()
+            .map(|c| {
+                if c.is_control() || "<>:\"/\\|?*[]".contains(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let mut short = String::new();
+        for word in text.split_whitespace() {
+            if short.len() + word.len() > max {
+                break;
+            }
+            if !short.is_empty() {
+                short.push(' ');
+            }
+            short.push_str(word);
+        }
+        short.trim_matches(['.', ' ']).to_owned()
+    };
+    let when = chrono::DateTime::from_timestamp_millis(starts_at)
+        .unwrap_or_default()
+        .with_timezone(&chrono::Local)
+        .format("%Y-%m-%d %H%M");
+    let parts = [
+        clean(title, 100),
+        clean(channel, 50),
+        format!("{when} [{}]", &id[..id.len().min(8)]),
+    ];
+    let name: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    format!("{}.ts", name.join(" - "))
 }
 fn read(store: &ConfigurationService) -> Result<Vec<Job>> {
     Ok(store
@@ -158,6 +201,52 @@ pub(crate) fn cancel(
     let reply = job.public();
     save(store, &jobs)?;
     Ok(reply)
+}
+/// The file of a finished recording this account may play, and its title.
+pub(crate) fn playable(
+    store: &ConfigurationService,
+    owner: &str,
+    admin: bool,
+    id: &str,
+) -> Result<(PathBuf, String)> {
+    let job = read(store)?
+        .into_iter()
+        .find(|j| j.id == id && (admin || j.owner == owner))
+        .context("Recording not found")?;
+    ensure!(
+        job.status == Status::Completed,
+        "This recording has not finished"
+    );
+    let file = job.file("ts");
+    ensure!(
+        file.is_file(),
+        "The recording's file is no longer in the recordings folder"
+    );
+    Ok((file, job.title))
+}
+/// Remove an ended recording from the list together with its file.
+pub(crate) fn delete(
+    store: &ConfigurationService,
+    owner: &str,
+    admin: bool,
+    id: &str,
+) -> Result<()> {
+    let _guard = edit_lock();
+    let mut jobs = read(store)?;
+    let index = jobs
+        .iter()
+        .position(|j| j.id == id && (admin || j.owner == owner))
+        .context("Recording not found")?;
+    ensure!(
+        !jobs[index].status.active(),
+        "Cancel this recording before deleting it"
+    );
+    for ext in ["ts", "part"] {
+        remove_if_present(&jobs[index].file(ext))
+            .context("The recording's file could not be deleted")?;
+    }
+    jobs.remove(index);
+    save(store, &jobs)
 }
 pub(crate) fn schedule(
     store: &ConfigurationService,
@@ -248,8 +337,10 @@ pub(crate) fn schedule(
         let mut bytes = [0u8; 16];
         aws_lc_rs::rand::fill(&mut bytes)
             .map_err(|_| anyhow::anyhow!("Could not generate a recording ID"))?;
+        let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let job = Job {
-            id: bytes.iter().map(|b| format!("{b:02x}")).collect(),
+            file_name: Some(file_name(&p.title, &channel.name, start, &id)),
+            id,
             owner: owner.into(),
             source: source.id.clone(),
             channel_id: channel.id,
@@ -274,113 +365,217 @@ pub(crate) fn schedule(
     bail!("Recording requires a mapped programme from a network tuner")
 }
 
+/// Add packets from one connection to the recording. Returns how it ended and
+/// leaves `written` at the size of what was saved.
+enum Ended {
+    Programme,
+    Stopped,
+    DiskFull,
+    Lost(anyhow::Error),
+}
+async fn receive(
+    job: &Job,
+    source: &Source,
+    channel: &Channel,
+    output: &mut tokio::fs::File,
+    written: &mut u64,
+    cancel: &mut watch::Receiver<bool>,
+    deadline: tokio::time::Instant,
+) -> Result<Ended> {
+    let connect = async {
+        let (url, response) = tokio::time::timeout(
+            Duration::from_secs(15),
+            feed::request(&channel.url, &source.url),
+        )
+        .await
+        .context("Tuner did not respond")??;
+        ensure!(
+            response.status().is_success(),
+            "Tuner returned HTTP {}",
+            response.status().as_u16()
+        );
+        feed::Feed::new(url, response, &source.url).await
+    };
+    let mut packets = tokio::select! {
+        biased;
+        _ = cancel.changed() => return Ok(Ended::Stopped),
+        _ = tokio::time::sleep_until(deadline) => return Ok(Ended::Programme),
+        feed = connect => match feed {
+            Ok(feed) => feed,
+            Err(error) => return Ok(Ended::Lost(error)),
+        },
+    };
+    let mut probe = Vec::new();
+    let mut verified = false;
+    let mut next_space_check = *written + SPACE_CHECK_INTERVAL_BYTES;
+    loop {
+        let bytes = tokio::select! {
+            biased;
+            _ = cancel.changed() => return Ok(Ended::Stopped),
+            _ = tokio::time::sleep_until(deadline) => return Ok(Ended::Programme),
+            result = tokio::time::timeout(Duration::from_secs(40), packets.chunk()) => match result {
+                Ok(Ok(Some(bytes))) => bytes,
+                Ok(Ok(None)) => return Ok(Ended::Lost(anyhow::anyhow!("Tuner stream ended early"))),
+                Ok(Err(error)) => return Ok(Ended::Lost(error)),
+                Err(_) => return Ok(Ended::Lost(anyhow::anyhow!("Tuner stopped sending packets"))),
+            }
+        };
+        if !verified {
+            probe.extend_from_slice(&bytes);
+            if probe.len() < 377 {
+                continue;
+            }
+            if probe[0] != 0x47 || probe[188] != 0x47 || probe[376] != 0x47 {
+                return Ok(Ended::Lost(anyhow::anyhow!(
+                    "The tuner did not supply an MPEG-TS stream"
+                )));
+            }
+            output.write_all(&probe).await?;
+            *written += probe.len() as u64;
+            verified = true;
+            continue;
+        }
+        output.write_all(&bytes).await?;
+        *written += bytes.len() as u64;
+        if *written >= next_space_check {
+            next_space_check = *written + SPACE_CHECK_INTERVAL_BYTES;
+            let directory = job.directory.clone();
+            if tokio::task::spawn_blocking(move || low_on_space(&directory))
+                .await
+                .unwrap_or(false)
+            {
+                return Ok(Ended::DiskFull);
+            }
+        }
+    }
+}
+
+/// Record until the programme ends, reconnecting after a lost signal. The result
+/// is a remark for the viewer when part of the programme is missing.
 async fn capture(
+    store: &ConfigurationService,
     job: &Job,
     source: Source,
     channel: Channel,
     mut cancel: watch::Receiver<bool>,
-) -> Result<()> {
-    let (url, addresses) =
-        tokio::task::spawn_blocking(move || network::channel_endpoint(&channel.url, &source.url))
-            .await??;
-    let http = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(8))
-        .resolve_to_addrs(url.host_str().context("Tuner address missing")?, &addresses)
-        .build()?;
-    let mut response = tokio::select! {
-        _=cancel.changed()=>bail!("Recording stopped"),
-        res=tokio::time::timeout(Duration::from_secs(15),http.get(url).send())=>res.context("Tuner did not respond")?.map_err(|e|e.without_url())?
-    };
-    ensure!(
-        response.status().is_success(),
-        "Tuner returned HTTP {}",
-        response.status().as_u16()
-    );
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|header| header.to_str().ok())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    ensure!(
-        !content_type.contains("mpegurl")
-            && !content_type.starts_with("text/")
-            && !content_type.contains("json"),
-        "The tuner did not supply a direct MPEG-TS stream"
-    );
+) -> Result<Option<String>> {
+    // A server restart continues the file it had already started.
     let mut output = tokio::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
+        .create(true)
+        .append(true)
         .open(job.file("part"))
         .await
         .context("Could not create recording file")?;
-    let mut probe = Vec::new();
-    let mut verified = false;
-    let mut written = 0u64;
-    let mut next_space_check = SPACE_CHECK_INTERVAL_BYTES;
+    let mut written = output.metadata().await?.len();
+    let mut remark = (written > 0).then(|| MISSED_WHILE_STOPPED.to_owned());
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(job.capture_end.saturating_sub(now()).max(0) as u64);
+    let mut wait = Duration::from_secs(1);
+    let mut last_error = None;
     loop {
-        tokio::select! {
-            biased;
-            _=cancel.changed()=>bail!("Recording stopped"),
-            _=tokio::time::sleep_until(deadline)=>break,
-            result = tokio::time::timeout(Duration::from_secs(20), response.chunk()) => {
-                let bytes = result.context("Tuner stopped sending packets")?
-                    .map_err(|e| e.without_url())?
-                    .context("Tuner stream ended before the programme finished")?;
-                if verified {
-                    output.write_all(&bytes).await?;
-                    written += bytes.len() as u64;
-                    if written >= next_space_check {
-                        next_space_check = written + SPACE_CHECK_INTERVAL_BYTES;
-                        let directory = job.directory.clone();
-                        if tokio::task::spawn_blocking(move || low_on_space(&directory))
-                            .await
-                            .unwrap_or(false)
-                        {
-                            bail!("Recording stopped to preserve free disk space");
-                        }
-                    }
-                    continue;
+        // Packets must stay aligned across connections.
+        written -= written % 188;
+        output.set_len(written).await?;
+        let before = written;
+        let ended = receive(
+            job,
+            &source,
+            &channel,
+            &mut output,
+            &mut written,
+            &mut cancel,
+            deadline,
+        )
+        .await?;
+        output.flush().await?;
+        match ended {
+            Ended::Programme => break,
+            Ended::Stopped => bail!("Recording stopped"),
+            Ended::DiskFull => {
+                remark = Some("Stopped early to keep space free on the drive".into());
+                break;
+            }
+            Ended::Lost(error) => {
+                if written > before {
+                    wait = Duration::from_secs(1);
                 }
-                let count = (377 - probe.len()).min(bytes.len());
-                probe.extend_from_slice(&bytes[..count]);
-                if probe.len() == 377 {
-                    ensure!(probe[0] == 0x47 && probe[188] == 0x47 && probe[376] == 0x47,
-                        "The tuner did not supply a direct MPEG-TS stream");
-                    output.write_all(&probe).await?;
-                    output.write_all(&bytes[count..]).await?;
-                    verified = true;
+                tracing::warn!(recording = %job.id, %error, "Live TV recording lost its signal; trying again");
+                if written > 0 {
+                    remark = Some("The signal was lost for part of this recording".into());
                 }
+                note(store, &job.id, &format!("{error}. Trying again."))?;
+                last_error = Some(error);
+                tokio::select! {
+                    _ = cancel.changed() => bail!("Recording stopped"),
+                    _ = tokio::time::sleep_until(deadline) => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+                wait = (wait * 2).min(Duration::from_secs(20));
             }
         }
     }
-    ensure!(verified, "The tuner did not deliver MPEG-TS packets");
-    output.flush().await?;
-    // A timer can stop capture in the middle of an HTTP chunk boundary.
-    let length = output.metadata().await?.len();
-    output.set_len(length - length % 188).await?;
+    // A timer can stop capture in the middle of a packet.
+    output.set_len(written - written % 188).await?;
     output.sync_all().await?;
+    if written < 188 {
+        return Err(last_error.unwrap_or_else(|| {
+            anyhow::anyhow!("The tuner did not deliver any video")
+        }));
+    }
+    Ok(remark)
+}
+const MISSED_WHILE_STOPPED: &str = "The server stopped during this recording, so part is missing";
+const WAITING_FOR_TUNER: &str = "Waiting for a free tuner";
+
+/// Tell the viewer what a running recording is waiting for.
+fn note(store: &ConfigurationService, id: &str, message: &str) -> Result<()> {
+    let _guard = edit_lock();
+    let mut jobs = read(store)?;
+    if let Some(job) = jobs
+        .iter_mut()
+        .find(|j| j.id == id && j.status == Status::Recording)
+        && job.message.as_deref() != Some(message)
+    {
+        job.message = Some(message.into());
+        save(store, &jobs)?;
+    }
     Ok(())
 }
+/// Keep whatever a stopped recording had saved. False when there is nothing.
+fn salvage(job: &mut Job, message: &str) -> Result<bool> {
+    let part = job.file("part");
+    let length = std::fs::metadata(&part).map_or(0, |m| m.len());
+    if length < 188 {
+        return Ok(false);
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&part)?
+        .set_len(length - length % 188)?;
+    std::fs::rename(&part, job.file("ts")).context("Could not finalize recording")?;
+    job.end(Status::Completed, Some(message.into()));
+    Ok(true)
+}
 
-fn finish(store: &ConfigurationService, id: &str, result: Result<()>) -> Result<()> {
+fn finish(store: &ConfigurationService, id: &str, result: Result<Option<String>>) -> Result<()> {
     let _guard = edit_lock();
     let mut jobs = read(store)?;
     let Some(job) = jobs.iter_mut().find(|j| j.id == id) else {
         return Ok(());
     };
     if job.status == Status::Recording {
-        let result = result.and_then(|()| {
+        let result = result.and_then(|remark| {
             std::fs::rename(job.file("part"), job.file("ts"))
-                .context("Could not finalize recording")
+                .context("Could not finalize recording")?;
+            Ok(remark)
         });
         match result {
-            Ok(()) => job.end(Status::Completed, None),
-            Err(error) => job.end(Status::Failed, Some(error.to_string())),
+            Ok(remark) => job.end(Status::Completed, remark),
+            Err(error) => {
+                if !salvage(job, "Recording stopped early").unwrap_or(false) {
+                    job.end(Status::Failed, Some(error.to_string()));
+                }
+            }
         }
     }
     if job.status != Status::Completed {
@@ -472,8 +667,10 @@ fn tick(
         if job.status == Status::Recording {
             if job.file("ts").is_file() {
                 job.end(Status::Completed, None);
-            } else {
-                remove_if_present(&job.file("part"))?;
+            } else if job.capture_end > time {
+                // The programme is still on: continue the same file below.
+                job.status = Status::Scheduled;
+            } else if !salvage(job, MISSED_WHILE_STOPPED)? {
                 job.end(
                     Status::Interrupted,
                     Some("Server stopped during recording".into()),
@@ -490,11 +687,21 @@ fn tick(
         if job.status != Status::Scheduled || job.capture_start > time {
             continue;
         }
+        if time >= job.capture_end {
+            // A restarted recording may have waited for a tuner until the end.
+            if !salvage(job, MISSED_WHILE_STOPPED)? {
+                let waited = job.message.as_deref() == Some(WAITING_FOR_TUNER);
+                let reason = if waited {
+                    "No tuner was free during this programme"
+                } else {
+                    "The scheduled recording window has ended"
+                };
+                job.end(Status::Failed, Some(reason.into()));
+            }
+            changed = true;
+            continue;
+        }
         let prepare = (|| -> Result<_> {
-            ensure!(
-                time < job.capture_end,
-                "The scheduled recording window has ended"
-            );
             ensure!(config.enabled, "Live TV is disabled");
             ensure!(authorized()?, "Account no longer has Live TV access");
             let source = source.context("Tuner removed")?;
@@ -502,12 +709,19 @@ fn tick(
                 .into_iter()
                 .find(|c| c.id == job.channel_id)
                 .context("Channel no longer available")?;
-            let slot = stream::recording_slot(root, source)?;
-            Ok((source.clone(), channel, slot))
+            Ok((source.clone(), channel, stream::recording_slot(root, source)))
         })();
         match prepare {
-            Ok((source, channel, slot)) => {
+            Ok((_, _, None)) => {
+                // Someone may stop watching at any moment, so keep trying.
+                if job.message.as_deref() == Some(WAITING_FOR_TUNER) {
+                    continue;
+                }
+                job.message = Some(WAITING_FOR_TUNER.into());
+            }
+            Ok((source, channel, Some(slot))) => {
                 job.status = Status::Recording;
+                job.message = None;
                 launches.push(Launch {
                     job: job.clone(),
                     source,
@@ -515,7 +729,11 @@ fn tick(
                     slot,
                 });
             }
-            Err(error) => job.end(Status::Failed, Some(error.to_string())),
+            Err(error) => {
+                if !salvage(job, "Recording stopped early")? {
+                    job.end(Status::Failed, Some(error.to_string()));
+                }
+            }
         }
         changed = true;
     }
@@ -534,7 +752,7 @@ pub(crate) fn spawn(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut active = HashMap::<String, watch::Sender<bool>>::new();
-        let mut workers = JoinSet::<(String, Result<()>)>::new();
+        let mut workers = JoinSet::<(String, Result<Option<String>>)>::new();
         let mut clock = tokio::time::interval(Duration::from_secs(1));
         loop {
             if *shutdown.borrow() {
@@ -555,8 +773,9 @@ pub(crate) fn spawn(
                         Ok(launches) => for launch in launches {
                             let (signal, cancelled) = watch::channel(false);
                             active.insert(launch.job.id.clone(), signal);
+                            let store = store.clone();
                             workers.spawn(async move {
-                                let result = capture(&launch.job, launch.source, launch.channel, cancelled).await;
+                                let result = capture(&store, &launch.job, launch.source, launch.channel, cancelled).await;
                                 drop(launch.slot);
                                 (launch.job.id, result)
                             });
@@ -599,4 +818,20 @@ pub(crate) fn free_bytes(directory: &std::path::Path) -> Option<u64> {
         .filter(|disk| normalized.starts_with(&disk.mount_point().to_string_lossy().to_lowercase()))
         .max_by_key(|disk| disk.mount_point().as_os_str().len())
         .map(|disk| disk.available_space())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recording_files_have_readable_names_that_are_safe_everywhere() {
+        let id = "0123456789abcdef";
+        let name = file_name("Who/What: \"News\"?", "One HD", 0, id);
+        assert!(name.starts_with("Who What News - One HD - 19"), "{name}");
+        assert!(name.ends_with(" [01234567].ts"), "{name}");
+        // Nothing usable in the title still gives a unique file.
+        assert!(file_name("../..", "", 0, id).contains("[01234567]"));
+        assert!(!file_name("../..", "", 0, id).starts_with('.'));
+        assert!(file_name(&"é ".repeat(400), &"x".repeat(400), 0, id).len() < 200);
+    }
 }

@@ -638,41 +638,11 @@ async fn assert_studio_facets(router: axum::Router, token: &str) -> Result<()> {
     assert_eq!(named_genre_body["Name"], "Science Fiction");
     assert_eq!(named_genre_body["Id"], "Science Fiction");
 
-    let (music_genre_status, music_genre_body) = get_json(
-        router.clone(),
-        "/MusicGenres?StartIndex=0&Limit=1",
-        Some(token),
-    )
-    .await?;
+    // Film genres are not music genres. tests/music_compat_slice.rs covers a music library.
+    let (music_genre_status, music_genre_body) =
+        get_json(router.clone(), "/MusicGenres", Some(token)).await?;
     assert_eq!(music_genre_status, StatusCode::OK);
-    assert_eq!(music_genre_body["TotalRecordCount"], 2);
-    assert_eq!(music_genre_body["Items"].as_array().map(Vec::len), Some(1));
-    assert_eq!(music_genre_body["Items"][0]["Name"], "Drama");
-    assert_eq!(music_genre_body["Items"][0]["Type"], "MusicGenre");
-
-    let (search_music_genre_status, search_music_genre_body) = get_json(
-        router.clone(),
-        "/MusicGenres?SearchTerm=science",
-        Some(token),
-    )
-    .await?;
-    assert_eq!(search_music_genre_status, StatusCode::OK);
-    assert_eq!(search_music_genre_body["TotalRecordCount"], 1);
-    assert_eq!(
-        search_music_genre_body["Items"][0]["Name"],
-        "Science Fiction"
-    );
-
-    let (ceiling_music_genre_status, ceiling_music_genre_body) = get_json(
-        router.clone(),
-        "/MusicGenres?NameLessThan=science",
-        Some(token),
-    )
-    .await?;
-    assert_eq!(ceiling_music_genre_status, StatusCode::OK);
-    assert_eq!(ceiling_music_genre_body["TotalRecordCount"], 1);
-    assert_eq!(ceiling_music_genre_body["Items"][0]["Name"], "Drama");
-    assert_eq!(ceiling_music_genre_body["Items"][0]["Type"], "MusicGenre");
+    assert_eq!(music_genre_body["TotalRecordCount"], 0);
 
     let (named_music_genre_status, named_music_genre_body) =
         get_json(router, "/MusicGenres/Science%20Fiction", Some(token)).await?;
@@ -717,12 +687,7 @@ async fn assert_parent_filtered_facets(
     )
     .await?;
     assert_eq!(secondary_music_genres_status, StatusCode::OK);
-    assert_eq!(secondary_music_genres_body["TotalRecordCount"], 1);
-    assert_eq!(secondary_music_genres_body["Items"][0]["Name"], "Comedy");
-    assert_eq!(
-        secondary_music_genres_body["Items"][0]["Type"],
-        "MusicGenre"
-    );
+    assert_eq!(secondary_music_genres_body["TotalRecordCount"], 0);
 
     let (invalid_parent_status, _body) =
         get_json(router, "/Genres?ParentId=not-a-guid", Some(token)).await?;

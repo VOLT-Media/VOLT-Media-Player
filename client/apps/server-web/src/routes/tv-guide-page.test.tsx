@@ -76,5 +76,6 @@ it("supports other network tuners and keeps input after a connection error", asy
     url: "http://tuner/playlist",
     guideUrl: "http://tuner/guide.xml",
     deviceGuide: false,
+    simultaneous: 1,
   });
 });

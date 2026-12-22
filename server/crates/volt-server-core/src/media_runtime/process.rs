@@ -408,6 +408,13 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
         if plan.start_position_ms > 0 {
             args.push(OsString::from("-ss"));
             args.push(OsString::from(format_seconds(plan.start_position_ms)));
+            if plan.method == PlaybackMethod::HlsRemux
+                && plan.output_audio_mode == HlsOutputAudioMode::Aac
+            {
+                // The copied picture starts at the keyframe before this point.
+                // Start the converted sound there too, not at the exact time.
+                args.push(OsString::from("-noaccurate_seek"));
+            }
         }
 
         if plan.method == PlaybackMethod::HlsTranscode {
@@ -534,9 +541,8 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
                 args.extend([
                     OsString::from("-c:v"),
                     OsString::from("copy"),
-                    OsString::from("-c:a"),
-                    OsString::from("copy"),
                 ]);
+                args.extend(output_audio_args(plan));
                 if let Some(source) = &plan.source_video
                     && source.codec.as_deref().is_some_and(|codec| {
                         matches!(codec.to_ascii_lowercase().as_str(), "hevc" | "h265")
@@ -586,19 +592,7 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
                         OsString::from("rotate=0"),
                     ]);
                 }
-                match plan.output_audio_mode {
-                    HlsOutputAudioMode::Copy => {
-                        args.extend([OsString::from("-c:a"), OsString::from("copy")]);
-                    }
-                    HlsOutputAudioMode::Aac => {
-                        args.extend([OsString::from("-c:a"), OsString::from("aac")]);
-                        args.extend(audio_encoder_args(
-                            plan.target_audio_bitrate_bps,
-                            plan.target_audio_sample_rate_hz,
-                            plan.target_audio_channels,
-                        ));
-                    }
-                }
+                args.extend(output_audio_args(plan));
             }
             PlaybackMethod::DirectFile | PlaybackMethod::Unsupported => {
                 bail!(
@@ -629,6 +623,21 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
         profile: volt_model::media_runtime::EncodingProfile,
     ) -> Result<StreamWorkerCompilation> {
         self.offline_file(plan, profile)
+    }
+}
+
+fn output_audio_args(plan: &HlsWorkerPlan) -> Vec<OsString> {
+    match plan.output_audio_mode {
+        HlsOutputAudioMode::Copy => vec![OsString::from("-c:a"), OsString::from("copy")],
+        HlsOutputAudioMode::Aac => {
+            let mut args = vec![OsString::from("-c:a"), OsString::from("aac")];
+            args.extend(audio_encoder_args(
+                plan.target_audio_bitrate_bps,
+                plan.target_audio_sample_rate_hz,
+                plan.target_audio_channels,
+            ));
+            args
+        }
     }
 }
 

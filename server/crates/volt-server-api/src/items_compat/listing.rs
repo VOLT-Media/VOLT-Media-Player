@@ -16,7 +16,7 @@ use volt_model::player::{
 };
 use volt_server_core::authz::model::ActorContext;
 
-use super::lookup::{ItemLookup, all_title_cards_for_library, item_lookup};
+use super::lookup::{ItemLookup, Reading, item_lookup, title_cards};
 use super::query::SortKey;
 use super::{
     ItemResponse, ItemsQuery, episode_item, item_type_list, jellyfin_guid_string, season_item,
@@ -120,15 +120,12 @@ fn collect(
         Scope::Libraries(libraries) => {
             // An untyped listing holds titles. Seasons and episodes are listed on request.
             let wanted = wanted(query, true, false, false);
+            let reading = reading(state, actor)?;
             for library in libraries {
-                for card in all_title_cards_for_library(state, actor, &library, "items listing")? {
+                for card in title_cards(&reading, &library, "items listing")? {
                     let children = (matches!(card.kind, PlayerTitleKind::Series)
                         && (wanted.seasons || wanted.episodes))
-                        .then(|| {
-                            state
-                                .app
-                                .player_title(actor, &library.slug, &card.title_slug)
-                        });
+                        .then(|| reading.title(&library.slug, &card.title_slug));
                     if match card.kind {
                         PlayerTitleKind::Movie => wanted.movies,
                         PlayerTitleKind::Series => wanted.series,
@@ -137,7 +134,7 @@ fn collect(
                     }
                     match children {
                         Some(Ok(Some(series))) => {
-                            add_children(state, actor, &Arc::new(series), &wanted, &mut entries)?;
+                            add_children(&reading, &Arc::new(series), &wanted, &mut entries)?;
                         }
                         Some(Err(error)) => {
                             warn!(%error, library_id = %library.id, "failed to list series for jellyfin-compatible items");
@@ -151,7 +148,7 @@ fn collect(
         Scope::Series(series) => {
             let recursive = query.recursive == Some(true);
             let wanted = wanted(query, false, true, recursive);
-            add_children(state, actor, &series, &wanted, &mut entries)?;
+            add_children(&reading(state, actor)?, &series, &wanted, &mut entries)?;
         }
         Scope::Season(series, season) => {
             if wanted(query, false, false, true).episodes {
@@ -209,9 +206,15 @@ fn wanted(query: &ItemsQuery, titles: bool, seasons: bool, episodes: bool) -> Wa
     }
 }
 
+fn reading(state: &ApiState, actor: &ActorContext) -> Result<Reading, Response> {
+    state.app.player_reading(actor).map_err(|error| {
+        warn!(%error, "failed to open the library for jellyfin-compatible items");
+        StatusCode::FORBIDDEN.into_response()
+    })
+}
+
 fn add_children(
-    state: &ApiState,
-    actor: &ActorContext,
+    reading: &Reading,
     series: &Arc<PlayerTitleDetail>,
     wanted: &Wanted,
     entries: &mut Vec<Entry>,
@@ -223,8 +226,7 @@ fn add_children(
         if !wanted.episodes {
             continue;
         }
-        match state.app.player_season(
-            actor,
+        match reading.season(
             &series.library.slug,
             &series.title_slug,
             &season.season_slug,

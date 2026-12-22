@@ -196,6 +196,9 @@ pub struct PlayerSeasonSummary {
     pub season_number: u32,
     pub title: String,
     pub episode_count: u32,
+    /// Whether the person reading has watched every episode.
+    #[serde(default)]
+    pub played: bool,
 }
 
 /// What the file behind a title contains, for the title page.

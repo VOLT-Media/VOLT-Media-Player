@@ -14,6 +14,7 @@ use volt_server_core::authz::model::ActorContext;
 use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
+use crate::images_compat::poster_tags;
 use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 #[derive(Debug, Default, Deserialize)]
@@ -320,7 +321,7 @@ fn movie_item(candidate: &MovieCandidate, server_id: &str) -> BaseItemResponse {
         production_year,
         premiere_date: None,
         run_time_ticks: candidate.card.runtime_ms.map(ms_to_ticks),
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(candidate.card.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltRef", candidate.card.title_ref.as_str()),

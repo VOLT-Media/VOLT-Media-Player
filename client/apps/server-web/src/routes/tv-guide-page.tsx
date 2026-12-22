@@ -24,7 +24,7 @@ export const LIVE_SETTINGS = "query{liveTvSettings}";
 export const LIVE_CONFIGURE =
   "mutation($enabled:Boolean!,$freeProvider:String!){configureLiveTv(enabled:$enabled,freeProvider:$freeProvider)}";
 export const LIVE_ADD =
-  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide)}";
+  "mutation($name:String!,$kind:String!,$url:String!,$guideUrl:String,$deviceGuide:Boolean!,$simultaneous:Int=1){addLiveTvSource(name:$name,kind:$kind,url:$url,guideUrl:$guideUrl,deviceGuide:$deviceGuide,simultaneous:$simultaneous)}";
 export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; addonsOnly?: boolean }) {
   const client = useSessionClient();
   const [settings, setSettings] = useState<TunerSettings | null>(null),
@@ -253,8 +253,8 @@ export function TvGuidePage({ auth, addonsOnly = false }: { auth: AuthSnapshot; 
                 )}
                 <p className="field-help">
                   Guide data refreshes automatically. Protected channels are
-                  excluded. Other network tuners must provide direct MPEG-TS
-                  streams; USB tuners need a network bridge such as TVHeadend.
+                  excluded. Channel lists can use MPEG-TS or HLS streams; USB
+                  tuners need a network bridge such as TVHeadend.
                 </p>
               </section>
               {settings.dvr && <DvrSettings config={settings.dvr} onSave={setSettings}/>}
@@ -334,6 +334,9 @@ export function AddTunerDialog({
               guideUrl: values.get("guideUrl") || null,
               deviceGuide:
                 kind === "hdhomerun" && values.get("deviceGuide") === "on",
+              ...(kind === "m3u"
+                ? { simultaneous: Number(values.get("simultaneous")) || 1 }
+                : {}),
             });
             onClose();
           } catch (err) {
@@ -392,9 +395,26 @@ export function AddTunerDialog({
             />
           </label>}
           {kind === "hdhomerun" && (
-            <label className="checkbox-row">
+            <label className="toggle-row">
               <input name="deviceGuide" type="checkbox" defaultChecked />
-              Use the HDHomeRun guide service when no XMLTV address is provided
+              <span>Use the HDHomeRun guide service when no XMLTV address is provided</span>
+            </label>
+          )}
+          {kind === "m3u" && (
+            <label>
+              Streams at the same time
+              <input
+                name="simultaneous"
+                type="number"
+                min={1}
+                max={16}
+                defaultValue={1}
+                required
+              />
+              <span className="field-help">
+                How many people and recordings may use this list at once. Check
+                your provider’s limit before raising it.
+              </span>
             </label>
           )}
         </fieldset>

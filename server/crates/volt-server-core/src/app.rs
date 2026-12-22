@@ -23,7 +23,7 @@ use volt_model::library::{
 };
 use volt_model::media_runtime::{
     HardwareAccelerationDecodePolicy, HardwareAccelerationPolicyMode,
-    HardwareAccelerationStackKind, HardwareAccelerationStatus,
+    HardwareAccelerationStackKind, HardwareAccelerationStatus, MediaRuntimeState,
 };
 use volt_model::operations::{
     HARDWARE_ACCELERATION_POLICY_CHANGED_TOPIC, HARDWARE_ACCELERATION_REVALIDATED_TOPIC,
@@ -576,6 +576,7 @@ impl App {
         handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
+        self.probe_waiting_sources();
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
         handles.extend(
             OperationsRuntime::spawn(self.operations.clone(), shutdown.clone()).into_handles(),
@@ -583,6 +584,24 @@ impl App {
         handles.extend(self.media_runtime.spawn_background_tasks(shutdown.clone()));
         handles.extend(PlaybackRuntime::spawn(self.playback.clone(), shutdown).into_handles());
         ServerBackgroundTasks { handles }
+    }
+
+    /// Starts reading files that a scan found and nothing has read yet, for instance
+    /// because the server stopped halfway or FFmpeg was missing.
+    fn probe_waiting_sources(&self) {
+        let started = self.library.has_pending_probe_sources().and_then(|waiting| {
+            if waiting {
+                self.jobs.run_job_now(
+                    &ActionContext::system(),
+                    &ActorContext::system(),
+                    crate::library::jobs::PROBE_PENDING_SOURCES_JOB_ID,
+                )?;
+            }
+            Ok(())
+        });
+        if let Err(error) = started {
+            tracing::warn!(%error, "files waiting to be read could not be started");
+        }
     }
 
     pub fn graphql_action_context(&self, request_is_remote: bool) -> ActionContext {
@@ -1010,6 +1029,31 @@ impl App {
         Ok(commit.value)
     }
 
+    /// The episodes of the season an item id names. None when it names something else.
+    pub fn season_episode_refs(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<Vec<String>>> {
+        let Some(place) = self.player_item_place(actor, item_id)? else {
+            return Ok(None);
+        };
+        let (Some(season_id), None) = (place.season_id, place.episode_id) else {
+            return Ok(None);
+        };
+        let episodes = self
+            .library
+            .repository()
+            .list_episodes_for_series(place.card.title_id.parse::<SeriesId>()?)?;
+        Ok(Some(
+            episodes
+                .into_iter()
+                .filter(|episode| episode.season_id == season_id)
+                .map(|episode| format!("episode:{}", episode.id))
+                .collect(),
+        ))
+    }
+
     /// Marks a group of items, such as every episode of a season, all or nothing.
     pub fn set_user_items_played_with_action(
         &self,
@@ -1218,6 +1262,42 @@ impl App {
     pub fn player_libraries(&self, actor: &ActorContext) -> Result<Vec<PlayerLibrary>> {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?.libraries(VisiblePlayerRoots::new(&roots))
+    }
+
+    /// A token for an app that cannot renew its sign-in. See
+    /// [`IdentityService::issue_lasting_access_token`].
+    pub fn lasting_access_token(
+        &self,
+        auth: &volt_model::identity::session::SessionAuthenticationPayload,
+    ) -> Result<String> {
+        self.identity
+            .issue_lasting_access_token(&auth.viewer.profile, &auth.session)
+    }
+
+    /// Reads for `actor` that share what they load. For one request that opens many titles.
+    pub fn player_reading(
+        &self,
+        actor: &ActorContext,
+    ) -> Result<crate::player::service::PlayerReading<StoreLibraryRepository>> {
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for player titles");
+        };
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.reading(roots, user_id)
+    }
+
+    /// The title, season or episode an item id names, if `actor` may see it.
+    pub fn player_item_place(
+        &self,
+        actor: &ActorContext,
+        item_id: &str,
+    ) -> Result<Option<crate::player::service::PlayerItemPlace>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.item_place(
+            VisiblePlayerRoots::new(&roots),
+            item_id,
+            actor.user_id(),
+        )
     }
 
     pub fn player_home(&self, actor: &ActorContext) -> Result<PlayerHome> {
@@ -2563,7 +2643,19 @@ impl App {
         self.authz
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
-        Ok(self.media_runtime.status())
+        let status = self.media_runtime.status();
+        if status.probe.state == MediaRuntimeState::Ready
+            && status.stream_worker.state == MediaRuntimeState::Ready
+        {
+            return Ok(status);
+        }
+        // Someone may have installed FFmpeg since: look again, and read the files
+        // that were waiting for it.
+        let status = self.media_runtime.validate();
+        if status.probe.state == MediaRuntimeState::Ready {
+            self.probe_waiting_sources();
+        }
+        Ok(status)
     }
 
     pub fn hardware_acceleration_status(

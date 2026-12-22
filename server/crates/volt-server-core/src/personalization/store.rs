@@ -472,6 +472,18 @@ async fn set_played_tx(
     last_played_at_ms: Option<u64>,
     updated_at_ms: u64,
 ) -> Result<()> {
+    // Watched or not watched, it starts from the beginning next time and is no
+    // longer something to continue.
+    SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "DELETE FROM playback_bookmarks WHERE user_id = {} AND item_kind = {} AND item_id = {}",
+        &[
+            SqlArg::Text(user_id.to_string()),
+            SqlArg::Text(item.kind.as_str().to_string()),
+            SqlArg::Text(item.item_id.clone()),
+        ],
+    )
+    .await?;
     if played {
         SqlRuntime::execute(
             SqlExec::Tx(tx),

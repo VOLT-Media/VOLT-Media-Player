@@ -6,7 +6,6 @@ use axum::response::{IntoResponse, Response};
 use tracing::warn;
 use volt_model::identity::ids::{EpisodeId, LibraryId, MovieId, SeasonId, SeriesId};
 use volt_server_core::authz::model::ActorContext;
-use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
 use crate::schema::{ApiState, is_away_from_home, request_actor};
 
@@ -161,40 +160,16 @@ fn season_library_root(
     actor: &ActorContext,
     season_id: SeasonId,
 ) -> std::result::Result<Option<LibraryId>, Response> {
-    let mut offset = 0_u32;
-    loop {
-        let page =
-            LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                warn!(%error, "failed to build series page for jellyfin-compatible item refresh");
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            })?;
-        let series_page = state.app.series_list(actor, page).map_err(|error| {
-            warn!(%error, "failed to list series for jellyfin-compatible item refresh");
+    let place = state
+        .app
+        .player_item_place(actor, &season_id.to_string())
+        .map_err(|error| {
+            warn!(%error, %season_id, "failed to look up season for jellyfin-compatible item refresh");
             StatusCode::FORBIDDEN.into_response()
         })?;
-        for series in &series_page.nodes {
-            let Some(detail) = state.app.series_detail(actor, series.id).map_err(|error| {
-                warn!(
-                    %error,
-                    series_id = %series.id,
-                    "failed to load series detail for jellyfin-compatible item refresh"
-                );
-                StatusCode::FORBIDDEN.into_response()
-            })?
-            else {
-                continue;
-            };
-            if detail.seasons.iter().any(|season| season.id == season_id) {
-                return Ok(Some(detail.library_root_id));
-            }
-        }
-        if series_page.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-            break;
-        }
-        offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-    }
-
-    Ok(None)
+    Ok(place
+        .filter(|place| place.season_id == Some(season_id) && place.episode_id.is_none())
+        .map(|place| place.library.id))
 }
 
 fn admin_actor(

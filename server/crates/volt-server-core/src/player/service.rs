@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use volt_model::identity::ids::{EpisodeId, MovieId, SeriesId, UserId};
+use volt_model::identity::ids::{EpisodeId, LibraryId, MovieId, SeriesId, UserId};
 use volt_model::library::{LibraryRootSummary, MediaSourceSummary, SeriesDetail};
 use volt_model::playback::model::{PlaybackBookmark, PlaybackItemKind};
 use volt_model::player::{
@@ -87,6 +87,68 @@ struct PlayerReadContext {
     bookmarks: HashMap<String, PlaybackBookmark>,
     series: Mutex<HashMap<SeriesId, Option<SeriesDetail>>>,
     slugs: Mutex<HashMap<String, Arc<HashMap<String, String>>>>,
+    libraries: Mutex<Option<Vec<PlayerLibrary>>>,
+    targets: Mutex<HashMap<LibraryId, Arc<HashMap<String, TitleTarget>>>>,
+}
+
+/// Several reads for one person that share what they load, for lists that open many
+/// titles. Use it for one request only: it does not notice later changes.
+#[derive(Debug)]
+pub struct PlayerReading<R> {
+    service: PlayerService<R>,
+    roots: Vec<LibraryRootSummary>,
+    user_id: UserId,
+}
+
+impl<R> PlayerReading<R>
+where
+    R: LibraryRepository + Clone + 'static,
+{
+    pub fn library(
+        &self,
+        library_slug: &str,
+        page: LibraryBrowsePage,
+    ) -> Result<Option<PlayerLibraryPage>> {
+        self.service.library_page(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            page,
+            Some(self.user_id),
+        )
+    }
+
+    pub fn title(&self, library_slug: &str, title_slug: &str) -> Result<Option<PlayerTitleDetail>> {
+        self.service.title_detail(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            title_slug,
+            self.user_id,
+        )
+    }
+
+    pub fn season(
+        &self,
+        library_slug: &str,
+        title_slug: &str,
+        season_slug: &str,
+    ) -> Result<Option<PlayerSeasonDetail>> {
+        self.service.season_detail(
+            VisiblePlayerRoots::new(&self.roots),
+            library_slug,
+            title_slug,
+            season_slug,
+            self.user_id,
+        )
+    }
+}
+
+/// Where an item id leads: its library, its title, and the season or episode in it.
+#[derive(Debug, Clone)]
+pub struct PlayerItemPlace {
+    pub library: PlayerLibrary,
+    pub card: PlayerTitleCard,
+    pub season_id: Option<volt_model::identity::ids::SeasonId>,
+    pub episode_id: Option<EpisodeId>,
 }
 
 impl<R> PlayerService<R>
@@ -133,6 +195,18 @@ where
         let mut reader = self.clone();
         reader.read_context = Some(Arc::new(context));
         Ok(reader)
+    }
+
+    pub(crate) fn reading(
+        &self,
+        roots: Vec<LibraryRootSummary>,
+        user_id: UserId,
+    ) -> Result<PlayerReading<R>> {
+        Ok(PlayerReading {
+            service: self.for_read(Some(user_id))?,
+            roots,
+            user_id,
+        })
     }
 
     fn stored_user_data(
@@ -227,6 +301,11 @@ where
         &self,
         visible_roots: VisiblePlayerRoots<'_>,
     ) -> Result<Vec<PlayerLibrary>> {
+        if let Some(context) = &self.read_context
+            && let Some(libraries) = context.libraries.lock().unwrap().as_ref()
+        {
+            return Ok(libraries.clone());
+        }
         let mut libraries = Vec::new();
         let slug_map = unique_slug_map(
             visible_roots
@@ -275,6 +354,9 @@ where
 
         libraries
             .sort_by(|left, right| left.name.cmp(&right.name).then(left.id.0.cmp(&right.id.0)));
+        if let Some(context) = &self.read_context {
+            *context.libraries.lock().unwrap() = Some(libraries.clone());
+        }
         Ok(libraries)
     }
 
@@ -615,10 +697,23 @@ where
                     Some(user_id),
                 )?;
                 let user_data = self.series_user_data(Some(user_id), series.id)?;
+                let mut played_seasons = std::collections::HashSet::new();
+                for season in &detail.seasons {
+                    let mut played = !season.episodes.is_empty();
+                    for episode in &season.episodes {
+                        played &= self
+                            .stored_user_data(user_id, &episode_item_ref(episode.id))?
+                            .played;
+                    }
+                    if played {
+                        played_seasons.insert(season.id.to_string());
+                    }
+                }
                 let seasons = detail
                     .seasons
                     .iter()
                     .map(|season| PlayerSeasonSummary {
+                        played: played_seasons.contains(&season.id.to_string()),
                         season_id: season.id,
                         season_slug: slug_map
                             .get(&season.id.to_string())
@@ -932,6 +1027,96 @@ where
             titles.extend(reader.saved_title(&libraries, item_id)?);
         }
         Ok(titles)
+    }
+
+    /// Finds the title an id names, or the one a season or episode id belongs to.
+    /// None when nobody has that id or the reader may not see it.
+    pub(crate) fn item_place(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+        item_id: &str,
+        user_id: Option<UserId>,
+    ) -> Result<Option<PlayerItemPlace>> {
+        let reader = self.for_read(user_id)?;
+        let libraries = reader.libraries(visible_roots)?;
+        let repository = reader.library.repository();
+        // The slug list holds the titles people can open: matched, with a file that is there.
+        let place = |library_id: LibraryId, key: String, poster: Option<&str>| {
+            let Some(library) = libraries.iter().find(|library| library.id == library_id) else {
+                return Ok(None);
+            };
+            let listed = reader.slugs_for_library(library)?.contains_key(&key);
+            Ok::<_, anyhow::Error>(
+                (listed && reader.library.content_allowed(poster)).then(|| library.clone()),
+            )
+        };
+        if let Some(movie) = repository.get_movie(item_id.parse()?)? {
+            let key = route_key(PlayerTitleKind::Movie, &movie.id.to_string());
+            let poster = movie.poster_url.as_deref();
+            let Some(library) = place(movie.library_root_id, key, poster)? else {
+                return Ok(None);
+            };
+            let subtitle = movie_subtitle(
+                movie.metadata_provider.as_deref(),
+                movie.studio.as_deref(),
+                movie.release_year,
+            );
+            let mut card = reader.movie_card(
+                &library,
+                movie.id,
+                movie.title,
+                movie.sort_title,
+                movie.summary,
+                subtitle,
+                movie.runtime_ms,
+                movie.poster_url,
+                user_id,
+            )?;
+            card.release_date = movie.release_date;
+            return Ok(Some(PlayerItemPlace {
+                library,
+                card,
+                season_id: None,
+                episode_id: None,
+            }));
+        }
+        let episode = repository.get_episode(item_id.parse()?)?;
+        let season = match &episode {
+            Some(_) => None,
+            None => repository.get_season(item_id.parse()?)?,
+        };
+        let series_id = match (&episode, &season) {
+            (Some(episode), _) => episode.series_id,
+            (None, Some(season)) => season.series_id,
+            (None, None) => item_id.parse()?,
+        };
+        let Some(series) = repository.get_series(series_id)? else {
+            return Ok(None);
+        };
+        let key = route_key(PlayerTitleKind::Series, &series.id.to_string());
+        let poster = series.poster_url.as_deref();
+        let Some(library) = place(series.library_root_id, key, poster)? else {
+            return Ok(None);
+        };
+        let card = reader.series_card(
+            &library,
+            series.id,
+            series.title,
+            series.sort_title,
+            series.summary,
+            series.year,
+            series.poster_url,
+            user_id,
+        )?;
+        Ok(Some(PlayerItemPlace {
+            library,
+            card,
+            season_id: episode
+                .as_ref()
+                .map(|episode| episode.season_id)
+                .or(season.map(|season| season.id)),
+            episode_id: episode.map(|episode| episode.id),
+        }))
     }
 
     fn saved_title(
@@ -1354,34 +1539,41 @@ where
         library: &PlayerLibrary,
         title_slug: &str,
     ) -> Result<Option<TitleTarget>> {
+        if let Some(context) = &self.read_context
+            && let Some(targets) = context.targets.lock().unwrap().get(&library.id)
+        {
+            return Ok(targets.get(title_slug).cloned());
+        }
         let movies = self.library.visible_movies(&[library.id])?;
         let series = self.library.visible_series(&[library.id])?;
-        let slug_map = self.slugs_for_library(library)?;
-
+        let slugs = self.slugs_for_library(library)?;
+        let mut targets = HashMap::with_capacity(movies.len() + series.len());
         for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {
-                continue;
-            }
-            if slug_map
-                .get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
-                .is_some_and(|slug| slug == title_slug)
+            if let Some(slug) = slugs.get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
             {
-                return Ok(Some(TitleTarget::Movie(movie)));
+                targets
+                    .entry(slug.clone())
+                    .or_insert(TitleTarget::Movie(movie));
             }
         }
         for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {
-                continue;
-            }
-            if slug_map
-                .get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
-                .is_some_and(|slug| slug == title_slug)
+            if let Some(slug) =
+                slugs.get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
             {
-                return Ok(Some(TitleTarget::Series(series)));
+                targets
+                    .entry(slug.clone())
+                    .or_insert(TitleTarget::Series(series));
             }
         }
-
-        Ok(None)
+        let target = targets.get(title_slug).cloned();
+        if let Some(context) = &self.read_context {
+            context
+                .targets
+                .lock()
+                .unwrap()
+                .insert(library.id, Arc::new(targets));
+        }
+        Ok(target)
     }
 
     fn title_slug_for_movie(

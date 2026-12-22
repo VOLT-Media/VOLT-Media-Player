@@ -299,7 +299,7 @@ async fn audio_routes_case(
     .await?;
     assert_eq!(master_status, StatusCode::TEMPORARY_REDIRECT);
     let master_location = master_headers[LOCATION].to_str()?;
-    assert!(master_location.starts_with("/media/leases/"));
+    assert!(master_location.starts_with("/media/receivers/"));
     assert!(master_location.ends_with("/master.m3u8"));
 
     let (head_status, head_headers, head_body) = request(
@@ -323,7 +323,7 @@ async fn audio_routes_case(
     .await?;
     assert_eq!(variant_status, StatusCode::TEMPORARY_REDIRECT);
     let variant_location = variant_headers[LOCATION].to_str()?;
-    assert!(variant_location.starts_with("/media/leases/"));
+    assert!(variant_location.starts_with("/media/receivers/"));
     assert!(variant_location.ends_with("/variant.m3u8"));
 
     for (uri, suffix) in [
@@ -344,7 +344,7 @@ async fn audio_routes_case(
             get(router.clone(), &uri, Some(&token), None).await?;
         assert_eq!(segment_status, StatusCode::TEMPORARY_REDIRECT);
         let segment_location = segment_headers[LOCATION].to_str()?;
-        assert!(segment_location.starts_with("/media/leases/"));
+        assert!(segment_location.starts_with("/media/receivers/"));
         assert!(segment_location.ends_with(suffix));
     }
 

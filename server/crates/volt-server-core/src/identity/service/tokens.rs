@@ -42,9 +42,30 @@ impl IdentityService {
         user: &UserProfile,
         session: &SessionSummary,
     ) -> Result<(String, TimestampMs)> {
+        self.issue_access_token_for(user, session, ACCESS_TOKEN_TTL_SECS * 1000)
+    }
+
+    /// An access token for apps that cannot renew one, such as Jellyfin apps: it lasts as
+    /// long as a sign-in may. Signing out or changing the password still ends it at once,
+    /// because every request checks the session.
+    pub fn issue_lasting_access_token(
+        &self,
+        user: &UserProfile,
+        session: &SessionSummary,
+    ) -> Result<String> {
+        self.issue_access_token_for(user, session, REFRESH_SESSION_MAX_LIFETIME_MS)
+            .map(|(token, _)| token)
+    }
+
+    fn issue_access_token_for(
+        &self,
+        user: &UserProfile,
+        session: &SessionSummary,
+        lifetime_ms: u64,
+    ) -> Result<(String, TimestampMs)> {
         let issued_at_ms = TimestampMs::now();
         let issued_at = (issued_at_ms.0 / 1000) as usize;
-        let expires_at_ms = TimestampMs(issued_at_ms.0 + (ACCESS_TOKEN_TTL_SECS * 1000));
+        let expires_at_ms = TimestampMs(issued_at_ms.0 + lifetime_ms);
         let expires_at = (expires_at_ms.0 / 1000) as usize;
         let claims = AccessTokenClaims {
             sub: user.id.to_string(),

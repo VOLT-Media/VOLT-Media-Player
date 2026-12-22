@@ -8,8 +8,12 @@ use axum::http::{Method, Request, StatusCode};
 use serde_json::Value;
 use tempfile::tempdir;
 use tower::ServiceExt;
+use volt_model::library::MetadataEnrichmentState;
 use volt_server_api::build_router;
 use volt_server_core::identity::model::{DeviceRegistration, SignInCommand};
+use volt_server_core::library::persistence::StoreLibraryRepository;
+use volt_server_core::library::repository::LibraryRepository;
+use volt_server_core::metadata::model::ResolvedMovieMetadata;
 use volt_server_core::persistence::datastore::DatastoreEngine;
 use volt_server_core::{App, AppConfig};
 
@@ -33,6 +37,65 @@ fn owner_access_token(app: &App) -> Result<String> {
         request_is_remote: false,
     })?;
     Ok(auth.access_token)
+}
+
+fn add_movie(app: &App, token: &str) -> Result<String> {
+    let actor = app.authenticate_access_token(token, false)?;
+    let folder = app
+        .config()
+        .database_path
+        .parent()
+        .context("test folder")?
+        .join(format!("films-{}", uuid::Uuid::now_v7().simple()));
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("Arrival (2016).mp4"), b"arrival bytes")?;
+    let root = app.add_library_root(
+        &actor,
+        volt_server_core::library::commands::AddLibraryRoot {
+            name: "Films".to_string(),
+            path: folder.display().to_string(),
+            collection_type: None,
+        },
+    )?;
+    app.scan_library_root(&actor, root.id)?;
+    let repository = match (
+        app.datastore().sqlite_services(),
+        app.datastore().postgres_services(),
+    ) {
+        (Some(sqlite), _) => StoreLibraryRepository::new(sqlite.datastore()),
+        (None, Some(postgres)) => StoreLibraryRepository::new(postgres.datastore()),
+        (None, None) => anyhow::bail!("app datastore is not configured"),
+    };
+    let candidate = app
+        .library_ingest_candidates(&actor, Some(root.id))?
+        .into_iter()
+        .next()
+        .context("movie candidate after scan")?;
+    repository.resolve_movie_candidate(
+        candidate.id,
+        &ResolvedMovieMetadata {
+            title: "Arrival".to_string(),
+            sort_title: None,
+            summary: None,
+            release_year: Some(2016),
+            poster_url: None,
+            runtime_ms: Some(6_900_000),
+            status: None,
+            studio: None,
+            genres: Vec::new(),
+            language: None,
+            external_refs: Vec::new(),
+            enrichment_state: MetadataEnrichmentState::SmgEnriched,
+            provider: Some("test".to_string()),
+            enriched_at_ms: 1,
+        },
+    )?;
+    let movie = repository
+        .list_movies(&[root.id])?
+        .into_iter()
+        .next()
+        .context("resolved movie")?;
+    Ok(movie.id.to_string())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -102,7 +165,7 @@ async fn sync_play_read_routes_case(
     let app = Arc::new(App::new(config)?);
     assert_eq!(app.datastore().engine(), expected_engine);
     let token = owner_access_token(&app)?;
-    let router = build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
+    let router = build_router(app.clone()).layer(MockConnectInfo(std::net::SocketAddr::from((
         [127, 0, 0, 1],
         4606,
     ))));
@@ -298,19 +361,30 @@ async fn sync_play_read_routes_case(
         assert_eq!(response.status(), expected, "{path}");
     }
 
-    // A queue, then the group is listed with it.
-    let response = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/SyncPlay/SetNewQueue")
-                .header(AUTHORIZATION, format!("Bearer {token}"))
-                .header(CONTENT_TYPE, "application/json")
-                .body(Body::from(r#"{"PlayingQueue":["00000000-0000-0000-0000-000000000001"],"PlayingItemPosition":0,"StartPositionTicks":0}"#))?,
-        )
-        .await?;
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    // A queue, then the group is listed with it. Titles nobody has are refused.
+    let movie_id = add_movie(&app, &token)?;
+    for (item_id, expected) in [
+        (uuid::Uuid::from_u128(1).to_string(), StatusCode::NOT_FOUND),
+        (movie_id, StatusCode::NO_CONTENT),
+    ] {
+        let queue = serde_json::json!({
+            "PlayingQueue": [item_id],
+            "PlayingItemPosition": 0,
+            "StartPositionTicks": 0,
+        });
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/SyncPlay/SetNewQueue")
+                    .header(AUTHORIZATION, format!("Bearer {token}"))
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(queue.to_string()))?,
+            )
+            .await?;
+        assert_eq!(response.status(), expected, "{item_id}");
+    }
     let groups = router
         .clone()
         .oneshot(

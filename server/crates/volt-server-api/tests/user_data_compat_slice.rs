@@ -504,6 +504,21 @@ async fn user_data_compat_routes_case(
     let position_get: Value = serde_json::from_slice(&position_get_body)?;
     assert_eq!(position_get["PlaybackPositionTicks"], 600_000_000_u64);
 
+    // Marking it unwatched starts it over, and it is nothing to continue.
+    let start_over = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::DELETE)
+                .uri(format!("/UserPlayedItems/{movie_id}?UserId={user_id}"))
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())?,
+        )
+        .await?;
+    let start_over: Value =
+        serde_json::from_slice(&to_bytes(start_over.into_body(), 64 * 1024).await?)?;
+    assert_eq!(start_over["PlaybackPositionTicks"], 0);
+
     let clear_position_body = serde_json::to_vec(&json!({
         "PlaybackPositionTicks": 0_u64
     }))?;

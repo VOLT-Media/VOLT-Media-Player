@@ -554,9 +554,9 @@ impl HlsRouteKind {
 
     fn delivery_url(&self, lease_id: &str) -> Option<String> {
         match self {
-            HlsRouteKind::Playlist => Some(format!("/media/leases/{lease_id}/variant.m3u8")),
+            HlsRouteKind::Playlist => Some(format!("/media/receivers/{lease_id}/variant.m3u8")),
             HlsRouteKind::Segment(segment_name) => {
-                Some(format!("/media/leases/{lease_id}/segments/{segment_name}"))
+                Some(format!("/media/receivers/{lease_id}/segments/{segment_name}"))
             }
         }
     }
@@ -588,7 +588,7 @@ impl VideoRouteKind {
 }
 
 fn lease_id_from_delivery_url(url: &str) -> Option<String> {
-    let remainder = url.strip_prefix("/media/leases/")?;
+    let remainder = url.strip_prefix("/media/receivers/")?;
     let (lease_id, _) = remainder.split_once('/')?;
     lease_id
         .parse::<StreamLeaseId>()
@@ -609,9 +609,11 @@ fn playback_profile(
     let max_streaming_bitrate = optional_u64(query.max_streaming_bitrate)?;
 
     Ok(PlaybackProfile {
-        browser_family: "Jellyfin".to_string(),
+        browser_family: volt_server_core::playback::service::JELLYFIN_FAMILY.to_string(),
         browser_version: None,
-        supported_direct_play_containers: if enable_direct_play || enable_direct_stream {
+        supported_direct_play_containers: if !force_hls
+            && (enable_direct_play || enable_direct_stream)
+        {
             [
                 query.container.as_deref().unwrap_or_default(),
                 "mp4",

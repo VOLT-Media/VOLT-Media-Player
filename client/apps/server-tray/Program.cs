@@ -94,6 +94,9 @@ internal sealed class ServerProcess : IDisposable
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = false,
+            // Stopping the server must not reach anything else in this console. An installer
+            // that is closing VOLT joins it, and would be stopped halfway through the update.
+            CreateNewProcessGroup = true,
             WorkingDirectory = directory,
             RedirectStandardOutput = true, RedirectStandardError = true,
             WindowStyle = ProcessWindowStyle.Hidden
@@ -112,7 +115,7 @@ internal sealed class ServerProcess : IDisposable
     {
         var owned = child;
         if (owned == null || owned.HasExited) return true;
-        if (!NativeConsole.SignalBreak()) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
+        if (!NativeConsole.SignalBreak(owned.Id)) throw new InvalidOperationException("Windows could not ask Volt to stop. The server is still running.");
         try { await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); return true; }
         catch (TimeoutException) { return false; } // Never force-kill database work or unrelated processes.
     }
@@ -137,9 +140,12 @@ internal sealed class TrayContext : ApplicationContext
     private bool probing;
     private bool disposed;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly CloseRequestWindow closeRequests;
     internal TrayContext(Settings settings)
     {
         this.settings = settings;
+        closeRequests = new CloseRequestWindow(CloseForWindows);
+        CloseRequestWindow.RestartAfterUpdate(settings);
         Directory.CreateDirectory(settings.DataDirectory);
         var menu = new ContextMenuStrip();
         menu.Items.Add(status);
@@ -246,12 +252,41 @@ internal sealed class TrayContext : ApplicationContext
         if (!await StopAsync()) return;
         timer.Stop(); icon.Visible = false; ExitThread();
     }
+    /// <summary>An installer that replaces VOLT, or Windows shutting down, doesn't wait for an answer.</summary>
+    private void CloseForWindows()
+    {
+        if (disposed) return;
+        timer.Stop(); icon.Visible = false;
+        try { Task.Run(server.StopAsync).Wait(TimeSpan.FromSeconds(25)); }
+        catch (AggregateException) { } // The server ended first, or Windows ends it.
+        ExitThread();
+    }
     private static void ShowError(string text) => MessageBox.Show(text, "Volt Server", MessageBoxButtons.OK, MessageBoxIcon.Error);
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { disposed = true; timer.Dispose(); icon.Dispose(); server.Dispose(); http.Dispose(); }
+        if (disposing) { disposed = true; closeRequests.DestroyHandle(); timer.Dispose(); icon.Dispose(); server.Dispose(); http.Dispose(); }
         base.Dispose(disposing);
     }
+}
+
+/// <summary>
+/// A tray icon has no window that installers and Windows can ask to close, so without this one an
+/// update finds VOLT's files in use.
+/// </summary>
+internal sealed class CloseRequestWindow : NativeWindow
+{
+    private const int WmClose = 0x0010, WmEndSession = 0x0016;
+    private readonly Action close;
+    internal CloseRequestWindow(Action close) { this.close = close; CreateHandle(new CreateParams { Caption = "Volt Server" }); }
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == WmClose || (message.Msg == WmEndSession && message.WParam != IntPtr.Zero)) { close(); return; }
+        base.WndProc(ref message);
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterApplicationRestart(string arguments, int flags);
+    /// <summary>Lets an installer that closed VOLT open it again. Not after a crash, a hang or a restart of Windows.</summary>
+    internal static void RestartAfterUpdate(Settings settings) =>
+        _ = RegisterApplicationRestart($"--port {settings.Port} --data-dir \"{settings.DataDirectory.TrimEnd('\\')}\"", 1 | 2 | 8);
 }
 
 internal static class NativeConsole
@@ -281,7 +316,7 @@ internal static class NativeConsole
         ShowWindow(GetConsoleWindow(), 0);
         SetConsoleCtrlHandler(IgnoreOwnSignal, true);
     }
-    internal static bool SignalBreak() => GenerateConsoleCtrlEvent(1, 0);
+    internal static bool SignalBreak(int processGroup) => GenerateConsoleCtrlEvent(1, (uint)processGroup);
 }
 
 internal static class SelfTest

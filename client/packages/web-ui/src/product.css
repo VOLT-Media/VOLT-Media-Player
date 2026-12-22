@@ -108,6 +108,12 @@
   .guide-slots .desktop-program { display:none; }
   .guide-slots .live-tv-program strong { max-width:100%; }
 }
+/* Quiet actions. :where() lets a page set its own size and spacing. */
+:where(.text-button) { min-height:40px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--primary); font:inherit; font-weight:600; cursor:pointer; }
+:where(.text-button:hover:not(:disabled)) { text-decoration:underline; }
+:where(.text-button:disabled) { opacity:.5; cursor:default; }
 .guide-recordings { margin-block:20px; padding:20px; border:1px solid var(--steel); background:var(--graphite); border-radius:16px; }
+.guide-recordings ul { margin:0; padding:0; list-style:none; }
+.guide-recordings .recording-actions { display:flex; align-items:center; gap:8px; margin-inline-start:auto; }
 .guide-recordings li { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-block:8px; border-top:1px solid var(--steel); }
 .recording-badge { color:var(--spark); font:500 .75rem var(--font-mono); }

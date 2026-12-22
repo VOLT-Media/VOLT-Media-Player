@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const createClientMock = vi.fn();
 const fetchExchange = Symbol("fetch");
+const errorExchange = Symbol("errors");
 
 vi.mock("urql", () => ({
   CombinedError: class CombinedError extends Error {},
   createClient: createClientMock,
   fetchExchange,
+  mapExchange: () => errorExchange,
 }));
 
 describe("createVoltGraphqlClient", () => {
@@ -33,7 +35,7 @@ describe("createVoltGraphqlClient", () => {
     };
 
     expect(options.url).toBe("http://volt.test/graphql");
-    expect(options.exchanges).toEqual([fetchExchange]);
+    expect(options.exchanges).toEqual([errorExchange, fetchExchange]);
     expect(options.preferGetMethod).toBe(false);
     expect(options.fetchOptions()).toEqual({
       method: "POST",

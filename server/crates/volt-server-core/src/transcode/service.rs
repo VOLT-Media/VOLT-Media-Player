@@ -57,7 +57,8 @@ impl TranscodeService {
     }
 
     pub fn compile_hls_worker(&self, plan: &HlsWorkerPlan) -> Result<StreamWorkerCompilation> {
-        self.backend.compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)
+        self.backend
+            .compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)
     }
 
     pub fn compile_hls_worker_with_derived_requirements(
@@ -82,7 +83,10 @@ impl TranscodeService {
     ) -> Result<CompiledHlsWorkerPlan> {
         if plan.method != volt_model::playback::model::PlaybackMethod::HlsTranscode {
             return Ok(CompiledHlsWorkerPlan {
-                compilation: self.backend.compile_hls_worker_with_profile(plan, self.hardware.policy_settings().encoding_profile)?,
+                compilation: self.backend.compile_hls_worker_with_profile(
+                    plan,
+                    self.hardware.policy_settings().encoding_profile,
+                )?,
                 execution_path: TranscodeExecutionPath::software(),
                 selection_reason: HardwareAccelerationSelectionReason::PolicySoftwareOnly,
                 fallback_path: None,
@@ -92,7 +96,10 @@ impl TranscodeService {
         let selection = self.select_execution_plan(requirements)?;
         let mut selected_plan = plan.clone();
         selected_plan.transcode_execution_path = Some(selection.primary_path.clone());
-        let compilation = self.backend.compile_hls_worker_with_profile(&selected_plan, self.hardware.policy_settings().encoding_profile)?;
+        let compilation = self.backend.compile_hls_worker_with_profile(
+            &selected_plan,
+            self.hardware.policy_settings().encoding_profile,
+        )?;
         Ok(CompiledHlsWorkerPlan {
             compilation,
             execution_path: selection.primary_path,
@@ -108,7 +115,10 @@ impl TranscodeService {
     ) -> Result<StreamWorkerCompilation> {
         let mut selected_plan = plan.clone();
         selected_plan.transcode_execution_path = Some(execution_path);
-        self.backend.compile_hls_worker_with_profile(&selected_plan, self.hardware.policy_settings().encoding_profile)
+        self.backend.compile_hls_worker_with_profile(
+            &selected_plan,
+            self.hardware.policy_settings().encoding_profile,
+        )
     }
 
     /// Every way this server can make the file, best first. A graphics driver can refuse a
@@ -292,7 +302,7 @@ mod tests {
         let work_dir = temp.path().join("work");
         std::fs::create_dir_all(&work_dir)?;
 
-        let spec = service.compile_hls_worker(&HlsWorkerPlan {
+        let mut plan = HlsWorkerPlan {
             method: PlaybackMethod::HlsRemux,
             source_path,
             work_dir,
@@ -304,7 +314,7 @@ mod tests {
             target_video_width: None,
             target_video_height: None,
             target_video_bitrate_bps: None,
-            output_audio_mode: HlsOutputAudioMode::Aac,
+            output_audio_mode: HlsOutputAudioMode::Copy,
             target_audio_bitrate_bps: None,
             target_audio_sample_rate_hz: None,
             target_audio_channels: None,
@@ -312,7 +322,8 @@ mod tests {
             selected_audio_track_index: Some(2),
             selected_subtitle_track: None,
             transcode_execution_path: None,
-        })?;
+        };
+        let spec = service.compile_hls_worker(&plan)?;
         let args = args_as_strings(&spec);
 
         assert_eq!(spec.debug_label, "ffmpeg-hls_remux");
@@ -324,6 +335,18 @@ mod tests {
             args.windows(2)
                 .any(|pair| pair == ["-hls_segment_type", "fmp4"])
         );
+
+        // Sound the device cannot play: convert it, keep copying the picture.
+        plan.output_audio_mode = HlsOutputAudioMode::Aac;
+        plan.target_audio_channels = Some(6);
+        let args = args_as_strings(&service.compile_hls_worker(&plan)?);
+        assert!(
+            args.windows(3)
+                .any(|args| args == ["-ss", "12.345", "-noaccurate_seek"])
+        );
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "copy"]));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|pair| pair == ["-ac", "6"]));
         Ok(())
     }
 
@@ -1372,8 +1395,16 @@ mod tests {
             transcode_execution_path: None,
         })?;
         let args = args_as_strings(&spec);
-        let subtitle_artifact_path = subtitle_artifact_path.display().to_string().replace('\\', "\\\\").replace(':', "\\:");
-        let fonts_dir = fonts_dir.display().to_string().replace('\\', "\\\\").replace(':', "\\:");
+        let subtitle_artifact_path = subtitle_artifact_path
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace(':', "\\:");
+        let fonts_dir = fonts_dir
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace(':', "\\:");
 
         assert!(args.windows(2).any(|pair| pair
             == [

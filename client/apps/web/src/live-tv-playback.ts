@@ -1,11 +1,21 @@
 /** Live sessions report permanent tuner failures separately from an encoder
  * that is still starting. Never turn a known 404/502 into a minute of retries. */
+/** Longest wait for a second segment before playing with just one. */
+const HEADROOM_MS = 3_000;
+
+/** A live channel arrives no faster than it plays, so starting on its only
+ * segment freezes the picture as soon as that segment ends. */
+function needsHeadroom(playlist: string): boolean {
+  return !playlist.includes("#EXT-X-ENDLIST") && playlist.split("#EXTINF:").length === 2;
+}
+
 export async function waitForLivePlaylist(
   url: string,
   signal: AbortSignal,
   startupMs = 45_000,
 ): Promise<void> {
   const deadline = Date.now() + startupMs;
+  let headroomUntil: number | undefined;
   while (!signal.aborted) {
     const request = new AbortController();
     const abort = () => request.abort();
@@ -18,8 +28,11 @@ export async function waitForLivePlaylist(
         credentials: "same-origin",
         signal: request.signal,
       });
-      if (response.ok && !signal.aborted) return;
-      if (response.status === 502) {
+      if (response.ok && !signal.aborted) {
+        if (!needsHeadroom(await response.text())) return;
+        headroomUntil ??= Date.now() + HEADROOM_MS;
+        if (Date.now() >= headroomUntil) return;
+      } else if (response.status === 502) {
         const data = await response.json().catch(() => null);
         failure =
           typeof data?.error === "string"

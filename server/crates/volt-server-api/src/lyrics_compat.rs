@@ -179,6 +179,14 @@ fn item_lyrics(app: &App, actor: &ActorContext, item_id: &str) -> anyhow::Result
     Ok(None)
 }
 
+/// Lyrics for a song: a file beside it, or the words stored inside it.
+pub(crate) fn track_lyrics(path: &Path, embedded: Option<&str>) -> Option<serde_json::Value> {
+    let lyrics = find_lyrics_sidecar(path)
+        .and_then(|sidecar| parse_lyrics_file(&sidecar).ok().flatten())
+        .or_else(|| parse_lyrics("lrc", embedded?.as_bytes()))?;
+    serde_json::to_value(lyrics).ok()
+}
+
 fn save_item_lyrics(
     app: &App,
     actor: &ActorContext,

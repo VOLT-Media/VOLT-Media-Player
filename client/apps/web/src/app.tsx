@@ -1714,7 +1714,12 @@ function ModernWatchPlaybackSurface({
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
   useEffect(() => { setVideoElement(videoRef.current); });
   const seekForGroup = useCallback((positionMs: number) => runtime.seekTo(positionMs), [runtime]);
-  useSyncPlayFollower({ itemId: playable.itemId, video: videoElement, seekTo: seekForGroup });
+  useSyncPlayFollower({
+    itemId: playable.itemId, video: videoElement, seekTo: seekForGroup,
+    originMs: playback && playback.session.selectedMethod !== "DIRECT_FILE" ? playback.lease.mediaTimeOriginMs : 0,
+    streamId: playback?.lease.id ?? null,
+    requestedMs: playback?.lease.requestedPositionMs ?? 0,
+  });
   useRemotePlayer({
     playable, controller, runtime, video: videoElement,
     start: requestPlaybackStart, onNext: () => void playNextFromController(), onExit: onBack,

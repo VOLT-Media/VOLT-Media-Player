@@ -18,6 +18,7 @@ use volt_server_core::authz::model::ActorContext;
 use volt_server_core::library::model::{LibraryBrowsePage, MAX_LIBRARY_BROWSE_PAGE_LIMIT};
 
 use crate::base_item_dto::BaseItemDtoDefaultFields;
+use crate::images_compat::poster_tags;
 use crate::schema::{ApiState, is_away_from_home, request_actor};
 
 static RANDOM_SORT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -368,57 +369,22 @@ fn find_series_detail(
         .parse::<SeriesId>()
         .map_err(|_| StatusCode::BAD_REQUEST.into_response())?
         .to_string();
-    let libraries = state.app.player_libraries(actor).map_err(|error| {
-        warn!(%error, "failed to list libraries for jellyfin-compatible shows");
+    let failed = |error: anyhow::Error| {
+        warn!(%error, series_id, "failed to load jellyfin-compatible show detail");
         StatusCode::FORBIDDEN.into_response()
-    })?;
-
-    for library in libraries {
-        let mut offset = 0_u32;
-        loop {
-            let page =
-                LibraryBrowsePage::new(MAX_LIBRARY_BROWSE_PAGE_LIMIT, offset).map_err(|error| {
-                    warn!(%error, "failed to build internal jellyfin-compatible show page");
-                    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-                })?;
-            let page_result = match state.app.player_library(actor, &library.slug, page) {
-                Ok(Some(page_result)) => page_result,
-                Ok(None) => break,
-                Err(error) => {
-                    warn!(
-                        %error,
-                        library_id = %library.id,
-                        series_id,
-                        "failed to scan library for jellyfin-compatible show"
-                    );
-                    return Err(StatusCode::FORBIDDEN.into_response());
-                }
-            };
-            for card in page_result.items {
-                if card.kind != PlayerTitleKind::Series
-                    || !jellyfin_guid_matches(&series_id, &title_id(&card.title_ref))
-                {
-                    continue;
-                }
-                return state
-                    .app
-                    .player_title(actor, &library.slug, &card.title_slug)
-                    .map(|detail| {
-                        detail.filter(|detail| matches!(detail.kind, PlayerTitleKind::Series))
-                    })
-                    .map_err(|error| {
-                        warn!(%error, series_id, "failed to load jellyfin-compatible show detail");
-                        StatusCode::FORBIDDEN.into_response()
-                    });
-            }
-            if page_result.total_count <= u64::from(offset + MAX_LIBRARY_BROWSE_PAGE_LIMIT) {
-                break;
-            }
-            offset = offset.saturating_add(MAX_LIBRARY_BROWSE_PAGE_LIMIT);
-        }
-    }
-
-    Ok(None)
+    };
+    let Some(place) = state
+        .app
+        .player_item_place(actor, &series_id)
+        .map_err(failed)?
+        .filter(|place| place.season_id.is_none() && place.card.kind == PlayerTitleKind::Series)
+    else {
+        return Ok(None);
+    };
+    state
+        .app
+        .player_title(actor, &place.library.slug, &place.card.title_slug)
+        .map_err(failed)
 }
 
 fn season_item(
@@ -447,13 +413,16 @@ fn season_item(
         premiere_date: None,
         child_count: Some(season.episode_count),
         recursive_item_count: Some(season.episode_count),
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(detail.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltSeasonSlug", season.season_slug.as_str()),
             ("VoltSeriesSlug", detail.title_slug.as_str()),
         ]),
-        user_data: include_user_data.then(default_user_data),
+        user_data: include_user_data.then(|| ItemUserDataResponse {
+            played: season.played,
+            ..default_user_data()
+        }),
         defaults: BaseItemDtoDefaultFields::default(),
     }
 }
@@ -472,7 +441,10 @@ fn episode_item(
                 .user_data
                 .as_ref()
                 .map(|data| ItemUserDataResponse {
-                    playback_position_ticks: 0,
+                    playback_position_ticks: episode
+                        .bookmark
+                        .as_ref()
+                        .map_or(0, |bookmark| bookmark.position_ms.saturating_mul(10_000)),
                     play_count: data.play_count,
                     is_favorite: data.is_favorite,
                     played: data.played,
@@ -503,7 +475,7 @@ fn episode_item(
         premiere_date: None,
         child_count: None,
         recursive_item_count: None,
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(season.poster_url.as_deref().or(detail.poster_url.as_deref())),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltPlayableRef", episode.playable_ref.as_str()),
@@ -731,7 +703,7 @@ fn library_episode_item(
         premiere_date: episode.aired_on.clone(),
         child_count: None,
         recursive_item_count: None,
-        image_tags: BTreeMap::new(),
+        image_tags: poster_tags(series.poster_url.as_deref()),
         backdrop_image_tags: Vec::new(),
         provider_ids: provider_ids([
             ("VoltPlayableRef", playable_ref.as_str()),
