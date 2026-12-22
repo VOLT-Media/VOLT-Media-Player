@@ -17,6 +17,7 @@ export type NativeHostFeatures = {
   fullscreen?: boolean;
   pictureInPicture?: boolean;
   volume?: boolean;
+  airPlay?: boolean;
 };
 
 type NativeHostBridge = {
@@ -25,12 +26,14 @@ type NativeHostBridge = {
   setFullscreen?(active: boolean): void;
   setPictureInPicture?(active: boolean): void;
   setVolume?(volume: number, muted: boolean): void;
+  showAirPlayPicker?(): void;
 };
 
 export type NativeHostMessage =
   | { type: "action"; action: MediaSessionAction; seekTime?: number; seekOffset?: number }
   | { type: "fullscreen"; active: boolean }
-  | { type: "pictureinpicture"; active: boolean };
+  | { type: "pictureinpicture"; active: boolean }
+  | { type: "airplay"; available: boolean; active: boolean };
 
 declare global {
   interface Window {
@@ -52,6 +55,11 @@ function hostFeatures(bridge: NativeHostBridge | null): NativeHostFeatures | nul
     return null;
   }
 }
+
+type AirPlayVideo = HTMLVideoElement & {
+  webkitShowPlaybackTargetPicker?: () => void;
+  webkitCurrentPlaybackTargetIsWireless?: boolean;
+};
 
 const nativePlayerActive = () => document.documentElement.dataset.nativeVideo === "active";
 const nativeVideoElement = () => document.querySelector<HTMLVideoElement>("video[data-native-video]");
@@ -263,6 +271,45 @@ function installPictureInPicture(bridge: NativeHostBridge) {
   };
 }
 
+/** Safari's AirPlay API, which would otherwise act on the empty <video>. */
+function installAirPlay(bridge: NativeHostBridge) {
+  const prototype = HTMLVideoElement.prototype as AirPlayVideo;
+  const show = prototype.webkitShowPlaybackTargetPicker;
+  const inherited = findDescriptor(prototype, "webkitCurrentPlaybackTargetIsWireless");
+  let active = false;
+
+  Object.defineProperty(prototype, "webkitShowPlaybackTargetPicker", {
+    configurable: true, writable: true,
+    value: function (this: AirPlayVideo) {
+      if (this.dataset.nativeVideo) bridge.showAirPlayPicker?.();
+      else show?.call(this);
+    },
+  });
+  Object.defineProperty(prototype, "webkitCurrentPlaybackTargetIsWireless", {
+    configurable: true,
+    get(this: AirPlayVideo) { return this.dataset.nativeVideo ? active : inherited?.get?.call(this) ?? false; },
+  });
+  return {
+    changed(available: boolean, nowActive: boolean) {
+      const video = nativeVideoElement();
+      video?.dispatchEvent(Object.assign(new Event("webkitplaybacktargetavailabilitychanged"),
+        { availability: available ? "available" : "not-available" }));
+      if (active === nowActive) return;
+      active = nowActive;
+      video?.dispatchEvent(new Event("webkitcurrentplaybacktargetiswirelesschanged"));
+    },
+    playerStopped() { active = false; },
+  };
+}
+
+function findDescriptor(object: object | null, name: string): PropertyDescriptor | undefined {
+  for (let owner = object; owner; owner = Object.getPrototypeOf(owner)) {
+    const found = Object.getOwnPropertyDescriptor(owner, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /** Returns a function that undoes the event wiring; only tests need it. */
 export function installNativeHost(): () => void {
   const bridge = hostBridge();
@@ -273,11 +320,14 @@ export function installNativeHost(): () => void {
   const fullscreen = features.fullscreen ? installFullscreen(bridge) : null;
   const pictureInPicture = features.pictureInPicture ? installPictureInPicture(bridge) : null;
 
+  const airPlay = features.airPlay ? installAirPlay(bridge) : null;
+
   window.__voltNativeHost = message => {
     if (message.type === "action") {
       session?.act({ action: message.action, seekTime: message.seekTime, seekOffset: message.seekOffset });
     } else if (message.type === "fullscreen") fullscreen?.changed(message.active);
     else if (message.type === "pictureinpicture") pictureInPicture?.changed(message.active);
+    else if (message.type === "airplay") airPlay?.changed(message.available, message.active);
   };
 
   // Volume is set on the page's element, which makes no sound while the app plays.
@@ -302,6 +352,7 @@ export function installNativeHost(): () => void {
       if (features.volume && video) bridge.setVolume?.(video.volume, video.muted);
     } else {
       pictureInPicture?.changed(false);
+      airPlay?.playerStopped();
     }
     session?.playerChanged();
   });
