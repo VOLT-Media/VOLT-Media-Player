@@ -237,9 +237,13 @@ function entriesOf(list: SavedList): Entry[] {
     : list.itemIds.map((itemId, position) => ({ key: itemId, itemId, position, title: titles.get(itemId) }));
 }
 
-const titleTarget = (title: SavedTitle, kind: SavedListKind) => kind === "playlist" && title.playableRef
-  ? { to: `/player/watch/${encodeURIComponent(title.playableRef)}`, state: { autostart: true, startMode: "resume" } }
-  : { to: playerTitleRoute(title.librarySlug, title.titleSlug), state: undefined };
+/** The player reads the playlist and the entry from the address, so it carries on from there even after a reload. */
+const entryRoute = (playlistId: string, entryId: string, playableRef: string) =>
+  `/player/watch/${encodeURIComponent(playableRef)}?${new URLSearchParams({ playlist: playlistId, entry: entryId })}`;
+const entryTarget = (list: SavedList, kind: SavedListKind, entryId: string, title: SavedTitle, startMode: "resume" | "beginning" = "resume") =>
+  kind === "playlist" && title.playableRef
+    ? { to: entryRoute(list.id, entryId, title.playableRef), state: { autostart: true, startMode } }
+    : { to: playerTitleRoute(title.librarySlug, title.titleSlug), state: undefined };
 const heading = (title: SavedTitle) => title.episodeTitle ?? title.title;
 const detail = (title: SavedTitle) => [title.episodeTitle ? title.title : null, title.subtitle].filter(Boolean).join(" · ");
 
@@ -280,6 +284,8 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
 
   const entries = list ? entriesOf(list) : [];
   const shown = entries.filter(entry => entry.title);
+  const first = kind === "playlist" ? shown.find(entry => entry.title?.playableRef) : undefined;
+  const start = list && first?.title ? entryTarget(list, kind, first.key, first.title, "beginning") : null;
   const missing = entries.length - shown.length;
 
   async function save(next: SavedList, request: readonly [string, unknown]) {
@@ -314,6 +320,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
       : <>
         <header className="saved-header"><div><h1>{list.name}</h1><p>{capitalised(kind)} · {countLabel(entries.length)}</p></div>
           <div className="saved-actions">
+            {start && !editing ? <Link className="primary-button" to={start.to} state={start.state} data-tv-primary={television || undefined}><span aria-hidden="true">▶</span> Play</Link> : null}
             {entries.length ? <button type="button" className={editing ? "primary-button" : "secondary-button"} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? "Done" : "Edit"}</button> : null}
             <button type="button" className="secondary-button" onClick={() => setDialog("rename")}>Rename</button>
             <button type="button" className="secondary-button saved-danger" onClick={() => setDialog("delete")}>Delete</button>
@@ -322,12 +329,12 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
         {failed === "save" ? <p role="alert" className="saved-error">That change couldn’t be saved, so the {kind} is as it was. Try again.</p> : null}
         {!entries.length ? <p className="saved-empty">Nothing here yet. Open a {kind === "playlist" ? "movie or episode" : "movie or show"} and choose Add to.</p>
           : editing || kind === "playlist" ? <ol ref={rows} className={`saved-rows${editing ? " is-editing" : ""}`}>{(editing ? entries : shown).map((entry, index, all) => {
-            const { title } = entry, target = title && titleTarget(title, kind), name = title ? heading(title) : "Unavailable title";
+            const { title } = entry, target = title && entryTarget(list, kind, entry.key, title), name = title ? heading(title) : "Unavailable title";
             const copy = <><div className="saved-row-art"><BrowseArtwork url={title?.posterUrl} title={name} /></div>
               <span className="saved-row-copy"><strong>{name}</strong><small>{title ? detail(title) : "Removed from the library, or not available to you"}</small></span></>;
             return <li key={entry.key} data-entry={entry.key}>
               {kind === "playlist" ? <span className="saved-row-number" aria-hidden="true">{index + 1}</span> : null}
-              {target && !editing ? <Link className="saved-row-main" to={target.to} state={target.state} aria-label={`Play ${name}`} data-browse-item={entry.key} data-tv-primary={television && index === 0 || undefined}>{copy}</Link>
+              {target && !editing ? <Link className="saved-row-main" to={target.to} state={target.state} aria-label={`Play ${name}`} data-browse-item={entry.key}>{copy}</Link>
                 : <div className="saved-row-main">{copy}</div>}
               {editing ? <div className="saved-row-actions">
                 {kind === "playlist" ? <>
@@ -338,7 +345,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
               </div> : null}
             </li>;
           })}</ol>
-          : <div className="saved-grid">{shown.map(({ title, key: entryKey }, index) => title ? <Link className="browse-title" key={entryKey} to={titleTarget(title, kind).to}
+          : <div className="saved-grid">{shown.map(({ title, key: entryKey }, index) => title ? <Link className="browse-title" key={entryKey} to={entryTarget(list, kind, entryKey, title).to}
               data-browse-item={entryKey} data-tv-primary={television && index === 0 || undefined}>
               <BrowseArtwork url={title.posterUrl} title={heading(title)} /><div className="browse-caption"><strong>{heading(title)}</strong><span>{detail(title)}</span></div>
             </Link> : null)}</div>}

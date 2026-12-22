@@ -9,7 +9,7 @@
 .saved-header > div:first-child { min-width: 0; }
 .saved-header p { margin: 6px 0 0; color: var(--muted); }
 .saved-actions, .saved-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.browse-shell .saved-actions button { min-height: 42px; padding: 9px 20px; }
+.browse-shell .saved-actions :is(button, a) { min-height: 42px; padding: 9px 20px; }
 #root .browse-shell button.saved-danger.secondary-button { color: #ffb4a8; border-color: #ffb4a859; }
 .saved-error { margin: 0; color: #ffb4a8; }
 .saved-empty { max-width: 62ch; margin: 0; color: var(--muted); line-height: 1.6; }
