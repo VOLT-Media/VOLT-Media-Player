@@ -4,3 +4,5 @@ pkg/
 .agents/
 test-results/
 skills-lock.json
+pkg-tv/
+dist-tv/

@@ -82,6 +82,7 @@ final class NativeVideo: NSObject, ObservableObject {
     private var wantsPlay = false
     private var ready = false
     private var ended = false
+    private var isBroadcast = false
     private var seeking = false
     private var rate: Float = 1
 
@@ -156,7 +157,7 @@ final class NativeVideo: NSObject, ObservableObject {
         switch name {
         case "load":
             guard let text = values.first as? String, let url = URL(string: text), isServerPage(url) else { return }
-            load(url, startMs: max(0, number(1) ?? 0), audioOrdinal: number(2).map { Int($0) } ?? -1)
+            load(url, startMs: number(1) ?? 0, audioOrdinal: number(2).map { Int($0) } ?? -1)
         case "play": play()
         case "pause": pause()
         case "seek": if let position = number(0) { seek(toMs: position) }
@@ -176,8 +177,10 @@ final class NativeVideo: NSObject, ObservableObject {
 
     // MARK: Playback
 
+    /// A negative start joins a broadcast where it is now.
     private func load(_ url: URL, startMs: Double, audioOrdinal: Int) {
         reset()
+        isBroadcast = startMs < 0
         #if os(iOS)
         nextTitle?.cancel()
         nextTitle = nil
@@ -260,6 +263,8 @@ final class NativeVideo: NSObject, ObservableObject {
 
     private func startPlayer() {
         ended = false
+        // Paused until the server dropped that part of the broadcast: catch up with it.
+        if let range = liveRangeMs, positionMs < range.lowerBound { player.seek(to: .positiveInfinity) }
         activateAudio()
         player.defaultRate = rate
         player.play()
@@ -282,8 +287,8 @@ final class NativeVideo: NSObject, ObservableObject {
         let current = generation
         seeking = true
         ended = false
-        let limit = durationMs.map { min(target, $0) } ?? target
-        player.seek(to: Self.time(max(0, limit)), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        let limits = liveRangeMs ?? 0...max(0, durationMs ?? .greatestFiniteMagnitude)
+        player.seek(to: Self.time(min(max(target, limits.lowerBound), limits.upperBound)), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
                 // A newer seek replaces this one and reports when it is done.
                 guard let self, finished, current == self.generation else { return }
@@ -345,7 +350,8 @@ final class NativeVideo: NSObject, ObservableObject {
             }
         }
         nextTitle = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            // Long enough for a tuner, and within the half minute iOS allows.
+            try? await Task.sleep(nanoseconds: 25_000_000_000)
             if !Task.isCancelled { self?.releaseControls() }
         }
     }
@@ -418,7 +424,8 @@ final class NativeVideo: NSObject, ObservableObject {
     private func publishState() {
         guard isActive, ready else { return }
         nowPlaying.update(.init(position: positionMs / 1000, duration: durationMs.map { $0 / 1000 },
-                                rate: Double(rate), playing: player.timeControlStatus == .playing))
+                                rate: Double(rate), playing: player.timeControlStatus == .playing,
+                                live: liveRangeMs != nil))
     }
 
     // MARK: Fullscreen and picture in picture
@@ -515,6 +522,14 @@ final class NativeVideo: NSObject, ObservableObject {
         return seconds * 1000
     }
 
+    /// The part of a broadcast that can be watched; nil for a film.
+    private var liveRangeMs: ClosedRange<Double>? {
+        guard isBroadcast, let item = player.currentItem, item.duration.isIndefinite, item.status == .readyToPlay,
+              let range = item.seekableTimeRanges.last?.timeRangeValue else { return nil }
+        let start = range.start.seconds * 1000, end = range.end.seconds * 1000
+        return start.isFinite && end.isFinite && start <= end ? start...end : nil
+    }
+
     private var bufferedMs: Double {
         let position = player.currentTime()
         let ranges = player.currentItem?.loadedTimeRanges.map(\.timeRangeValue) ?? []
@@ -524,11 +539,14 @@ final class NativeVideo: NSObject, ObservableObject {
 
     private func emit(_ type: String, _ extra: [String: Any] = [:]) {
         let size = player.currentItem?.presentationSize ?? .zero
+        let live: [String: Any] = liveRangeMs.map {
+            ["live": true, "seekStartMs": $0.lowerBound, "seekEndMs": $0.upperBound]
+        } ?? [:]
         send("__voltNativeVideo", [
             "type": type, "positionMs": positionMs, "durationMs": durationMs ?? -1, "bufferedMs": bufferedMs,
             "paused": !wantsPlay, "ended": ended, "ready": ready,
             "videoWidth": Int(size.width), "videoHeight": Int(size.height),
-        ].merging(extra) { _, new in new })
+        ].merging(live) { _, new in new }.merging(extra) { _, new in new })
     }
 
     private func send(_ function: String, _ message: [String: Any]) {

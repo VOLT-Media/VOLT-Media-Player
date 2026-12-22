@@ -1027,8 +1027,8 @@ fn owner_authenticator_requires_confirmation_and_spends_each_code_once() -> Resu
     assert!(matches!(locked.downcast_ref::<FactorError>(),Some(FactorError::RateLimited)));
     // Only the server computer can remove it without a code.
     let owner=actor.user_id().expect("owner");
-    assert!(app.recover_authenticator_with_action(&context,&actor,owner).is_err());
-    assert!(app.recover_authenticator_with_action(&context,&app.system_actor(),owner)?);
-    assert!(!app.recover_authenticator_with_action(&context,&app.system_actor(),owner)?);
+    assert!(app.reset_authenticator_with_action(&context,&actor,owner).is_err());
+    assert!(app.reset_authenticator_with_action(&context,&app.system_actor(),owner)?);
+    assert!(!app.reset_authenticator_with_action(&context,&app.system_actor(),owner)?);
     Ok(())
 }

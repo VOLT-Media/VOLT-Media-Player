@@ -107,6 +107,10 @@
 .trakt-options .settings-row + .settings-row { border-top: 1px solid #1e2c34; }
 .trakt-options small { display: block; margin-top: 4px; }
 .trakt-notice, .trakt-options small { color: #8c9ca4; }
+.settings-form .settings-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.settings-form .settings-check input { width: 20px; height: 20px; flex: none; }
+.settings-key { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.settings-codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; margin: 0; padding: 0; list-style: none; }
 .settings-profile .settings-profile-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
 .browse-profile-error { color: #ffb4b7; font-size: .82rem; line-height: 1.45; }
 .auth-flow a.primary-button { display: grid; place-items: center; text-decoration: none; text-align: center; }

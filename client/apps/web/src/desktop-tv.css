@@ -214,7 +214,11 @@
 }
 /* Titles without a synopsis still leave room between the facts and the buttons. */
 .home-feature .preview-facts + .preview-actions,
-.home-feature .preview-facts + p:empty + .preview-actions { margin-top: 18px; }
+.home-feature .preview-facts + p:empty + .preview-actions,
+/* The TV Home never shows the synopsis, so its margins are missing there too. */
+[data-device="television"] .home-feature .preview-facts + p + .preview-actions { margin-top: 18px; }
+/* A long name must not push the Up next row off the screen. */
+#root [data-device="television"] .home-layout .home-feature-copy h2:not(:has(img)) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.16; }
 [data-device="television"] .title-page .preview-hero > .browse-artwork { inset: 0; }
 
 @media (min-width: 701px) {

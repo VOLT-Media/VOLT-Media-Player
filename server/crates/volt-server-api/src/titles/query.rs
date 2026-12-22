@@ -4,10 +4,11 @@ use volt_server_core::metadata::title_store::AdminTitleFilter;
 use super::blocking;
 use super::types::{
     AdminTitlePageType, AdminTitleType, AdminTitlesInput, ArtworkOptionType, MetadataSourcesType,
-    PersonType, TitleCreditType, TitleMatchType,
+    PersonMatchType, PersonType, TitleCreditType, TitleMatchType,
 };
 
 const MAX_PAGE: u32 = 200;
+const MAX_PEOPLE_FOUND: u32 = 20;
 
 #[derive(Default)]
 pub struct TitlesQuery;
@@ -90,6 +91,21 @@ impl TitlesQuery {
         })
         .await?;
         Ok(credits.into_iter().map(Into::into).collect())
+    }
+
+    /// Cast and crew of titles the caller may watch, by name.
+    async fn search_people(
+        &self,
+        ctx: &Context<'_>,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<Vec<PersonMatchType>> {
+        let limit = limit.unwrap_or(MAX_PEOPLE_FOUND).min(MAX_PEOPLE_FOUND) as usize;
+        let people = blocking(ctx, move |app, _, actor| {
+            app.search_people(&actor, &query, limit)
+        })
+        .await?;
+        Ok(people.into_iter().map(Into::into).collect())
     }
 
     /// A person with their titles the caller may watch.

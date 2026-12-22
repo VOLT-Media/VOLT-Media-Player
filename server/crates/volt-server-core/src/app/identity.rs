@@ -100,10 +100,6 @@ impl App {
     pub fn sign_in_with_pin_with_action(&self, action_context: &ActionContext, command: SignInCommand, pin: Option<&str>) -> Result<SessionAuthenticationPayload> {
         self.sign_in_with_factors(action_context,command,pin,None)
     }
-    pub fn authenticator_enabled(&self,actor:&ActorContext)->Result<bool>{self.identity.authenticator_enabled(actor)}
-    pub fn begin_authenticator(&self,actor:&ActorContext,password:&str)->Result<crate::identity::service::authenticator::Enrollment>{self.identity.begin_authenticator(actor,password)}
-    pub fn confirm_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.confirm_authenticator(actor,password,code)}
-    pub fn disable_authenticator(&self,actor:&ActorContext,password:&str,code:String)->Result<()>{self.identity.disable_authenticator(actor,password,code)}
     pub fn sign_in_with_factors(&self, action_context:&ActionContext, command:SignInCommand,pin:Option<&str>,factor:Option<&str>)->Result<SessionAuthenticationPayload>{
         // Failed sign-ins are throttled per username, and only a bounded number of
         // failures per minute are written to the event and audit logs.
@@ -256,42 +252,6 @@ impl App {
             session,
         )?;
         self.publish_action_commit(&commit)?;
-        Ok(true)
-    }
-
-    /// Turns two-step verification off for someone who lost both their authenticator
-    /// and their recovery codes. Only for the command line on the server computer.
-    pub fn recover_authenticator_with_action(
-        &self,
-        action_context: &ActionContext,
-        actor: &ActorContext,
-        user_id: UserId,
-    ) -> Result<bool> {
-        if !actor.is_system {
-            bail!("Two-step verification can only be recovered on the server computer.");
-        }
-        if !self.identity.remove_authenticator(user_id)? {
-            return Ok(false);
-        }
-        let event = self.audit.record_event(
-            action_context,
-            "identity.authenticator_recovered",
-            &json!({ "userId": user_id }),
-            AuditInsertRow {
-                category: AuditCategory::Security,
-                action: "recover_authenticator".into(),
-                outcome: AuditOutcome::Succeeded,
-                origin: action_context.origin,
-                actor: AuditActorRef::from_actor(actor),
-                resource: Some(AuditResourceRef {
-                    kind: "user".into(),
-                    id: user_id.to_string(),
-                }),
-                target: None,
-                summary_json: json!({}),
-            },
-        )?;
-        self.event_bus.publish_committed(event)?;
         Ok(true)
     }
 

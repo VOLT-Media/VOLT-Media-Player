@@ -81,6 +81,20 @@ describe("desktop navigation", () => {
   });
 });
 
+it("suggests people by name and opens their page", async () => {
+  const runtime = { loadPlayerSearch: vi.fn().mockResolvedValue({ playerSearch: { totalCount: 0, libraries: [] } }),
+    searchPeople: vi.fn().mockResolvedValue({ searchPeople: [{ id: "tmdb-1", name: "Amy Adams", photoUrl: null, titleCount: 2 }] }) };
+  render(<MemoryRouter initialEntries={["/player"]}><QuickSearch runtime={runtime as never} /><Where /></MemoryRouter>);
+  fireEvent.focus(screen.getByRole("combobox", { name: "Quick search" }));
+  const field = await screen.findByRole("combobox", { name: "Quick search" });
+  fireEvent.change(field, { target: { value: "amy" } });
+  expect(await screen.findByRole("option", { name: /Amy Adams.*2 titles/ })).toBeVisible();
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.submit(field.closest("form") ?? field);
+  expect(screen.getByLabelText("Location")).toHaveTextContent("/player/person/tmdb-1");
+});
+
 it("suggests titles while typing and opens the chosen one from the keyboard", async () => {
   const card = (title: string) => ({ titleRef: `movie:${title}`, title, titleSlug: title.toLowerCase(), kind: "MOVIE", subtitle: "2016", posterUrl: null });
   const loadPlayerSearch = vi.fn().mockResolvedValue({ playerSearch: { totalCount: 9,

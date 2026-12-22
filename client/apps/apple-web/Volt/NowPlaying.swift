@@ -38,6 +38,7 @@ final class NowPlaying {
         var duration: TimeInterval?
         var rate: Double
         var playing: Bool
+        var live = false
     }
 
     enum Command: Equatable {
@@ -96,6 +97,7 @@ final class NowPlaying {
         ]
         if !session.artist.isEmpty { info[MPMediaItemPropertyArtist] = session.artist }
         if !session.album.isEmpty { info[MPMediaItemPropertyAlbumTitle] = session.album }
+        if state.live { info[MPNowPlayingInfoPropertyIsLiveStream] = true }
         if let duration = state.duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
         return info
     }

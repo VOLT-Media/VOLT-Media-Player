@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 use volt_model::identity::ids::{
     EpisodeId, IngestCandidateId, LibraryId, MediaSourceId, MovieId, SeasonId, SeriesId,
@@ -228,6 +230,8 @@ pub trait LibraryRepository: Send + Sync {
     fn list_media_sources_for_movie(&self, movie_id: MovieId) -> Result<Vec<MediaSourceRecord>>;
     fn merge_movie_versions(&self, primary_id: MovieId, secondary_ids: &[MovieId]) -> Result<u64>;
     fn delete_alternate_movie_sources(&self, movie_id: MovieId) -> Result<u64>;
+    /// The width in pixels of the best version of each film and show, by its id.
+    fn best_video_widths(&self, root_id: LibraryId) -> Result<HashMap<String, u32>>;
     fn list_series_page(
         &self,
         root_ids: &[LibraryId],

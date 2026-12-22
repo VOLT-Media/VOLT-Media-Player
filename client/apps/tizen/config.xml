@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://volt.app/tv" version="0.0.0" viewmodes="maximized">
+  <tizen:application id="VoLtMediaT.VOLT" package="VoLtMediaT" required_version="5.5"/>
+  <name>VOLT</name>
+  <author>VOLT</author>
+  <description>Your own movies, shows and live TV</description>
+  <icon src="icon.png"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <!-- The player is a page on the viewer's own server, whose address nobody knows in advance. -->
+  <access origin="*" subdomains="true"/>
+  <tizen:allow-navigation>*</tizen:allow-navigation>
+  <!-- allow-navigation switches to a policy that would otherwise block those servers. -->
+  <tizen:content-security-policy>default-src * data: blob: 'unsafe-inline' 'unsafe-eval'</tizen:content-security-policy>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <!-- Reads the TV's own address, to search the network around it. -->
+  <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+  <tizen:profile name="tv"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

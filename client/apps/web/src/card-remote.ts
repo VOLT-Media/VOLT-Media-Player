@@ -22,6 +22,12 @@ export function installCardRemote(): () => void {
     suppressClickUntil = 0;
   }
   function key(event: KeyboardEvent) {
+    if (event.key === "Info" && event.type === "keydown" && !event.repeat) {
+      const details = document.activeElement?.closest("[data-browse-card]")?.querySelector<HTMLElement>("[data-browse-details]:not(:disabled)");
+      cancel();
+      if (details) { event.preventDefault(); activate(details); }
+      return;
+    }
     if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       if (event.type === "keydown") cancel();
       return;

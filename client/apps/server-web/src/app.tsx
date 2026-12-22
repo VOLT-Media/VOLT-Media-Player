@@ -153,7 +153,7 @@ function ProtectedShell({
             <Route
               path={ADMIN_AUDIT_ROUTE}
               element={
-                canReadOperations(auth) ? <AuditPage /> : <Navigate to={defaultRoute} replace />
+                canReadOperations(auth) ? <AuditPage auth={auth} /> : <Navigate to={defaultRoute} replace />
               }
             />
             <Route

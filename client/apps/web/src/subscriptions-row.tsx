@@ -5,14 +5,16 @@ import "./subscriptions-row.css";
 
 export type Subscription = { name: string; count: number; imageUrl: string | null; channelImageUrl: string | null };
 
+type VideoCard = Partial<Pick<PlayerTitleCard, "subtitle" | "posterUrl" | "backdropUrl">>;
+
 /** The server finds the channel's own picture from one of its downloaded videos. */
-export function channelImageUrl(card: PlayerTitleCard) {
+export function channelImageUrl(card: VideoCard) {
   const id = (card.posterUrl ?? card.backdropUrl ?? "").match(/^\/artwork\/local\/source\/([^/?#]+)/)?.[1];
   return id ? `/artwork/channel/${id}` : null;
 }
 
 /** One entry per channel, busiest first, with a video thumbnail in case the channel picture is missing. */
-export function subscriptionsFrom(cards: PlayerTitleCard[], authorOf: (card: PlayerTitleCard) => string): Subscription[] {
+export function subscriptionsFrom(cards: VideoCard[], authorOf: (card: VideoCard) => string): Subscription[] {
   const channels = new Map<string, Subscription>();
   for (const card of cards) {
     const name = authorOf(card);
