@@ -27,8 +27,9 @@ pub(crate) struct PlayRequest {
     position_ms: Option<u64>,
     #[serde(default)]
     audio: Option<u32>,
+    /// A negative index means no subtitles; left out, the app follows its own setting.
     #[serde(default)]
-    subtitle: Option<u32>,
+    subtitle: Option<i64>,
     /// Chromecast only; apps follow their own setting.
     #[serde(default = "yes")]
     autoplay_next: bool,
@@ -110,7 +111,7 @@ async fn play(
             request.position_ms,
             Some(&playable.playable_ref),
             request.audio.map(Into::into),
-            request.subtitle.map(Into::into),
+            request.subtitle.map(|index| index.max(-1)),
         );
         return if state.remote.send_to_player(session, &message) {
             Ok(())
@@ -139,7 +140,7 @@ async fn play(
                 playable_ref: request.playable_ref,
                 position_ms: request.position_ms,
                 audio: request.audio,
-                subtitle: request.subtitle,
+                subtitle: request.subtitle.and_then(|index| u32::try_from(index).ok()),
                 autoplay_next: request.autoplay_next,
             },
         )

@@ -216,14 +216,8 @@ where
                 access.session.terminal_failure_summary.clone(),
             ));
         }
-        if access.lease.route_scope == StreamRouteScope::Hls
-            && matches!(
-                access.session.state,
-                PlaybackState::Starting | PlaybackState::Seeking
-            )
-        {
-            return Err(LeaseAccessError::WorkerStarting);
-        }
+        // Subtitles don't need the stream to have started: a player asks for them once,
+        // often before the first segment is ready, and doesn't ask again after an error.
         self.touch_lease(&access, access.lease.route_scope == StreamRouteScope::File)?;
         let shift_to_origin = access.lease.route_scope == StreamRouteScope::Hls && !copy_timestamps;
         let contents = self

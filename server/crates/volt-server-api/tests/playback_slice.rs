@@ -2629,6 +2629,26 @@ async fn hls_routes_should_serve_master_manifest_variant_and_segments_case(
     assert!(subtitle_text.contains("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000"));
     assert!(subtitle_text.contains("Hello"));
 
+    // A player asks for its subtitle file once, usually before the first segment exists.
+    if let Some(sqlite) = app.datastore().sqlite_services() {
+        let pool = sqlite.pool().clone();
+        sqlx::query("update playback_sessions set state = 'starting'")
+            .execute(&pool)
+            .await?;
+        let early = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/media/leases/{lease_id}/subtitles/2"))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(early.status(), StatusCode::OK);
+        sqlx::query("update playback_sessions set state = 'ready'")
+            .execute(&pool)
+            .await?;
+    }
+
     let variant = router
         .clone()
         .oneshot(

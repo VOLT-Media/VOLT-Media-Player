@@ -114,6 +114,10 @@ import {
   remainingLabel,
   useTelevisionPlaybackKeys,
 } from "./tv-playback";
+import { CastButton, useAirPlay } from "./remote/device-picker";
+import { remote, type RemoteTarget } from "./remote/remote-client";
+import { REMOTE_ROUTE, RemoteBar, RemoteGate, RemotePage } from "./remote/remote-control";
+import { RemoteReceiver, useRemotePlayer } from "./remote/remote-receiver";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
 import { readActiveAccount, writeActiveAccount } from "./auth/session";
@@ -323,6 +327,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
     <BrowseHistory key={effectiveAuth.is_authenticated ? effectiveAuth.viewer?.profile.id : "signed-out"}>
       {effectiveAuth.viewer && <GuideReminderAlerts key={effectiveAuth.viewer.profile.id} profile={effectiveAuth.viewer.profile.id} />}
       <SyncPlayNavigator accessToken={effectiveAuth.is_authenticated ? effectiveAuth.access_token : null} />
+      <RemoteReceiver signedIn={effectiveAuth.is_authenticated} />
       <Routes>
       <Route
         path={PLAYER_SIGN_IN_ROUTE}
@@ -408,6 +413,7 @@ function ProtectedBrowseShell({
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
+            <Route path={REMOTE_ROUTE} element={<RemotePage />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
             <Route
               path={`${PLAYER_ROOT_ROUTE}/:librarySlug/:titleSlug/season/:seasonSlug`}
@@ -434,6 +440,7 @@ function ProtectedBrowseShell({
           <MusicPage auth={auth} audioRef={musicAudio} visible={location.pathname.replace(/\/$/, "") === "/player/music"} />
         </div>
       </main>
+      {!isTelevision(navigator.userAgent) && <RemoteBar />}
       {homeRoute && isTelevision(navigator.userAgent) && <TelevisionHomeHints />}
     </div>
   );
@@ -449,6 +456,7 @@ function ProtectedWatchPage({
   connection: ConnectionSnapshot;
 }) {
   const location = useLocation();
+  const { playableRef = "" } = useParams();
   if (!auth.is_authenticated) {
     return (
       <Navigate
@@ -458,7 +466,7 @@ function ProtectedWatchPage({
       />
     );
   }
-  return <ModernWatchPage runtime={runtime} connection={connection} />;
+  return <RemoteGate playableRef={playableRef}><ModernWatchPage runtime={runtime} connection={connection} /></RemoteGate>;
 }
 
 function Sidebar({
@@ -584,6 +592,7 @@ function Sidebar({
       <QuickSearch />
       <Link className="browse-search-link" to="/player/discover" aria-label="Search library"><BrowseIcon name="search" /></Link>
       {adminRoute ? <a className="browse-server-link" href={adminRoute} aria-label="Server settings" title="Server settings"><BrowseIcon name="server" /></a> : null}
+      {!television && <CastButton className="browse-cast-button" />}
       <details ref={profileRef} className="browse-profile" onKeyDown={event => {
         if ((event.key === "Escape" || television && isTelevisionBackKey(event)) && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }}><summary aria-label="Account menu"><span className="browse-profile-avatar">{(auth.viewer?.profile.display_name ?? "V").slice(0, 1)}</span><span className="sidebar-profile-name">{auth.viewer?.profile.display_name ?? "Account"}</span></summary>
@@ -1575,6 +1584,29 @@ function ModernWatchPlaybackSurface({
   useEffect(() => { setVideoElement(videoRef.current); });
   const seekForGroup = useCallback((positionMs: number) => runtime.seekTo(positionMs), [runtime]);
   useSyncPlayFollower({ itemId: playable.itemId, video: videoElement, seekTo: seekForGroup });
+  useRemotePlayer({
+    playable, controller, runtime, video: videoElement,
+    start: requestPlaybackStart, onNext: () => void playNextFromController(), onExit: onBack,
+  });
+  const airPlay = useAirPlay(videoElement);
+  const playOnTarget = async (target: RemoteTarget) => {
+    const wasPlaying = !controller.paused && !controller.playbackActionRequired;
+    if (wasPlaying) runtime.togglePause();
+    try {
+      await remote.play(target.id, {
+        playableRef: playable.playableRef,
+        positionMs: Math.max(0, Math.round(controller.logicalPositionMs)),
+        audio: controller.selectedAudioTrackIndex ?? undefined,
+        subtitle: controller.selectedSubtitleTrackIndex ?? -1,
+        autoplayNext: controller.autoplayNextEnabled,
+      });
+    } catch (error) {
+      if (wasPlaying) void requestPlaybackStart();
+      throw error;
+    }
+    remote.connect(target);
+    onBack();
+  };
 
   useEffect(() => {
     const video = videoRef.current as WebkitVideo | null;
@@ -1984,6 +2016,7 @@ function ModernWatchPlaybackSurface({
           autoPlay={!controller.paused}
           playsInline
           className="direct-player watch-video"
+          x-webkit-airplay="allow"
           ref={videoRef}
           onVolumeChange={(event) => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
         >
@@ -2163,6 +2196,8 @@ function ModernWatchPlaybackSurface({
               <span>/ {formatPlaybackClock(timelineMaxMs)}</span>
             </div>
             <div className="watch-action-cluster">
+          {!tvControls && <CastButton className="watch-icon-button" onPick={playOnTarget} airPlay={airPlay}
+            onOpenChange={open => { runtime.setChromePinned(open || controlsHoveredRef.current || controlsFocusedRef.current); if (!open) scheduleChromeHide(); }} />}
           {tvControls && skip && <button className="watch-control-button" type="button" onClick={() => {
             noteControlInteraction(); void runtime.seekTo(skip.endMs);
           }}>{skip.label}</button>}
