@@ -104,7 +104,7 @@ if [[ $flavor == mobile ]]; then
   tap() { # tap <text>: press the first thing on the screen with this text
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
       adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
-      bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"$1\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+      bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
       read -r x1 y1 x2 y2 <<< "$bounds" || true
       [[ -n "${y2:-}" ]] && { adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); return; }
       sleep 1

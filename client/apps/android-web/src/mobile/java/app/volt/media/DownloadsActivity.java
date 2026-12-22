@@ -15,7 +15,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -310,14 +309,5 @@ public final class DownloadsActivity extends Activity {
             line.setTag(row);
             return line;
         }
-    }
-
-    /** Offered wherever the server can't be reached, if there is something to watch. */
-    static Button button(Activity activity) {
-        if (Downloads.get(activity).visible().isEmpty()) return null;
-        Button button = new Button(activity);
-        button.setText("Watch downloads");
-        button.setOnClickListener(view -> activity.startActivity(new Intent(activity, DownloadsActivity.class)));
-        return button;
     }
 }

@@ -1,6 +1,5 @@
 package app.volt.media;
 
-import android.annotation.TargetApi;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -22,6 +21,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
+import androidx.annotation.RequiresApi;
 import java.util.List;
 
 /**
@@ -54,7 +54,7 @@ final class DownloadHost {
         schedule(context);
     }
 
-    @TargetApi(34)
+    @RequiresApi(34)
     private static void schedule(Context context) {
         Downloads downloads = Downloads.get(context);
         DownloadWorker.showNetwork(context);
@@ -122,7 +122,7 @@ final class DownloadHost {
         }
     }
 
-    @TargetApi(34)
+    @RequiresApi(34)
     public static final class Job extends JobService {
         private DownloadWorker mine;
 

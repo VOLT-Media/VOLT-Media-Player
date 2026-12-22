@@ -50,7 +50,7 @@ public final class PlayerActivity extends Activity {
     private Bitmap televisionPoster;
     private ValueCallback<Uri[]> fileCallback;
     private boolean phoneFullscreen;
-    private DownloadsBridge downloadsBridge;
+    private Runnable detachDownloads;
     private Button downloadsButton;
     private final Runnable offerDownloads = this::offerDownloads;
     private URI server;
@@ -178,7 +178,7 @@ public final class PlayerActivity extends Activity {
                 address.setError("Enter the server address, including its port if needed. Servers outside your home network need https://.");
             }
         });
-        Button watch = isTelevision() ? null : DownloadsActivity.button(this);
+        Button watch = OfflineTitles.button(this);
         if (watch != null) form.addView(watch);
         address.setOnEditorActionListener((v, action, event) -> { connect.performClick(); return true; });
         if (saved.isEmpty()) address.requestFocus(); else connect.requestFocus();
@@ -266,11 +266,8 @@ public final class PlayerActivity extends Activity {
             @Override public void setFullscreen(boolean active) { setPhoneFullscreen(active); }
         }, isTelevision());
         player.addJavascriptInterface(nativeVideo, NativeVideo.JS_NAME);
-        if (!isTelevision()) {
-            downloadsBridge = new DownloadsBridge(this, player, server.getScheme() + "://" + server.getRawAuthority());
-            player.addJavascriptInterface(downloadsBridge, DownloadsBridge.JS_NAME);
-            root.postDelayed(offerDownloads, SLOW_SERVER_MS);
-        }
+        detachDownloads = OfflineTitles.attach(this, player, server.getScheme() + "://" + server.getRawAuthority());
+        root.postDelayed(offerDownloads, SLOW_SERVER_MS);
         player.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
                 Log.d("VoltWeb", message.messageLevel() + " " + message.message());
@@ -320,7 +317,7 @@ public final class PlayerActivity extends Activity {
 
     private void offerDownloads() {
         if (player == null || downloadsButton != null) return;
-        downloadsButton = DownloadsActivity.button(this);
+        downloadsButton = OfflineTitles.button(this);
         if (downloadsButton == null) return;
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         place.bottomMargin = (int) (48 * getResources().getDisplayMetrics().density);
@@ -407,7 +404,7 @@ public final class PlayerActivity extends Activity {
         hideVideo();
         setPhoneFullscreen(false);
         withdrawDownloads();
-        if (downloadsBridge != null) { downloadsBridge.close(); downloadsBridge = null; }
+        if (detachDownloads != null) { detachDownloads.run(); detachDownloads = null; }
         if (nativeVideo != null) { nativeVideo.close(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
@@ -621,8 +618,7 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        // Android may have ended downloads while the app was away.
-        if (!isTelevision()) DownloadHost.run(this);
+        OfflineTitles.resume(this);
         if (player != null) player.onResume();
     }
 
