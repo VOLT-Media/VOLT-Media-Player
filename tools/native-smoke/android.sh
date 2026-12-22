@@ -41,8 +41,9 @@ if [[ $flavor == mobile ]]; then
   adb shell dumpsys activity services "$package" | tr -d '\r' > "$out/$flavor-services.txt"
   grep -q "Smoke film" "$out/$flavor-media-session.txt" || { echo "::error::the lock screen has no title"; cat "$out/$flavor-media-session.txt"; exit 1; }
   grep -q "isForeground=true" "$out/$flavor-services.txt" || { echo "::error::playback is not a foreground service"; cat "$out/$flavor-services.txt"; exit 1; }
-  adb shell input keyevent KEYCODE_WAKEUP; sleep 3
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell cmd statusbar expand-notifications; sleep 3
   adb exec-out screencap -p > "$out/$flavor-lock-screen.png"
+  adb shell cmd statusbar collapse
   pauses=$(grep -c "native-pause" "$log" || true); plays=$(grep -c "native-play$" "$log" || true)
   adb shell cmd media_session dispatch pause; expect 10 "native-pause" $((pauses + 1))
   adb shell cmd media_session dispatch play; expect 10 "native-play$" $((plays + 1))

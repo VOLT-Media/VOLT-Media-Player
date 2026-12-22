@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   android:
-    name: Android (${{ matrix.flavor }})
+    name: Android (${{ matrix.flavor }}${{ matrix.again }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -32,6 +32,10 @@ jobs:
       matrix:
         include:
           - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7 }
+          - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, again: -temporary-2 }
+          - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, again: -temporary-3 }
+          - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, again: -temporary-4 }
+          - { flavor: mobile, task: Mobile, api: 34, target: google_apis, arch: x86_64, profile: pixel_7, again: -temporary-5 }
           - { flavor: television, task: Television, api: 34, target: android-tv, arch: x86, profile: tv_1080p }
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: android-${{ matrix.flavor }}
+          name: android-${{ matrix.flavor }}${{ matrix.again }}
           path: |
             ${{ runner.temp }}/smoke
             client/apps/android-web/build/reports/lint-results-*.html
