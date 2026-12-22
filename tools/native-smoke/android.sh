@@ -44,6 +44,9 @@ tap() { # tap <text>: press the first thing on the screen with this text
   echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
 }
 
+# The home screen can hang while a new emulator settles. Android then shows "isn't responding" on
+# top of the app and takes the typed text. Without that window, whatever hangs is ended instead.
+adb shell settings put global hide_error_dialogs 1
 # On a new emulator Play services restarts itself at any moment, and Android then ends every
 # app whose WebView has borrowed a font from it. The app needs nothing else from it.
 adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
@@ -63,7 +66,7 @@ for attempt in 1 2 3 4 5; do
   adb shell input text "http://127.0.0.1:7199"; sleep 1
   adb shell uiautomator dump /sdcard/setup.xml > /dev/null 2>&1 || true
   adb shell cat /sdcard/setup.xml 2> /dev/null | grep -q 'text="http://127.0.0.1:7199"' && break
-  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; exit 1; }
+  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; adb shell cat /sdcard/setup.xml; exit 1; }
   echo "typed text did not match, trying again"
   adb shell input keyevent KEYCODE_MOVE_END; adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' {1..40})
 done
