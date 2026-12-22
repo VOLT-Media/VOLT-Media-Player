@@ -35,6 +35,7 @@ export class Roku {
         this.folder = mkdtempSync(join(tmpdir(), "volt-roku-"));
         cpSync(app, this.folder, { recursive: true });
         copyFileSync(new URL("spy.brs", import.meta.url), join(this.folder, "source/main.brs"));
+        this.change?.(this.folder);
         this.memory = new Int32Array(new SharedArrayBuffer(4 * (brs.DataBufferIndex + brs.DataBufferSize)));
         this.memory.fill(-1);
         brs.subscribeHost("tests", (event, data) => this.hear(event, data));
