@@ -268,7 +268,7 @@ mod tests {
         let work_dir = temp.path().join("work");
         std::fs::create_dir_all(&work_dir)?;
 
-        let spec = service.compile_hls_worker(&HlsWorkerPlan {
+        let mut plan = HlsWorkerPlan {
             method: PlaybackMethod::HlsRemux,
             source_path,
             work_dir,
@@ -280,7 +280,7 @@ mod tests {
             target_video_width: None,
             target_video_height: None,
             target_video_bitrate_bps: None,
-            output_audio_mode: HlsOutputAudioMode::Aac,
+            output_audio_mode: HlsOutputAudioMode::Copy,
             target_audio_bitrate_bps: None,
             target_audio_sample_rate_hz: None,
             target_audio_channels: None,
@@ -288,7 +288,8 @@ mod tests {
             selected_audio_track_index: Some(2),
             selected_subtitle_track: None,
             transcode_execution_path: None,
-        })?;
+        };
+        let spec = service.compile_hls_worker(&plan)?;
         let args = args_as_strings(&spec);
 
         assert_eq!(spec.debug_label, "ffmpeg-hls_remux");
@@ -300,6 +301,18 @@ mod tests {
             args.windows(2)
                 .any(|pair| pair == ["-hls_segment_type", "fmp4"])
         );
+
+        // Sound the device cannot play: convert it, keep copying the picture.
+        plan.output_audio_mode = HlsOutputAudioMode::Aac;
+        plan.target_audio_channels = Some(6);
+        let args = args_as_strings(&service.compile_hls_worker(&plan)?);
+        assert!(
+            args.windows(3)
+                .any(|args| args == ["-ss", "12.345", "-noaccurate_seek"])
+        );
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "copy"]));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|pair| pair == ["-ac", "6"]));
         Ok(())
     }
 

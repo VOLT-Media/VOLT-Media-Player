@@ -20,8 +20,9 @@ export function chapterSegments(chapters: PlayerChapter[]): MediaSegment[] {
 }
 /** Hide the button in the last second of a segment: it would only flash. */
 const END_GRACE_MS = 1_000;
-/** A season's first request starts detection; ask once more a bit later. */
-const RETRY_AFTER_MS = 45_000;
+/** A season's first request starts detection, which takes a second or two per
+ * episode. Ask again soon enough to offer the intro that is already playing. */
+const RETRY_AFTER_MS = [5_000, 10_000, 15_000, 30_000];
 
 type SegmentDto = { Type: string; StartTicks: number; EndTicks: number };
 
@@ -49,9 +50,12 @@ export function useMediaSegments(itemId: string | null | undefined, accessToken:
       .then(found => { if (active) setSegments(found); return found; })
       .catch(() => [] as MediaSegment[]);
     let timer: number | undefined;
-    void load().then(found => {
-      if (active && found.length === 0) timer = window.setTimeout(() => void load(), RETRY_AFTER_MS);
-    });
+    const ask = async (retry: number) => {
+      const found = await load();
+      const delay = RETRY_AFTER_MS[retry];
+      if (active && found.length === 0 && delay !== undefined) timer = window.setTimeout(() => void ask(retry + 1), delay);
+    };
+    void ask(0);
     return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
   }, [itemId, accessToken]);
   return segments;

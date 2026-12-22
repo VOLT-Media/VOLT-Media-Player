@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RecordingList, useDvr } from "./guide-recordings";
+import { RecordingList, useDvr, type Recording } from "./guide-recordings";
 import { RemindButton } from "./guide-reminders";
 import { LiveTvPlayer, type LiveChannel, type LiveProgram, type LiveTvGuide } from "./live-tv";
 import type { VoltRuntimeLike } from "./runtime/module";
@@ -118,6 +118,10 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
     setChoice({id:channel.id});
     setWatchingChannel(channel);
   }
+  function playRecording(recording:Recording, origin:HTMLButtonElement) {
+    playOrigin.current=origin;
+    setWatchingChannel({id:`recording:${recording.id}`,name:recording.title,number:"",group:"",sourceName:recording.channelName,programs:[]});
+  }
   const restoreGuideFocus = useRef(false);
   useLayoutEffect(() => {
     if (television && !watching && restoreGuideFocus.current) {
@@ -138,12 +142,13 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
       return channelList[(index + direction + channelList.length) % channelList.length];
     });
   }
-  const player = watching && <LiveTvPlayer key={watching.id} runtime={runtime} channel={watching}
+  const playingRecording = !!watching?.id.startsWith("recording:");
+  const player = watching && <LiveTvPlayer key={watching.id} runtime={runtime} channel={watching} recording={playingRecording}
     current={currentProgram(watching, now)}
     upcoming={watching.programs.reduce<LiveProgram | undefined>((next, entry) =>
       entry.startsAt > now && (!next || entry.startsAt < next.startsAt) ? entry : next, undefined)}
-    onClose={closePreview} onUnavailable={onRefresh} onPlaying={onPlaying}
-    onStepChannel={channelList.length > 1 ? stepChannel : undefined} />;
+    onClose={closePreview} onUnavailable={playingRecording ? undefined : onRefresh} onPlaying={onPlaying}
+    onStepChannel={!playingRecording && channelList.length > 1 ? stepChannel : undefined} />;
   function favorite(channel:LiveChannel) {
     const next=favorites.includes(channel.id)?favorites.filter(id=>id!==channel.id):[...favorites,channel.id];
     setFavorites(next);try {localStorage.setItem(key,JSON.stringify(next));}catch{/* This session retains the change. */}
@@ -158,6 +163,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
       if (event.repeat) return;
       if (recordings) {
         setRecordings(false);
+        if (playingRecording) setWatchingChannel(null);
         recordingsButton.current?.focus({ preventScroll: true });
       } else {
         setShowFilters(false);
@@ -166,7 +172,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
     }}>
     {featured && <section className="epg-feature" aria-label="Programme details">
       <div className="epg-preview">{television ? <div className="epg-preview-art epg-preview-poster" aria-hidden="true">
-          <span className="epg-live-tag">● {airing || !program ? "LIVE NOW" : "LIVE TV"}</span></div> : player ||
+          <span className="epg-live-tag">● {airing || !program ? "LIVE NOW" : "LIVE TV"}</span></div> : !playingRecording && player ||
         <button type="button" className="epg-preview-art" onClick={event=>play(featured,event.currentTarget)} aria-label={`Play preview of ${featured.name}`}>
           <span className="epg-live-tag">● {airing || !program ? "LIVE NOW" : "LIVE TV"}</span>
           <span className="epg-preview-label">▷ LIVE PREVIEW</span></button>}</div>
@@ -187,7 +193,7 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
       return <button key={value} aria-pressed={!recordings && day===value} onClick={()=>selectDay(value)}>{value===0?"Today":value===1?"Tomorrow":date(d)}</button>;})}</div>
       <div><button ref={filtersButton} aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>{group || "All channels"} ⌄</button>
         <button aria-pressed={favoritesOnly} onClick={()=>{setFavoritesOnly(!favoritesOnly);setLimit(80);setWatchingChannel(null);}}>Favourites</button>
-        {guide.dvrSupported && profile && <button ref={recordingsButton} aria-pressed={recordings} onClick={()=>setRecordings(!recordings)}>Recordings{scheduled.length>0 && ` · ${scheduled.length} scheduled`}</button>}
+        {guide.dvrSupported && profile && <button ref={recordingsButton} aria-pressed={recordings} onClick={()=>{setRecordings(!recordings);if(playingRecording)setWatchingChannel(null);}}>Recordings{scheduled.length>0 && ` · ${scheduled.length} scheduled`}</button>}
       </div></div>
     {showFilters && <div className="epg-filters"><label>Find a channel <input type="search" placeholder="Channel name or number" value={filter} onChange={e=>{setFilter(e.target.value);setLimit(80);setWatchingChannel(null);}}/></label>
       {groups.length>0 && <label>Channel group <select value={group} onChange={e=>{setGroup(e.target.value);setLimit(80);setWatchingChannel(null);}}><option value="">All channels</option>{groups.map(g=><option key={g}>{g}</option>)}</select></label>}
@@ -195,7 +201,8 @@ export function LiveGuide({runtime,guide,refresh,onRefresh,channelId,onChannelOp
       {guide.provider && <a href={guide.provider.url} target="_blank" rel="noopener noreferrer">{guide.provider.name} ↗</a>}
     </div>}
     {sources.map(s=>snapshots[s.id]?.error && <p key={s.id} role="status">{snapshots[s.id].error}</p>)}
-    {recordings ? <RecordingList dvr={dvr}/> : visible.length ? <>
+    {recordings ? <>{playingRecording && !television && <div className="epg-recording-player">{player}</div>}
+      <RecordingList dvr={dvr} onPlay={playRecording}/></> : visible.length ? <>
       <div className="epg-scroll"><div className="epg-table" role="list" aria-label="TV guide">
         <div className="epg-times"><div className="epg-date"><button aria-label="Earlier programmes" disabled={start===beginning.getTime()} onClick={()=>{setOffset(offset-1);setChoice(null);}}>‹</button>{date(beginning)}<button aria-label="Later programmes" disabled={end>=ceiling.getTime()} onClick={()=>{setOffset(offset+1);setChoice(null);}}>›</button></div>
           <div className="epg-hours">{Array.from({length:6},(_,i)=><time key={i}>{time(start+i*halfHour)}</time>)}</div></div>

@@ -147,8 +147,11 @@ pub(crate) async fn shutdown_handler(
     StatusCode::NO_CONTENT.into_response()
 }
 
-pub(crate) async fn public_info_handler(State(state): State<ApiState>) -> Response {
-    match public_system_info(&state) {
+pub(crate) async fn public_info_handler(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Response {
+    match public_system_info(&state, &headers) {
         Ok(info) => (StatusCode::OK, Json(info)).into_response(),
         Err(response) => response,
     }
@@ -182,7 +185,7 @@ pub(crate) async fn info_handler(
         actor.is_admin() || actor.is_system
     };
 
-    let public = match public_system_info(&state) {
+    let public = match public_system_info(&state, &headers) {
         Ok(info) => info,
         Err(response) => return response,
     };
@@ -493,7 +496,23 @@ fn unknown_folder_storage(path: impl Into<String>) -> FolderStorageResponse {
     }
 }
 
-fn public_system_info(state: &ApiState) -> Result<PublicSystemInfoResponse, Response> {
+/// An address apps can reach. A server that listens on every address cannot
+/// name one itself, so it repeats the one the app just used.
+fn local_address(listen: SocketAddr, headers: &HeaderMap) -> String {
+    let host = headers
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .filter(|host| host.parse::<axum::http::uri::Authority>().is_ok());
+    match host {
+        Some(host) if listen.ip().is_unspecified() => format!("http://{host}"),
+        _ => format!("http://{listen}"),
+    }
+}
+
+fn public_system_info(
+    state: &ApiState,
+    headers: &HeaderMap,
+) -> Result<PublicSystemInfoResponse, Response> {
     let installation_id = match state.app.installation_id() {
         Ok(id) => id,
         Err(error) => {
@@ -509,7 +528,7 @@ fn public_system_info(state: &ApiState) -> Result<PublicSystemInfoResponse, Resp
         }
     };
     Ok(PublicSystemInfoResponse {
-        local_address: format!("http://{}", state.app.config().listen_addr),
+        local_address: local_address(state.app.config().listen_addr, headers),
         server_name: SYSTEM_PING_SERVER_NAME,
         version: volt_server_core::updates::CURRENT_VERSION,
         product_name: SYSTEM_PRODUCT_NAME,

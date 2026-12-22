@@ -4,6 +4,7 @@ pub mod network;
 mod refresh;
 pub mod stream;
 pub(crate) mod dvr;
+mod feed;
 pub use refresh::{RefreshMode, refresh_due};
 use serde::{Deserialize, Serialize};
 

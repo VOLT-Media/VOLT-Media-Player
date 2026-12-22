@@ -127,6 +127,7 @@ export function LiveTvPlayer({
   current,
   upcoming,
   onStepChannel,
+  recording = false,
 }: {
   runtime: VoltRuntimeLike;
   channel: LiveChannel;
@@ -136,6 +137,8 @@ export function LiveTvPlayer({
   current?: LiveProgram;
   upcoming?: LiveProgram;
   onStepChannel?: (direction: -1 | 1) => void;
+  /** A finished recording: starts at the beginning and moves freely. */
+  recording?: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLElement>(null);
@@ -198,6 +201,13 @@ export function LiveTvPlayer({
       void runtime.stopLiveTv?.(session).catch(() => {});
     }
     releaseSession.current = release;
+    // Closing or reloading the page must hand the tuner back at once: many
+    // homes have only one or two.
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setAttempt((value) => value + 1);
+    };
+    window.addEventListener("pagehide", release);
+    window.addEventListener("pageshow", restored);
     const prepare = new AbortController();
     setLoading(true);
     setError("");
@@ -237,8 +247,10 @@ export function LiveTvPlayer({
           const hls = new Hls({
             liveSyncDurationCount: 3,
             manifestLoadingTimeOut: 20000,
+            // The list still grows while a recording is prepared, but it is not live.
+            ...(recording ? { startPosition: 0, liveMaxLatencyDurationCount: Infinity } : {}),
           });
-          liveSync.current = () => hls.latestLevelDetails?.live ? hls.liveSyncPosition : null;
+          if (!recording) liveSync.current = () => hls.latestLevelDetails?.live ? hls.liveSyncPosition : null;
           disposeHls = () => hls.destroy();
           hls.on(Hls.Events.ERROR, (_, data) => {
             if (data.fatal && active) {
@@ -250,7 +262,7 @@ export function LiveTvPlayer({
               setTimeshift(null);
               setLoading(false);
               setError(
-                channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "The channel could not play. Check tuner reception or try another channel.",
+                recording ? "This recording stopped. Try playing it again." : channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "The channel could not play. Check tuner reception or try another channel.",
               );
             }
           });
@@ -270,7 +282,8 @@ export function LiveTvPlayer({
         release();
         if (active) {
           setLoading(false);
-          setError(e instanceof Error ? e.message : "Channel unavailable");
+          const reason = (e as { message?: unknown } | null)?.message;
+          setError(typeof reason === "string" && reason ? reason : recording ? "Recording unavailable" : "Channel unavailable");
           unavailable.current?.();
         }
       }
@@ -278,6 +291,8 @@ export function LiveTvPlayer({
     void start();
     return () => {
       active = false;
+      window.removeEventListener("pagehide", release);
+      window.removeEventListener("pageshow", restored);
       prepare.abort();
       liveSync.current = null;
       disposeHls?.();
@@ -296,12 +311,12 @@ export function LiveTvPlayer({
     if (!television || !media) return null;
     const sync = liveSync.current?.();
     const managedEdge = typeof sync === "number" && Number.isFinite(sync) ? sync : null;
-    if (liveSync.current ? managedEdge === null : media.duration !== Infinity) return null;
+    if (!recording && (liveSync.current ? managedEdge === null : media.duration !== Infinity)) return null;
     const range = media.seekable;
     if (!range.length) return null;
     const start = range.start(range.length - 1);
     const end = range.end(range.length - 1);
-    const edge = Math.min(end, managedEdge ?? end - 2);
+    const edge = recording ? end : Math.min(end, managedEdge ?? end - 2);
     return Number.isFinite(start) && Number.isFinite(edge) && edge - start > 2
       ? { start, edge, position: Math.max(start, Math.min(edge, media.currentTime)) }
       : null;
@@ -372,7 +387,7 @@ export function LiveTvPlayer({
     <section
       ref={stage}
       className={`live-tv-player${television ? " live-tv-fullscreen" : ""}`}
-      aria-label={`${channel.name} live playback`}
+      aria-label={recording ? `${channel.name} recording` : `${channel.name} live playback`}
       role={television ? "dialog" : undefined}
       aria-modal={television || undefined}
       tabIndex={television ? -1 : undefined}
@@ -382,13 +397,13 @@ export function LiveTvPlayer({
       <header hidden={television && !controls}>
         <button
           className="watch-icon-button"
-          aria-label="Close live channel"
+          aria-label={recording ? "Close recording" : "Close live channel"}
           onClick={onClose}
         >
           ←
         </button>
         <strong>{channel.name}</strong>
-        <span className="live-badge">LIVE</span>
+        {!recording && <span className="live-badge">LIVE</span>}
       </header>
       <video
         ref={video}
@@ -409,7 +424,7 @@ export function LiveTvPlayer({
           setPlaying(false);
           setTimeshift(null);
           setLoading(false);
-          setError(channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "No signal. Try another channel or check your tuner.");
+          setError(recording ? "This recording stopped. Try playing it again." : channel.id.startsWith("kodi:") ? "The live stream stopped. Try another channel." : "No signal. Try another channel or check your tuner.");
         }}
       />
       {television && <div className="live-tv-osd" hidden={!controls}>
@@ -419,7 +434,7 @@ export function LiveTvPlayer({
         </div>
         {timeshift && <input
           ref={timeline}
-          aria-label="Live timeline"
+          aria-label={recording ? "Recording timeline" : "Live timeline"}
           type="range"
           min={timeshift.start}
           max={timeshift.edge}
@@ -429,13 +444,13 @@ export function LiveTvPlayer({
         />}
         <div className="live-tv-transport">
           <button ref={transport} type="button" className="primary-button"
-            aria-label={playing ? "Pause live channel" : "Play live channel"} disabled={loading || !!error}
+            aria-label={`${playing ? "Pause" : "Play"} ${recording ? "recording" : "live channel"}`} disabled={loading || !!error}
             onClick={() => changePlayback()}>{playing ? "Pause" : "Play"}</button>
-          {timeshift && timeshift.edge - timeshift.position > 2 && <button type="button" className="secondary-button"
+          {!recording && timeshift && timeshift.edge - timeshift.position > 2 && <button type="button" className="secondary-button"
             onClick={() => { timeline.current?.focus({ preventScroll: true }); seekLive(timeshift.edge); }}>Return to Live</button>}
         </div>
       </div>}
-      {loading && !error && <p role="status">{channel.id.startsWith("kodi:") ? "Opening add-on stream…" : "Tuning in…"}</p>}
+      {loading && !error && <p role="status">{recording ? "Opening recording…" : channel.id.startsWith("kodi:") ? "Opening add-on stream…" : "Tuning in…"}</p>}
       {error && (
         <div className="live-tv-error">
           <p role="alert">{error}</p>
@@ -444,7 +459,7 @@ export function LiveTvPlayer({
             className="secondary-button"
             onClick={() => setAttempt((n) => n + 1)}
           >
-            Retry channel
+            {recording ? "Try again" : "Retry channel"}
           </button>
         </div>
       )}

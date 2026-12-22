@@ -154,6 +154,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "stopLiveTv"
                 | "scheduleLiveTvRecording"
                 | "cancelLiveTvRecording"
+                | "deleteLiveTvRecording"
                 | "startPlayback"
                 | "startPlaybackForPlayable"
                 | "setPlaybackBookmarkPosition"
@@ -310,6 +311,7 @@ mod tests {
             "query { liveTvRecordings }",
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",
+            "mutation { deleteLiveTvRecording(id: \"1\") }",
             "query { titleCredits(itemId: \"1\") { position } }",
             "query { person(id: \"1\") { id } }",
             playback::LOAD_PLAYABLE_FOR_WATCH_QUERY,

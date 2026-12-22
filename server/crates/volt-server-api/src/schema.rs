@@ -421,7 +421,9 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             "/api/volt/remote-check/{code}",
             get(crate::remote_access::probe_handler),
         )
-        .merge(crate::jellyfin_compat_routes::router())
+        .merge(crate::jellyfin_compat_routes::router().route_layer(
+            middleware::from_fn_with_state(state.clone(), crate::items_compat::music::answer),
+        ))
         .merge(client_gated)
         .route("/metrics", get(metrics_handler))
         .route("/operations", get(operations_compat_redirect_handler))

@@ -482,3 +482,38 @@ it("refreshes the tuner guide explicitly without blanking existing channels", as
   await waitFor(() => expect(loadLiveTv).toHaveBeenLastCalledWith(true, true));
   expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
 });
+it("plays a recording from the start without calling it live", async () => {
+  const startLiveTv = vi.fn().mockRejectedValue({ message: "The recording's file is no longer in the recordings folder" });
+  render(
+    <LiveTvPlayer
+      runtime={runtime({ startLiveTv })}
+      channel={{ ...channel, id: "recording:7", name: "Evening News" }}
+      recording
+      onClose={() => {}}
+    />,
+  );
+  // The server's own reason is shown, even when it isn't an Error object.
+  expect(await screen.findByRole("alert")).toHaveTextContent("no longer in the recordings folder");
+  expect(startLiveTv).toHaveBeenCalledWith("recording:7");
+  expect(screen.queryByText("LIVE")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+it("hands the tuner back when the page is closed", async () => {
+  const stopLiveTv = vi.fn().mockResolvedValue(true);
+  render(
+    <LiveTvPlayer
+      runtime={runtime({
+        startLiveTv: async () => ({
+          startLiveTv: { id: "closing", streamUrl: "/media/live-tv/closing/index.m3u8" },
+        }),
+        stopLiveTv,
+      })}
+      channel={channel}
+      onClose={() => {}}
+    />,
+  );
+  await waitFor(() => expect(waitForLivePlaylist).toHaveBeenCalled());
+  act(() => { window.dispatchEvent(new Event("pagehide")); });
+  expect(stopLiveTv).toHaveBeenCalledWith("closing");
+});

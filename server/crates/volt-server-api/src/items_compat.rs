@@ -32,6 +32,7 @@ mod delete;
 mod listing;
 mod lookup;
 mod metadata;
+pub(crate) mod music;
 mod query;
 mod request;
 
@@ -1150,7 +1151,12 @@ fn counts_response(
             }
         }
     }
-    counts.item_count = counts.movie_count + counts.series_count + counts.episode_count;
+    (counts.artist_count, counts.album_count, counts.song_count) = music::totals(state, actor);
+    counts.item_count = counts.movie_count
+        + counts.series_count
+        + counts.episode_count
+        + counts.album_count
+        + counts.song_count;
 
     (StatusCode::OK, Json(counts)).into_response()
 }
