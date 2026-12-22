@@ -7,7 +7,40 @@ import "./navigation.css";
 
 const controls = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex="0"]';
 const skipLink = ".browse-skip-link";
+/** A loading page with no new content for this long gets focus on whatever it has. */
+const CONTENT_SETTLE_MS = 700;
 const editing = (target: HTMLElement) => target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+
+/** Left at the start of a text field, or Right at its end, moves on instead of doing nothing. */
+function leavesField(field: HTMLElement, key: string) {
+  if (!(field instanceof HTMLInputElement) || !/^(text|search|url|tel|password)$/.test(field.type)) return false;
+  if (field.selectionStart !== field.selectionEnd) return false;
+  return key === "ArrowLeft" ? field.selectionStart === 0 : key === "ArrowRight" && field.selectionEnd === field.value.length;
+}
+
+/** Pages laid out in columns whose rows rarely line up, each listed from left to right. */
+const columnLayouts = [[".settings-sections", ".settings-content"], [".studio-nav", ".music-catalog", ".studio-queue"]];
+
+/** Up and Down stay in a column; Left and Right cross to the next one even when nothing there is level. */
+function columnTarget(current: HTMLElement, items: HTMLElement[], key: string) {
+  for (const layout of columnLayouts) {
+    const index = layout.findIndex(column => current.closest(column));
+    if (index < 0) continue;
+    const inColumn = (column: string) => items.filter(item => item.closest(column));
+    const own = directionalTarget(current, inColumn(layout[index]), key);
+    if (own) return own;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      // Past the end of a column comes whatever is outside them all, such as the music bar.
+      return directionalTarget(current, items.filter(item => !item.closest(layout.join())), key) ?? (key === "ArrowDown" ? current : undefined);
+    }
+    for (let next = index + (key === "ArrowRight" ? 1 : -1); layout[next]; next += key === "ArrowRight" ? 1 : -1) {
+      const column = inColumn(layout[next]);
+      const target = column.find(item => item.matches('[aria-pressed="true"],[aria-current="page"]') && next < index) ??
+        directionalTarget(current, column, key) ?? column.find(item => item.matches("[data-tv-primary]")) ?? column[0];
+      if (target) return target;
+    }
+  }
+}
 
 /** Resolve directional focus from rendered geometry, including horizontal shelves. */
 export function directionalTarget(current: HTMLElement, candidates: HTMLElement[], direction: string): HTMLElement | undefined {
@@ -46,6 +79,12 @@ function verticalGridTarget(current: HTMLElement, items: HTMLElement[], key: str
   return rows.filter(card => card.distance <= nearestRow + 12).sort((a,b) => a.across - b.across)[0]?.item;
 }
 
+/** An episode's own tick and rating come before those of a neighbour whose card is shorter. */
+function episodeTarget(current: HTMLElement, items: HTMLElement[], key: string) {
+  const card = current.closest(".episode-card");
+  if (card && (key === "ArrowDown" || key === "ArrowUp")) return directionalTarget(current, items.filter(item => card.contains(item)), key);
+}
+
 function visible(item: HTMLElement) {
   const rect = item.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 && item.tabIndex >= 0 && !item.matches(skipLink) &&
@@ -72,10 +111,18 @@ function homeRowTarget(current: HTMLElement, items: HTMLElement[], direction: st
   return verticalGridTarget(current, targets, direction) ?? directionalTarget(current, targets, direction);
 }
 
+/** The element that scrolls the page. TV Home scrolls its own column so the key hints stay put. */
+function pageScroller(target: HTMLElement) {
+  const main = target.closest<HTMLElement>("#browse-content");
+  if (main && /auto|scroll/.test(getComputedStyle(main).overflowY)) return main;
+  return document.scrollingElement as HTMLElement | null ?? document.documentElement;
+}
+
 /** Scrolls a newly focused control into view; near the top of the page, shows the page from its very top. */
 export function revealFocused(target: HTMLElement) {
-  const scroller = document.scrollingElement ?? document.documentElement;
-  const top = target.getBoundingClientRect().top + scroller.scrollTop;
+  const scroller = pageScroller(target);
+  const origin = scroller.id === "browse-content" ? scroller.getBoundingClientRect().top : 0;
+  const top = target.getBoundingClientRect().top - origin + scroller.scrollTop;
   if (scroller.scrollTop > 0 && top < window.innerHeight * 0.6 && !target.closest(".sidebar")) {
     scroller.scrollTo?.({ top: 0 });
     if (scroller.scrollTop !== 0) scroller.scrollTop = 0;
@@ -83,19 +130,72 @@ export function revealFocused(target: HTMLElement) {
   target.scrollIntoView?.({block:"nearest", inline:"nearest"});
 }
 
-export function focusBrowseContent() {
+/**
+ * Focuses the page's main control: the search keys, Play, or the first card.
+ * With `settled` false the page may still be loading, so a link or filter that
+ * arrives before them waits for them instead of taking focus.
+ */
+export function focusBrowseContent(settled = true) {
   const main = document.getElementById("browse-content");
   if (!main) return;
   const items = Array.from(main.querySelectorAll<HTMLElement>(controls)).filter(visible);
-  const target = items.find(item => item.matches('input[type=search]')) ??
-    items.find(item => item.matches('.primary-button,[data-browse-primary]')) ?? items[0] ?? main;
+  // A text field comes last: on a TV, focusing one covers the page with the system keyboard.
+  const preferred = items.find(item => item.matches("[data-tv-primary]")) ??
+    items.find(item => item.matches('.primary-button,[data-browse-primary]'));
+  if (!preferred && !settled) {
+    if (document.activeElement !== main) main.focus({preventScroll:true});
+    return;
+  }
+  const target = preferred ?? items.find(item => item.matches('input[type=search]')) ?? items[0] ?? main;
   target.focus({preventScroll:true});
   revealFocused(target);
+}
+
+const desktopCard = ".browse-title,.person-card,.continue-play,.episode-preview,.category-tile";
+
+/** With a keyboard, arrows walk between the cards of the shelf or grid that already has focus. */
+function moveBetweenCards(event: KeyboardEvent, current: HTMLElement) {
+  if (event.shiftKey || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key) || !current.matches(desktopCard)) return false;
+  const group = current.closest<HTMLElement>("[data-browse-rail],.expandable-grid,.catalog-grid");
+  if (!group) return false;
+  const cards = Array.from(group.querySelectorAll<HTMLElement>(desktopCard)).filter(visible);
+  const next = verticalGridTarget(current, cards, event.key) ?? directionalTarget(current, cards, event.key);
+  // Up and Down keep scrolling the page where there is no card that way.
+  if (!next) return false;
+  event.preventDefault();
+  next.focus({preventScroll:true});
+  next.scrollIntoView?.({block:"nearest",inline:"nearest"});
+  return true;
 }
 
 function currentMenuLink(sidebar: Element) {
   return sidebar.querySelector<HTMLElement>('.nav-list [aria-current="page"]') ??
     sidebar.querySelector<HTMLElement>('.nav-list a[href="/player"]');
+}
+
+/** Puts the remote on a page's main control. Rendered beside the page, so that the page exists when this runs. */
+export function BrowseContentFocus() {
+  const location = useLocation();
+  const gamepad = useGamepadNavigation();
+  useEffect(() => {
+    const tvDevice = isTelevision(navigator.userAgent);
+    if (location.pathname.startsWith("/player/watch/")) return;
+    // A page opens before its content has loaded. Take its main control as soon
+    // as that appears, or whatever is there once the page has gone quiet.
+    const main = tvDevice || gamepad ? document.getElementById("browse-content") : null;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const claim = () => {
+      if (document.activeElement !== main || main?.hasAttribute("data-restoring-focus")) return;
+      focusBrowseContent(false);
+      clearTimeout(settle);
+      settle = setTimeout(() => { if (document.activeElement === main) focusBrowseContent(); }, CONTENT_SETTLE_MS);
+    };
+    const observer = main ? new MutationObserver(claim) : null;
+    if (main) observer?.observe(main, {childList:true, subtree:true});
+    if (main) claim();
+    return () => { observer?.disconnect(); clearTimeout(settle); };
+  }, [location.key, location.pathname, gamepad]);
+  return null;
 }
 
 export function BrowseNavigationSupport() {
@@ -161,7 +261,7 @@ export function BrowseNavigationSupport() {
         }
         return;
       }
-      if (editing(current) && (!television || !["ArrowDown","ArrowUp"].includes(event.key))) return;
+      if (editing(current) && (!television || !["ArrowDown","ArrowUp"].includes(event.key) && !leavesField(current, event.key))) return;
       const nav = current.closest(".nav-more-menu") ? null : current.closest(".nav-list");
       if (!television && nav && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
         // Links in the More menu are reached through its own button.
@@ -171,6 +271,7 @@ export function BrowseNavigationSupport() {
         event.preventDefault(); links[next]?.focus(); links[next]?.scrollIntoView?.({block:"nearest",inline:"nearest"});
         return;
       }
+      if (!television && moveBetweenCards(event, current)) return;
       if (!television || !["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) return;
       // Closed menus and offscreen vertical rows do not steal focus. Horizontal
       // shelf items can still be selected and scrolled into view with a remote.
@@ -246,26 +347,21 @@ export function BrowseNavigationSupport() {
         rowTarget ??= directionalTarget(current, rowItems, event.key);
         if (rowTarget && adjacentRow === ".preview-tabs") titleActionOrigins.set(title, current);
       }
-      const next = current === document.body || modal && !modal.contains(current) ? content[0] :
-        rowTarget ?? menuTarget ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
+      // The page itself holds focus while it loads, or when it has no main control.
+      const holding = current.id === "browse-content" && event.key !== "ArrowLeft";
+      const next = current === document.body || holding || modal && !modal.contains(current) ? content[0] :
+        rowTarget ?? menuTarget ?? episodeTarget(origin, content, event.key) ?? columnTarget(origin, content, event.key) ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
         (!modal && !inMenu && sidebar && (verticalMenu ? event.key === "ArrowLeft" : event.key === "ArrowUp") ? currentMenuLink(sidebar) : undefined);
       if (next) { event.preventDefault(); next.focus({preventScroll:true}); revealFocused(next); }
       else if (modal || profile) event.preventDefault();
       else fallbackOrigin = current;
     };
-    // A menu selection can land before the destination finishes loading.
-    const main = tvDevice || gamepad ? document.getElementById("browse-content") : null;
-    const observer = main ? new MutationObserver(() => {
-      if (document.activeElement === main) focusBrowseContent();
-    }) : null;
-    if (main) observer?.observe(main, {childList:true, subtree:true});
     document.addEventListener("keydown", onKey);
     if (tvDevice || gamepad) {
       document.addEventListener("focusin", onFocus);
       document.addEventListener("keyup", clearFallback);
     }
     return () => {
-      observer?.disconnect();
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("keyup", clearFallback);

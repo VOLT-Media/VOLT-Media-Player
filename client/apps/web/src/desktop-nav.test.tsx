@@ -59,7 +59,7 @@ describe("desktop navigation", () => {
   it("opens search results and focuses the bar field with / and Ctrl+K", () => {
     vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
     render(<MemoryRouter initialEntries={["/player"]}><QuickSearch /><Where /></MemoryRouter>);
-    const field = screen.getByRole("searchbox", { name: "Quick search" });
+    const field = screen.getByRole("combobox", { name: "Quick search" });
     act(() => { fireEvent.keyDown(document.body, { key: "/" }); });
     expect(field).toHaveFocus();
     field.blur();
@@ -79,4 +79,21 @@ describe("desktop navigation", () => {
     act(() => { fireEvent.keyDown(document.body, { key: "/" }); });
     expect(screen.getByRole("searchbox", { name: "Search titles" })).toHaveFocus();
   });
+});
+
+it("suggests titles while typing and opens the chosen one from the keyboard", async () => {
+  const card = (title: string) => ({ titleRef: `movie:${title}`, title, titleSlug: title.toLowerCase(), kind: "MOVIE", subtitle: "2016", posterUrl: null });
+  const loadPlayerSearch = vi.fn().mockResolvedValue({ playerSearch: { totalCount: 9,
+    libraries: [{ library: { id: "1", name: "Movies", slug: "movies" }, totalCount: 9, items: [card("Arrival"), card("Arrows")] }] } });
+  render(<MemoryRouter initialEntries={["/player"]}><QuickSearch runtime={{ loadPlayerSearch } as never} /><Where /></MemoryRouter>);
+  fireEvent.focus(screen.getByRole("combobox", { name: "Quick search" }));
+  const field = await screen.findByRole("combobox", { name: "Quick search" });
+  fireEvent.change(field, { target: { value: "arr" } });
+  expect(await screen.findAllByRole("option")).toHaveLength(3);
+  expect(loadPlayerSearch).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.submit(field.closest("form") ?? field);
+  expect(screen.getByLabelText("Location")).toHaveTextContent("/player/movies/arrows");
 });

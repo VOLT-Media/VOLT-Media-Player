@@ -63,6 +63,7 @@ export type UserItemData = {
   itemKind: "MOVIE" | "SERIES" | "EPISODE";
   itemId: string;
   isFavorite: boolean;
+  personalRating?: number | null;
   played: boolean;
   playCount: number;
   lastPlayedAtMs: number | null;
@@ -72,6 +73,7 @@ export type UserItemData = {
 export type PlayerUserItemData = {
   itemRef: string;
   isFavorite: boolean;
+  personalRating?: number | null;
   played: boolean;
   playCount: number;
   lastPlayedAtMs: number | null;

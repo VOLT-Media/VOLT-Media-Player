@@ -1,3 +1,7 @@
+#[path = "support/datastore.rs"]
+mod datastore;
+
+use datastore::run_datastore_future;
 use anyhow::{Context, Result};
 use tempfile::tempdir;
 use volt_model::events::envelope::EventEnvelope;
@@ -145,30 +149,6 @@ where
 fn durable_events(app: &App) -> Result<Vec<EventEnvelope>> {
     let event_log = app.datastore().event_log_store();
     run_datastore_future(async move { event_log.list_events().await })
-}
-
-fn run_datastore_future<T, Fut>(future: Fut) -> Result<T>
-where
-    T: Send + 'static,
-    Fut: std::future::Future<Output = Result<T>> + Send + 'static,
-{
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let thread = std::thread::Builder::new().name("volt-test-library-root-sql".to_string());
-        return thread
-            .spawn(move || {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(future)
-            })?
-            .join()
-            .map_err(|_| anyhow::anyhow!("library root datastore thread panicked"))?;
-    }
-
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(future)
 }
 
 fn create_library_path(base: &std::path::Path, name: &str) -> Result<String> {

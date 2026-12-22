@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { BrowseHistory, useBrowseState } from "./browse-history";
+import { BackLink, BrowseHistory, useBrowseState } from "./browse-history";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -51,4 +51,28 @@ it("keeps focus in the same TV shelf when the focused card is removed asynchrono
   screen.getByRole("button", { name: "Completed" }).focus();
   view.rerender(<Shelf titles={["First", "Next"]} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Next" })).toHaveFocus());
+});
+
+it("opens a new page at its top and returns to the old scroll position on a desktop", async () => {
+  let y = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(window, "scrollTo").mockImplementation(((_x: number, top: number) => { y = top; }) as typeof window.scrollTo);
+  render(<BrowserRouter><main id="browse-content"><BrowseHistory><Routes>
+    <Route path="/player/movies" element={<Link to="/player/movies/arrival">Arrival</Link>} />
+    <Route path="/player/movies/arrival" element={<BackLink to="/player/movies">Back to library</BackLink>} />
+    <Route path="*" element={<Link to="/player/movies">Movies</Link>} />
+  </Routes></BrowseHistory></main></BrowserRouter>);
+  fireEvent.click(screen.getByRole("link", { name: "Movies" }));
+  y = 5475;
+  fireEvent.scroll(document);
+  const before = window.history.length;
+  fireEvent.click(await screen.findByRole("link", { name: "Arrival" }));
+  const back = await screen.findByRole("link", { name: "Back to library" });
+  expect(y).toBe(0);
+  // The link goes back rather than opening a second copy of the library.
+  fireEvent.click(back);
+  await screen.findByRole("link", { name: "Arrival" });
+  await waitFor(() => expect(y).toBe(5475));
+  expect(window.history.length).toBe(before + 1);
+  window.history.replaceState(null, "", "/");
 });

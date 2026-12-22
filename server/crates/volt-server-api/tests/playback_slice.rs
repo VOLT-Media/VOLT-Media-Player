@@ -1803,6 +1803,72 @@ async fn end_playback_marks_completed_items_played() -> Result<()> {
     .await
 }
 
+#[tokio::test]
+async fn administrators_can_stop_a_stream_and_see_it_in_the_statistics() -> Result<()> {
+    run_datastore_case(|config, root, expected_engine| async move {
+        administrators_can_stop_a_stream_case(config, &root, expected_engine).await
+    })
+    .await
+}
+
+async fn administrators_can_stop_a_stream_case(
+    config: AppConfig,
+    root: &std::path::Path,
+    expected_engine: DatastoreEngine,
+) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    assert_eq!(app.datastore().engine(), expected_engine);
+    let schema = build_schema(app.clone());
+    seed_hls_ready_session(&app, &root.join("volt.sqlite3"))?;
+    let auth = app.sign_in(SignInCommand {
+        username: "owner".to_string(),
+        password: "secret-password".to_string(),
+        device: DeviceRegistration {
+            client_device_id: "web-stop-stream".to_string(),
+            name: "Admin Browser".to_string(),
+            platform: "web".to_string(),
+        },
+        request_is_remote: false,
+    })?;
+    let owner = app.authenticate_access_token(&auth.access_token, false)?;
+    let run = async |query: String| -> Result<serde_json::Value> {
+        let response = schema.execute(graphql_request(&app, owner.clone(), &query)).await;
+        anyhow::ensure!(response.errors.is_empty(), "{}", response.errors[0].message);
+        Ok(response.data.into_json()?)
+    };
+    const ACTIVE: &str = "{ activePlaybackSessions(activeWithinMs: 60000) { session { id itemId } } }";
+    let active = run(ACTIVE.to_string()).await?;
+    let session = &active["activePlaybackSessions"][0]["session"];
+    let (id, movie) = (session["id"].as_str().context("session id")?, &session["itemId"]);
+    run(format!(
+        r#"mutation {{ reportPlaybackProgress(input: {{ playbackSessionId: "{id}", positionMs: 45000, isPaused: false }}) {{ id }} }}"#
+    ))
+    .await?;
+
+    let stop = |message: &str| {
+        format!(r#"mutation {{ stopStream(playbackSessionId: "{id}", message: "{message}") }}"#)
+    };
+    assert!(run(stop(&"x".repeat(201))).await.is_err());
+    assert_eq!(run(stop("Bedtime")).await?["stopStream"], true);
+    assert_eq!(run(ACTIVE.to_string()).await?["activePlaybackSessions"], serde_json::json!([]));
+    let again = run(stop("Bedtime")).await.unwrap_err().to_string();
+    assert!(again.contains("already ended"), "{again}");
+
+    let statistics = run("{ playStatistics(days: 7, utcOffsetMinutes: 60) }".to_string()).await?;
+    let statistics = &statistics["playStatistics"];
+    assert_eq!(statistics["totalPlays"], 1);
+    assert_eq!(statistics["days"].as_array().context("days")?.len(), 7);
+    assert_eq!(statistics["days"][6]["plays"], 1);
+    assert_eq!(
+        statistics["titles"][0]["key"],
+        format!("movie:{}", movie.as_str().context("movie id")?)
+    );
+    assert_eq!(statistics["users"][0]["label"], "Owner");
+    assert_eq!(statistics["platforms"][0]["key"], "web");
+    assert!(run("{ playStatistics(days: 0) }".to_string()).await.is_err());
+    Ok(())
+}
+
 async fn end_playback_marks_completed_items_played_case(
     config: AppConfig,
     root: &std::path::Path,

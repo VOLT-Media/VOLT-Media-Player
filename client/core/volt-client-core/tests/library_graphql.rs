@@ -117,8 +117,9 @@ fn load_player_home_query_requests_home_rails() {
     assert!(LOAD_PLAYER_HOME_QUERY.contains("recentRails"));
     assert!(LOAD_PLAYER_HOME_QUERY.contains("personalRating"));
     assert!(LOAD_PLAYER_HOME_QUERY.contains("itemKind"));
-    assert!(LOAD_PLAYER_HOME_QUERY.contains("primaryArtwork"));
-    assert!(LOAD_PLAYER_HOME_QUERY.contains("contentLengthBytes"));
+    assert!(LOAD_PLAYER_HOME_QUERY.contains("posterUrl"));
+    // Resolved with a separate lookup per item, so lists must not ask for it.
+    assert!(!LOAD_PLAYER_HOME_QUERY.contains("primaryArtwork"));
 }
 
 #[test]
@@ -128,8 +129,9 @@ fn load_player_library_query_requests_progress_context() {
     assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("nextUpEntry"));
     assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("personalRating"));
     assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("itemKind"));
-    assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("primaryArtwork"));
-    assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("contentLengthBytes"));
+    assert!(LOAD_PLAYER_LIBRARY_QUERY.contains("posterUrl"));
+    // Resolved with a separate lookup per item, so lists must not ask for it.
+    assert!(!LOAD_PLAYER_LIBRARY_QUERY.contains("primaryArtwork"));
 }
 
 #[test]
@@ -138,8 +140,9 @@ fn load_player_search_query_groups_results_by_library() {
     assert!(LOAD_PLAYER_SEARCH_QUERY.contains("libraries"));
     assert!(LOAD_PLAYER_SEARCH_QUERY.contains("personalRating"));
     assert!(LOAD_PLAYER_SEARCH_QUERY.contains("itemKind"));
-    assert!(LOAD_PLAYER_SEARCH_QUERY.contains("primaryArtwork"));
-    assert!(LOAD_PLAYER_SEARCH_QUERY.contains("contentLengthBytes"));
+    assert!(LOAD_PLAYER_SEARCH_QUERY.contains("posterUrl"));
+    // Resolved with a separate lookup per item, so lists must not ask for it.
+    assert!(!LOAD_PLAYER_SEARCH_QUERY.contains("primaryArtwork"));
 }
 
 #[test]
@@ -148,8 +151,9 @@ fn load_player_title_query_requests_series_navigation() {
     assert!(LOAD_PLAYER_TITLE_QUERY.contains("seasons"));
     assert!(LOAD_PLAYER_TITLE_QUERY.contains("personalRating"));
     assert!(LOAD_PLAYER_TITLE_QUERY.contains("itemKind"));
-    assert!(LOAD_PLAYER_TITLE_QUERY.contains("primaryArtwork"));
-    assert!(LOAD_PLAYER_TITLE_QUERY.contains("contentLengthBytes"));
+    assert!(LOAD_PLAYER_TITLE_QUERY.contains("posterUrl"));
+    // Resolved with a separate lookup per item, so lists must not ask for it.
+    assert!(!LOAD_PLAYER_TITLE_QUERY.contains("primaryArtwork"));
 }
 
 #[test]
@@ -158,6 +162,7 @@ fn load_player_season_query_requests_episode_progress() {
     assert!(LOAD_PLAYER_SEASON_QUERY.contains("bookmark"));
     assert!(LOAD_PLAYER_SEASON_QUERY.contains("personalRating"));
     assert!(LOAD_PLAYER_SEASON_QUERY.contains("itemKind"));
-    assert!(LOAD_PLAYER_SEASON_QUERY.contains("primaryArtwork"));
-    assert!(LOAD_PLAYER_SEASON_QUERY.contains("contentLengthBytes"));
+    assert!(LOAD_PLAYER_SEASON_QUERY.contains("posterUrl"));
+    // Resolved with a separate lookup per item, so lists must not ask for it.
+    assert!(!LOAD_PLAYER_SEASON_QUERY.contains("primaryArtwork"));
 }

@@ -11,6 +11,9 @@ async-graphql.workspace = true
 async-graphql-axum.workspace = true
 axum.workspace = true
 chrono.workspace = true
+rustls.workspace = true
+socket2.workspace = true
+tokio-rustls.workspace = true
 jsonwebtoken.workspace = true
 md-5.workspace = true
 mime_guess.workspace = true
@@ -30,6 +33,8 @@ volt-model = { path = "../../../shared/crates/volt-model" }
 volt-server-core = { path = "../volt-server-core" }
 
 [dev-dependencies]
+rcgen.workspace = true
+reqwest.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

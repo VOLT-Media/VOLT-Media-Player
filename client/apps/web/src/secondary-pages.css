@@ -104,3 +104,6 @@
 #root .library-filters label > span { pointer-events:none; }
 /* The A–Z rail beside the grid already jumps by letter on wider screens. */
 @media (min-width:701px) { #root .library-filters > .library-jump { display:none; } }
+
+/* Rendering panels on demand cuts focus rings off at their edge. */
+.browse-shell .season-page > .panel { content-visibility: visible; }

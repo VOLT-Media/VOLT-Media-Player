@@ -4,6 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import type { AuthSnapshot } from "@volt/web-foundation";
 import { AdminNavigation } from "./navigation";
+import type { ServerLink } from "./server-links";
+
+const saved = vi.hoisted(() => ({ links: [] as ServerLink[], save: vi.fn() }));
+vi.mock("./server-links", async importOriginal => ({
+  ...await importOriginal<typeof import("./server-links")>(),
+  useServerLinks: () => ({ links: saved.links, loaded: true, loadError: undefined, save: saved.save, busy: false, error: null, setError: () => {} }),
+  useReachability: (urls: string[]) => Object.fromEntries(urls.map(url => [url, "online"])),
+}));
 import { AdminSkeleton } from "./ui";
 
 afterEach(cleanup);
@@ -17,9 +25,12 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log",
+      "Dashboard", "Statistics", "Watching now", "Watch history", "Activity log", "Libraries", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "General", "Playback & encoding", "Remote access", "Tasks", "Backups", "My account",
     ]);
-    expect(screen.getByRole("link", { name: "Manage users" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getAllByRole("group").map(group => group.getAttribute("aria-labelledby"))).toEqual([
+      "nav-home", "nav-activity", "nav-media", "nav-people", "nav-server",
+    ]);
+    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");
   });
 
@@ -29,7 +40,7 @@ describe("server navigation", () => {
     screen.getByRole("link", { name: "Devices" }).focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("link", { name: "Devices" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Manage users" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Users" })).not.toHaveAttribute("aria-current");
   });
 
   it("retains entitlement restrictions and does not show empty groups", () => {
@@ -37,8 +48,24 @@ describe("server navigation", () => {
     const nav = screen.getByRole("navigation");
     expect(within(nav).getAllByRole("link")).toHaveLength(2);
     expect(within(nav).getByRole("link", { name: "Libraries" })).toBeInTheDocument();
-    expect(screen.queryByText("People & access")).not.toBeInTheDocument();
-    expect(screen.queryByText("Maintenance")).not.toBeInTheDocument();
+    expect(screen.queryByText("People")).not.toBeInTheDocument();
+    expect(screen.queryByText("Activity")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Volt server/ })).not.toBeInTheDocument();
+  });
+
+  it("switches between saved servers from the menu", async () => {
+    const user = userEvent.setup();
+    saved.links = [{ name: "Holiday home", url: "https://holiday.example" }];
+    render(<MemoryRouter><AdminNavigation auth={auth()} onSignOut={() => {}} server={{ name: "Living room", version: "1.2.3" }} /></MemoryRouter>);
+    const current = screen.getByRole("button", { name: /Living room/ });
+    expect(current).toHaveAttribute("aria-expanded", "false");
+    await user.click(current);
+    expect(screen.getByRole("link", { name: /Holiday home/ })).toHaveAttribute("href", "https://holiday.example/admin/");
+    expect(screen.getByRole("link", { name: /Holiday home/ })).toHaveTextContent("Online");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("link", { name: /Holiday home/ })).not.toBeInTheDocument();
+    expect(current).toHaveFocus();
+    saved.links = [];
   });
 
   it("sign out remains reachable with the keyboard", async () => {

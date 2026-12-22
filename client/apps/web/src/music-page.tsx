@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { resolveBrowserEndpoint, type AuthSnapshot } from "@volt/web-foundation";
 import { BrowserTransportAdapter } from "./runtime/adapters";
@@ -8,6 +8,7 @@ import { MusicTransport } from "./music-transport";
 import { useMusicMediaSession } from "./music-media-session";
 import "./music-studio.css";
 import { BrowseSkeleton } from "./loading";
+import { isTelevision } from "./device";
 
 export type Track = { id: string; title: string; artist: string; durationMs: number | null; streamUrl: string; format: string; bitrateKbps: number | null; lyrics: string | null };
 export type Album = { id: string; title: string; artist: string; artworkUrl: string | null; tracks: Track[] };
@@ -20,6 +21,10 @@ function time(milliseconds: number | null) {
 }
 
 type SavedMusic = { likes: string[]; playlists: Record<string,string[]> };
+/** What Music shows. It lives in the history entry, so Back returns from an album to the list it was opened from. */
+type MusicView = { section: "Home" | "Artists" | "Albums" | "Songs" | "Liked songs" | "Playlist" | "Album"; album?: string; artist?: string; playlist?: string };
+const MUSIC_ROUTE = "/player/music";
+
 const emptySaved: SavedMusic = { likes: [], playlists: {} };
 
 export function MusicPage({ auth, visible = true, audioRef }: {
@@ -40,7 +45,6 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     return () => { observer.disconnect(); media.removeEventListener?.("change",update); };
   },[location.pathname]);
   const [albums, setAlbums] = useState<Album[] | null>(null);
-  const [selected, setSelected] = useState("");
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
   const [queue, setQueue] = useState<Track[]>([]);
@@ -48,9 +52,13 @@ export function MusicPage({ auth, visible = true, audioRef }: {
   const [queueOpen, setQueueOpen] = useState(false);
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
   const [expanded, setExpanded] = useState(false);
-  const [section, setSection] = useState<"Home" | "Artists" | "Albums" | "Songs" | "Liked songs" | "Playlist" | "Album">("Album");
-  const [artist, setArtist] = useState<string | null>(null);
-  const [activePlaylist, setActivePlaylist] = useState("");
+  const navigate = useNavigate();
+  const view = (location.state as { music?: MusicView } | null)?.music ?? { section: "Album" as const };
+  const { section, album: selected = "", artist = null, playlist: activePlaylist = "" } = view;
+  function show(next: MusicView) {
+    setLibraryOpen(false);
+    if (JSON.stringify(next) !== JSON.stringify(view)) navigate(MUSIC_ROUTE, { state: { music: next } });
+  }
   const [creating, setCreating] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const playlistInput = useRef<HTMLInputElement>(null);
@@ -76,7 +84,8 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     save({...saved, likes: saved.likes.includes(id) ? saved.likes.filter(value => value !== id) : [...saved.likes, id]});
   }
   function chooseAlbum(item: Album) {
-    setSelected(item.id); setSection("Album"); setExpanded(false); setLibraryOpen(false);
+    setExpanded(false);
+    show({ section: "Album", album: item.id });
   }
   function save(next: SavedMusic) {
     setSaved(next);
@@ -133,8 +142,8 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     setQueue(tracks); setIndex(start); setError("");
   }
   const homeMusic = homeSlot && albums?.length ? createPortal(<section className="home-albums" aria-label="Your music"><h2>Your music</h2>
-    {albums.slice(0,3).map(item => <div key={item.id}><MusicArtwork album={item}/><Link to="/player/music" onClick={() => chooseAlbum(item)}><strong>{item.title}</strong><small>{item.artist}</small></Link>
-      {item.tracks.length > 0 && <button aria-label={`Play album ${item.title}`} onClick={() => { setSelected(item.id); playAlbum(item.tracks,0); }}>▶</button>}</div>)}</section>,homeSlot) : null;
+    {albums.slice(0,3).map(item => <div key={item.id}><MusicArtwork album={item}/><Link to={MUSIC_ROUTE} state={{ music: { section: "Album", album: item.id } satisfies MusicView }}><strong>{item.title}</strong><small>{item.artist}</small></Link>
+      {item.tracks.length > 0 && <button aria-label={`Play album ${item.title}`} onClick={() => playAlbum(item.tracks,0)}>▶</button>}</div>)}</section>,homeSlot) : null;
   const playingAlbum = track ? albumByTrack.get(track.id) : undefined;
   useMusicMediaSession(audio, track, playingAlbum, index + ":" + track?.id, {
     onPrevious: index > 0 ? () => setIndex(i => Math.max(0, i - 1)) : undefined,
@@ -168,8 +177,8 @@ export function MusicPage({ auth, visible = true, audioRef }: {
     playAlbum(shuffled, 0);
   }
   function albumTiles(items: Album[]) {
-    return <div className="studio-albums">{items.map(item =>
-      <button key={item.id} onClick={() => chooseAlbum(item)}>
+    return <div className="studio-albums">{items.map((item, position) =>
+      <button key={item.id} data-tv-primary={position === 0 || undefined} onClick={() => chooseAlbum(item)}>
         <MusicArtwork album={item}/><strong>{item.title}</strong><small>{item.artist}</small>
       </button>
     )}</div>;
@@ -185,12 +194,12 @@ export function MusicPage({ auth, visible = true, audioRef }: {
         <div id="music-library-choices">
         <div className="studio-library-links">{navSections.map(name =>
           <button key={name} aria-current={section === name || (section === "Album" && name === "Albums") ? "page" : undefined}
-            onClick={() => { setSection(name); setArtist(null); setLibraryOpen(false); }}>{name}</button>
+            onClick={() => show({ section: name })}>{name}</button>
         )}</div>
         <div className="studio-playlists"><h2>Playlists</h2>
           {playlists.map(([name, ids]) => <div className="studio-playlist-link" key={name}>
             <button aria-current={section === "Playlist" && activePlaylist === name ? "page" : undefined}
-              onClick={() => { setActivePlaylist(name); setSection("Playlist"); setLibraryOpen(false); }}><i aria-hidden="true"/>{name}</button>
+              onClick={() => show({ section: "Playlist", playlist: name })}><i aria-hidden="true"/>{name}</button>
             <button className="studio-mini-play" aria-label={`Play ${name}`} disabled={!ids.some(id => tracksById.has(id))} onClick={() => playSaved(ids)}>▶</button>
           </div>)}
           <button className="studio-new-playlist" onClick={() => setCreating(value => !value)}>＋ New playlist</button>
@@ -212,12 +221,12 @@ export function MusicPage({ auth, visible = true, audioRef }: {
         {error && <div role="alert" className="studio-alert">{error} <button onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
         {albums && !allAlbums.length && <div className="studio-empty"><MusicArtwork/><div>
           <small>Music library</small><h1>Your music library is empty</h1><p>Albums appear here after your server scans a music folder.</p>
-          <button className="studio-pill primary" onClick={() => setRetry(value => value + 1)}>Refresh music</button>
-          {auth.viewer?.profile.role === "admin" && <a href="/admin/library">Manage libraries</a>}
+          <button className="studio-pill primary" data-tv-primary onClick={() => setRetry(value => value + 1)}>Refresh music</button>
+          {auth.viewer?.profile.role === "admin" && !isTelevision(navigator.userAgent) && <a href="/admin/library">Manage libraries</a>}
         </div></div>}
         {album && (gallery ? <>
           <header className="studio-browse-heading"><small>Music library</small><h1>{section === "Artists" && artist ? artist : section === "Home" ? "Your music" : section}</h1></header>
-          {section === "Artists" && !artist ? <div className="studio-artists">{artists.map(name => <button key={name} onClick={() => setArtist(name)}>
+          {section === "Artists" && !artist ? <div className="studio-artists">{artists.map((name, position) => <button key={name} data-tv-primary={position === 0 || undefined} onClick={() => show({ section: "Artists", artist: name })}>
             <MusicArtwork album={allAlbums.find(item => item.artist === name)}/><strong>{name}</strong></button>)}</div>
             : albumTiles(section === "Artists" ? allAlbums.filter(item => item.artist === artist) : allAlbums)}
         </> : <>
@@ -226,13 +235,13 @@ export function MusicPage({ auth, visible = true, audioRef }: {
               {album.tracks.some(t => t.durationMs) && <span>{Math.round(album.tracks.reduce((sum,t) => sum + (t.durationMs ?? 0),0)/60000)} min</span>}
               {album.tracks[0]?.format && <code>{album.tracks[0].format}</code>}</p>
             <div className="studio-actions">
-              <button className="studio-pill primary" aria-label="▶ Play album" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>▶　Play</button>
+              <button className="studio-pill primary" data-tv-primary aria-label="▶ Play album" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>▶　Play</button>
               <button className="studio-pill" disabled={rows.length < 2} onClick={startShuffled}>Shuffle</button>
               <button className="studio-circle" aria-label="Add album to queue" disabled={!rows.length} onClick={() => setQueue(q => [...q,...rows])}>＋</button>
             </div></div></header> : <header className="studio-browse-heading"><small>Music library</small><h1>{collectionTitle}</h1>
               <div className="studio-actions"><button className="studio-pill primary" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>▶　Play</button>
               {section === "Playlist" && <button className="studio-pill" onClick={() => {
-                const next = {...saved.playlists}; delete next[activePlaylist]; save({...saved, playlists:next}); setSection("Albums");
+                const next = {...saved.playlists}; delete next[activePlaylist]; save({...saved, playlists:next}); navigate(MUSIC_ROUTE, { replace: true, state: { music: { section: "Albums" } satisfies MusicView } });
               }}>Remove playlist</button>}</div></header>}
           <div className="studio-track-heading" aria-hidden="true"><span>#</span><span>Title</span><span>Time</span></div>
           <ol className="studio-tracks" aria-label={section === "Album" ? "Album tracks" : collectionTitle}>{rows.map((item,position) =>

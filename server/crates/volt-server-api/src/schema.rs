@@ -145,10 +145,12 @@ struct HlsSubtitleSegmentQuery {
 
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
+    crate::backups::BackupsQuery,
     crate::live_tv::LiveTvQuery,
     EventsQuery,
     IdentityQuery,
     ClientsQuery,
+    crate::administration::AdministrationQuery,
     JobsQuery,
     LibraryQuery,
     PlaybackQuery,
@@ -162,14 +164,17 @@ pub struct QueryRoot(
     RecommendationQuery,
     CollectionsQuery,
     PlaylistsQuery,
+    crate::remote_access::RemoteAccessQuery,
 );
 
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(
+    crate::backups::BackupsMutation,
     crate::live_tv::LiveTvMutation,
     crate::trailers::TrailersMutation,
     IdentityMutation,
     ClientsMutation,
+    crate::administration::AdministrationMutation,
     JobsMutation,
     LibraryMutation,
     PlaybackMutation,
@@ -181,6 +186,7 @@ pub struct MutationRoot(
     ArtworkMutation,
     ArtifactsMutation,
     OperationsMutation,
+    crate::remote_access::RemoteAccessMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -277,8 +283,12 @@ pub fn build_router(app: Arc<App>) -> Router {
         )
         .route("/media/music/{ticket}/{asset}", get(crate::music::stream))
         .route(
-            "/media/games/{ticket}/{asset}",
-            get(crate::games::file).head(crate::games::file),
+            "/api/volt/backups/download/{ticket}",
+            get(crate::backups::download).head(crate::backups::download),
+        )
+        .route(
+            "/api/volt/backups/upload",
+            axum::routing::post(crate::backups::upload),
         )
         .route(
             "/media/live-tv/{ticket}/{file}",
@@ -346,6 +356,10 @@ pub fn build_router(app: Arc<App>) -> Router {
         .route("/graphql", get(graphql_ws_handler).post(graphql_handler))
         .route("/health", get(health_handler))
         .route("/api/volt/handshake", get(handshake_handler))
+        .route(
+            "/api/volt/remote-check/{code}",
+            get(crate::remote_access::probe_handler),
+        )
         .merge(crate::jellyfin_compat_routes::router())
         .merge(client_gated)
         .route("/metrics", get(metrics_handler))
@@ -362,6 +376,10 @@ pub fn build_router(app: Arc<App>) -> Router {
             measure_upload,
         ))
         .layer(middleware::from_fn(promote_jellyfin_query_token))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::remote_access::note_visit,
+        ))
         .layer(middleware::from_fn(classify_proxied_peer))
         .layer(middleware::from_fn(harden_response_headers))
         .layer(cors)
@@ -439,30 +457,89 @@ pub(crate) fn forwarded_client_ip(headers: &HeaderMap) -> Option<std::net::IpAdd
     Some(reported.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)))
 }
 
-pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<()> {
+/// Why [`serve`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServeOutcome {
+    Stopped,
+    /// The caller should open the data again and serve once more.
+    Restart,
+}
+
+/// How long open streams may hold up a restart.
+const RESTART_GRACE: Duration = Duration::from_secs(10);
+
+pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
+    app.remote_access_service().set_http_address(listen);
     let router = build_router(app.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let background_tasks = app.spawn_server_background_tasks(shutdown_rx);
+    let background_tasks = app.spawn_server_background_tasks(shutdown_rx.clone());
     let listener = tokio::net::TcpListener::bind(listen).await?;
     info!("volt API listening on http://{listen}");
+    let https = tokio::spawn(crate::https::serve(app.clone(), router.clone(), shutdown_rx));
+    let restarting = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let shutdown_signal = {
         let shutdown_tx = shutdown_tx.clone();
+        let app = app.clone();
+        let restarting = Arc::clone(&restarting);
         async move {
-            wait_for_server_shutdown().await;
+            tokio::select! {
+                _ = wait_for_server_shutdown() => {}
+                _ = app.restart_requested() => {
+                    restarting.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             let _ = shutdown_tx.send(true);
         }
     };
 
-    let result = axum::serve(
+    let server = axum::serve(
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal)
-    .await;
+    .into_future();
+    let restart_deadline = async {
+        app.restart_requested().await;
+        tokio::time::sleep(RESTART_GRACE).await;
+    };
+    let result = tokio::select! {
+        result = server => result,
+        _ = restart_deadline => {
+            warn!("closing streams that are still open, to restart the server");
+            Ok(())
+        }
+    };
     let _ = shutdown_tx.send(true);
-    background_tasks.wait().await;
+    let _ = https.await;
     result?;
-    Ok(())
+    if !restarting.load(std::sync::atomic::Ordering::Relaxed) {
+        background_tasks.wait().await;
+        return Ok(ServeOutcome::Stopped);
+    }
+    info!("restarting the server");
+    let close = async {
+        if tokio::time::timeout(RESTART_GRACE, background_tasks.wait())
+            .await
+            .is_err()
+        {
+            warn!("some background work did not stop in time for the restart");
+        }
+        if tokio::time::timeout(RESTART_GRACE, app.close_datastore())
+            .await
+            .is_err()
+        {
+            warn!("the database was still in use when the restart began");
+        }
+    };
+    tokio::pin!(close);
+    tokio::select! {
+        _ = &mut close => Ok(ServeOutcome::Restart),
+        // Someone stopped the server while it was restarting.
+        _ = wait_for_server_shutdown() => {
+            close.await;
+            Ok(ServeOutcome::Stopped)
+        }
+    }
 }
 
 async fn wait_for_server_shutdown() {
@@ -712,6 +789,7 @@ async fn graphql_ws_handler(
             .on_upgrade(move |stream| async move {
                 // A socket can outlive client approval, a login session or a role
                 // change. Revalidate before accepting operations and delivering data.
+                let restarting_app = app.clone();
                 let authorization = Arc::new(parking_lot::Mutex::new(None));
                 let incoming_authorization = authorization.clone();
                 let outgoing_authorization = authorization.clone();
@@ -739,7 +817,7 @@ async fn graphql_ws_handler(
                     .map(|()| message);
                     std::future::ready(result)
                 });
-                GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
+                let socket = GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
                     .with_data(data)
                     .on_connection_init(move |payload| {
                         let app = app.clone();
@@ -760,8 +838,13 @@ async fn graphql_ws_handler(
                             Ok(data)
                         }
                     })
-                    .serve()
-                    .await;
+                    .serve();
+                // A restart closes the data this socket reads. Closing the socket makes
+                // the client connect to the new one.
+                tokio::select! {
+                    _ = socket => {}
+                    _ = restarting_app.restart_requested() => {}
+                }
             })
             .into_response(),
         false,
@@ -2158,7 +2241,7 @@ fn append_response_cookies(response: &mut Response, cookies: Vec<String>) {
     }
 }
 
-fn is_https_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|value| value.to_str().ok())
