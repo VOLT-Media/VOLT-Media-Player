@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -31,7 +32,7 @@ const DEFAULT_SERVER_NAME: &str = "VOLT";
 pub struct WebhookService {
     store: WebhookStore,
     configuration: ConfigurationService,
-    own_port: u16,
+    own_port: Arc<AtomicU16>,
     wake: Arc<Notify>,
 }
 
@@ -46,9 +47,14 @@ impl WebhookService {
         Self {
             store: WebhookStore::new(datastore),
             configuration,
-            own_port,
+            own_port: Arc::new(AtomicU16::new(own_port)),
             wake: Arc::default(),
         }
+    }
+
+    /// The port the web server really listens on, which can differ from the settings.
+    pub(crate) fn set_own_port(&self, port: u16) {
+        self.own_port.store(port, Ordering::Relaxed);
     }
 
     pub fn list(&self) -> Result<Vec<Webhook>> {
@@ -136,7 +142,7 @@ impl WebhookService {
     /// any to itself, whatever name the address goes by.
     async fn destination(&self, url: &Url, allow_home_network: bool) -> Result<outbound::Destination> {
         let destination = outbound::resolve(url, allow_home_network).await?;
-        if destination.is_on_this_computer(self.own_port) {
+        if destination.is_on_this_computer(self.own_port.load(Ordering::Relaxed)) {
             bail!("That address is this VOLT server itself.");
         }
         Ok(destination)

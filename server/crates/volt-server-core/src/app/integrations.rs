@@ -14,6 +14,11 @@ use crate::integrations::webhooks::{Delivery, Webhook, WebhookInput, WebhookSecr
 /// Webhooks and the server's Trakt setup belong to the owner alone: a webhook makes this
 /// server contact any address, and its payload says what everybody watches.
 impl App {
+    /// Called by the web server once it knows where it listens.
+    pub fn set_http_port(&self, port: u16) {
+        self.integrations.webhooks().set_own_port(port);
+    }
+
     pub fn webhooks(&self, actor: &ActorContext) -> Result<Vec<Webhook>> {
         self.ensure_owner(actor)?;
         self.integrations.webhooks().list()

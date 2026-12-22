@@ -644,6 +644,7 @@ const RESTART_GRACE: Duration = Duration::from_secs(10);
 
 pub async fn serve(app: Arc<App>, listen: SocketAddr) -> Result<ServeOutcome> {
     app.remote_access_service().set_http_address(listen);
+    app.set_http_port(listen.port());
     let router = build_router_with(
         app.clone(),
         RouterOptions {

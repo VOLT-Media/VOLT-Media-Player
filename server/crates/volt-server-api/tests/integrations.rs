@@ -408,11 +408,31 @@ async fn webhooks_tell_a_receiver_what_happens() -> Result<()> {
         server.stop_playing(&session, RUNTIME_MS).await?;
         let stopped = receiver.wait_for("playback.stopped").await?;
         let text = stopped.json()["summary"].as_str().unwrap_or_default().to_string();
-        assert_eq!(text, "Owner finished The Long Road (2001)");
+        assert_eq!(text, "Owner finished The Long Road (2001) on Owner Web");
         assert_eq!(receiver.of_type("playback.started").len(), 1);
         assert_eq!(receiver.of_type("playback.paused").len(), 1);
         // Nothing about where a file is or who asked for it leaves the server.
         assert!(!stopped.body.contains(".mp4") && !stopped.body.contains("127.0.0.1"), "{}", stopped.body);
+
+        // A closed tab never says that it stopped, and may come back.
+        let session = server.start_playing(&film).await?;
+        server.report(&session, 30_000, false).await?;
+        eventually!("the second start", Some(()).filter(|()| receiver.of_type("playback.started").len() == 2));
+        server
+            .execute(format!(
+                "UPDATE playback_sessions SET last_heartbeat_at_ms = last_heartbeat_at_ms - 100000
+                  WHERE playback_session_id = '{session}'"
+            ))
+            .await?;
+        let gone = eventually!("the end of a silent play", {
+            let mut all = receiver.of_type("playback.stopped");
+            (all.len() == 2).then(|| all.pop()).flatten()
+        });
+        assert_eq!(gone.json()["data"]["position_ms"], 30_000);
+        server.report(&session, 31_000, false).await?;
+        eventually!("the play carrying on", Some(()).filter(|()| receiver.of_type("playback.started").len() == 3));
+        server.stop_playing(&session, 32_000).await?;
+        eventually!("the real end", Some(()).filter(|()| receiver.of_type("playback.stopped").len() == 3));
 
         // People sometimes type their password into the name field.
         assert!(server.app.sign_in(sign_in("hunter2-my-password", "wrong-password")).is_err());

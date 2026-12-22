@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { AccountSettings } from "./auth/account-settings";
+import { TraktSettings } from "./auth/trakt-settings";
 import { PlayerPreferencesSettings } from "./player/settings-section";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
@@ -45,12 +46,13 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
   const name = auth.viewer?.profile.display_name || auth.viewer?.profile.username || "Account";
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   return <section className="mobile-settings"><h1>Settings</h1>
-    <nav aria-label="Settings sections" className="settings-sections">{["Playback","Appearance","Account","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
+    <nav aria-label="Settings sections" className="settings-sections">{["Playback","Appearance","Account","Trakt","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
     <div className="settings-content"><div id="preferences-Account" data-selected={section === "Account"} className="settings-profile"><span className="settings-avatar" aria-hidden="true">{initials(name)}</span><div><strong>{name}</strong><small>{auth.viewer?.profile.role === "admin" ? "Administrator" : "Member"}</small></div>
       <Link to={PLAYER_SIGN_IN_ROUTE} state={{ switchAccount: true, from: "/player/settings" }}>Switch</Link>
       <Link to="/player/link">Sign in a device</Link>
     </div>
     <section id="account-security" data-selected={section === "Account"} aria-label="Account"><AccountSettings key={auth.viewer?.profile.id} runtime={runtime} auth={auth} /></section>
+    <section id="preferences-Trakt" data-selected={section === "Trakt"} aria-labelledby="settings-trakt"><h2 id="settings-trakt">Trakt</h2><TraktSettings key={auth.viewer?.profile.id} accessToken={auth.access_token} /></section>
     <section id="preferences-Appearance" data-selected={section === "Appearance"} aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2><AppearanceControls /></section>
     <section id="preferences-Server" data-selected={section === "Server"} aria-labelledby="settings-server"><h2 id="settings-server">Server</h2><dl className="settings-group">
       <div><dt>{server?.name ?? "Volt server"}</dt><dd aria-live="polite">{loading ? "Connecting…" : server ? <span className="server-online">Connected</span> : "Details unavailable"}</dd></div>

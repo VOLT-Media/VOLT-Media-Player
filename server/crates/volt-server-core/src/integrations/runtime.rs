@@ -36,7 +36,10 @@ const BATCH: u32 = 200;
 const SETTLE: Duration = Duration::from_millis(200);
 const CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// A play that ends normally gets its own event within this time.
-const ABANDONED_AFTER_MS: i64 = 20_000;
+const ENDED_QUIETLY_AFTER_MS: i64 = 20_000;
+/// Players report every few seconds, also while paused. After this long without a word
+/// the device is off or its tab is closed.
+const SILENT_AFTER_MS: i64 = 90_000;
 
 const TOPICS: [&str; 11] = [
     PLAYBACK_STARTED_TOPIC,
@@ -263,6 +266,9 @@ async fn handle(tx: &mut SqlTx<'_>, event: &EventEnvelope, server_name: &str) ->
                 return Ok(Queued::default());
             };
             let id = progress.playback_session_id.to_string();
+            if !paused && carries_on(tx, &id).await? {
+                return announce(tx, PlaybackChange::Started, &id, Some(progress.position_ms), at_ms, server_name).await;
+            }
             let changed = SqlRuntime::execute(
                 SqlExec::Tx(tx),
                 "UPDATE integration_playback SET is_paused = {}
@@ -297,6 +303,20 @@ async fn handle(tx: &mut SqlTx<'_>, event: &EventEnvelope, server_name: &str) ->
             trakt: false,
         }),
     }
+}
+
+/// Whether a play that was given up on is back, for example after a laptop slept.
+async fn carries_on(tx: &mut SqlTx<'_>, session_id: &str) -> Result<bool> {
+    let added = SqlRuntime::execute(
+        SqlExec::Tx(tx),
+        "INSERT INTO integration_playback (playback_session_id)
+         SELECT playback_session_id FROM playback_sessions
+          WHERE playback_session_id = {} AND stopped_at_ms IS NULL AND last_heartbeat_at_ms >= {}
+         ON CONFLICT (playback_session_id) DO NOTHING",
+        &[text(session_id), SqlArg::I64(now_ms() - SILENT_AFTER_MS)],
+    )
+    .await?;
+    Ok(added > 0)
 }
 
 /// Only a play that was announced as started is announced as stopped, and only once.
@@ -350,15 +370,16 @@ async fn announce_to_webhooks(
 }
 
 /// A device that is switched off or loses its connection never says that it stopped.
-/// The player's own clean-up closes those sessions; this passes that on.
+/// The session stays open for a while so that it can carry on; what others are told is
+/// that it stopped when it was last heard from.
 async fn stop_abandoned(tx: &mut SqlTx<'_>, server_name: &str) -> Result<Queued> {
     let rows = SqlRuntime::fetch_all(
         SqlExec::Tx(tx),
         "SELECT i.playback_session_id, CAST(p.last_heartbeat_at_ms AS BIGINT) AS last_heartbeat_at_ms
            FROM integration_playback i
            JOIN playback_sessions p ON p.playback_session_id = i.playback_session_id
-          WHERE p.stopped_at_ms IS NOT NULL AND p.stopped_at_ms < {}",
-        &[SqlArg::I64(now_ms() - ABANDONED_AFTER_MS)],
+          WHERE p.stopped_at_ms < {} OR p.last_heartbeat_at_ms < {}",
+        &[SqlArg::I64(now_ms() - ENDED_QUIETLY_AFTER_MS), SqlArg::I64(now_ms() - SILENT_AFTER_MS)],
     )
     .await?;
     let mut queued = Queued::default();
