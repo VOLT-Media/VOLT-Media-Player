@@ -363,8 +363,9 @@ async function verifyDesktopAndTelevisionDesign(page: import("@playwright/test")
     await television.goto("/player/");
     await expect(television.getByRole("region", { name: "Featured title" })).toBeVisible();
     await expect(television.locator(".volt-presentation")).toHaveAttribute("data-device", "television");
-    await expect(television.getByRole("heading", { name: "Up next for you", exact: true })).toHaveCSS("font-size", "32px");
-    await expect(television.locator(".continue-card .browse-caption strong").first()).toHaveCSS("font-size", "24px");
+    // TV text scales with the screen: 1.4% of its width for headings, 0.98% for captions.
+    await expect(television.getByRole("heading", { name: "Up next for you", exact: true })).toHaveCSS("font-size", "26.88px");
+    await expect(television.locator(".continue-card .browse-caption strong").first()).toHaveCSS("font-size", "18.816px");
     expect(await television.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const heroPlay = television.getByRole("region", { name: "Featured title" }).getByRole("button", { name: /^(▶ )?(Resume|Play)$/ });
     await heroPlay.focus();
