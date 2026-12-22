@@ -58,9 +58,13 @@ VOLT has no public release yet, so everything is under "Unreleased". The list co
 - Titles start in the viewer's languages.
 - Large libraries load faster in Jellyfin apps.
 - VOLT says when FFmpeg is missing, and keeps new files waiting until it is there.
+- The API now declares long numbers, such as times and file sizes, as `Long` instead of `Int`. The numbers sent are the same.
+- Live TV, viewing history and play statistics have typed API fields. The older untyped fields still work and are marked as deprecated.
+- `volt --help` explains every command and option.
 
 ### Fixed
 
+- Log files no longer contain colour codes.
 - Playback continues where you left off, on the TV and in browsers.
 - Subtitles that never appeared.
 - Several faults on servers that use PostgreSQL.

@@ -75,6 +75,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Check links between the documentation pages
+        run: python3 tools/check-doc-links.py
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
