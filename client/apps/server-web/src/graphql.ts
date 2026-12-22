@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { createClient as createWsClient } from "graphql-ws";
 import {
   CombinedError,
@@ -160,20 +161,20 @@ export async function expectGraphqlResult<TData, TVariables extends AnyVariables
 /** Plain-language copy for server error codes an admin can act on. */
 export const FRIENDLY_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   OWNER_PROTECTED:
-    "The server owner is always an admin. Their role can’t be changed, and the account can’t be disabled or deleted.",
+    msg("The server owner is always an admin. Their role can’t be changed, and the account can’t be disabled or deleted."),
   LAST_ADMIN:
-    "This is the last active admin. Make another account an admin before changing this one.",
+    msg("This is the last active admin. Make another account an admin before changing this one."),
 };
 
 export function graphqlErrorMessage(error: CombinedError | Error | null | undefined): string {
   if (!error) {
-    return "GraphQL request failed";
+    return t("GraphQL request failed");
   }
   if (error instanceof CombinedError) {
     const code = (error.graphQLErrors[0]?.extensions?.code as string | undefined)?.toUpperCase();
     const friendly = code ? FRIENDLY_ERROR_MESSAGES[code] : undefined;
     if (friendly) {
-      return friendly;
+      return t(friendly);
     }
     const graphqlMessage = error.graphQLErrors[0]?.message?.trim();
     if (graphqlMessage) {
@@ -186,7 +187,7 @@ export function graphqlErrorMessage(error: CombinedError | Error | null | undefi
   if (error instanceof Error && error.message.trim()) {
     return error.message;
   }
-  return "GraphQL request failed";
+  return t("GraphQL request failed");
 }
 
 export function isUnauthenticatedError(

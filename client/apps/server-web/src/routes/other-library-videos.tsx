@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useState } from "react";
 import { useMutation, useQuery } from "urql";
 import type { LibraryExternalVideo } from "@volt/web-foundation";
@@ -35,29 +36,29 @@ export function OtherLibraryVideos({ rootId }: { rootId: string }) {
   const videos = result.data?.libraryExternalVideos ?? [];
 
   return (
-    <Panel title="YouTube videos">
-      <p className="muted-copy">Paste a link to use its title and channel from YouTube. Playback opens on YouTube.</p>
+    <Panel title={t("YouTube videos")}>
+      <p className="muted-copy">{t("Paste a link to use its title and channel from YouTube. Playback opens on YouTube.")}</p>
       <form className="stack" onSubmit={async (event) => {
         event.preventDefault();
         if (pending || !url.trim()) return;
         setProblem(null);
         const response = await add({ rootId, url: url.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
         if (response.error || !response.data?.addLibraryYoutubeVideo) {
-          setProblem(response.error?.message ?? "Could not add the YouTube video.");
+          setProblem(response.error?.message ?? t("Could not add the YouTube video."));
           return;
         }
         setTitle(""); setUrl("");
         refresh({ requestPolicy: "network-only" });
       }}>
         <fieldset className="dialog-fields" disabled={pending}>
-          <label>YouTube video URL<input required type="url" placeholder="https://www.youtube.com/watch?v=…" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
-          <label>Video title (optional)<input maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+          <label>{t("YouTube video URL")}<input required type="url" placeholder="https://www.youtube.com/watch?v=…" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
+          <label>{t("Video title (optional)")}<input maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         </fieldset>
-        <button className="primary-button" type="submit" disabled={pending || !url.trim()}>{addState.fetching ? "Adding video…" : "Add YouTube video"}</button>
+        <button className="primary-button" type="submit" disabled={pending || !url.trim()}>{addState.fetching ? t("Adding video…") : t("Add YouTube video")}</button>
       </form>
       {(problem || result.error) && <p className="error-card" role="alert">{problem ?? result.error?.message}</p>}
-      {!result.fetching && !result.error && videos.length === 0 && <p className="muted-copy">No YouTube videos added yet.</p>}
-      {videos.length > 0 && <ul className="saved-video-list" aria-label="Saved YouTube videos">
+      {!result.fetching && !result.error && videos.length === 0 && <p className="muted-copy">{t("No YouTube videos added yet.")}</p>}
+      {videos.length > 0 && <ul className="saved-video-list" aria-label={t("Saved YouTube videos")}>
         {videos.map((video) => <li key={video.id}>
           <a className="saved-video-link" href={video.url} target="_blank" rel="noreferrer">
             <VideoThumbnail key={video.thumbnailUrl} url={video.thumbnailUrl} />
@@ -66,14 +67,14 @@ export function OtherLibraryVideos({ rootId }: { rootId: string }) {
               {video.channel && <small>{video.channel}</small>}
             </span>
           </a>
-          <button type="button" className="secondary-button" disabled={pending} aria-label={`Remove ${video.title}`} onClick={async () => {
+          <button type="button" className="secondary-button" disabled={pending} aria-label={t("Remove {video}", { video: video.title })} onClick={async () => {
             setProblem(null);
             const response = await remove({ rootId, videoId: video.id });
             if (response.error || !response.data?.removeLibraryYoutubeVideo) {
-              setProblem(response.error?.message ?? "Could not remove the YouTube video.");
+              setProblem(response.error?.message ?? t("Could not remove the YouTube video."));
             }
             refresh({ requestPolicy: "network-only" });
-          }}>Remove</button>
+          }}>{t("Remove")}</button>
         </li>)}
       </ul>}
     </Panel>
