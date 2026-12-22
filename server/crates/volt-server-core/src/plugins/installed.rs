@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use volt_model::common::time::TimestampMs;
-use volt_plugin_api::package::{PackageManifest, PageHome};
+use volt_plugin_api::package::{PackageManifest, PageHome, Permission};
 use volt_plugin_api::view::{ActionResult, View};
 use volt_plugin_host::package::{self, Package};
 use volt_plugin_host::sandbox::Program;
@@ -199,6 +199,11 @@ impl PluginRuntime {
         Ok(())
     }
 
+    /// What a plugin calls itself, in English if it can.
+    pub(crate) fn name(&self, id: &str) -> Option<String> {
+        self.plugins.read().get(id).map(|plugin| plugin.manifest.name.in_language("en").to_string())
+    }
+
     /// Removes a plugin with everything it remembers.
     pub(crate) fn remove(&self, id: &str) -> Result<()> {
         let mut plugins = self.plugins.write();
@@ -206,6 +211,11 @@ impl PluginRuntime {
         self.store.remove(id)?;
         plugins.remove(id);
         self.notifications.forget_plugin(id)
+    }
+
+    /// Whether a plugin that is on may send messages to people.
+    pub(crate) fn sends_messages(&self) -> bool {
+        self.plugins.read().values().any(|plugin| plugin.enabled && plugin.manifest.may(Permission::Notifications))
     }
 
     /// The pages of all plugins that are on. Pages in server admin are for the owner.

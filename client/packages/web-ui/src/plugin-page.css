@@ -1,0 +1,49 @@
+/* The layout of plugin pages in the player and in the admin site. */
+.plugin-page { display: grid; gap: 20px; max-width: 860px; }
+.plugin-page > * { min-width: 0; }
+.plugin-page > a { justify-self: start; }
+.plugin-page :is(h1, h2, p) { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.plugin-page :is(h1, h2) { line-height: 1.2; }
+.plugin-page > section { display: grid; gap: 14px; }
+.plugin-page ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.plugin-quiet { color: var(--fog); }
+.plugin-search { width: 100%; box-sizing: border-box; }
+.plugin-notice { padding: 12px 16px; border-radius: var(--radius-md); background: var(--selected); }
+.plugin-notice[data-tone="warning"] { background: none; border: 1px solid var(--danger-line); }
+.plugin-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.plugin-switch input { flex: none; margin: 0; }
+.plugin-item { display: flex; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.plugin-poster { flex: none; width: 60px; height: 90px; overflow: hidden; border-radius: var(--radius-xs); background: var(--steel); }
+#root .plugin-poster > *, .plugin-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.plugin-words { display: grid; flex: 1; gap: 4px; justify-items: start; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.plugin-words :is(small, p) { color: var(--fog); font-size: .9rem; }
+.plugin-words p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.plugin-badge { padding: 3px 10px; border-radius: var(--radius-pill); background: var(--steel); font-size: .8rem; }
+.plugin-badge[data-tone="good"] { background: var(--selected); color: var(--primary); }
+.plugin-badge:is([data-tone="warning"], [data-tone="bad"]) { color: var(--danger); }
+.plugin-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 10px; max-width: 50%; }
+.plugin-actions:empty { display: none; }
+/* It only keeps a remote's place after its button goes. */
+.plugin-actions:focus { outline: none; }
+/* On a panel, a button needs a surface of its own. */
+.plugin-item .secondary-button:not(:focus, :hover) { background: var(--ink); }
+
+.plugin-form { display: grid; gap: 18px; }
+.plugin-form p { margin: 0; line-height: 1.55; }
+.plugin-field { display: grid; gap: 8px; }
+.plugin-field > label:not(.plugin-tick) { display: grid; gap: 8px; }
+.plugin-field :is(input:not([type="checkbox"]), select, textarea) { width: 100%; box-sizing: border-box; }
+.plugin-field .plugin-quiet { font-size: .85rem; }
+.plugin-tick { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.plugin-tick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.plugin-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding-top: 6px; }
+
+@media (max-width: 600px) {
+  .plugin-item { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .plugin-item:has(.plugin-poster) { grid-template-columns: 60px minmax(0, 1fr); }
+  .plugin-actions { grid-column: -2 / -1; justify-content: flex-start; max-width: none; }
+}
+
+[data-device="television"] .plugin-page { max-width: calc(1400 * var(--tv-px)); padding: calc(40 * var(--tv-px)); font-size: max(14px, 26 * var(--tv-px)); }
+[data-device="television"] .plugin-poster { width: calc(100 * var(--tv-px)); height: calc(150 * var(--tv-px)); }
+[data-device="television"] :is(.plugin-words small, .plugin-words p, .plugin-badge, .plugin-field .plugin-quiet) { font-size: max(12px, 20 * var(--tv-px)); }

@@ -27,7 +27,7 @@ impl App {
         self.owner_changes(context, actor, "install_plugin")?;
         let (id, replaced) = self.plugin_runtime.install(zip)?;
         let change = if replaced { "updated" } else { "installed" };
-        self.record_integration_change(context, actor, "plugin", change, &id)?;
+        self.record_plugin_change(context, actor, change, &id)?;
         Ok(id)
     }
 
@@ -41,13 +41,19 @@ impl App {
         self.owner_changes(context, actor, "switch_plugin")?;
         self.plugin_runtime.set_enabled(id, enabled)?;
         let change = if enabled { "turned_on" } else { "turned_off" };
-        self.record_integration_change(context, actor, "plugin", change, id)
+        self.record_plugin_change(context, actor, change, id)
     }
 
     pub fn remove_plugin(&self, context: &ActionContext, actor: &ActorContext, id: &str) -> Result<()> {
         self.owner_changes(context, actor, "remove_plugin")?;
+        let name = self.plugin_runtime.name(id);
         self.plugin_runtime.remove(id)?;
-        self.record_integration_change(context, actor, "plugin", "removed", id)
+        self.record_named_change(context, actor, "plugin", "removed", id, name.as_deref())
+    }
+
+    fn record_plugin_change(&self, context: &ActionContext, actor: &ActorContext, change: &str, id: &str) -> Result<()> {
+        let name = self.plugin_runtime.name(id);
+        self.record_named_change(context, actor, "plugin", change, id, name.as_deref())
     }
 
     /// The plugin pages this person can open.

@@ -162,6 +162,7 @@ async fn new_episodes_reach_the_inbox_and_the_phone() -> Result<()> {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(inbox["notifications"], json!([]));
         assert_eq!(inbox["hearsServerProblems"], true);
+        assert_eq!(inbox["hearsPlugins"], false);
         assert_eq!(
             inbox["preferences"],
             json!({ "newEpisodes": "following", "newMovies": false, "recordings": true, "serverProblems": true, "plugins": true })

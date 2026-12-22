@@ -198,6 +198,8 @@ async fn a_zip_becomes_a_plugin_people_can_use() -> Result<()> {
         (&json!("Done"), &json!("Hello"))
     );
 
+    let log = server.ask(owner, "{ auditLog(page: { limit: 1 }) { nodes { action summaryJson } } }", json!({})).await?;
+    assert_eq!((&log["nodes"][0]["action"], &log["nodes"][0]["summaryJson"]["name"]), (&json!("plugin_installed"), &json!("Demo")));
     let newer = demo().with("version", json!("1.1.0"));
     let (_, offered) = server.upload(owner, "inspect", newer.zip()).await?;
     assert_eq!(offered["installedVersion"], "1.0.0");
