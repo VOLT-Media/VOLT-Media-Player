@@ -1,25 +1,28 @@
 .requests-page { display: grid; gap: 20px; max-width: 860px; margin: 0 auto; }
 .requests-page > * { min-width: 0; }
 .requests-page > a { justify-self: start; }
+.requests-page > a svg { flex: none; width: 1.1em; height: 1.1em; }
 .requests-page :is(h1, h2) { margin: 0; }
-.requests-page h2 { margin-bottom: 14px; font-size: 1.25rem; }
-.requests-intro { margin: 0; color: var(--muted, #aab8c3); line-height: 1.5; }
-.requests-notice { margin: 0; padding: 12px 16px; border-radius: 12px; background: #5fd3d01f; }
+.requests-page h2 { margin-bottom: 14px; }
+.requests-intro { margin: 0; color: var(--fog); line-height: 1.5; }
+.requests-notice { margin: 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--selected); }
 .requests-page ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.request { display: flex; align-items: center; gap: 16px; padding: 12px; border-radius: 12px; background: #ffffff0a; }
-.request-picture { flex: none; width: 60px; height: 90px; overflow: hidden; border-radius: 6px; }
+.request { display: flex; align-items: center; gap: 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.request-picture { flex: none; width: 60px; height: 90px; overflow: hidden; border-radius: var(--radius-xs); }
 #root .request-picture .browse-artwork, .request-picture img { width: 100%; height: 100%; object-fit: cover; }
 .request-text { display: grid; flex: 1; gap: 4px; justify-items: start; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
-.request-text small { color: var(--muted, #aab8c3); }
-.request-text p { display: -webkit-box; margin: 0; overflow: hidden; color: #c3ccd3; font-size: .9rem; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.request-text :is(small, p) { color: var(--fog); }
+.request-text p { display: -webkit-box; margin: 0; overflow: hidden; font-size: .9rem; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .request-action { flex: none; }
-.requests-page :is(.request-action, h2):focus { outline: none; }
-.requests-page > a svg { flex: none; width: 1.1em; height: 1.1em; }
-.requests-page > a { white-space: nowrap; }
-.request-state { padding: 3px 10px; border-radius: 999px; background: #ffffff17; font-size: .8rem; }
-.request-state:is([data-state="approved"], [data-state="arrived"]) { background: #5fd3d026; color: #8fe6e3; }
-.request-state[data-state="declined"] { background: #ff8a7a22; color: #ffb3a8; }
-.ask-for-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 28px 0 0; color: var(--muted, #aab8c3); }
+.request-action:empty { display: none; }
+/* It only keeps a remote's place after its button goes. */
+.request-action:focus { outline: none; }
+/* On a panel, a button needs a surface of its own. */
+.request .secondary-button:not(:focus, :hover) { background: var(--ink); }
+.request-state { padding: 3px 10px; border-radius: var(--radius-pill); background: var(--steel); font-size: .8rem; }
+.request-state:is([data-state="approved"], [data-state="arrived"]) { background: var(--selected); color: var(--primary); }
+.request-state[data-state="declined"] { color: var(--danger); }
+.ask-for-title { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 28px 0 0; color: var(--fog); }
 
 @media (max-width: 560px) {
   .request { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: start; }
@@ -27,8 +30,6 @@
 }
 
 [data-device="television"] .requests-page { max-width: calc(1400 * var(--tv-px)); padding: calc(40 * var(--tv-px)); font-size: max(14px, 26 * var(--tv-px)); }
-[data-device="television"] .requests-page h1 { font-size: max(20px, 44 * var(--tv-px)); }
 [data-device="television"] .request-picture { width: calc(100 * var(--tv-px)); height: calc(150 * var(--tv-px)); }
 [data-device="television"] .request-text :is(small, p), [data-device="television"] .request-state { font-size: max(12px, 20 * var(--tv-px)); }
-[data-device="television"] :is(.requests-page, .ask-for-title) :is(a, button) { font-size: max(12px, 22 * var(--tv-px)); }
-[data-device="television"] :is(.requests-page, .ask-for-title) :is(a, button):focus { outline: 3px solid #5fd3d0; outline-offset: 3px; }
+[data-device="television"] .ask-for-title { font-size: max(13px, 24 * var(--tv-px)); }

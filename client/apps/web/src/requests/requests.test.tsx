@@ -98,6 +98,9 @@ describe("the requests page", () => {
     expect(await screen.findByRole("button", { name: "Ask for Dune" })).toHaveAttribute("data-browse-primary");
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.getByRole("link", { name: "Search again" })).toHaveAttribute("href", "/player/discover");
+    // The button goes once it is used, and the remote stays on that title.
+    await userEvent.click(screen.getByRole("button", { name: "Ask for Dune" }));
+    await waitFor(() => expect(within(document.activeElement as HTMLElement).getByText("Waiting for an answer")).toBeVisible());
   });
 });
 

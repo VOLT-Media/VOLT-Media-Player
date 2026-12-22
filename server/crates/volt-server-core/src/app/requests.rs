@@ -93,7 +93,10 @@ impl App {
                 RequestState::Arrived if !mine.arrived => RequestState::Approved,
                 state => state,
             };
-            let item = mine.item_id.as_ref().filter(|_| state == RequestState::Arrived);
+            let item = mine
+                .item_id
+                .as_ref()
+                .filter(|_| state == RequestState::Arrived);
             let visible = match item {
                 Some(id) => self.visible_title(actor, id)?.is_some(),
                 None => false,
@@ -125,7 +128,9 @@ impl App {
 
     fn ensure_accepting(&self, actor: &ActorContext) -> Result<()> {
         if !self.can_look_up_titles() {
-            bail!("The server can’t look up titles yet. The owner has to set up a metadata source.");
+            bail!(
+                "The server can’t look up titles yet. The owner has to set up a metadata source."
+            );
         }
         if !self.requests.accepting()? && !self.actor_is_owner(actor)? {
             bail!("The server owner isn’t taking requests right now.");
@@ -163,7 +168,10 @@ impl App {
         let mut lists = Vec::new();
         for (kind, answer) in KINDS.into_iter().zip(answers) {
             let found = self.allowed_titles(kind, answer.unwrap_or_default(), rule);
-            lists.push(self.described_titles(actor, &user, kind, found)?.into_iter());
+            lists.push(
+                self.described_titles(actor, &user, kind, found)?
+                    .into_iter(),
+            );
         }
         // The best movie, the best show, the second movie and so on.
         let mut mixed = Vec::new();
@@ -196,7 +204,8 @@ impl App {
     }
 
     fn wanted_title(&self, kind: RequestKind, reference: &TitleRef) -> Result<Option<WantedTitle>> {
-        self.metadata.first_answer(|provider| provider.wanted_title(kind.into(), reference))
+        self.metadata
+            .first_answer(|provider| provider.wanted_title(kind.into(), reference))
     }
 
     /// Search results have no age rating, so each is looked up for people who have a limit.
@@ -216,7 +225,11 @@ impl App {
                 Ok(Some(wanted)) if rule.allows(wanted.certificate.as_deref())
             )
         });
-        found.into_iter().zip(allowed).filter_map(|(title, allowed)| allowed.then_some(title)).collect()
+        found
+            .into_iter()
+            .zip(allowed)
+            .filter_map(|(title, allowed)| allowed.then_some(title))
+            .collect()
     }
 
     fn described_titles(
@@ -271,7 +284,9 @@ impl App {
         let missing = "That title was not found. Search for it again.";
         let (namespace, value) = reference.split_once(':').context(missing)?;
         // The details come from the source, never from whoever asks.
-        let wanted = self.wanted_title(kind, &TitleRef::new(namespace, value))?.context(missing)?;
+        let wanted = self
+            .wanted_title(kind, &TitleRef::new(namespace, value))?
+            .context(missing)?;
         if !rule.allows(wanted.certificate.as_deref()) {
             bail!("{missing}");
         }
@@ -384,7 +399,11 @@ impl App {
     ) -> Result<()> {
         self.owner_changes(context, actor, "set_title_requests")?;
         self.requests.set_accepting(accepting)?;
-        let action = if accepting { "allow_title_requests" } else { "stop_title_requests" };
+        let action = if accepting {
+            "allow_title_requests"
+        } else {
+            "stop_title_requests"
+        };
         self.record_request_action(context, actor, action, "title_requests", "")
     }
 

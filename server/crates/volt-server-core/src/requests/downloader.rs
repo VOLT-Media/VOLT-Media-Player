@@ -29,7 +29,10 @@ pub(super) struct Service {
 
 impl fmt::Debug for Service {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Service").field("link", &self.link).finish_non_exhaustive()
+        formatter
+            .debug_struct("Service")
+            .field("link", &self.link)
+            .finish_non_exhaustive()
     }
 }
 
@@ -138,16 +141,22 @@ impl Service {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let destination =
-            outbound::resolve(&url, self.link.allow_home_network).await.map_err(broken)?;
+        let destination = outbound::resolve(&url, self.link.allow_home_network)
+            .await
+            .map_err(broken)?;
         // VOLT trusts requests from this computer more than others.
         if destination.is_on_this_computer(own_port) {
-            return Err(Failure::ForGood("That address is this VOLT server itself.".into()));
+            return Err(Failure::ForGood(
+                "That address is this VOLT server itself.".into(),
+            ));
         }
         destination
             .json(
                 method,
-                &[("X-Api-Key", self.api_key.clone()), ("Accept", "application/json".into())],
+                &[
+                    ("X-Api-Key", self.api_key.clone()),
+                    ("Accept", "application/json".into()),
+                ],
                 body.map(Value::to_string),
             )
             .await
@@ -155,7 +164,12 @@ impl Service {
     }
 
     /// Reads something. `None` when the service has no such thing.
-    async fn read(&self, own_port: u16, path: &str, query: &[(&str, String)]) -> Answer<Option<Value>> {
+    async fn read(
+        &self,
+        own_port: u16,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Answer<Option<Value>> {
         let answer = self.call(own_port, Method::GET, path, query, None).await?;
         match answer.status {
             200..=299 => answer.body.map(Some).ok_or_else(|| self.stranger()),
@@ -179,7 +193,10 @@ impl Service {
             )),
             401 | 403 => Failure::ForGood(format!("{name} didn’t accept the API key.")),
             429 => Failure::ForNow(format!("{name} asked VOLT to slow down.")),
-            500..=599 => Failure::ForNow(format!("{name} had a problem of its own (HTTP {}).", answer.status)),
+            500..=599 => Failure::ForNow(format!(
+                "{name} had a problem of its own (HTTP {}).",
+                answer.status
+            )),
             status => Failure::ForGood(match reasons(answer.body.as_ref()) {
                 Some(reasons) => format!("{name} said: {reasons}"),
                 None => format!("{name} didn’t accept the request (HTTP {status})."),
@@ -188,24 +205,39 @@ impl Service {
     }
 
     pub async fn check(&self, own_port: u16) -> Answer<ServiceCheck> {
-        let status = self.read(own_port, "system/status", &[]).await?.ok_or_else(|| self.stranger())?;
+        let status = self
+            .read(own_port, "system/status", &[])
+            .await?
+            .ok_or_else(|| self.stranger())?;
         let name = self.name();
         match status["appName"].as_str() {
             Some(app) if app.eq_ignore_ascii_case(name) => {}
             Some(app @ ("Radarr" | "Sonarr")) => {
-                return Err(Failure::ForGood(format!("That is {app}. This needs the address of {name}.")));
+                return Err(Failure::ForGood(format!(
+                    "That is {app}. This needs the address of {name}."
+                )));
             }
             _ => return Err(self.stranger()),
         }
         let version = status["version"].as_str().unwrap_or_default().to_string();
-        let major = version.split('.').next().and_then(|major| major.parse::<u32>().ok());
-        if self.link.kind == RequestKind::Series && major.is_some_and(|major| major < OLDEST_SONARR) {
+        let major = version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u32>().ok());
+        if self.link.kind == RequestKind::Series && major.is_some_and(|major| major < OLDEST_SONARR)
+        {
             return Err(Failure::ForGood(format!(
                 "This is Sonarr {version}. VOLT needs Sonarr {OLDEST_SONARR} or newer."
             )));
         }
-        let profiles = self.read(own_port, "qualityprofile", &[]).await?.ok_or_else(|| self.stranger())?;
-        let folders = self.read(own_port, "rootfolder", &[]).await?.ok_or_else(|| self.stranger())?;
+        let profiles = self
+            .read(own_port, "qualityprofile", &[])
+            .await?
+            .ok_or_else(|| self.stranger())?;
+        let folders = self
+            .read(own_port, "rootfolder", &[])
+            .await?
+            .ok_or_else(|| self.stranger())?;
         let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
         Ok(ServiceCheck {
             version,
@@ -248,14 +280,22 @@ impl Service {
             return Err(Failure::ForGood(format!("{name} doesn’t know this title.")));
         };
         // A request can be sent twice, for example when the answer to the first got lost.
-        let existing = self.read(own_port, path, &[(id_name, id.to_string())]).await?;
+        let existing = self
+            .read(own_port, path, &[(id_name, id.to_string())])
+            .await?;
         let existing = existing
             .as_ref()
             .and_then(Value::as_array)
-            .and_then(|titles| titles.iter().find(|title| title[id_name].as_i64() == Some(id)));
+            .and_then(|titles| {
+                titles
+                    .iter()
+                    .find(|title| title[id_name].as_i64() == Some(id))
+            });
         if let Some(existing) = existing {
             return Ok(Some(if existing["monitored"] == false {
-                format!("{name} already had it, but isn’t looking for it. Turn on monitoring for it there.")
+                format!(
+                    "{name} already had it, but isn’t looking for it. Turn on monitoring for it there."
+                )
             } else {
                 format!("{name} already had it.")
             }));
@@ -266,7 +306,8 @@ impl Service {
         match self.link.kind {
             RequestKind::Movie => {
                 title["minimumAvailability"] = json!(self.link.monitor);
-                title["addOptions"] = json!({ "monitor": "movieOnly", "searchForMovie": self.link.search_now });
+                title["addOptions"] =
+                    json!({ "monitor": "movieOnly", "searchForMovie": self.link.search_now });
             }
             RequestKind::Series => {
                 title["seasonFolder"] = json!(true);
@@ -276,7 +317,9 @@ impl Service {
                 });
             }
         }
-        let answer = self.call(own_port, Method::POST, path, &[], Some(&title)).await?;
+        let answer = self
+            .call(own_port, Method::POST, path, &[], Some(&title))
+            .await?;
         match answer.status {
             200..=299 if answer.body.is_some() => Ok(None),
             200..=299 => Err(self.stranger()),
@@ -286,20 +329,32 @@ impl Service {
 
     async fn find_movie(&self, own_port: u16, references: &[TitleRef]) -> Answer<Option<Value>> {
         if let Some(id) = value_of(references, "tmdb") {
-            let found = self.read(own_port, "movie/lookup/tmdb", &[("tmdbId", id.to_string())]).await?;
-            return Ok(found.filter(|movie| movie["tmdbId"].as_i64().map(|id| id.to_string()).as_deref() == Some(id)));
+            let found = self
+                .read(own_port, "movie/lookup/tmdb", &[("tmdbId", id.to_string())])
+                .await?;
+            return Ok(found.filter(|movie| {
+                movie["tmdbId"].as_i64().map(|id| id.to_string()).as_deref() == Some(id)
+            }));
         }
         let Some(id) = value_of(references, "imdb") else {
             return Ok(None);
         };
-        let found = self.read(own_port, "movie/lookup", &[("term", format!("imdb:{id}"))]).await?;
+        let found = self
+            .read(own_port, "movie/lookup", &[("term", format!("imdb:{id}"))])
+            .await?;
         Ok(first_with(found, "imdbId", id))
     }
 
     async fn find_show(&self, own_port: u16, references: &[TitleRef]) -> Answer<Option<Value>> {
         for (namespace, field) in [("tvdb", "tvdbId"), ("tmdb", "tmdbId"), ("imdb", "imdbId")] {
             if let Some(id) = value_of(references, namespace) {
-                let found = self.read(own_port, "series/lookup", &[("term", format!("{namespace}:{id}"))]).await?;
+                let found = self
+                    .read(
+                        own_port,
+                        "series/lookup",
+                        &[("term", format!("{namespace}:{id}"))],
+                    )
+                    .await?;
                 if let Some(show) = first_with(found, field, id) {
                     return Ok(Some(show));
                 }
@@ -331,8 +386,15 @@ fn first_with(found: Option<Value>, field: &str, id: &str) -> Option<Value> {
 /// The messages of a refused form, such as "This movie has already been added".
 fn reasons(body: Option<&Value>) -> Option<String> {
     let messages = match body? {
-        Value::Array(errors) => errors.iter().filter_map(|error| error["errorMessage"].as_str()).collect(),
-        Value::Object(error) => error.get("message").and_then(Value::as_str).into_iter().collect::<Vec<_>>(),
+        Value::Array(errors) => errors
+            .iter()
+            .filter_map(|error| error["errorMessage"].as_str())
+            .collect(),
+        Value::Object(error) => error
+            .get("message")
+            .and_then(Value::as_str)
+            .into_iter()
+            .collect::<Vec<_>>(),
         _ => Vec::new(),
     };
     let text = messages.join(" ");
@@ -349,7 +411,10 @@ mod tests {
         for (raw, tidy) in [
             ("http://192.168.1.5:7878", "http://192.168.1.5:7878"),
             (" http://192.168.1.5:7878/ ", "http://192.168.1.5:7878"),
-            ("https://example.com/radarr/?a=b#c", "https://example.com/radarr"),
+            (
+                "https://example.com/radarr/?a=b#c",
+                "https://example.com/radarr",
+            ),
         ] {
             assert_eq!(tidy_address(raw).unwrap(), tidy);
         }
@@ -368,7 +433,10 @@ mod tests {
     #[test]
     fn only_the_title_that_was_asked_for_counts() {
         let found = json!([{"tvdbId": 1, "title": "Other"}, {"tvdbId": 22, "title": "Mine"}]);
-        assert_eq!(first_with(Some(found.clone()), "tvdbId", "22").unwrap()["title"], "Mine");
+        assert_eq!(
+            first_with(Some(found.clone()), "tvdbId", "22").unwrap()["title"],
+            "Mine"
+        );
         assert!(first_with(Some(found), "tvdbId", "2").is_none());
         assert!(first_with(Some(json!({"tvdbId": 2})), "tvdbId", "2").is_none());
     }
@@ -376,10 +444,16 @@ mod tests {
     #[test]
     fn refusals_are_read_in_both_forms() {
         assert_eq!(
-            reasons(Some(&json!([{"propertyName": "Path", "errorMessage": "Folder is missing."}]))).unwrap(),
+            reasons(Some(
+                &json!([{"propertyName": "Path", "errorMessage": "Folder is missing."}])
+            ))
+            .unwrap(),
             "Folder is missing."
         );
-        assert_eq!(reasons(Some(&json!({"message": "NotFound"}))).unwrap(), "NotFound");
+        assert_eq!(
+            reasons(Some(&json!({"message": "NotFound"}))).unwrap(),
+            "NotFound"
+        );
         assert_eq!(reasons(Some(&json!([]))), None);
         assert_eq!(reasons(None), None);
     }

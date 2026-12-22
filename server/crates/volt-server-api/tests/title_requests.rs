@@ -41,8 +41,10 @@ const DESK: &str = "{ titleRequestDesk }";
 const SEARCH: &str = "query($q: String!) { searchRequestableTitles(query: $q) }";
 const ASK: &str = "mutation($kind: TitleRequestKind!, $ref: String!) { requestTitle(kind: $kind, reference: $ref) }";
 const WITHDRAW: &str = "mutation($id: String!) { withdrawTitleRequest(id: $id) }";
-const APPROVE: &str = "mutation($id: String!, $send: Boolean! = true) { approveTitleRequest(id: $id, send: $send) }";
-const DECLINE: &str = "mutation($id: String!, $reason: String) { declineTitleRequest(id: $id, reason: $reason) }";
+const APPROVE: &str =
+    "mutation($id: String!, $send: Boolean! = true) { approveTitleRequest(id: $id, send: $send) }";
+const DECLINE: &str =
+    "mutation($id: String!, $reason: String) { declineTitleRequest(id: $id, reason: $reason) }";
 const SEND: &str = "mutation($id: String!) { sendTitleRequest(id: $id) }";
 const FINISH: &str = "mutation($id: String!) { finishTitleRequest(id: $id) }";
 const REMOVE: &str = "mutation($id: String!) { removeTitleRequest(id: $id) }";
@@ -101,23 +103,39 @@ fn show() -> Value {
 }
 
 async fn tmdb(uri: Uri, Query(query): Query<HashMap<String, String>>) -> Response {
-    let term = query.get("query").map(|term| term.to_lowercase()).unwrap_or_default();
+    let term = query
+        .get("query")
+        .map(|term| term.to_lowercase())
+        .unwrap_or_default();
     let matching = |titles: Vec<Value>, name: &str| {
         let results: Vec<_> = titles
             .into_iter()
-            .filter(|title| title[name].as_str().is_some_and(|title| title.to_lowercase().contains(&term)))
+            .filter(|title| {
+                title[name]
+                    .as_str()
+                    .is_some_and(|title| title.to_lowercase().contains(&term))
+            })
             .collect();
         json!({"total_results": results.len(), "results": results})
     };
     let answer = match uri.path() {
         "/configuration" => Some(json!({})),
-        "/search/movie" => Some(matching([101, 102, 103].into_iter().filter_map(movie).collect(), "title")),
+        "/search/movie" => Some(matching(
+            [101, 102, 103].into_iter().filter_map(movie).collect(),
+            "title",
+        )),
         "/search/tv" => Some(matching(vec![show()], "name")),
         "/find/tt0000101" => Some(json!({"movie_results": [{"id": 101}], "tv_results": []})),
         "/tv/201" => Some(show()),
-        path => path.strip_prefix("/movie/").and_then(|id| id.parse().ok()).and_then(movie),
+        path => path
+            .strip_prefix("/movie/")
+            .and_then(|id| id.parse().ok())
+            .and_then(movie),
     };
-    answer.map_or_else(|| StatusCode::NOT_FOUND.into_response(), |answer| Json(answer).into_response())
+    answer.map_or_else(
+        || StatusCode::NOT_FOUND.into_response(),
+        |answer| Json(answer).into_response(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,9 +170,14 @@ impl Service {
             url: String::new(),
         };
         // Behind a URL base, as many people run it.
-        let router = Router::new().fallback(Self::answer).with_state(service.clone());
+        let router = Router::new()
+            .fallback(Self::answer)
+            .with_state(service.clone());
         let address = listen(router).await?;
-        Ok(Self { url: format!("http://{address}/base"), ..service })
+        Ok(Self {
+            url: format!("http://{address}/base"),
+            ..service
+        })
     }
 
     async fn answer(
@@ -171,7 +194,10 @@ impl Service {
             Mood::Moved => return Redirect::permanent("http://example.com/").into_response(),
             Mood::Fine | Mood::Picky => {}
         }
-        if headers.get("x-api-key").is_none_or(|key| key != SERVICE_KEY) {
+        if headers
+            .get("x-api-key")
+            .is_none_or(|key| key != SERVICE_KEY)
+        {
             return StatusCode::UNAUTHORIZED.into_response();
         }
         let Some(path) = uri.path().strip_prefix("/base/api/v3/") else {
@@ -181,15 +207,25 @@ impl Service {
             let titles = service.titles.lock();
             let found: Vec<_> = titles
                 .iter()
-                .filter(|title| query.get(field).is_none_or(|id| title[field].to_string() == *id))
+                .filter(|title| {
+                    query
+                        .get(field)
+                        .is_none_or(|id| title[field].to_string() == *id)
+                })
                 .cloned()
                 .collect();
             json!(found)
         };
         let answer = match (method.as_str(), path) {
-            ("GET", "system/status") => json!({"appName": service.name, "version": *service.version.lock()}),
-            ("GET", "qualityprofile") => json!([{"id": 4, "name": "HD-1080p"}, {"id": 6, "name": "Any"}]),
-            ("GET", "rootfolder") => json!([{"path": "/media/new", "accessible": true, "freeSpace": 5_000_000}]),
+            ("GET", "system/status") => {
+                json!({"appName": service.name, "version": *service.version.lock()})
+            }
+            ("GET", "qualityprofile") => {
+                json!([{"id": 4, "name": "HD-1080p"}, {"id": 6, "name": "Any"}])
+            }
+            ("GET", "rootfolder") => {
+                json!([{"path": "/media/new", "accessible": true, "freeSpace": 5_000_000}])
+            }
             ("GET", "movie/lookup/tmdb") if query["tmdbId"] == "101" => {
                 json!({"title": "Desert Star", "tmdbId": 101, "titleSlug": "101", "images": []})
             }
@@ -225,7 +261,10 @@ fn datastore(app: &App) -> Result<StoreDatastore> {
     if let Some(sqlite) = app.datastore().sqlite_services() {
         return Ok(sqlite.datastore());
     }
-    let postgres = app.datastore().postgres_services().context("no datastore")?;
+    let postgres = app
+        .datastore()
+        .postgres_services()
+        .context("no datastore")?;
     Ok(postgres.datastore())
 }
 
@@ -251,14 +290,25 @@ impl Server {
         let router = build_router(app.clone())
             .layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 8096))));
         let (shutdown, stopped) = watch::channel(false);
-        let server = Self { app, router, owner, client, root: root.to_path_buf(), port, _shutdown: shutdown };
+        let server = Self {
+            app,
+            router,
+            owner,
+            client,
+            root: root.to_path_buf(),
+            port,
+            _shutdown: shutdown,
+        };
         server.app.spawn_server_background_tasks(stopped);
         Ok(server)
     }
 
     async fn look_up_titles_on_tmdb(&self) -> Result<()> {
-        self.ask("mutation($key: String) { setTmdbApiKey(key: $key) { tmdbReady } }", json!({"key": TMDB_KEY}))
-            .await?;
+        self.ask(
+            "mutation($key: String) { setTmdbApiKey(key: $key) { tmdbReady } }",
+            json!({"key": TMDB_KEY}),
+        )
+        .await?;
         Ok(())
     }
 
@@ -282,7 +332,10 @@ impl Server {
             "duration_ms": 90_000, "audio_tracks": [], "subtitle_tracks": [],
             "attachment_tracks": [], "chapters": []
         }))?;
-        for candidate in self.app.library_ingest_candidates(&actor, Some(library.id))? {
+        for candidate in self
+            .app
+            .library_ingest_candidates(&actor, Some(library.id))?
+        {
             StoreLibraryRepository::new(datastore(&self.app)?)
                 .apply_probe_success(candidate.media_source.id, &details)?;
         }
@@ -355,12 +408,22 @@ impl Server {
             .header("authorization", format!("Bearer {token}"))
             .body(Body::from(body.to_string()))?;
         let response = self.router.clone().oneshot(request).await?;
-        Ok(serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?).unwrap_or_default())
+        Ok(
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?)
+                .unwrap_or_default(),
+        )
     }
 
     /// The only field of a query that has to succeed.
     async fn ask_as(&self, token: &str, query: &str, variables: Value) -> Result<Value> {
-        let answer = self.send(token, "POST", "/graphql", json!({"query": query, "variables": variables})).await?;
+        let answer = self
+            .send(
+                token,
+                "POST",
+                "/graphql",
+                json!({"query": query, "variables": variables}),
+            )
+            .await?;
         ensure!(answer["errors"].is_null(), "{answer:#}");
         let data = answer["data"].as_object().context("no data")?;
         Ok(data.values().next().context("no field")?.clone())
@@ -372,8 +435,18 @@ impl Server {
 
     /// The message of a query that has to fail.
     async fn refused_as(&self, token: &str, query: &str, variables: Value) -> Result<String> {
-        let answer = self.send(token, "POST", "/graphql", json!({"query": query, "variables": variables})).await?;
-        Ok(answer["errors"][0]["message"].as_str().with_context(|| format!("{answer:#}"))?.to_string())
+        let answer = self
+            .send(
+                token,
+                "POST",
+                "/graphql",
+                json!({"query": query, "variables": variables}),
+            )
+            .await?;
+        Ok(answer["errors"][0]["message"]
+            .as_str()
+            .with_context(|| format!("{answer:#}"))?
+            .to_string())
     }
 
     async fn refused(&self, query: &str, variables: Value) -> Result<String> {
@@ -398,20 +471,35 @@ impl Server {
 
     /// Waits for an unread alert about a request.
     async fn alert(&self, token: &str, title: &str) -> Result<Value> {
-        Ok(eventually!(title, self.alerts(token).await?.into_iter().find(|alert| {
-            alert["title"] == title && alert["read"] == false
-        })))
+        Ok(eventually!(
+            title,
+            self.alerts(token)
+                .await?
+                .into_iter()
+                .find(|alert| { alert["title"] == title && alert["read"] == false })
+        ))
     }
 
     async fn alerts(&self, token: &str) -> Result<Vec<Value>> {
-        let inbox = self.send(token, "GET", "/api/volt/notifications", json!({})).await?;
-        let alerts = inbox["notifications"].as_array().with_context(|| format!("{inbox:#}"))?;
-        Ok(alerts.iter().filter(|alert| alert["kind"] == "request").cloned().collect())
+        let inbox = self
+            .send(token, "GET", "/api/volt/notifications", json!({}))
+            .await?;
+        let alerts = inbox["notifications"]
+            .as_array()
+            .with_context(|| format!("{inbox:#}"))?;
+        Ok(alerts
+            .iter()
+            .filter(|alert| alert["kind"] == "request")
+            .cloned()
+            .collect())
     }
 }
 
 fn names(titles: &[Value]) -> Vec<&str> {
-    titles.iter().filter_map(|title| title["title"].as_str()).collect()
+    titles
+        .iter()
+        .filter_map(|title| title["title"].as_str())
+        .collect()
 }
 
 fn star() -> Value {
@@ -431,18 +519,35 @@ async fn a_request_is_answered_and_its_arrival_is_announced() -> Result<()> {
 
         // Without a source there is nothing to look titles up in.
         assert_eq!(server.ask(MINE, json!({})).await?["canSearch"], false);
-        assert!(server.refused_as(&robin, SEARCH, json!({"q": "desert"})).await?.contains("can’t look up titles"));
+        assert!(
+            server
+                .refused_as(&robin, SEARCH, json!({"q": "desert"}))
+                .await?
+                .contains("can’t look up titles")
+        );
         server.look_up_titles_on_tmdb().await?;
 
         let found = server.found(&robin, "desert").await?;
-        assert_eq!(names(&found), ["Desert Star", "Desert Watch", "Desert Blood", "Desert Rain"]);
+        assert_eq!(
+            names(&found),
+            ["Desert Star", "Desert Watch", "Desert Blood", "Desert Rain"]
+        );
         assert_eq!(found[0]["reference"], "tmdb:101");
-        assert_eq!((&found[0]["year"], &found[0]["state"], &found[0]["itemRef"]), (&json!(2021), &Value::Null, &Value::Null));
-        assert_eq!(names(&server.found(&robin, "tmdb:102").await?), ["Desert Blood"]);
+        assert_eq!(
+            (&found[0]["year"], &found[0]["state"], &found[0]["itemRef"]),
+            (&json!(2021), &Value::Null, &Value::Null)
+        );
+        assert_eq!(
+            names(&server.found(&robin, "tmdb:102").await?),
+            ["Desert Blood"]
+        );
         assert!(server.found(&robin, "  ").await?.is_empty());
 
         assert_eq!(server.ask_as(&robin, ASK, star()).await?, "waiting");
-        assert_eq!(server.found(&robin, "desert star").await?[0]["state"], "waiting");
+        assert_eq!(
+            server.found(&robin, "desert star").await?[0]["state"],
+            "waiting"
+        );
         // The same title under another id is the same request.
         let by_imdb = json!({"kind": "MOVIE", "ref": "imdb:tt0000101"});
         assert_eq!(server.ask_as(&sam, ASK, by_imdb).await?, "waiting");
@@ -453,14 +558,21 @@ async fn a_request_is_answered_and_its_arrival_is_announced() -> Result<()> {
         assert_eq!(asked[0]["overview"], "All about Desert Star.");
         let id = asked[0]["id"].clone();
 
-        let alert = server.alert(&server.owner, "Sam asks for Desert Star (2021)").await?;
+        let alert = server
+            .alert(&server.owner, "Sam asks for Desert Star (2021)")
+            .await?;
         assert_eq!(alert["link"], "/admin/requests");
 
         // Nobody but the owner answers, and nobody sees who else asked.
         for (query, variables) in [
-            (APPROVE, json!({"id": id})), (DECLINE, json!({"id": id})), (SEND, json!({"id": id})),
-            (FINISH, json!({"id": id})), (REMOVE, json!({"id": id})), (DESK, json!({})),
-            (ACCEPT, json!({"on": false})), (UNLINK, json!({"kind": "MOVIE"})),
+            (APPROVE, json!({"id": id})),
+            (DECLINE, json!({"id": id})),
+            (SEND, json!({"id": id})),
+            (FINISH, json!({"id": id})),
+            (REMOVE, json!({"id": id})),
+            (DESK, json!({})),
+            (ACCEPT, json!({"on": false})),
+            (UNLINK, json!({"kind": "MOVIE"})),
         ] {
             server.refused_as(&robin, query, variables).await?;
         }
@@ -468,15 +580,38 @@ async fn a_request_is_answered_and_its_arrival_is_announced() -> Result<()> {
 
         server.ask(APPROVE, json!({"id": id})).await?;
         for token in [&robin, &sam] {
-            assert_eq!(server.alert(token, "Approved: Desert Star").await?["link"], "/player/requests");
+            assert_eq!(
+                server.alert(token, "Approved: Desert Star").await?["link"],
+                "/player/requests"
+            );
             assert_eq!(server.mine(token).await?[0]["state"], "approved");
         }
-        assert!(server.alerts(&server.owner).await?.iter().all(|alert| alert["read"] == true));
-        assert!(server.refused(APPROVE, json!({"id": id})).await?.contains("already been answered"));
-        assert!(server.refused_as(&robin, WITHDRAW, json!({"id": id})).await?.contains("already been answered"));
+        assert!(
+            server
+                .alerts(&server.owner)
+                .await?
+                .iter()
+                .all(|alert| alert["read"] == true)
+        );
+        assert!(
+            server
+                .refused(APPROVE, json!({"id": id}))
+                .await?
+                .contains("already been answered")
+        );
+        assert!(
+            server
+                .refused_as(&robin, WITHDRAW, json!({"id": id}))
+                .await?
+                .contains("already been answered")
+        );
 
         // It arrives in a library that only Robin can see.
-        let library = server.add_library("films", "movies", "Desert Star (2021)/Desert Star (2021).mp4")?;
+        let library = server.add_library(
+            "films",
+            "movies",
+            "Desert Star (2021)/Desert Star (2021).mp4",
+        )?;
         server.unshare(&library, &sam_id).await?;
         let robin_id = asked[0]["people"][0]["userId"].as_str().context("id")?;
         server.share(&library, robin_id).await?;
@@ -486,20 +621,41 @@ async fn a_request_is_answered_and_its_arrival_is_announced() -> Result<()> {
         });
         let item = arrived["itemRef"].as_str().context("item")?;
         assert!(item.starts_with("movie:"), "{item}");
-        let alert = server.alert(&robin, "Your request is here: Desert Star").await?;
+        let alert = server
+            .alert(&robin, "Your request is here: Desert Star")
+            .await?;
         assert_eq!(alert["link"], format!("/player/open/{item}"));
-        assert_eq!(server.found(&robin, "desert star").await?[0]["itemRef"], item);
-        assert!(server.refused_as(&robin, ASK, star()).await?.contains("can watch this already"));
+        assert_eq!(
+            server.found(&robin, "desert star").await?[0]["itemRef"],
+            item
+        );
+        assert!(
+            server
+                .refused_as(&robin, ASK, star())
+                .await?
+                .contains("can watch this already")
+        );
 
         // Sam isn't told, and learns nothing about the other library.
         assert_eq!(server.mine(&sam).await?[0]["state"], "approved");
-        assert_eq!(server.found(&sam, "desert star").await?[0]["itemRef"], Value::Null);
+        assert_eq!(
+            server.found(&sam, "desert star").await?[0]["itemRef"],
+            Value::Null
+        );
         let people = server.desk().await?[0]["people"].clone();
-        assert_eq!((&people[0]["arrived"], &people[0]["cannotSeeIt"]), (&json!(true), &json!(false)));
-        assert_eq!((&people[1]["arrived"], &people[1]["cannotSeeIt"]), (&json!(false), &json!(true)));
+        assert_eq!(
+            (&people[0]["arrived"], &people[0]["cannotSeeIt"]),
+            (&json!(true), &json!(false))
+        );
+        assert_eq!(
+            (&people[1]["arrived"], &people[1]["cannotSeeIt"]),
+            (&json!(false), &json!(true))
+        );
         server.share(&library, &sam_id).await?;
         assert_eq!(server.mine(&sam).await?[0]["state"], "arrived");
-        server.alert(&sam, "Your request is here: Desert Star").await?;
+        server
+            .alert(&sam, "Your request is here: Desert Star")
+            .await?;
 
         server.ask(REMOVE, json!({"id": id})).await?;
         assert!(server.desk().await?.is_empty());
@@ -519,22 +675,47 @@ async fn requests_can_be_declined_withdrawn_and_turned_off() -> Result<()> {
 
         server.ask_as(&robin, ASK, star()).await?;
         let id = server.desk().await?[0]["id"].clone();
-        assert!(server.refused_as(&sam, WITHDRAW, json!({"id": id})).await?.contains("no longer exists"));
-        server.alert(&server.owner, "Robin asks for Desert Star (2021)").await?;
+        assert!(
+            server
+                .refused_as(&sam, WITHDRAW, json!({"id": id}))
+                .await?
+                .contains("no longer exists")
+        );
+        server
+            .alert(&server.owner, "Robin asks for Desert Star (2021)")
+            .await?;
         server.ask_as(&robin, WITHDRAW, json!({"id": id})).await?;
         assert!(server.desk().await?.is_empty());
         eventually!("the owner's alert is settled", {
             let alerts = server.alerts(&server.owner).await?;
-            alerts.iter().all(|alert| alert["read"] == true).then_some(())
+            alerts
+                .iter()
+                .all(|alert| alert["read"] == true)
+                .then_some(())
         });
 
         server.ask_as(&robin, ASK, watch_show()).await?;
         let id = server.desk().await?[0]["id"].clone();
-        assert!(server.refused(DECLINE, json!({"id": id, "reason": "x".repeat(301)})).await?.contains("at most 300"));
-        server.ask(DECLINE, json!({"id": id, "reason": " Too long for us. "})).await?;
-        assert_eq!(server.alert(&robin, "Declined: Desert Watch").await?["body"], "Too long for us.");
+        assert!(
+            server
+                .refused(DECLINE, json!({"id": id, "reason": "x".repeat(301)}))
+                .await?
+                .contains("at most 300")
+        );
+        server
+            .ask(DECLINE, json!({"id": id, "reason": " Too long for us. "}))
+            .await?;
+        assert_eq!(
+            server.alert(&robin, "Declined: Desert Watch").await?["body"],
+            "Too long for us."
+        );
         assert_eq!(server.mine(&robin).await?[0]["reason"], "Too long for us.");
-        assert!(server.refused_as(&robin, ASK, watch_show()).await?.contains("already declined"));
+        assert!(
+            server
+                .refused_as(&robin, ASK, watch_show())
+                .await?
+                .contains("already declined")
+        );
         // Somebody else may still ask, and the owner may change their mind.
         assert_eq!(server.ask_as(&sam, ASK, watch_show()).await?, "waiting");
         server.ask(DECLINE, json!({"id": id})).await?;
@@ -543,17 +724,46 @@ async fn requests_can_be_declined_withdrawn_and_turned_off() -> Result<()> {
 
         // VOLT doesn't recognise every file, so the owner can say that it's here.
         server.ask(FINISH, json!({"id": id})).await?;
-        assert_eq!(server.alert(&sam, "Your request is here: Desert Watch").await?["link"], "/player/requests");
-        assert!(server.refused(FINISH, json!({"id": id})).await?.contains("already been told"));
+        assert_eq!(
+            server
+                .alert(&sam, "Your request is here: Desert Watch")
+                .await?["link"],
+            "/player/requests"
+        );
+        assert!(
+            server
+                .refused(FINISH, json!({"id": id}))
+                .await?
+                .contains("already been told")
+        );
 
         // The owner's own requests need no answer and no alert.
         assert_eq!(server.ask(ASK, star()).await?, "approved");
-        assert!(!server.alerts(&server.owner).await?.iter().any(|alert| alert["title"] == "Approved: Desert Star"));
+        assert!(
+            !server
+                .alerts(&server.owner)
+                .await?
+                .iter()
+                .any(|alert| alert["title"] == "Approved: Desert Star")
+        );
 
         server.ask(ACCEPT, json!({"on": false})).await?;
-        assert_eq!(server.ask_as(&robin, MINE, json!({})).await?["accepting"], false);
-        assert!(server.refused_as(&robin, SEARCH, json!({"q": "desert"})).await?.contains("isn’t taking requests"));
-        assert!(server.refused_as(&robin, ASK, star()).await?.contains("isn’t taking requests"));
+        assert_eq!(
+            server.ask_as(&robin, MINE, json!({})).await?["accepting"],
+            false
+        );
+        assert!(
+            server
+                .refused_as(&robin, SEARCH, json!({"q": "desert"}))
+                .await?
+                .contains("isn’t taking requests")
+        );
+        assert!(
+            server
+                .refused_as(&robin, ASK, star())
+                .await?
+                .contains("isn’t taking requests")
+        );
         server.found(&server.owner, "desert").await?;
         Ok(())
     })
@@ -595,13 +805,20 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
         let sonarr = Service::start("Sonarr").await?;
 
         let offered = server.ask(CHECK, radarr.input("MOVIE")).await?;
-        assert_eq!(offered, json!({
-            "version": "5.26.2.10099",
-            "qualityProfiles": [{"id": 4, "name": "HD-1080p"}, {"id": 6, "name": "Any"}],
-            "rootFolders": [{"path": "/media/new", "freeBytes": 5_000_000}]
-        }));
-        server.refused_as(&robin, CHECK, radarr.input("MOVIE")).await?;
-        server.refused_as(&robin, SAVE, radarr.input("MOVIE")).await?;
+        assert_eq!(
+            offered,
+            json!({
+                "version": "5.26.2.10099",
+                "qualityProfiles": [{"id": 4, "name": "HD-1080p"}, {"id": 6, "name": "Any"}],
+                "rootFolders": [{"path": "/media/new", "freeBytes": 5_000_000}]
+            })
+        );
+        server
+            .refused_as(&robin, CHECK, radarr.input("MOVIE"))
+            .await?;
+        server
+            .refused_as(&robin, SAVE, radarr.input("MOVIE"))
+            .await?;
 
         // What can go wrong, in the owner's words.
         let changed = |field: &str, value: Value| {
@@ -611,21 +828,32 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
         };
         let itself = format!("http://127.0.0.1:{}", server.port);
         for (input, says) in [
-            (changed("apiKey", json!("wrong")), "didn’t accept the API key"),
+            (
+                changed("apiKey", json!("wrong")),
+                "didn’t accept the API key",
+            ),
             (changed("apiKey", Value::Null), "Enter the API key"),
-            (changed("url", json!(radarr.url.replace("/base", ""))), "isn’t Radarr"),
+            (
+                changed("url", json!(radarr.url.replace("/base", ""))),
+                "isn’t Radarr",
+            ),
             (changed("url", json!(sonarr.url)), "That is Sonarr"),
             (changed("url", json!("radarr")), ""),
             (changed("url", json!(itself)), "VOLT server itself"),
             (changed("url", json!("http://169.254.169.254")), ""),
             (changed("allowHomeNetwork", json!(false)), ""),
-            (changed("monitor", json!("everything")), "Choose what to look for"),
+            (
+                changed("monitor", json!("everything")),
+                "Choose what to look for",
+            ),
         ] {
             let message = server.refused(CHECK, input).await?;
             assert!(message.contains(says), "{message}");
         }
         for (mood, says) in [
-            (Mood::WebPage, "isn’t Radarr"), (Mood::Moved, "another address"), (Mood::Broken, "HTTP 503"),
+            (Mood::WebPage, "isn’t Radarr"),
+            (Mood::Moved, "another address"),
+            (Mood::Broken, "HTTP 503"),
         ] {
             *radarr.mood.lock() = mood;
             let message = server.refused(CHECK, radarr.input("MOVIE")).await?;
@@ -633,17 +861,37 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
         }
         *radarr.mood.lock() = Mood::Fine;
         *sonarr.version.lock() = "3.0.10.1567";
-        assert!(server.refused(CHECK, sonarr.input("SERIES")).await?.contains("needs Sonarr 4"));
+        assert!(
+            server
+                .refused(CHECK, sonarr.input("SERIES"))
+                .await?
+                .contains("needs Sonarr 4")
+        );
         *sonarr.version.lock() = "4.0.15.2941";
-        assert!(server.refused(SAVE, changed("qualityProfileId", json!(9))).await?.contains("quality profile"));
-        assert!(server.refused(SAVE, changed("rootFolder", json!("/etc"))).await?.contains("folder"));
+        assert!(
+            server
+                .refused(SAVE, changed("qualityProfileId", json!(9)))
+                .await?
+                .contains("quality profile")
+        );
+        assert!(
+            server
+                .refused(SAVE, changed("rootFolder", json!("/etc")))
+                .await?
+                .contains("folder")
+        );
 
         server.ask(SAVE, radarr.input("MOVIE")).await?;
         // The saved key works on its own, but only for the address it was entered for.
         server.ask(SAVE, changed("apiKey", Value::Null)).await?;
         let mut elsewhere = changed("apiKey", Value::Null);
         elsewhere["input"]["url"] = json!(sonarr.url);
-        assert!(server.refused(CHECK, elsewhere).await?.contains("Enter the API key"));
+        assert!(
+            server
+                .refused(CHECK, elsewhere)
+                .await?
+                .contains("Enter the API key")
+        );
         let mut input = sonarr.input("SERIES");
         input["input"]["monitor"] = json!("firstSeason");
         server.ask(SAVE, input).await?;
@@ -658,19 +906,33 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
             server.ask(APPROVE, json!({"id": request["id"]})).await?;
         }
         eventually!("both are sent", {
-            server.desk().await?.iter().all(|request| request["sendState"] == "sent").then_some(())
+            server
+                .desk()
+                .await?
+                .iter()
+                .all(|request| request["sendState"] == "sent")
+                .then_some(())
         });
         let film = radarr.titles.lock().clone();
         assert_eq!(film.len(), 1);
-        assert_eq!(film[0], json!({
-            "title": "Desert Star", "tmdbId": 101, "titleSlug": "101", "images": [],
-            "qualityProfileId": 4, "rootFolderPath": "/media/new", "monitored": true,
-            "minimumAvailability": "released",
-            "addOptions": {"monitor": "movieOnly", "searchForMovie": true}
-        }));
+        assert_eq!(
+            film[0],
+            json!({
+                "title": "Desert Star", "tmdbId": 101, "titleSlug": "101", "images": [],
+                "qualityProfileId": 4, "rootFolderPath": "/media/new", "monitored": true,
+                "minimumAvailability": "released",
+                "addOptions": {"monitor": "movieOnly", "searchForMovie": true}
+            })
+        );
         let show = sonarr.titles.lock().clone();
-        assert_eq!(show[0]["addOptions"], json!({"monitor": "firstSeason", "searchForMissingEpisodes": true}));
-        assert_eq!((&show[0]["seasonFolder"], &show[0]["qualityProfileId"]), (&json!(true), &json!(4)));
+        assert_eq!(
+            show[0]["addOptions"],
+            json!({"monitor": "firstSeason", "searchForMissingEpisodes": true})
+        );
+        assert_eq!(
+            (&show[0]["seasonFolder"], &show[0]["qualityProfileId"]),
+            (&json!(true), &json!(4))
+        );
 
         // Asking again for something that Radarr has already must not add it twice.
         let resent = || {
@@ -688,10 +950,18 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
             }
         };
         let request = resent().await?;
-        assert_eq!((&request["sendState"], &request["sendNote"]), (&json!("sent"), &json!("Radarr already had it.")));
+        assert_eq!(
+            (&request["sendState"], &request["sendNote"]),
+            (&json!("sent"), &json!("Radarr already had it."))
+        );
         assert_eq!(radarr.titles.lock().len(), 1);
         radarr.titles.lock()[0]["monitored"] = json!(false);
-        assert!(resent().await?["sendNote"].as_str().context("note")?.contains("isn’t looking for it"));
+        assert!(
+            resent().await?["sendNote"]
+                .as_str()
+                .context("note")?
+                .contains("isn’t looking for it")
+        );
 
         // A passing problem is tried again later, and sooner when the owner asks.
         radarr.titles.lock().clear();
@@ -706,19 +976,39 @@ async fn approved_requests_reach_radarr_and_sonarr() -> Result<()> {
             (request["sendState"] == "failed").then_some(request)
         });
         assert_eq!(failed["sendNote"], "Radarr said: Root folder is missing.");
-        let alert = server.alert(&server.owner, "Radarr didn’t get Desert Star").await?;
+        let alert = server
+            .alert(&server.owner, "Radarr didn’t get Desert Star")
+            .await?;
         assert_eq!(alert["body"], "Radarr said: Root folder is missing.");
         *radarr.mood.lock() = Mood::Fine;
         server.ask(SEND, json!({"id": request["id"]})).await?;
-        eventually!("it is sent", (server.desk().await?[0]["sendState"] == "sent").then_some(()));
-        assert!(server.refused(SEND, json!({"id": request["id"]})).await?.contains("hasn’t been sent yet"));
+        eventually!(
+            "it is sent",
+            (server.desk().await?[0]["sendState"] == "sent").then_some(())
+        );
+        assert!(
+            server
+                .refused(SEND, json!({"id": request["id"]}))
+                .await?
+                .contains("hasn’t been sent yet")
+        );
 
         // Without a link, approving is only a yes.
         server.ask(UNLINK, json!({"kind": "SERIES"})).await?;
         assert_eq!(server.ask(ASK, watch_show()).await?, "approved");
-        let request = server.desk().await?.into_iter().find(|request| request["kind"] == "series").context("show")?;
+        let request = server
+            .desk()
+            .await?
+            .into_iter()
+            .find(|request| request["kind"] == "series")
+            .context("show")?;
         assert_eq!(request["sendState"], Value::Null);
-        assert!(server.refused(SEND, json!({"id": request["id"]})).await?.contains("Link Sonarr first"));
+        assert!(
+            server
+                .refused(SEND, json!({"id": request["id"]}))
+                .await?
+                .contains("Link Sonarr first")
+        );
         Ok(())
     })
     .await

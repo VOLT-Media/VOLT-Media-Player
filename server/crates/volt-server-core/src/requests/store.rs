@@ -84,12 +84,19 @@ fn or_null(value: Option<String>) -> SqlArg {
     SqlArg::OptText(value)
 }
 
-async fn event<T: Serialize>(tx: &mut SqlTx<'_>, topic: &str, payload: &T) -> Result<EventEnvelope> {
+async fn event<T: Serialize>(
+    tx: &mut SqlTx<'_>,
+    topic: &str,
+    payload: &T,
+) -> Result<EventEnvelope> {
     insert_event_log_row_tx(tx, topic.to_string(), None, serde_json::to_value(payload)?).await
 }
 
 /// The title and state of a request.
-async fn load(tx: &mut SqlTx<'_>, id: &str) -> Result<(RequestedTitle, RequestState, Option<SendState>)> {
+async fn load(
+    tx: &mut SqlTx<'_>,
+    id: &str,
+) -> Result<(RequestedTitle, RequestState, Option<SendState>)> {
     let row = SqlRuntime::fetch_optional(
         SqlExec::Tx(tx),
         "SELECT title, year, state, send_state FROM title_requests WHERE request_id = {}",
@@ -121,7 +128,9 @@ async fn people_of(tx: &mut SqlTx<'_>, id: &str) -> Result<Vec<String>> {
 }
 
 fn year(row: &SqlRow) -> Result<Option<i32>> {
-    Ok(row.opt_i64("year")?.and_then(|year| i32::try_from(year).ok()))
+    Ok(row
+        .opt_i64("year")?
+        .and_then(|year| i32::try_from(year).ok()))
 }
 
 impl RequestStore {
@@ -208,7 +217,11 @@ impl RequestStore {
     }
 
     /// The ids and states of what `user` asked for, by reference.
-    pub fn asked_by(&self, user: &str, kind: RequestKind) -> Result<BTreeMap<TitleRef, (String, RequestState)>> {
+    pub fn asked_by(
+        &self,
+        user: &str,
+        kind: RequestKind,
+    ) -> Result<BTreeMap<TitleRef, (String, RequestState)>> {
         self.read(
             "SELECT f.namespace, f.value, r.request_id, r.state FROM title_request_people p
                JOIN title_requests r ON r.request_id = p.request_id
@@ -221,14 +234,21 @@ impl RequestStore {
         .map(|row| {
             Ok((
                 TitleRef::new(row.text("namespace")?, row.text("value")?),
-                (row.text("request_id")?, RequestState::parse(&row.text("state")?)),
+                (
+                    row.text("request_id")?,
+                    RequestState::parse(&row.text("state")?),
+                ),
             ))
         })
         .collect()
     }
 
     /// Playable titles with one of these ids, as pairs of the id and the title.
-    pub fn in_libraries(&self, kind: RequestKind, references: &[TitleRef]) -> Result<Vec<(TitleRef, String)>> {
+    pub fn in_libraries(
+        &self,
+        kind: RequestKind,
+        references: &[TitleRef],
+    ) -> Result<Vec<(TitleRef, String)>> {
         if references.is_empty() {
             return Ok(Vec::new());
         }
@@ -256,7 +276,12 @@ impl RequestStore {
 
     /// Adds a request, or adds the person to one that others already made. The event is
     /// empty when they had asked before and nothing changed.
-    pub fn ask(&self, wanted: NewRequest, in_library: bool, now_ms: i64) -> Result<(String, RequestState, Option<EventEnvelope>)> {
+    pub fn ask(
+        &self,
+        wanted: NewRequest,
+        in_library: bool,
+        now_ms: i64,
+    ) -> Result<(String, RequestState, Option<EventEnvelope>)> {
         self.write("ask_for_title", move |tx| {
             let wanted = wanted.clone();
             Box::pin(async move {
@@ -392,10 +417,18 @@ impl RequestStore {
                 if !people_of(tx, &id).await?.is_empty() {
                     return Ok(None);
                 }
-                tx.execute("DELETE FROM title_requests WHERE request_id = {}", &[text(&id)]).await?;
-                event(tx, TITLE_REQUEST_WITHDRAWN_TOPIC, &TitleRequestWithdrawn { request })
-                    .await
-                    .map(Some)
+                tx.execute(
+                    "DELETE FROM title_requests WHERE request_id = {}",
+                    &[text(&id)],
+                )
+                .await?;
+                event(
+                    tx,
+                    TITLE_REQUEST_WITHDRAWN_TOPIC,
+                    &TitleRequestWithdrawn { request },
+                )
+                .await
+                .map(Some)
             })
         })
     }
@@ -406,7 +439,11 @@ impl RequestStore {
             let id = id.clone();
             Box::pin(async move {
                 let (request, _, _) = load(tx, &id).await?;
-                tx.execute("DELETE FROM title_requests WHERE request_id = {}", &[text(&id)]).await?;
+                tx.execute(
+                    "DELETE FROM title_requests WHERE request_id = {}",
+                    &[text(&id)],
+                )
+                .await?;
                 let withdrawn = TitleRequestWithdrawn { request };
                 let event = event(tx, TITLE_REQUEST_WITHDRAWN_TOPIC, &withdrawn).await?;
                 Ok((withdrawn.request, event))
@@ -522,17 +559,29 @@ impl RequestStore {
     ) -> Result<Option<(RequestedTitle, EventEnvelope)>> {
         let id = id.to_string();
         self.write("title_request_arrived", move |tx| {
-            let (id, users, item_ref, library_id) =
-                (id.clone(), users.clone(), item_ref.clone(), library_id.clone());
+            let (id, users, item_ref, library_id) = (
+                id.clone(),
+                users.clone(),
+                item_ref.clone(),
+                library_id.clone(),
+            );
             Box::pin(async move {
-                let item_id = item_ref.as_deref().and_then(|item| item.split_once(':')).map(|(_, id)| id.to_string());
+                let item_id = item_ref
+                    .as_deref()
+                    .and_then(|item| item.split_once(':'))
+                    .map(|(_, id)| id.to_string());
                 let mut told = Vec::new();
                 for user in users {
                     let changed = tx
                         .execute(
                             "UPDATE title_request_people SET arrived_at_ms = {}, item_id = {}
                               WHERE request_id = {} AND user_id = {} AND arrived_at_ms IS NULL",
-                            &[SqlArg::I64(now_ms), or_null(item_id.clone()), text(&id), text(&user)],
+                            &[
+                                SqlArg::I64(now_ms),
+                                or_null(item_id.clone()),
+                                text(&id),
+                                text(&user),
+                            ],
                         )
                         .await?;
                     if changed > 0 {
@@ -590,7 +639,8 @@ impl RequestStore {
                 attempts: row.i64("send_attempts")?,
                 references: self
                     .read(
-                        "SELECT namespace, value FROM title_request_refs WHERE request_id = {}".into(),
+                        "SELECT namespace, value FROM title_request_refs WHERE request_id = {}"
+                            .into(),
                         vec![text(&id)],
                     )?
                     .iter()
@@ -602,7 +652,11 @@ impl RequestStore {
         .collect()
     }
 
-    pub fn finish_send(&self, outgoing: &Outgoing, result: SendResult) -> Result<Option<EventEnvelope>> {
+    pub fn finish_send(
+        &self,
+        outgoing: &Outgoing,
+        result: SendResult,
+    ) -> Result<Option<EventEnvelope>> {
         let outgoing = outgoing.clone();
         self.write("finish_title_request_send", move |tx| {
             let (outgoing, result) = (outgoing.clone(), result.clone());
@@ -636,27 +690,33 @@ impl RequestStore {
     }
 
     pub fn services(&self) -> Result<Vec<Service>> {
-        self.read("SELECT * FROM title_request_services ORDER BY kind".into(), Vec::new())?
-            .iter()
-            .map(|row| {
-                Ok(Service {
-                    api_key: row.text("api_key")?,
-                    link: LinkedService {
-                        kind: RequestKind::parse(&row.text("kind")?),
-                        url: row.text("url")?,
-                        allow_home_network: row.i64("allow_home_network")? != 0,
-                        quality_profile_id: row.i64("quality_profile_id")?,
-                        root_folder: row.text("root_folder")?,
-                        monitor: row.text("monitor")?,
-                        search_now: row.i64("search_now")? != 0,
-                    },
-                })
+        self.read(
+            "SELECT * FROM title_request_services ORDER BY kind".into(),
+            Vec::new(),
+        )?
+        .iter()
+        .map(|row| {
+            Ok(Service {
+                api_key: row.text("api_key")?,
+                link: LinkedService {
+                    kind: RequestKind::parse(&row.text("kind")?),
+                    url: row.text("url")?,
+                    allow_home_network: row.i64("allow_home_network")? != 0,
+                    quality_profile_id: row.i64("quality_profile_id")?,
+                    root_folder: row.text("root_folder")?,
+                    monitor: row.text("monitor")?,
+                    search_now: row.i64("search_now")? != 0,
+                },
             })
-            .collect()
+        })
+        .collect()
     }
 
     pub fn service(&self, kind: RequestKind) -> Result<Option<Service>> {
-        Ok(self.services()?.into_iter().find(|service| service.link.kind == kind))
+        Ok(self
+            .services()?
+            .into_iter()
+            .find(|service| service.link.kind == kind))
     }
 
     pub fn save_service(&self, service: Service, now_ms: i64) -> Result<()> {

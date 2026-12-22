@@ -62,7 +62,9 @@ pub struct RequestService {
 
 impl std::fmt::Debug for RequestService {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("RequestService").finish_non_exhaustive()
+        formatter
+            .debug_struct("RequestService")
+            .finish_non_exhaustive()
     }
 }
 
@@ -87,7 +89,10 @@ impl RequestService {
             event_bus,
             own_port: Arc::new(AtomicU16::new(own_port)),
             wake: Arc::default(),
-            searches: Arc::new(RateLimiter::new(SEARCHES_PER_MINUTE, Duration::from_secs(60))),
+            searches: Arc::new(RateLimiter::new(
+                SEARCHES_PER_MINUTE,
+                Duration::from_secs(60),
+            )),
         }
     }
 
@@ -195,8 +200,13 @@ impl RequestService {
     }
 
     pub(crate) fn decline(&self, id: &str, reason: Option<String>) -> Result<RequestedTitle> {
-        let reason = reason.map(|reason| reason.trim().to_string()).filter(|reason| !reason.is_empty());
-        if reason.as_ref().is_some_and(|reason| reason.chars().count() > MAX_REASON_LENGTH) {
+        let reason = reason
+            .map(|reason| reason.trim().to_string())
+            .filter(|reason| !reason.is_empty());
+        if reason
+            .as_ref()
+            .is_some_and(|reason| reason.chars().count() > MAX_REASON_LENGTH)
+        {
             bail!("Use at most {MAX_REASON_LENGTH} characters for the reason.");
         }
         let (request, event) = self.store.decide(id, false, reason, false, now_ms())?;
@@ -234,16 +244,28 @@ impl RequestService {
     }
 
     pub fn services(&self) -> Result<Vec<LinkedService>> {
-        Ok(self.store.services()?.into_iter().map(|service| service.link).collect())
+        Ok(self
+            .store
+            .services()?
+            .into_iter()
+            .map(|service| service.link)
+            .collect())
     }
 
     fn entered(&self, input: &ServiceInput) -> Result<Service> {
         let url = tidy_address(&input.url)?;
-        let api_key = match input.api_key.as_deref().filter(|key| !key.trim().is_empty()) {
+        let api_key = match input
+            .api_key
+            .as_deref()
+            .filter(|key| !key.trim().is_empty())
+        {
             Some(key) => tidy_key(key)?,
             None => {
                 // A saved key only ever goes where it was meant to go.
-                let saved = self.store.service(input.kind)?.filter(|saved| saved.link.url == url);
+                let saved = self
+                    .store
+                    .service(input.kind)?
+                    .filter(|saved| saved.link.url == url);
                 match saved {
                     Some(saved) => saved.api_key,
                     None => tidy_key("")?,
@@ -274,13 +296,23 @@ impl RequestService {
 
     pub async fn save_service(&self, input: &ServiceInput) -> Result<()> {
         let service = self.entered(input)?;
-        let offered =
-            service.check(self.port()).await.map_err(|failure| anyhow!(failure.message()))?;
+        let offered = service
+            .check(self.port())
+            .await
+            .map_err(|failure| anyhow!(failure.message()))?;
         let link = &service.link;
-        if !offered.quality_profiles.iter().any(|profile| profile.id == link.quality_profile_id) {
+        if !offered
+            .quality_profiles
+            .iter()
+            .any(|profile| profile.id == link.quality_profile_id)
+        {
             bail!("Choose a quality profile.");
         }
-        if !offered.root_folders.iter().any(|folder| folder.path == link.root_folder) {
+        if !offered
+            .root_folders
+            .iter()
+            .any(|folder| folder.path == link.root_folder)
+        {
             bail!("Choose a folder.");
         }
         self.store.save_service(service, now_ms())
@@ -293,10 +325,15 @@ impl RequestService {
     pub fn spawn(&self, shutdown: watch::Receiver<bool>) -> Vec<JoinHandle<()>> {
         let watcher = self.clone();
         vec![
-            spawn_loop(ARRIVAL_INTERVAL, shutdown.clone(), "requested title check", move || {
-                watcher.store.remove_orphans()?;
-                watcher.check_arrivals()
-            }),
+            spawn_loop(
+                ARRIVAL_INTERVAL,
+                shutdown.clone(),
+                "requested title check",
+                move || {
+                    watcher.store.remove_orphans()?;
+                    watcher.check_arrivals()
+                },
+            ),
             self.spawn_sender(shutdown),
         ]
     }
@@ -306,7 +343,13 @@ impl RequestService {
         let mut actors = HashMap::<String, Option<ActorContext>>::new();
         let mut arrived = BTreeMap::<(String, String), (String, Vec<String>)>::new();
         let mut told = BTreeSet::new();
-        for Found { request_id, user_id, item_ref, library_id } in self.store.found()? {
+        for Found {
+            request_id,
+            user_id,
+            item_ref,
+            library_id,
+        } in self.store.found()?
+        {
             // A title can be in two libraries; one message is enough.
             if told.contains(&(request_id.clone(), user_id.clone())) {
                 continue;
@@ -319,7 +362,10 @@ impl RequestService {
                 }
             };
             let Some(actor) = actor else { continue };
-            if self.notifications.may_see(actor, Some(library_id.parse()?), Some(&item_ref))? {
+            if self
+                .notifications
+                .may_see(actor, Some(library_id.parse()?), Some(&item_ref))?
+            {
                 told.insert((request_id.clone(), user_id.clone()));
                 arrived
                     .entry((request_id, item_ref))
@@ -330,7 +376,8 @@ impl RequestService {
         }
         for ((request, item_ref), (library, users)) in arrived {
             let told =
-                self.store.arrived(&request, users, Some(item_ref), Some(library), now_ms())?;
+                self.store
+                    .arrived(&request, users, Some(item_ref), Some(library), now_ms())?;
             self.publish(told.map(|(_, event)| event))?;
         }
         Ok(())
@@ -374,20 +421,30 @@ impl RequestService {
             Ok(None) => Err(Failure::ForGood(format!("{name} isn’t linked any more."))),
             Err(error) => {
                 tracing::warn!(%error, "could not read a linked service");
-                Err(Failure::ForNow("VOLT couldn’t read its own settings.".into()))
+                Err(Failure::ForNow(
+                    "VOLT couldn’t read its own settings.".into(),
+                ))
             }
         };
         match result {
-            Ok(note) => SendResult { state: SendState::Sent, note, next_at_ms: None },
+            Ok(note) => SendResult {
+                state: SendState::Sent,
+                note,
+                next_at_ms: None,
+            },
             Err(failure) => {
                 let wait = match &failure {
-                    Failure::ForNow(_) => {
-                        usize::try_from(outgoing.attempts).ok().and_then(|attempt| RETRY_AFTER.get(attempt))
-                    }
+                    Failure::ForNow(_) => usize::try_from(outgoing.attempts)
+                        .ok()
+                        .and_then(|attempt| RETRY_AFTER.get(attempt)),
                     Failure::ForGood(_) => None,
                 };
                 SendResult {
-                    state: if wait.is_some() { SendState::Waiting } else { SendState::Failed },
+                    state: if wait.is_some() {
+                        SendState::Waiting
+                    } else {
+                        SendState::Failed
+                    },
                     note: Some(failure.message()),
                     next_at_ms: wait.map(|wait| {
                         now_ms().saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX))

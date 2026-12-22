@@ -63,7 +63,9 @@ pub struct RequestsQuery;
 impl RequestsQuery {
     /// What the signed-in person asked for.
     async fn my_title_requests(&self, ctx: &Context<'_>) -> Result<Json<MyRequests>> {
-        blocking(ctx, |app, _, actor| app.my_title_requests(&actor)).await.map(Json)
+        blocking(ctx, |app, _, actor| app.my_title_requests(&actor))
+            .await
+            .map(Json)
     }
 
     /// Movies and shows from outside the libraries, to ask for.
@@ -72,14 +74,18 @@ impl RequestsQuery {
         ctx: &Context<'_>,
         query: String,
     ) -> Result<Json<Vec<RequestableTitle>>> {
-        blocking(ctx, move |app, _, actor| app.search_requestable_titles(&actor, &query))
-            .await
-            .map(Json)
+        blocking(ctx, move |app, _, actor| {
+            app.search_requestable_titles(&actor, &query)
+        })
+        .await
+        .map(Json)
     }
 
     /// Everybody's requests and the linked services. Owner only.
     async fn title_request_desk(&self, ctx: &Context<'_>) -> Result<Json<RequestDesk>> {
-        blocking(ctx, |app, _, actor| app.title_request_desk(&actor)).await.map(Json)
+        blocking(ctx, |app, _, actor| app.title_request_desk(&actor))
+            .await
+            .map(Json)
     }
 }
 
@@ -104,9 +110,11 @@ impl RequestsMutation {
 
     /// Only works until the owner has answered.
     async fn withdraw_title_request(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        blocking(ctx, move |app, _, actor| app.withdraw_title_request(&actor, &id))
-            .await
-            .map(|()| true)
+        blocking(ctx, move |app, _, actor| {
+            app.withdraw_title_request(&actor, &id)
+        })
+        .await
+        .map(|()| true)
     }
 
     /// `send` also passes it to Radarr or Sonarr, if one is linked. Owner only.
@@ -138,22 +146,28 @@ impl RequestsMutation {
 
     /// Passes an approved request to Radarr or Sonarr, for the first time or again.
     async fn send_title_request(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        blocking(ctx, move |app, action, actor| app.send_title_request(&action, &actor, &id))
-            .await
-            .map(|()| true)
+        blocking(ctx, move |app, action, actor| {
+            app.send_title_request(&action, &actor, &id)
+        })
+        .await
+        .map(|()| true)
     }
 
     /// For a title that is here but wasn't recognised: tells everybody who asked for it.
     async fn finish_title_request(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        blocking(ctx, move |app, action, actor| app.finish_title_request(&action, &actor, &id))
-            .await
-            .map(|()| true)
+        blocking(ctx, move |app, action, actor| {
+            app.finish_title_request(&action, &actor, &id)
+        })
+        .await
+        .map(|()| true)
     }
 
     async fn remove_title_request(&self, ctx: &Context<'_>, id: String) -> Result<bool> {
-        blocking(ctx, move |app, action, actor| app.remove_title_request(&action, &actor, &id))
-            .await
-            .map(|()| true)
+        blocking(ctx, move |app, action, actor| {
+            app.remove_title_request(&action, &actor, &id)
+        })
+        .await
+        .map(|()| true)
     }
 
     async fn set_accepting_title_requests(
