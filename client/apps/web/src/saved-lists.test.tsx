@@ -82,6 +82,9 @@ it("reorders and removes playlist entries, keeping focus on the row", async () =
   pages(runtime, savedListRoute("playlist", "p1"));
   expect(await screen.findByRole("heading", { level: 1, name: "Tonight" })).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: /^Play / }).map(link => link.getAttribute("aria-label"))).toEqual(["Play Arrival", "Play One", "Play Arrival"]);
+  // Each entry keeps its place, so a title that repeats plays on from the right one.
+  expect(screen.getByRole("link", { name: "Play" })).toHaveAttribute("href", "/player/watch/movie%3A1?playlist=p1&entry=a");
+  expect(screen.getAllByRole("link", { name: "Play Arrival" })[1]).toHaveAttribute("href", "/player/watch/movie%3A1?playlist=p1&entry=c");
   expect(screen.getByText(/1 title isn’t available right now/)).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
