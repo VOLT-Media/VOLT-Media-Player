@@ -21,7 +21,15 @@ echo "== First run: type the server address, press Enter"
 adb shell am start -W -n "$activity"
 sleep 4
 adb exec-out screencap -p > "$out/$flavor-setup.png"
-adb shell input text "http://127.0.0.1:7199"
+# A busy emulator can swap typed letters, so read the address back before pressing Enter.
+for attempt in 1 2 3 4 5; do
+  adb shell input text "http://127.0.0.1:7199"; sleep 1
+  adb shell uiautomator dump /sdcard/setup.xml > /dev/null 2>&1 || true
+  adb shell cat /sdcard/setup.xml 2> /dev/null | grep -q 'text="http://127.0.0.1:7199"' && break
+  [[ $attempt == 5 ]] && { echo "::error::$flavor: could not type the server address"; exit 1; }
+  echo "typed text did not match, trying again"
+  adb shell input keyevent KEYCODE_MOVE_END; adb shell input keyevent $(printf 'KEYCODE_DEL %.0s' {1..40})
+done
 adb shell input keyevent KEYCODE_ENTER
 expect 60 "page cookie=no"
 expect 30 "native-profile ok"; expect 60 "native-playing"; expect 30 "native-ended"
