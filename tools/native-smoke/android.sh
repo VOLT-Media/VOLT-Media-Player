@@ -49,6 +49,9 @@ tap() { # tap <text>: press the first thing on the screen with this text
 adb shell settings put global hide_error_dialogs 1
 # On a new emulator Play services restarts itself at any moment, and Android then ends every
 # app whose WebView has borrowed a font from it. The app needs nothing else from it.
+# Without it, a dozen other apps each show "Enable Google Play services" and push Volt's alert off
+# the list, so they may not show anything.
+adb shell 'for app in $(pm list packages | cut -d: -f2); do case $app in app.volt.*) ;; *) cmd appops set $app POST_NOTIFICATION ignore ;; esac; done' > /dev/null 2>&1 || true
 adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true

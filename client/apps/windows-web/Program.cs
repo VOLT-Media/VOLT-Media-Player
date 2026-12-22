@@ -146,19 +146,20 @@ internal static class Program
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            Padding = new Padding(Px(28)),
+            // A button leaves room for its focus ring, so everything else starts that much further in.
+            Padding = new Padding(Px(28 - PillButton.Ring), Px(28), Px(28), Px(28 - PillButton.Ring)),
         };
         var title = VoltLook.Title("Connect to VOLT");
-        title.Margin = new Padding(0, 0, 0, Px(20));
+        title.Margin = new Padding(Px(PillButton.Ring - 2), 0, 0, Px(20));
         var label = new Label
         {
             Text = "&VOLT server address",
             AutoSize = true,
             Font = new Font("Segoe UI Semibold", 9.5f),
             ForeColor = VoltLook.Fog,
-            Margin = new Padding(0, 0, 0, Px(8)),
+            Margin = new Padding(Px(PillButton.Ring - 2), 0, 0, Px(8)),
         };
-        var field = new RoundedField { Size = new Size(Px(420), Px(46)) };
+        var field = new RoundedField { Size = new Size(Px(420), Px(46)), Margin = new Padding(Px(PillButton.Ring), 0, 0, 0) };
         var address = field.Box;
         address.Text = currentServer?.AbsoluteUri ?? DefaultServer;
         address.AccessibleName = "VOLT server address";
@@ -168,14 +169,13 @@ internal static class Program
             MaximumSize = new Size(Px(420), 0),
             Font = new Font("Segoe UI", 9.5f),
             ForeColor = VoltLook.Amber,
-            Margin = new Padding(0, Px(12), 0, 0),
+            Margin = new Padding(Px(PillButton.Ring - 2), Px(12), 0, 0),
             Visible = false,
         };
         var buttons = new FlowLayoutPanel
         {
             AutoSize = true,
-            // A button leaves room for its focus ring, so it starts that much further to the left.
-            Margin = new Padding(-Px(PillButton.Ring), Px(14), 0, 0),
+            Margin = new Padding(0, Px(14), 0, 0),
         };
         var connect = new PillButton("Connect", primary: true);
         var cancel = new PillButton("Cancel", primary: false) { DialogResult = DialogResult.Cancel };

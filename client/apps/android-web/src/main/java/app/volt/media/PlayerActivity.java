@@ -171,6 +171,7 @@ public final class PlayerActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = Look.dp(this, 24);
         form.setPadding(pad, pad, pad, pad);
+        form.setClipToPadding(false);
         int width = Math.min(getResources().getDisplayMetrics().widthPixels, pad * 25);
         root.addView(form, new FrameLayout.LayoutParams(width, -2, Gravity.CENTER));
         TextView heading = new TextView(this);
