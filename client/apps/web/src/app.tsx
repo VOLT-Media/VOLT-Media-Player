@@ -154,6 +154,7 @@ const LONG_FORWARD_MS = 30_000;
 const SEEK_COMMIT_DELAY_MS = 450;
 const HOME_RECENT_SHELVES = ["recent"] as const;
 const SIDEBAR_EXTRAS_DELAY_MS = 1_500;
+const NAVIGATION_RETRY_DELAYS_MS = [1_000, 4_000];
 const PLAYBACK_RATE_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 function generateWatchLaunchToken(): string {
@@ -522,15 +523,21 @@ function Sidebar({
 
   useEffect(() => {
     let active = true;
-    void (async () => {
+    let timer: number | undefined;
+    const load = async (retryDelays: number[]) => {
       try {
         const data = await runtime.loadDiscoveryNavigation() as { discoveryNavigation: {movies:number;shows:number;anime:number} };
         if (active) { setTypes(data.discoveryNavigation); setError(null); }
       } catch {
-        if (active) setError("Browse categories couldn’t load.");
+        if (!active) return;
+        // A brief hiccup, such as a server that is still starting, mends itself.
+        const [delay, ...rest] = retryDelays;
+        if (delay === undefined) setError("Browse categories couldn’t load.");
+        else timer = window.setTimeout(() => void load(rest), delay);
       }
-    })();
-    return () => { active = false; };
+    };
+    void load(NAVIGATION_RETRY_DELAYS_MS);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [catalogueRevision, runtime, retry]);
 
   // Links to pages that would only repeat another link (Library when Movies,

@@ -2044,6 +2044,15 @@ describe("Volt browser player", () => {
     expect(runtime.loadDiscoveryCatalog).toHaveBeenCalledWith("movies",0);
   });
 
+  it("fills in the menu after a brief failure without showing an error", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadDiscoveryNavigation.mockRejectedValueOnce(new Error("starting"));
+    renderApp(runtime, "/player");
+    await waitFor(() => expect(runtime.loadDiscoveryNavigation).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("link", { name: "Movies" }, { timeout: 3_000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Browse categories couldn’t load/)).not.toBeInTheDocument();
+  });
+
   it("labels only the selected episode, including specials and incomplete catalogue entries", () => {
     const special = {...NEXT_UP_ENTRY, seasonSlug: "season-0", subtitle: "Episode 12"};
     expect(episodePlayLabel(special.playableRef, {entry: special})).toBe("Play S0 EP12");
