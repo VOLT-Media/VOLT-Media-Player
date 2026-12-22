@@ -184,7 +184,7 @@ pub(super) fn configure_root(
             let action = action.clone();
             let actor = actor.clone();
             Box::pin(async move {
-                let id = command.id.unwrap_or_else(LibraryId::new);
+                let id = command.id.unwrap_or_default();
                 let id_arg = SqlArg::Text(id.to_string());
                 let previous = if command.id.is_some() {
                     Some(

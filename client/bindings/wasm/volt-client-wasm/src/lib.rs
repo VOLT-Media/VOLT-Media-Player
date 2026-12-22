@@ -2999,7 +2999,7 @@ impl VoltRuntime {
             controller.snapshot.attach_strategy = controller
                 .snapshot
                 .attach_strategy
-                .or_else(|| Some(PlaybackAttachStrategy::HlsJs));
+                .or(Some(PlaybackAttachStrategy::HlsJs));
             controller.snapshot.phase = PlaybackControllerPhase::Seeking;
             controller.snapshot.paused = false;
             controller.snapshot.logical_position_ms =
@@ -4732,9 +4732,11 @@ impl VoltRuntime {
             .borrow()
             .snapshot
             .autoplay_next_enabled;
-        let mut snapshot = PlaybackControllerSnapshot::default();
-        snapshot.playback_rate = playback_rate;
-        snapshot.autoplay_next_enabled = autoplay_next_enabled;
+        let snapshot = PlaybackControllerSnapshot {
+            playback_rate,
+            autoplay_next_enabled,
+            ..PlaybackControllerSnapshot::default()
+        };
         self.playback_controller.borrow_mut().snapshot = snapshot;
         self.emit(RuntimeEventKind::PlaybackControllerChanged);
     }

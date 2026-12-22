@@ -86,7 +86,9 @@ mod tests {
                     );
                     let without_effort = |values: &[OsString]| {
                         values
-                            .chunks_exact(2)
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
                             .filter(|pair| pair[0] != key)
                             .map(|pair| pair.to_vec())
                             .collect::<Vec<_>>()

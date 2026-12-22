@@ -528,8 +528,7 @@ fn f64_col(row: &SqlRow, column: &str) -> Result<f64> {
 }
 
 fn sql_in_clause(values_len: usize) -> String {
-    std::iter::repeat("{}")
-        .take(values_len)
+    std::iter::repeat_n("{}", values_len)
         .collect::<Vec<_>>()
         .join(", ")
 }

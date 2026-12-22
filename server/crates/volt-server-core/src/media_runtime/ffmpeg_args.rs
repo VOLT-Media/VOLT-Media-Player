@@ -504,7 +504,7 @@ pub(crate) fn audio_encoder_args(
 }
 
 fn format_audio_bitrate(bitrate_bps: u64) -> String {
-    if bitrate_bps % 1000 == 0 {
+    if bitrate_bps.is_multiple_of(1000) {
         format!("{}k", bitrate_bps / 1000)
     } else {
         bitrate_bps.to_string()

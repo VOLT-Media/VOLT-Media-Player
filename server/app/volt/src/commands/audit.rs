@@ -17,34 +17,46 @@ pub struct AuditArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum AuditCommand {
+    /// Show activity records, newest first.
     List(ListAuditArgs),
+    /// Old name for `volt events prune`; use that instead.
     Prune(PruneAuditArgs),
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ListAuditArgs {
+    /// Only show records from this time on, in milliseconds since 1 January 1970 (UTC).
     #[arg(long)]
     pub after_ms: Option<u64>,
+    /// Only show records up to this time, in milliseconds since 1 January 1970 (UTC).
     #[arg(long)]
     pub before_ms: Option<u64>,
+    /// Only show one category: identity, security, authorization, library or operations.
     #[arg(long)]
     pub category: Option<String>,
+    /// Only show one result: succeeded, denied or failed.
     #[arg(long)]
     pub outcome: Option<String>,
+    /// Only show what this account did, by account id.
     #[arg(long)]
     pub actor_user_id: Option<String>,
+    /// Only show changes to one kind of thing, such as user, session or library_root.
     #[arg(long)]
     pub resource_kind: Option<String>,
+    /// Only show changes to the thing with this id.
     #[arg(long)]
     pub resource_id: Option<String>,
+    /// Only show records that belong to the same action, by its id.
     #[arg(long)]
     pub correlation_id: Option<String>,
+    /// The most records to show, up to 500.
     #[arg(long, default_value_t = 50)]
     pub limit: u32,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct PruneAuditArgs {
+    /// Delete records older than this time, in milliseconds since 1 January 1970 (UTC). Without it, records older than 90 days go.
     #[arg(long)]
     pub cutoff_ms: Option<u64>,
 }

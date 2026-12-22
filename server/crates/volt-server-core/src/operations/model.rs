@@ -29,25 +29,13 @@ pub struct HttpRequestMetric {
     pub execution_error: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct OperationsDashboard {
     pub generated_at_ms: u64,
     pub resources: ResourceSnapshot,
     pub requests: RequestSnapshot,
     pub health: OperationsHealthSnapshot,
     pub streaming: StreamingSnapshot,
-}
-
-impl Default for OperationsDashboard {
-    fn default() -> Self {
-        Self {
-            generated_at_ms: 0,
-            resources: ResourceSnapshot::default(),
-            requests: RequestSnapshot::default(),
-            health: OperationsHealthSnapshot::default(),
-            streaming: StreamingSnapshot::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
