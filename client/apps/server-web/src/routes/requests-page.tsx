@@ -52,7 +52,7 @@ const named = (request: TitleRequest) => request.year ? `${request.title} (${req
 const space = (bytes: number | null) => bytes === null ? "" : `, ${Math.round(bytes / 1024 ** 3).toLocaleString()} GB free`;
 
 export function RequestsPage() {
-  return <PageSection title="Requests" description="People ask for movies and shows here. You approve or decline, and VOLT tells them when a title arrives.">
+  return <PageSection title="Requests" description="People ask for movies and shows in the player. You approve or decline, and VOLT tells them when a title arrives.">
     <OwnerOnly reason="Requests can start downloads on your other devices, so they aren’t shared with other administrators."><Requests /></OwnerOnly>
   </PageSection>;
 }
@@ -161,7 +161,7 @@ function Request({ request, linked, busy, onRun, onOpen }: {
       {hidden.length > 0 && <p>It’s here, but these people can’t see that library: {list.format(hidden)}. <Link to="/admin/users">Change what they can see</Link></p>}
       <div className="connection-actions">
         {(request.state === "waiting" || request.state === "declined") && <>
-          <button type="button" className="primary-button" disabled={busy} onClick={() => void onRun(APPROVE, { id, send: true })}>{linked ? `Approve and send to ${name}` : "Approve"}</button>
+          <button type="button" className={request.state === "waiting" ? "primary-button" : "secondary-button"} disabled={busy} onClick={() => void onRun(APPROVE, { id, send: true })}>{linked ? `Approve and send to ${name}` : "Approve"}</button>
           {linked && <button type="button" className="secondary-button" disabled={busy} onClick={() => void onRun(APPROVE, { id, send: false })}>Approve only</button>}
         </>}
         {request.state === "waiting" && <button type="button" className="secondary-button" onClick={() => onOpen("decline")}>Decline…</button>}

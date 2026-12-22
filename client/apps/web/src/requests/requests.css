@@ -13,6 +13,9 @@
 .request-text small { color: var(--muted, #aab8c3); }
 .request-text p { display: -webkit-box; margin: 0; overflow: hidden; color: #c3ccd3; font-size: .9rem; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .request-action { flex: none; }
+.requests-page :is(.request-action, h2):focus { outline: none; }
+.requests-page > a svg { flex: none; width: 1.1em; height: 1.1em; }
+.requests-page > a { white-space: nowrap; }
 .request-state { padding: 3px 10px; border-radius: 999px; background: #ffffff17; font-size: .8rem; }
 .request-state:is([data-state="approved"], [data-state="arrived"]) { background: #5fd3d026; color: #8fe6e3; }
 .request-state[data-state="declined"] { background: #ff8a7a22; color: #ffb3a8; }

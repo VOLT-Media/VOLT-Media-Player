@@ -30,17 +30,20 @@ function Picture({ title }: { title: { title: string; posterUrl: string | null }
 
 function Result({ title, first, onAsk }: { title: RequestableTitle; first: boolean; onAsk: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const action = useRef<HTMLDivElement>(null);
   // A TV remote starts on the best match.
   const primary = first || undefined;
   return <li className="request" aria-label={title.title}>
     <Picture title={title} />
     <div className="request-text"><strong>{title.title}</strong><small>{about(title)}</small>
       {title.overview ? <p>{title.overview}</p> : null}</div>
-    <div className="request-action">{title.itemRef
+    <div className="request-action" ref={action} tabIndex={-1}>{title.itemRef
       ? <Link className="secondary-button" data-browse-primary={primary} to={`/player/open/${title.itemRef}`}>In your library</Link>
       : title.state ? <State state={title.state} />
         : <button type="button" className="secondary-button" data-browse-primary={primary} disabled={busy} aria-label={`Ask for ${title.title}`}
-          onClick={async () => { setBusy(true); await onAsk(); setBusy(false); }}>{busy ? "Asking…" : "Ask for it"}</button>}</div>
+          onClick={async () => { setBusy(true); await onAsk(); setBusy(false);
+            // The button may be gone, and a remote or keyboard carries on from here.
+            action.current?.focus({ preventScroll: true }); }}>{busy ? "Asking…" : "Ask for it"}</button>}</div>
   </li>;
 }
 
@@ -57,6 +60,7 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
   const [found, setFound] = useState<{ query: string; titles?: RequestableTitle[]; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
+  const mineHeading = useRef<HTMLHeadingElement>(null);
 
   async function load() {
     const turn = ++latest.current;
@@ -79,9 +83,9 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
       searchRequestable(runtime, wanted)
         .then(titles => { if (active) setFound({ query: wanted, titles }); })
         .catch(reason => { if (active) setFound({ query: wanted, error: message(reason) }); });
-    }, SEARCH_DELAY_MS);
+    }, television ? 0 : SEARCH_DELAY_MS);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [runtime, wanted, attempt]);
+  }, [runtime, wanted, attempt, television]);
 
   async function ask(title: RequestableTitle) {
     setError(""); setNotice("");
@@ -97,6 +101,7 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
     try { await withdraw(runtime, id); } catch (reason) { setError(message(reason)); }
     await load();
     setAttempt(value => value + 1);
+    mineHeading.current?.focus({ preventScroll: true });
   }
 
   if (!mine) return <section className="requests-page"><h1>Requests</h1>{loadError
@@ -114,7 +119,7 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
       ? <Link className={wanted ? "secondary-button" : "primary-button"} to="/player/discover"><BrowseIcon name="search" />{wanted ? "Search again" : "Find a movie or show"}</Link>
       : <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Find a movie or show to ask for</span>
         <input type="search" value={query} maxLength={200} enterKeyHint="search" placeholder="Movies and shows from anywhere"
-          onChange={event => setParams(event.currentTarget.value ? { q: event.currentTarget.value } : {}, { replace: true })} /></label>}
+          onChange={event => { setNotice(""); setParams(event.currentTarget.value ? { q: event.currentTarget.value } : {}, { replace: true }); }} /></label>}
     {error ? <p className="error-card" role="alert">{error}</p> : null}
     {notice ? <p className="requests-notice" role="status">{notice}</p> : null}
     {searching ? <p role="status">Searching…</p> : null}
@@ -122,13 +127,13 @@ export function RequestsPage({ runtime }: { runtime: VoltRuntimeLike }) {
     {!searching && found?.titles ? <section aria-labelledby="requests-found"><h2 id="requests-found">Results for “{found.query}”</h2>
       {found.titles.length ? <ul>{found.titles.map((title, index) => <Result key={`${title.kind}:${title.reference}`} title={title} first={index === 0} onAsk={() => ask(title)} />)}</ul>
         : <p>Nothing was found. Try the original title, or paste a TMDB or IMDb address.</p>}</section> : null}
-    <section aria-labelledby="requests-mine"><h2 id="requests-mine">Your requests</h2>
+    <section aria-labelledby="requests-mine"><h2 id="requests-mine" ref={mineHeading} tabIndex={-1}>Your requests</h2>
       {mine.requests.length ? <ul>{mine.requests.map(request => <li className="request" key={request.id} aria-label={request.title}>
         <Picture title={request} />
         <div className="request-text"><strong>{request.title}</strong><small>{about(request)}</small><State state={request.state} />
           {request.reason ? <p>{request.reason}</p> : null}
           <small>Asked: {timeAgo(request.askedAtMs)}</small></div>
-        <div className="request-action">{request.itemRef ? <Link className="primary-button" to={`/player/open/${request.itemRef}`} aria-label={`Watch ${request.title}`}>Watch</Link>
+        <div className="request-action">{request.itemRef ? <Link className={wanted ? "secondary-button" : "primary-button"} to={`/player/open/${request.itemRef}`} aria-label={`Watch ${request.title}`}>Watch</Link>
           : request.state === "waiting" ? <button type="button" className="secondary-button" aria-label={`Withdraw the request for ${request.title}`} onClick={() => void takeBack(request.id)}>Withdraw</button> : null}</div>
       </li>)}</ul> : <p>You haven’t asked for anything yet.</p>}</section>
     {loadError ? <p className="error-card" role="alert">{loadError}</p> : null}
