@@ -1,5 +1,9 @@
 # Releasing VOLT
 
+This page is for maintainers. It says how VOLT's packages are built, what the builds need, and how to publish a release.
+
+**No release has been published yet**, and the repository has no version tags.
+
 `.github/workflows/release.yml` builds every package. It only publishes when a maintainer tags a version and then publishes the draft release.
 
 | Trigger | What happens |
@@ -8,6 +12,15 @@
 | **Actions → Release → Run workflow** | Same build, optionally stamped with the version you enter. Nothing is published. |
 | Push a tag such as `v0.1.0` | Builds everything and creates a **draft** GitHub release with the packages and `SHA256SUMS.txt`. Nobody can see a draft until you publish it. |
 | Publish the draft release | Builds the Docker image for amd64 and arm64 and pushes `ghcr.io/volt-media/volt-media-player:<version>`, plus `:<major.minor>` and `:latest` for non-prerelease versions. |
+
+## Which workflow builds what
+
+| Workflow | What it does |
+| --- | --- |
+| `tests.yml` | Runs the server, player, server admin, Kodi add-on, TV app and browser tests. It also builds the Samsung, LG and Roku packages and keeps them as artifacts of the run. They aren't part of a release. |
+| `native-apps.yml` | Builds the Android, Mac, iPhone, iPad, Windows and Linux apps and tests that they start. |
+| `apple-tv.yml` | Builds the Apple TV app and tests it in a simulator. |
+| `release.yml` | Builds, installs and checks the packages below, and creates the draft release. |
 
 ## Packages
 
