@@ -484,9 +484,60 @@ async fn users_routes_should_protect_private_list_and_expose_public_users_case(
     assert_eq!(public_response.status(), StatusCode::OK);
     let public_body = to_bytes(public_response.into_body(), 64 * 1024).await?;
     let public_users: Value = serde_json::from_slice(&public_body)?;
-    assert_eq!(public_users.as_array().map(Vec::len), Some(1));
-    assert_eq!(public_users[0]["Name"].as_str(), Some("owner"));
+    // Nobody is signed in yet, so it must not say who has an account.
+    assert_eq!(public_users, json!([]));
 
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_passwords_from_a_stranger_should_not_lock_the_member_out() -> Result<()> {
+    run_datastore_case(stranger_lockout_case).await
+}
+
+async fn stranger_lockout_case(config: AppConfig, expected_engine: DatastoreEngine) -> Result<()> {
+    let app = Arc::new(App::new(config)?);
+    assert_eq!(app.datastore().engine(), expected_engine);
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    let router = build_router(app).layer(MockConnectInfo(std::net::SocketAddr::from((
+        [127, 0, 0, 1],
+        8096,
+    ))));
+    let sign_in = async |address: &str, device: &str, password: &str| -> Result<StatusCode> {
+        Ok(router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/Users/AuthenticateByName")
+                    .header(CONTENT_TYPE, "application/json")
+                    .header("x-forwarded-for", address)
+                    .header(
+                        AUTHORIZATION,
+                        format!(
+                            "MediaBrowser Client=\"Test\", Device=\"Test\", DeviceId=\"{device}\", Version=\"1\""
+                        ),
+                    )
+                    .body(Body::from(serde_json::to_vec(
+                        &json!({ "Username": "owner", "Pw": password }),
+                    )?))?,
+            )
+            .await?
+            .status())
+    };
+
+    assert_eq!(sign_in("198.51.100.4", "owners-phone", "secret-password").await?, StatusCode::OK);
+    for _ in 0..10 {
+        assert_eq!(sign_in("203.0.113.9", "stranger", "wrong").await?, StatusCode::UNAUTHORIZED);
+    }
+    // The stranger has to wait, even with the right password.
+    assert_eq!(
+        sign_in("203.0.113.9", "stranger", "secret-password").await?,
+        StatusCode::UNAUTHORIZED
+    );
+    // The member does not: not on a new device, nor on their own behind that address.
+    assert_eq!(sign_in("198.51.100.4", "new-tablet", "secret-password").await?, StatusCode::OK);
+    assert_eq!(sign_in("203.0.113.9", "owners-phone", "secret-password").await?, StatusCode::OK);
     Ok(())
 }
 

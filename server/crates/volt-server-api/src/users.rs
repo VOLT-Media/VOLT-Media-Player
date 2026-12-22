@@ -335,14 +335,15 @@ fn authenticate_username_response(
     let client = non_empty_or(authorization.client, "Jellyfin");
     let version = non_empty_or(authorization.version, env!("CARGO_PKG_VERSION"));
     let device_name = non_empty_or(authorization.device, "Jellyfin Client");
-    let device_id = non_empty_or(authorization.device_id, "jellyfin-rest");
+    let device_id = non_empty_or(authorization.device_id, volt_server_core::sign_in_guard::UNNAMED_DEVICE_ID);
     if crate::schema::client_is_blocked(
         state.app.client_for_device_id(&device_id).ok().flatten().as_ref(),
     ) {
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr));
+    let action = volt_server_core::audit::model::ActionContext::http(is_remote_request(peer_addr))
+        .from_address(peer_addr.ip());
     let factor = headers.get("x-volt-two-factor").and_then(|value|value.to_str().ok());
     let auth = match state.app.sign_in_with_factors(&action, SignInCommand {
         username: username.clone(),
@@ -398,7 +399,7 @@ pub(crate) fn compat_client_identity(headers: &HeaderMap) -> CompatClientIdentit
         client: non_empty_or(authorization.client, "Jellyfin"),
         version: non_empty_or(authorization.version, env!("CARGO_PKG_VERSION")),
         device_name: non_empty_or(authorization.device, "Jellyfin Client"),
-        device_id: non_empty_or(authorization.device_id, "jellyfin-rest"),
+        device_id: non_empty_or(authorization.device_id, volt_server_core::sign_in_guard::UNNAMED_DEVICE_ID),
     }
 }
 
@@ -806,29 +807,10 @@ pub(crate) async fn update_user_policy_handler(
     StatusCode::NO_CONTENT.into_response()
 }
 
-pub(crate) async fn public_users_handler(State(state): State<ApiState>) -> Response {
-    let actor = state.app.system_actor();
-    let users = match state.app.users(&actor) {
-        Ok(users) => users,
-        Err(error) => {
-            warn!(%error, "failed to list jellyfin-compatible public users");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
-    };
-    let server_id = match server_id(&state, "jellyfin-compatible public users") {
-        Ok(server_id) => server_id,
-        Err(response) => return response,
-    };
-    let query = UsersQuery {
-        is_hidden: Some(false),
-        is_disabled: Some(false),
-    };
-
-    (
-        StatusCode::OK,
-        Json(jellyfin_users(&state, users, &server_id, &query)),
-    )
-        .into_response()
+/// The people a Jellyfin app offers on its sign-in screen. Nobody is signed in yet, so
+/// this never says who has an account; apps then ask for the username.
+pub(crate) async fn public_users_handler() -> Response {
+    (StatusCode::OK, Json(serde_json::json!([]))).into_response()
 }
 
 pub(crate) async fn current_user_handler(

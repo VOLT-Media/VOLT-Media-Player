@@ -386,6 +386,14 @@ impl IdentityService {
         Ok(commit)
     }
 
+    /// Whether the account behind `username` has ever been signed in on the device.
+    pub(crate) fn has_signed_in_on(&self, username: &str, client_device_id: &str) -> Result<bool> {
+        match self.store.find_user_by_username(username.trim())? {
+            Some((found, _)) => self.store.has_signed_in_on(found.user.id, client_device_id),
+            None => Ok(false),
+        }
+    }
+
     pub(crate) fn list_users(&self) -> Result<Vec<UserAccount>> {
         Ok(self
             .store

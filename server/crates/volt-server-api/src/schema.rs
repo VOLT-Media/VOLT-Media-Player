@@ -852,7 +852,10 @@ async fn graphql_handler(
             );
         }
     };
-    let action = state.app.graphql_action_context(request_is_remote);
+    let action = state
+        .app
+        .graphql_action_context(request_is_remote)
+        .from_address(peer_addr.ip());
 
     let graphql_response = state
         .schema
@@ -1020,7 +1023,10 @@ async fn graphql_ws_handler(
     use async_graphql::futures_util::{SinkExt, StreamExt};
     let started_at = Instant::now();
     let request_is_remote = is_remote_request(peer_addr);
-    let action = state.app.graphql_action_context(request_is_remote);
+    let action = state
+        .app
+        .graphql_action_context(request_is_remote)
+        .from_address(peer_addr.ip());
     let schema = state.schema.clone();
     let app = state.app.clone();
     let is_https = is_https_request(&headers);

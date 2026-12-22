@@ -1105,10 +1105,10 @@ async fn forced_reset_and_independent_viewing_rules() -> Result<()> {
         assert!(app.refresh_session(RefreshSessionCommand{refresh_token:old.refresh_token,request_is_remote:false}).is_err());
         let err=app.sign_in(command("viewer","temporary-password")).unwrap_err();
         assert!(err.is::<volt_server_core::identity::service::PasswordChangeRequired>());
-        assert!(app.complete_required_password_change("viewer","wrong","updated-password",None,false).is_err());
-        assert!(app.complete_required_password_change("viewer","temporary-password","temporary-password",None,false).is_err());
-        assert!(app.complete_required_password_change("viewer","temporary-password","updated-password",None,false)?);
-        assert!(app.complete_required_password_change("viewer","temporary-password","another-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","wrong","updated-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","temporary-password",None,false).is_err());
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","updated-password",None,false)?);
+        assert!(app.complete_required_password_change(&action,"viewer","temporary-password","another-password",None,false).is_err());
         assert!(app.sign_in(command("viewer","temporary-password")).is_err());
         app.sign_in(command("viewer","updated-password"))?;
         let query=format!("mutation {{setAccountProfile(input:{{userId:\"{}\",ageGroup:KID,maxUkAge:12,hideUnrated:false}}){{maxUkAge hideUnrated}}}}",user.id);

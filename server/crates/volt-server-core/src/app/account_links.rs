@@ -227,8 +227,8 @@ impl App {
         self.publish_action_commit(&commit)?;
         // Failed guesses at the forgotten password must not lock out the new one.
         self.abuse_limits
-            .sign_in_failures
-            .clear(&commit.value.username.to_lowercase());
+            .sign_in
+            .forget_account(&commit.value.username);
         Ok(commit.value.username)
     }
 
