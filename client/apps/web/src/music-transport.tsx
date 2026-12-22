@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import type { Album, Track } from "./music-page";
@@ -157,13 +158,13 @@ export function MusicTransport(props: Props) {
   useEffect(() => { setLyricsOpen(false); }, [track?.id, visible]);
 
   if (!track && !visible) return null;
-  const title = track?.title ?? album?.title ?? "No track selected";
+  const title = track?.title ?? album?.title ?? t("No track selected");
   const artist = track?.artist || album?.artist;
   const duration = media.duration || (track?.durationMs ?? 0) / 1000;
   const position = Math.min(media.position, duration);
   const format = track?.format?.toUpperCase();
   const quality = [format, track?.bitrateKbps && `${track.bitrateKbps} kbps`].filter(Boolean).join(" · ");
-  const badge = [format === "FLAC" || format === "ALAC" ? "Lossless" : format, directMusicSource(track?.streamUrl) && "Direct play"].filter(Boolean).join(" · ");
+  const badge = [format === "FLAC" || format === "ALAC" ? t("Lossless") : format, directMusicSource(track?.streamUrl) && t("Direct play")].filter(Boolean).join(" · ");
   async function pickOutput() {
     const node = audio.current as PickerAudio | null;
     if (!node || node.disableRemotePlayback) return;
@@ -172,54 +173,54 @@ export function MusicTransport(props: Props) {
       else node.webkitShowPlaybackTargetPicker?.();
     } catch (error) {
       if (audio.current !== node || (error instanceof DOMException && ["AbortError", "NotAllowedError"].includes(error.name))) return;
-      props.onError("The audio output picker could not connect. Check that the receiver is available and try again.");
+      props.onError(t("The audio output picker could not connect. Check that the receiver is available and try again."));
     }
   }
-  const cast = track && media.canCast && <Action name="Cast music" icon="cast" onClick={() => void pickOutput()} />;
+  const cast = track && media.canCast && <Action name={t("Cast music")} icon="cast" onClick={() => void pickOutput()} />;
   const play = () => {
     const node = audio.current;
     if (!track) { props.onPlay(); return; }
     if (!node) return;
     if (!node.paused) { node.pause(); return; }
     void node.play().catch((error: unknown) => {
-      if (audio.current === node && !(error instanceof DOMException && error.name === "AbortError")) props.onError("This track could not be played. Check the server connection and audio format.");
+      if (audio.current === node && !(error instanceof DOMException && error.name === "AbortError")) props.onError(t("This track could not be played. Check the server connection and audio format."));
     });
   };
-  const playButton = <Action name={media.playing ? "Pause" : "Play"} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue && !album?.tracks.length} />;
-  const stop = <Action name="Stop music and clear queue" icon="stop" onClick={props.onStop} disabled={!track} />;
+  const playButton = <Action name={media.playing ? t("Pause") : t("Play")} icon={media.playing ? "pause" : "play"} className="mt-play" onClick={play} disabled={!props.hasQueue && !album?.tracks.length} />;
+  const stop = <Action name={t("Stop music and clear queue")} icon="stop" onClick={props.onStop} disabled={!track} />;
   const cover = <div className="mt-cover"><MusicArtwork album={album} /></div>;
   const identity = <div className="mt-identity"><strong>{title}</strong>{artist && <small>{artist}</small>}</div>;
-  const like = <Action name="Like track" icon="like" onClick={props.onLike} pressed={props.liked} disabled={!track} className="mt-like" />;
-  if (!visible) return <aside className="studio-transport mt-floating" aria-label="Music player">{cover}<div>{identity}<Link to="/player/music">Open music</Link></div>{playButton}{stop}</aside>;
+  const like = <Action name={t("Like track")} icon="like" onClick={props.onLike} pressed={props.liked} disabled={!track} className="mt-like" />;
+  if (!visible) return <aside className="studio-transport mt-floating" aria-label={t("Music player")}>{cover}<div>{identity}<Link to="/player/music">{t("Open music")}</Link></div>{playButton}{stop}</aside>;
 
-  if (phone && !full) return track ? <aside className="studio-transport mt-mini" aria-label="Music player">
-    <button className="mt-expand" type="button" ref={expandButton} aria-label={`Open Now Playing: ${title}`} onClick={() => onExpand(true)}>{cover}{identity}</button>{playButton}
-  </aside> : props.hasQueue ? <aside className="studio-transport mt-mini" aria-label="Music player">
-    <Action name="Queue" icon="queue" onClick={props.onQueue} />{playButton}
+  if (phone && !full) return track ? <aside className="studio-transport mt-mini" aria-label={t("Music player")}>
+    <button className="mt-expand" type="button" ref={expandButton} aria-label={t("Open Now Playing: {title}", { title })} onClick={() => onExpand(true)}>{cover}{identity}</button>{playButton}
+  </aside> : props.hasQueue ? <aside className="studio-transport mt-mini" aria-label={t("Music player")}>
+    <Action name={t("Queue")} icon="queue" onClick={props.onQueue} />{playButton}
   </aside> : null;
 
   const panel = <>
-    <header className="mt-header">{full && <button className="mt-action" ref={dismissButton} aria-label="Back to album" onClick={() => onExpand(false)}><Icon name="back" /></button>}<span>Now playing</span>{full && cast}</header>
+    <header className="mt-header">{full && <button className="mt-action" ref={dismissButton} aria-label={t("Back to album")} onClick={() => onExpand(false)}><Icon name="back" /></button>}<span>{t("Now playing")}</span>{full && cast}</header>
     {cover}{identity}{like}
-    <div className="mt-timeline"><time>{clock(position)}</time><input type="range" aria-label="Seek" aria-valuetext={`${clock(position)} of ${clock(duration)}`} min={0} max={duration || 1} step="any" value={position} disabled={!track || !duration} onChange={e => { if (audio.current) audio.current.currentTime = Number(e.target.value); }} /><small>{quality}</small><time>{duration ? `−${clock(duration - position)}` : "—"}</time></div>
+    <div className="mt-timeline"><time>{clock(position)}</time><input type="range" aria-label={t("Seek")} aria-valuetext={t("{time} of {total}", { time: clock(position), total: clock(duration) })} min={0} max={duration || 1} step="any" value={position} disabled={!track || !duration} onChange={e => { if (audio.current) audio.current.currentTime = Number(e.target.value); }} /><small>{quality}</small><time>{duration ? `−${clock(duration - position)}` : "—"}</time></div>
     <div className="mt-controls">
-      <Action name="Shuffle upcoming" icon="shuffle" disabled={!props.canShuffle} onClick={props.onShuffle} />
-      <Action name="Previous" icon="previous" disabled={!props.canPrevious} onClick={props.onPrevious} />
+      <Action name={t("Shuffle upcoming")} icon="shuffle" disabled={!props.canShuffle} onClick={props.onShuffle} />
+      <Action name={t("Previous")} icon="previous" disabled={!props.canPrevious} onClick={props.onPrevious} />
       {playButton}
-      <Action name="Next" icon="next" disabled={!props.canNext} onClick={props.onNext} />
-      <Action name={`Repeat ${props.repeat}`} icon="repeat" pressed={props.repeat !== "off"} className={props.repeat === "one" ? "mt-repeat-one" : ""} disabled={!track} onClick={props.onRepeat} />
+      <Action name={t("Next")} icon="next" disabled={!props.canNext} onClick={props.onNext} />
+      <Action name={props.repeat === "one" ? t("Repeat one") : props.repeat === "all" ? t("Repeat all") : t("Repeat off")} icon="repeat" pressed={props.repeat !== "off"} className={props.repeat === "one" ? "mt-repeat-one" : ""} disabled={!track} onClick={props.onRepeat} />
     </div>
     <div className="mt-tools">
       {badge && <small className="mt-badge">{badge}</small>}
       {!full && cast}
-      {track?.lyrics && <Action name="Lyrics" icon="lyrics" pressed={lyricsOpen} onClick={() => setLyricsOpen(!lyricsOpen)} />}
-      <Action name="Queue" icon="queue" disabled={!props.hasQueue} onClick={() => { if (full) onExpand(false); props.onQueue(); }} />
-      {!television && <div className="mt-volume"><Action name={media.muted ? "Unmute" : "Mute"} icon={media.muted || !media.volume ? "muted" : "volume"} disabled={!track} onClick={() => { if (audio.current) audio.current.muted = !audio.current.muted; }} />
-        <input aria-label="Volume" type="range" min="0" max="1" step=".01" disabled={!track} value={media.muted ? 0 : media.volume} onChange={e => { if (audio.current) { audio.current.muted = false; audio.current.volume = Number(e.target.value); } }} /></div>}
+      {track?.lyrics && <Action name={t("Lyrics")} icon="lyrics" pressed={lyricsOpen} onClick={() => setLyricsOpen(!lyricsOpen)} />}
+      <Action name={t("Queue")} icon="queue" disabled={!props.hasQueue} onClick={() => { if (full) onExpand(false); props.onQueue(); }} />
+      {!television && <div className="mt-volume"><Action name={media.muted ? t("Unmute") : t("Mute")} icon={media.muted || !media.volume ? "muted" : "volume"} disabled={!track} onClick={() => { if (audio.current) audio.current.muted = !audio.current.muted; }} />
+        <input aria-label={t("Volume")} type="range" min="0" max="1" step=".01" disabled={!track} value={media.muted ? 0 : media.volume} onChange={e => { if (audio.current) { audio.current.muted = false; audio.current.volume = Number(e.target.value); } }} /></div>}
       {stop}
     </div>
-    {lyricsOpen && track?.lyrics && <section className="mt-lyrics" aria-label="Lyrics"><h3>Lyrics</h3><p>{track.lyrics}</p></section>}
+    {lyricsOpen && track?.lyrics && <section className="mt-lyrics" aria-label={t("Lyrics")}><h3>{t("Lyrics")}</h3><p>{track.lyrics}</p></section>}
   </>;
-  return full ? <dialog ref={dialog} className="studio-transport mt-full" aria-label="Now playing" onCancel={event => { event.preventDefault(); onExpand(false); }}>{panel}</dialog>
-    : <aside className="studio-transport mt-dock" aria-label="Music player">{panel}</aside>;
+  return full ? <dialog ref={dialog} className="studio-transport mt-full" aria-label={t("Now playing")} onCancel={event => { event.preventDefault(); onExpand(false); }}>{panel}</dialog>
+    : <aside className="studio-transport mt-dock" aria-label={t("Music player")}>{panel}</aside>;
 }

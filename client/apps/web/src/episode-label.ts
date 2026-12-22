@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import type { PlayerNextUpEntry, PlayerSeasonDetail, PlayerTitleDetail } from "./runtime/module";
 
 type LabelContext = {
@@ -8,7 +9,7 @@ type LabelContext = {
 };
 
 export function episodePlayLabel(playableRef: string | null | undefined, {
-  entry, title, season, fallback = "Play",
+  entry, title, season, fallback = t("Play"),
 }: LabelContext = {}): string {
   if (!playableRef?.startsWith("episode:")) return fallback;
   const episode = season?.episodes.find(item => item.playableRef === playableRef);
@@ -22,7 +23,7 @@ export function episodePlayLabel(playableRef: string | null | undefined, {
   return numberedPlayLabel(Number(seasonNumber), Number(episodeNumber), fallback);
 }
 
-export function numberedPlayLabel(season: number, episode: number, fallback = "Play"): string {
+export function numberedPlayLabel(season: number, episode: number, fallback = t("Play")): string {
   return Number.isSafeInteger(season) && season >= 0 && Number.isSafeInteger(episode) && episode >= 0
-    ? `Play S${season} EP${episode}` : fallback;
+    ? t("Play S{season} EP{episode}", { season, episode }) : fallback;
 }

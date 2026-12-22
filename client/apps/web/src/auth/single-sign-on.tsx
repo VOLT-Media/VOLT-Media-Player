@@ -7,10 +7,11 @@ import {
   forgetSingleSignOnTrip,
   insideVoltApp,
   readSingleSignOnTrip,
+  t,
   type AuthSnapshot,
   type SingleSignOnProvider,
 } from "@volt/web-foundation";
-import { PasswordField, TwoStepHelp, useSingleSignOnTrip } from "@volt/web-ui";
+import { PasswordField, TwoStepHelp, rich, useSingleSignOnTrip } from "@volt/web-ui";
 
 import type { VoltRuntimeLike } from "../runtime/module";
 import { accountRequest } from "./account-request";
@@ -26,7 +27,7 @@ const DISCONNECT = "mutation DisconnectSingleSignOn($currentPassword:String!){di
 
 const SETTINGS_ROUTE = "/player/settings#account";
 
-export const singleSignOnAppHelp = (name: string) => `In a Volt app, choose “Use your phone instead” and sign in with ${name} on that phone.`;
+export const singleSignOnAppHelp = (name: string) => t("In a Volt app, choose “Use your phone instead” and sign in with {name} on that phone.", { name });
 
 /** What the provider put in the address when it sent this browser back. */
 type Return = { state: string; code: string; issuer: string | null } | { refusal: string } | null;
@@ -52,7 +53,7 @@ export function SingleSignOnPage({ runtime, auth }: { runtime: VoltRuntimeLike; 
   const location = useLocation();
   const [answer] = useState(() => readReturn(location.search));
   const [trip] = useState(readSingleSignOnTrip);
-  const name = trip?.name ?? "your account";
+  const name = trip?.name ?? t("your account");
   const [step, setStep] = useState<Step>(() => !answer ? { kind: "nothing" }
     : "refusal" in answer ? { kind: "failed", message: refusalMessage(answer.refusal, name) } : { kind: "working" });
   const [needsPin, setNeedsPin] = useState(false);
@@ -113,35 +114,38 @@ export function SingleSignOnPage({ runtime, auth }: { runtime: VoltRuntimeLike; 
       <svg viewBox="0 0 28 42"><path d="M15 1H28L17 17H27L3 41L10 23H1Z" fill="currentColor" /></svg>
       <span>VOLT</span>
     </div>
-    {step.kind === "working" ? <AuthCard title={connecting ? "Connecting your account" : "Signing you in"}><p role="status">Checking with {name}…</p></AuthCard>
+    {step.kind === "working" ? <AuthCard title={connecting ? t("Connecting your account") : t("Signing you in")}><p role="status">{t("Checking with {name}…", { name })}</p></AuthCard>
       : step.kind === "asking" ? <form className="auth-card" onSubmit={submit} aria-labelledby="auth-flow-title">
-        <h1 id="auth-flow-title">One more step</h1>
-        <p>{name} knows who you are. Your Volt account also asks for {needsPin && needsCode ? "a PIN and a code" : needsPin ? "a PIN" : "a code"}.</p>
-        {needsPin && <label>Account PIN<input autoFocus={!pin} type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>}
-        {needsCode && <label>Authenticator or recovery code<input autoFocus autoComplete="one-time-code" required maxLength={32} value={code} onChange={event => setCode(event.target.value)} /></label>}
+        <h1 id="auth-flow-title">{t("One more step")}</h1>
+        <p>{needsPin && needsCode ? t("{name} knows who you are. Your Volt account also asks for a PIN and a code.", { name })
+          : needsPin ? t("{name} knows who you are. Your Volt account also asks for a PIN.", { name })
+          : t("{name} knows who you are. Your Volt account also asks for a code.", { name })}</p>
+        {needsPin && <label>{t("Account PIN")}<input autoFocus={!pin} type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>}
+        {needsCode && <label>{t("Authenticator or recovery code")}<input autoFocus autoComplete="one-time-code" required maxLength={32} value={code} onChange={event => setCode(event.target.value)} /></label>}
         {needsCode && <TwoStepHelp />}
         {step.message && <div className="error-card" role="alert">{step.message}</div>}
-        <button className="primary-button" type="submit">Sign in</button>
+        <button className="primary-button" type="submit">{t("Sign in")}</button>
       </form>
-      : step.kind === "failed" ? <AuthCard title={connecting ? "Your account wasn't connected" : "You're not signed in"}>
+      : step.kind === "failed" ? <AuthCard title={connecting ? t("Your account wasn’t connected") : t("You’re not signed in")}>
         <div className="error-card" role="alert">{step.message}</div>
-        {connecting ? <Link className="primary-button" to={SETTINGS_ROUTE} replace>Back to settings</Link> : <SignInAgain trip={trip} />}
+        {connecting ? <Link className="primary-button" to={SETTINGS_ROUTE} replace>{t("Back to settings")}</Link> : <SignInAgain trip={trip} />}
       </AuthCard>
-      : auth.is_authenticated ? <AuthCard title="You're signed in"><Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>Open Volt</Link></AuthCard>
-      : <AuthCard title="Start again" body="This page only works on the way back from signing in somewhere else."><SignInAgain trip={trip} /></AuthCard>}
+      : auth.is_authenticated ? <AuthCard title={t("You’re signed in")}><Link className="primary-button" to={PLAYER_ROOT_ROUTE} replace>{t("Open Volt")}</Link></AuthCard>
+      : <AuthCard title={t("Start again")} body={t("This page only works on the way back from signing in somewhere else.")}><SignInAgain trip={trip} /></AuthCard>}
   </div>;
 }
 
 function SignInAgain({ trip }: { trip: ReturnType<typeof readSingleSignOnTrip> }) {
-  if (trip?.returnTo.startsWith("/admin")) return <a className="primary-button" href={trip.returnTo}>Back to sign in</a>;
-  return <Link className="primary-button" to={PLAYER_SIGN_IN_ROUTE} state={{ from: trip?.returnTo, switchAccount: true }} replace>Back to sign in</Link>;
+  if (trip?.returnTo.startsWith("/admin")) return <a className="primary-button" href={trip.returnTo}>{t("Back to sign in")}</a>;
+  return <Link className="primary-button" to={PLAYER_SIGN_IN_ROUTE} state={{ from: trip?.returnTo, switchAccount: true }} replace>{t("Back to sign in")}</Link>;
 }
 
 function refusalMessage(refusal: string, name: string): string {
-  if (refusal === "access_denied") return `Signing in with ${name} was cancelled or refused there. Try again, or use your Volt password.`;
+  if (refusal === "access_denied") return t("Signing in with {name} was cancelled or refused there. Try again, or use your Volt password.", { name });
   // Anybody can put words in an address, so only the kind of code the standard uses is shown.
-  const code = /^[a-z_]{1,40}$/.test(refusal) ? ` (${refusal})` : "";
-  return `Signing in with ${name} didn't work${code}. Try again, or use your Volt password. If it keeps happening, tell the person who runs this server.`;
+  return /^[a-z_]{1,40}$/.test(refusal)
+    ? t("Signing in with {name} didn’t work ({code}). Try again, or use your Volt password. If it keeps happening, tell the person who runs this server.", { name, code: refusal })
+    : t("Signing in with {name} didn’t work. Try again, or use your Volt password. If it keeps happening, tell the person who runs this server.", { name });
 }
 
 export type MySingleSignOn = { provider: SingleSignOnProvider | null; connectedAs: string | null; hasPassword: boolean };
@@ -161,8 +165,10 @@ export function useMySingleSignOn(accessToken: string | null) {
 /** For people who joined through the provider: every change here asks for a password. */
 export function NoPasswordNote({ mine }: { mine: MySingleSignOn }) {
   return <div className="settings-form">
-    <h3>Password</h3>
-    <p>You sign in with {mine.provider?.name ?? "another service"} and don't have a Volt password. You need one to set a PIN or two-step sign-in, and to get in when {mine.provider?.name ?? "that service"} isn't working. Ask the person who runs this server for a password reset link.</p>
+    <h3>{t("Password")}</h3>
+    <p>{mine.provider
+      ? t("You sign in with {name} and don’t have a Volt password. You need one to set a PIN or two-step sign-in, and to get in when {name} isn’t working. Ask the person who runs this server for a password reset link.", { name: mine.provider.name })
+      : t("You don’t have a Volt password. You need one to sign in, and to set a PIN or two-step sign-in. Ask the person who runs this server for a password reset link.")}</p>
   </div>;
 }
 
@@ -173,13 +179,13 @@ export function SingleSignOnSettings({ auth, mine, reload }: { auth: AuthSnapsho
   const justConnected = (useLocation().state as { singleSignOnConnected?: boolean } | null)?.singleSignOnConnected === true;
   const { provider, connectedAs, hasPassword } = mine;
   if (!provider && !connectedAs) return null;
-  const name = provider?.name ?? "Single sign-on";
+  const name = provider?.name ?? t("Single sign-on");
   const elsewhere = provider && !provider.addresses.includes(window.location.origin) ? provider.addresses[0] : undefined;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (connectedAs) {
-      return void run(`Disconnected. Sign in with your Volt password from now on.`, async () => {
+      return void run(t("Disconnected. Sign in with your Volt password from now on."), async () => {
         await accountRequest(DISCONNECT, { currentPassword: password }, auth.access_token);
         setPassword("");
         await reload();
@@ -190,17 +196,18 @@ export function SingleSignOnSettings({ auth, mine, reload }: { auth: AuthSnapsho
   };
 
   return <form className="settings-form" onSubmit={submit}>
-    <h3>{provider ? `Sign in with ${name}` : name}</h3>
-    {connectedAs ? <p>{justConnected && <strong>Connected. </strong>}You can sign in as {connectedAs}{hasPassword ? ", or with your Volt password" : ""}.{provider ? "" : " It is turned off on this server right now."}</p>
-      : <p>Connect your {name} account, so that you can sign in without your Volt password.</p>}
-    {!connectedAs && insideVoltApp() ? <p>To connect it, open Volt in your web browser.</p>
-      : !connectedAs && elsewhere ? <p>To connect it, open <a href={`${elsewhere}${SETTINGS_ROUTE}`}>{new URL(elsewhere).host}</a>, where {name} works.</p>
+    <h3>{provider ? t("Sign in with {name}", { name }) : name}</h3>
+    {connectedAs ? <p>{justConnected && <><strong>{t("Connected.")}</strong> </>}{!provider ? t("Your account is connected as {account}, but this is turned off on this server right now.", { account: connectedAs })
+      : hasPassword ? t("You can sign in as {account}, or with your Volt password.", { account: connectedAs }) : t("You can sign in as {account}.", { account: connectedAs })}</p>
+      : <p>{t("Connect your {name} account, so that you can sign in without your Volt password.", { name })}</p>}
+    {!connectedAs && insideVoltApp() ? <p>{t("To connect it, open Volt in your web browser.")}</p>
+      : !connectedAs && elsewhere ? <p>{rich("To connect it, open {address}, where {name} works.", { name, address: <a href={`${elsewhere}${SETTINGS_ROUTE}`}>{new URL(elsewhere).host}</a> })}</p>
       : hasPassword ? <>
         <input type="text" name="username" autoComplete="username" value={auth.viewer?.profile.username ?? ""} readOnly hidden />
-        <PasswordField label="Your Volt password" value={password} required autoComplete="current-password" onChange={event => setPassword(event.target.value)} />
-        {stuck && <p role="alert" className="error-card">The page of {name} didn't open. If you're using a Volt app, do this in your web browser instead.</p>}
+        <PasswordField label={t("Your Volt password")} value={password} required autoComplete="current-password" onChange={event => setPassword(event.target.value)} />
+        {stuck && <p role="alert" className="error-card">{t("The page of {name} didn’t open. If you’re using a Volt app, do this in your web browser instead.", { name })}</p>}
         <button className="secondary-button" type="submit" disabled={busy || leaving || !password}>
-          {connectedAs ? (busy ? "Disconnecting…" : "Disconnect") : leaving || busy ? `Opening ${name}…` : `Connect ${name}`}</button>
+          {connectedAs ? (busy ? t("Disconnecting…") : t("Disconnect")) : leaving || busy ? t("Opening {name}…", { name }) : t("Connect {name}", { name })}</button>
       </> : null}
     {notice}
   </form>;

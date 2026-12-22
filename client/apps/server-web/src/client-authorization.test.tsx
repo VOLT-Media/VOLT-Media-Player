@@ -3,7 +3,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@volt/web-ui", () => ({
+vi.mock("@volt/web-ui", async (importOriginal) => ({
+  rich: (await importOriginal<typeof import("@volt/web-ui")>()).rich,
   EmptyCatalogState: () => null,
   PageSection: ({ children }: { children: ReactNode }) => <section>{children}</section>,
   Panel: ({ children }: { children: ReactNode }) => <section>{children}</section>,

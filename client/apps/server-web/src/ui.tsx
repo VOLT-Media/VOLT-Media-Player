@@ -1,3 +1,4 @@
+import { locale, t } from "@volt/web-foundation";
 import type { ReactNode } from "react";
 
 import { EmptyCatalogState, FullPageMessage, Panel } from "@volt/web-ui";
@@ -14,7 +15,7 @@ export function PageSection({ title, description, actions, children }: {
 }
 
 /** Keep page geometry stable without showing a fictional progress percentage. */
-export function AdminSkeleton({ label = "Loading server settings…", rows = 4 }: { label?: string; rows?: number }) {
+export function AdminSkeleton({ label = t("Loading server settings…"), rows = 4 }: { label?: string; rows?: number }) {
   return <div className="admin-skeleton" role="status" aria-label={label}>
     <span className="sr-only">{label}</span>
     <div aria-hidden="true">{Array.from({ length: rows }, (_, index) => <div className="admin-skeleton__row" key={index}>
@@ -69,10 +70,10 @@ export function KeyValueList({
 }
 
 export function formatTimestamp(value: number | string | null | undefined): string {
-  if (value == null || value === "") return "Not available";
+  if (value == null || value === "") return t("Not available");
   // GraphQL serializes 64-bit timestamps as decimal strings.
   const date = new Date(Number(value));
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : "Not available";
+  return Number.isFinite(date.getTime()) ? date.toLocaleString(locale()) : t("Not available");
 }
 
 export function formatBytes(value: number | null | undefined): string {
@@ -118,7 +119,7 @@ export function formatRate(value: number | null | undefined): string {
 
 export function formatJsonSummary(value: unknown): string {
   if (value == null) {
-    return "No structured summary";
+    return t("No structured summary");
   }
   if (typeof value !== "object") {
     return String(value);

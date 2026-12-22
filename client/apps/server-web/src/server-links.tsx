@@ -1,3 +1,4 @@
+import { msg, t } from "@volt/web-foundation";
 import { useEffect, useState } from "react";
 import { useQuery } from "urql";
 
@@ -68,7 +69,7 @@ export function useReachability(urls: string[], enabled: boolean): Record<string
 }
 
 export const reachabilityLabels: Record<Reachability, string> = {
-  checking: "Checking…", online: "Online", offline: "Can’t be reached", unknown: "Can’t check from here",
+  checking: msg("Checking…"), online: msg("Online"), offline: msg("Can’t be reached"), unknown: msg("Can’t check from here"),
 };
 
 export function useServerLinks(enabled: boolean) {
@@ -95,29 +96,29 @@ export function ServerLinkDialog({ links, editing, save, busy, error, onClose }:
   const [problem, setProblem] = useState<string | null>(null);
   const [state, setState] = useState<Reachability | null>(null);
   const url = serverAddress(address);
-  return <AdminDialog title={editing ? "Edit server" : "Add a server"} busy={busy} onClose={onClose}
-    description="Save another VOLT server you look after, so you can jump between them from the menu. You sign in to each one with its own account.">
+  return <AdminDialog title={editing ? t("Edit server") : t("Add a server")} busy={busy} onClose={onClose}
+    description={t("Save another VOLT server you look after, so you can jump between them from the menu. You sign in to each one with its own account.")}>
     <form className="stack" onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
-      if (!url) { setProblem("Enter an address such as 192.168.1.20 or media.example.com."); return; }
+      if (!url) { setProblem(t("Enter an address such as 192.168.1.20 or media.example.com.")); return; }
       if (url !== editing?.url && (url === window.location.origin || links.some(link => link.url === url))) {
-        setProblem(url === window.location.origin ? "That’s the server you’re using now." : "That server is already in your list.");
+        setProblem(url === window.location.origin ? t("That’s the server you’re using now.") : t("That server is already in your list."));
         return;
       }
       const link = { url, name: name.trim() || new URL(url).hostname };
       if (await save(editing ? links.map(item => item.url === editing.url ? link : item) : [...links, link])) onClose();
     }}>
       <fieldset className="dialog-fields" disabled={busy}>
-        <label>Server address<input data-autofocus required value={address} placeholder="192.168.1.20" autoCapitalize="none" spellCheck={false} inputMode="url"
+        <label>{t("Server address")}<input data-autofocus required value={address} placeholder="192.168.1.20" autoCapitalize="none" spellCheck={false} inputMode="url"
           onChange={event => { setAddress(event.target.value); setProblem(null); setState(null); }}
           onBlur={() => { if (url) { setState("checking"); void checkServer(url).then(setState); } }} /></label>
-        <p className="field-help" role="status">{url && state ? `${url}: ${reachabilityLabels[state]}${state === "offline" ? ". You can still save it." : ""}` : `The port is ${DEFAULT_PORT} unless you type another.`}</p>
-        <label>Name (optional)<input value={name} maxLength={64} placeholder="Holiday home" onChange={event => setName(event.target.value)} /></label>
+        <p className="field-help" role="status">{url && state ? `${url}: ${state === "offline" ? t("Can’t be reached. You can still save it.") : t(reachabilityLabels[state])}` : t("The port is {port} unless you type another.", { port: DEFAULT_PORT })}</p>
+        <label>{t("Name (optional)")}<input value={name} maxLength={64} placeholder={t("Holiday home")} onChange={event => setName(event.target.value)} /></label>
       </fieldset>
       {(problem || error) && <div className="error-card" role="alert">{problem ?? error}</div>}
-      <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add server"}</button></div>
+      <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>{t("Cancel")}</button>
+        <button type="submit" className="primary-button" disabled={busy}>{busy ? t("Saving…") : editing ? t("Save changes") : t("Add server")}</button></div>
     </form>
   </AdminDialog>;
 }

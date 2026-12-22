@@ -1,0 +1,23 @@
+{
+  "windows-x86_64": {
+    "version": "9.1",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+    "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+    "source": "https://github.com/FFmpeg/FFmpeg/tree/74e4393595",
+    "build": "https://github.com/GyanD/codexffmpeg/releases/tag/9.1"
+  },
+  "macos-aarch64": {
+    "version": "8.1.3-2",
+    "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz",
+    "sha256": "d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f",
+    "source": "https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2",
+    "build": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2"
+  },
+  "macos-x86_64": {
+    "version": "8.1.3-2",
+    "url": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_mac64-gpl.tar.xz",
+    "sha256": "d394180f1155f84857544a48a99869f5741ccc50c5a1f73d2797429a2b326448",
+    "source": "https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2",
+    "build": "https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2"
+  }
+}

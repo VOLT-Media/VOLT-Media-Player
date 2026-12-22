@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 /** The server's notifications API. */
 
 export type NotificationKind = "new_episodes" | "new_movies" | "recording" | "server_problem";
@@ -47,14 +48,14 @@ async function request(path: string, token: string, body?: unknown): Promise<unk
   const answer: unknown = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const message = (answer as { error?: unknown } | null)?.error;
-    throw new NotificationsError(typeof message === "string" ? message : "The server didn’t answer. Try again.", response.status);
+    throw new NotificationsError(typeof message === "string" ? message : t("The server didn’t answer. Try again."), response.status);
   }
   return answer;
 }
 
 export async function loadInbox(token: string): Promise<Inbox> {
   const inbox = await request(ROOT, token) as Inbox | null;
-  if (!Array.isArray(inbox?.notifications)) throw new NotificationsError("The server didn’t answer. Try again.", 0);
+  if (!Array.isArray(inbox?.notifications)) throw new NotificationsError(t("The server didn’t answer. Try again."), 0);
   return inbox;
 }
 

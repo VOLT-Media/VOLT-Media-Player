@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { FormEvent, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "urql";
@@ -79,15 +80,15 @@ export function SignInPage() {
     if (loadingError) {
       return (
         <FullPageMessage
-          title="Sign-in unavailable"
+          title={t("Sign-in unavailable")}
           body={graphqlErrorMessage(loadingError)}
         />
       );
     }
     return (
       <FullPageMessage
-        title="Loading Volt"
-        body="Connecting to your server…"
+        title={t("Loading Volt")}
+        body={t("Connecting to your server…")}
       />
     );
   }
@@ -105,16 +106,16 @@ export function SignInPage() {
     setError(null);
     try {
       if(changeRequired) {
-        if(newPassword !== confirmation) throw new Error("The new passwords do not match.");
+        if(newPassword !== confirmation) throw new Error(t("The new passwords do not match."));
         const result=await client.mutation("mutation CompleteRequiredPasswordChange($username:String!,$currentPassword:String!,$newPassword:String!,$authenticatorCode:String){completeRequiredPasswordChange(username:$username,currentPassword:$currentPassword,newPassword:$newPassword,authenticatorCode:$authenticatorCode)}",{username,currentPassword:password,newPassword,authenticatorCode:factor || null}).toPromise();
         if (result.error) throw result.error;
-        if (!result.data?.completeRequiredPasswordChange) throw new Error("The new password could not be saved.");
+        if (!result.data?.completeRequiredPasswordChange) throw new Error(t("The new password could not be saved."));
         setPassword(newPassword);setNewPassword("");setConfirmation("");setChangeRequired(false);setFactor("");setChanged(true);
         if(!factorRequired && !factor) { const login=await signInBrowserWithClient(client,{username,password:newPassword,pin:pin || undefined});applyBrowserSession(login);navigate(destination,{replace:true}); }
         return;
       }
       if (bootstrapAllowed && password !== confirmPassword) {
-        throw new Error("Passwords do not match.");
+        throw new Error(t("Passwords do not match."));
       }
       const payload = bootstrapAllowed
         ? await bootstrapOwnerBrowserWithClient(client, {
@@ -144,20 +145,20 @@ export function SignInPage() {
   return (
     <div className="sign-in-page">
       <form className="auth-card auth-card--server" onSubmit={onSubmit}>
-        <span className="eyebrow">Volt Admin</span>
-        <h1>{bootstrapAllowed ? "Create the first owner" : "Server sign in"}</h1>
+        <span className="eyebrow">{t("Volt Admin")}</span>
+        <h1>{bootstrapAllowed ? t("Create the first owner") : t("Server sign in")}</h1>
         <p>
           {bootstrapAllowed
-            ? "Welcome to Volt. Create your owner account to add libraries and set up your server."
-            : "Manage your libraries, accounts, and playback settings."}
+            ? t("Welcome to Volt. Create your owner account to add libraries and set up your server.")
+            : t("Manage your libraries, accounts, and playback settings.")}
         </p>
         <label>
-          Username
+          {t("Username")}
           <input required autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={username} onChange={(event) => setUsername(event.target.value)} />
         </label>
         {bootstrapAllowed ? (
           <label>
-            Display name
+            {t("Display name")}
             <input
               required
               autoComplete="nickname"
@@ -166,32 +167,32 @@ export function SignInPage() {
             />
           </label>
         ) : null}
-        <PasswordField label={changeRequired ? "Current password" : "Password"} required autoComplete={bootstrapAllowed ? "new-password" : "current-password"}
+        <PasswordField label={changeRequired ? t("Current password") : t("Password")} required autoComplete={bootstrapAllowed ? "new-password" : "current-password"}
           minLength={bootstrapAllowed ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} />
-        {bootstrapAllowed ? <PasswordField label="Confirm password" required autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /> : null}
+        {bootstrapAllowed ? <PasswordField label={t("Confirm password")} required autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /> : null}
         {changeRequired && <>
-          <PasswordField label="New password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
-          <PasswordField label="Confirm new password" autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          <PasswordField label={t("New password")} autoComplete="new-password" minLength={8} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+          <PasswordField label={t("Confirm new password")} autoComplete="new-password" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
         </>}
-        {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
-        {!bootstrapAllowed && factorRequired && <label>Authenticator or recovery code<input required autoFocus autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
+        {changed && <p role="status">{t("Password updated. Use a fresh verification code to sign in.")}</p>}
+        {!bootstrapAllowed && factorRequired && <label>{t("Authenticator or recovery code")}<input required autoFocus autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
         {!bootstrapAllowed && factorRequired ? <TwoStepHelp /> : null}
-        {!bootstrapAllowed && pinRequired ? <label>Account PIN
+        {!bootstrapAllowed && pinRequired ? <label>{t("Account PIN")}
           <input type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} />
         </label> : null}
         {error ? <div className="error-card" role="alert">{error}</div> : null}
         <button className="primary-button" disabled={busy} type="submit">
-          {changeRequired ? "Change password" : busy
+          {changeRequired ? t("Change password") : busy
             ? bootstrapAllowed
-              ? "Creating owner…"
-              : "Signing in…"
+              ? t("Creating owner…")
+              : t("Signing in…")
             : bootstrapAllowed
-              ? "Create owner"
-              : "Sign in"}
+              ? t("Create owner")
+              : t("Sign in")}
         </button>
         {bootstrapAllowed || changeRequired ? null : <SingleSignOnButton returnTo={destination} signInPath="/admin/"
           request={(query, variables) => expectGraphqlResult(client.mutation(query, variables).toPromise())}
-          appHelp={name => `In a Volt app, open this page in your web browser instead to sign in with ${name}.`} />}
+          appHelp={name => t("In a Volt app, open this page in your web browser instead to sign in with {name}.", { name })} />}
         {bootstrapAllowed || changeRequired ? null : <ForgotPasswordHelp />}
       </form>
     </div>

@@ -1,6 +1,6 @@
 import "./single-sign-on.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { insideVoltApp, rememberSingleSignOnTrip, type SingleSignOnProvider, type SingleSignOnTrip } from "@volt/web-foundation";
+import { insideVoltApp, t, rememberSingleSignOnTrip, type SingleSignOnProvider, type SingleSignOnTrip } from "@volt/web-foundation";
 
 type Request = <T>(query: string, variables: Record<string, unknown>) => Promise<T>;
 
@@ -81,16 +81,16 @@ export function SingleSignOnButton({ request, returnTo, signInPath, appHelp }: {
     }
   };
   return <div className="single-sign-on">
-    <span className="single-sign-on__or" aria-hidden="true">or</span>
+    <span className="single-sign-on__or" aria-hidden="true">{t("or")}</span>
     {insideVoltApp() ? <p>{appHelp(name)}</p>
       : addresses.includes(window.location.origin)
         ? <button type="button" className="secondary-button" disabled={leaving} onClick={() => void start()}>
-            {leaving ? `Opening ${name}…` : `Sign in with ${name}`}</button>
+            {leaving ? t("Opening {name}…", { name }) : t("Sign in with {name}", { name })}</button>
         : addresses[0] ? <>
-            <a className="secondary-button" href={`${addresses[0]}${signInPath}`}>Sign in with {name}</a>
-            <small>This opens {new URL(addresses[0]).host}, where {name} works.</small>
+            <a className="secondary-button" href={`${addresses[0]}${signInPath}`}>{t("Sign in with {name}", { name })}</a>
+            <small>{t("This opens {address}, where {name} works.", { address: new URL(addresses[0]).host, name })}</small>
           </> : null}
     {error && <div className="error-card" role="alert">{error}</div>}
-    {stuck && <div className="error-card" role="alert">The page of {name} didn’t open. {appHelp(name)}</div>}
+    {stuck && <div className="error-card" role="alert">{t("The page of {name} didn’t open.", { name })} {appHelp(name)}</div>}
   </div>;
 }

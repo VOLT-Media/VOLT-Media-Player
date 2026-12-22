@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
+import { PLAYER_SIGN_IN_ROUTE, type AuthSnapshot, locale, t } from "@volt/web-foundation";
 import { PasswordField } from "@volt/web-ui";
 
 import { isTelevision } from "../device";
@@ -33,7 +33,7 @@ export function AccountSettings({ runtime, auth }: { runtime: VoltRuntimeLike; a
   if (!profile) return null;
   // The server refuses account management from TV sign-ins, and passwords are slow to type there.
   if (television) {
-    return <p className="settings-note">Use Volt on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.</p>;
+    return <p className="settings-note">{t("Use Volt on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.")}</p>;
   }
   return <>
     <NameForm runtime={runtime} auth={auth} />
@@ -54,17 +54,17 @@ function NameForm({ runtime, auth }: SectionProps) {
   const { busy, run, notice } = useChange();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void run("Name saved.", async () => {
+    void run(t("Name saved."), async () => {
       await accountRequest(RENAME, { userId: profile.id, displayName: name.trim() }, auth.access_token);
       await runtime.refreshBrowserSession(profile.id);
       await rememberSignedInAccount(runtime, readActiveAccount()?.serverId ?? LOCAL_SERVER_ID);
     });
   };
   return <form className="settings-form" onSubmit={submit}>
-    <h3>Your name</h3>
-    <label>Display name<input value={name} maxLength={64} autoComplete="name" onChange={event => setName(event.target.value)} /></label>
+    <h3>{t("Your name")}</h3>
+    <label>{t("Display name")}<input value={name} maxLength={64} autoComplete="name" onChange={event => setName(event.target.value)} /></label>
     {notice}
-    <button className="secondary-button" type="submit" disabled={busy || !name.trim() || name.trim() === profile.display_name}>{busy ? "Saving…" : "Save name"}</button>
+    <button className="secondary-button" type="submit" disabled={busy || !name.trim() || name.trim() === profile.display_name}>{busy ? t("Saving…") : t("Save name")}</button>
   </form>;
 }
 
@@ -76,10 +76,10 @@ function PasswordForm({ runtime, auth }: SectionProps) {
   const { busy, run, fail, notice } = useChange();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!current) return fail("Enter your current password.");
+    if (!current) return fail(t("Enter your current password."));
     const problem = passwordProblem(password, confirmation);
     if (problem) return fail(problem);
-    void run("Password changed. Your other devices have to sign in again.", async () => {
+    void run(t("Password changed. Your other devices have to sign in again."), async () => {
       await accountRequest(CHANGE_PASSWORD, { input: { currentPassword: current, newPassword: password } }, auth.access_token);
       setCurrent(""); setPassword(""); setConfirmation("");
       // The change replaced this browser's session cookie; pick up the new session.
@@ -87,12 +87,12 @@ function PasswordForm({ runtime, auth }: SectionProps) {
     });
   };
   return <form className="settings-form" noValidate onSubmit={submit}>
-    <h3>Password</h3>
+    <h3>{t("Password")}</h3>
     <input type="text" name="username" autoComplete="username" value={profile.username} readOnly hidden />
-    <PasswordField label="Current password" value={current} autoComplete="current-password" onChange={event => setCurrent(event.target.value)} />
+    <PasswordField label={t("Current password")} value={current} autoComplete="current-password" onChange={event => setCurrent(event.target.value)} />
     <NewPasswordFields password={password} confirmation={confirmation} onPassword={setPassword} onConfirmation={setConfirmation} />
     {notice}
-    <button className="secondary-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
+    <button className="secondary-button" type="submit" disabled={busy}>{busy ? t("Saving…") : t("Change password")}</button>
   </form>;
 }
 
@@ -114,7 +114,7 @@ function Devices({ runtime, auth }: SectionProps) {
   }, [auth.access_token, userId]);
   useEffect(() => { void load(); }, [load]);
 
-  const signOutEverywhere = () => run("Signed out.", async () => {
+  const signOutEverywhere = () => run(t("Signed out."), async () => {
     await accountRequest(SIGN_OUT_EVERYWHERE, { userId }, auth.access_token);
     const active = readActiveAccount();
     if (active) await runtime.signOutSavedAccount?.(active.serverId, userId).catch(() => false);
@@ -124,23 +124,23 @@ function Devices({ runtime, auth }: SectionProps) {
   });
 
   return <div className="settings-form">
-    <h3>Signed-in devices</h3>
-    {loadError ? <p role="alert" className="error-card">{loadError}</p> : !devices ? <p role="status">Loading…</p> :
+    <h3>{t("Signed-in devices")}</h3>
+    {loadError ? <p role="alert" className="error-card">{loadError}</p> : !devices ? <p role="status">{t("Loading…")}</p> :
       <ul className="settings-group settings-devices">{devices.map(session => {
-        const name = session.device?.name ?? "Unknown device";
+        const name = session.device?.name ?? t("Unknown device");
         const here = session.id === auth.session?.id;
-        return <li key={session.id}><span><strong>{name}</strong><small>{here ? "This device" : `Last used ${new Date(Number(session.lastSeenAtMs)).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`}</small></span>
-          {!here && <button type="button" className="text-button" disabled={busy} aria-label={`Sign out ${name}`}
-            onClick={() => void run(`${name} was signed out.`, async () => {
+        return <li key={session.id}><span><strong>{name}</strong><small>{here ? t("This device") : t("Last used {date}", { date: new Date(Number(session.lastSeenAtMs)).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) })}</small></span>
+          {!here && <button type="button" className="text-button" disabled={busy} aria-label={t("Sign out {name}", { name })}
+            onClick={() => void run(t("{name} was signed out.", { name }), async () => {
               await accountRequest(SIGN_OUT_DEVICE, { sessionId: session.id }, auth.access_token);
               await load();
-            })}>Sign out</button>}</li>;
+            })}>{t("Sign out")}</button>}</li>;
       })}</ul>}
     {notice}
-    {confirming ? <div role="group" aria-label="Sign out everywhere" className="settings-confirm">
-      <p>Sign out of every device, including this one?</p>
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => void signOutEverywhere()}>{busy ? "Signing out…" : "Sign out everywhere"}</button>
-      <button type="button" className="secondary-button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
-    </div> : <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>Sign out everywhere…</button>}
+    {confirming ? <div role="group" aria-label={t("Sign out everywhere")} className="settings-confirm">
+      <p>{t("Sign out of every device, including this one?")}</p>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void signOutEverywhere()}>{busy ? t("Signing out…") : t("Sign out everywhere")}</button>
+      <button type="button" className="secondary-button" autoFocus disabled={busy} onClick={() => setConfirming(false)}>{t("Cancel")}</button>
+    </div> : <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>{t("Sign out everywhere…")}</button>}
   </div>;
 }

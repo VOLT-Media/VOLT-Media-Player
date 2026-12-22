@@ -1,3 +1,4 @@
+import { t } from "@volt/web-foundation";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /**
@@ -18,7 +19,7 @@ export function AdminDialog({ title, description, busy = false, wide = false, on
   return <dialog ref={dialog} className={wide ? "library-dialog admin-dialog--wide" : "library-dialog"} aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="dialog-heading"><h2 id={titleId}>{title}</h2>
-      <button className="icon-button" type="button" aria-label="Close" disabled={busy} onClick={onClose}>×</button></div>
+      <button className="icon-button" type="button" aria-label={t("Close")} disabled={busy} onClick={onClose}>×</button></div>
     {description && <p className="muted-copy">{description}</p>}
     {children}
   </dialog>;
@@ -33,7 +34,7 @@ export function ConfirmDialog({ title, body, confirmLabel, busyLabel, busy, erro
     <div className="dialog-body">{body}</div>
     {error && <div className="error-card" role="alert">{error}</div>}
     <div className="dialog-actions">
-      <button type="button" className="secondary-button" data-autofocus disabled={busy} onClick={onClose}>Cancel</button>
+      <button type="button" className="secondary-button" data-autofocus disabled={busy} onClick={onClose}>{t("Cancel")}</button>
       <button type="button" className="secondary-button secondary-button--danger" disabled={busy} onClick={onConfirm}>{busy ? busyLabel : confirmLabel}</button>
     </div>
   </AdminDialog>;

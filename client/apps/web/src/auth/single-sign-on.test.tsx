@@ -90,7 +90,7 @@ describe("the way back from the provider", () => {
 
   it("explains a refusal and never shows words from the address", async () => {
     comeBack("?error=Call%20this%20number&error_description=evil");
-    expect(screen.getByRole("alert")).toHaveTextContent("Signing in with your account didn't work. Try again");
+    expect(screen.getByRole("alert")).toHaveTextContent("Signing in with your account didn’t work. Try again");
     cleanup();
     rememberSingleSignOnTrip({ name: "Authentik", returnTo: "/admin/users", connecting: false });
     comeBack("?error=access_denied");
