@@ -27,7 +27,9 @@ use crate::jobs::model::{
     ensure_object, next_run_at_ms, requester_from_system,
 };
 use crate::jobs::registry::{JobRegistry, RegisteredJob};
-use crate::jobs::store::{JobsStore, map_definition_row, map_definition_state_row, map_run_row};
+use crate::jobs::store::{
+    JobsStore, map_definition_row, map_definition_state_row, map_run_row, schedule_json,
+};
 use crate::persistence::event_store::{insert_audit_log_row_tx, insert_event_log_row_tx};
 use crate::persistence::sql::runtime::{SqlArg, SqlExec, SqlRuntime, SqlTx};
 use crate::retention::service::EventRetentionService;
@@ -417,6 +419,7 @@ impl JobsService {
                             tx,
                             &definition_state,
                             &schedule,
+                            true,
                             definition_state.definition.deferred_until_ms,
                             definition_state.definition.enabled,
                             now_ms,
@@ -1500,9 +1503,14 @@ async fn upsert_existing_registration_tx(
     existing_state: &StoredJobDefinition,
     now_ms: u64,
 ) -> Result<JobDefinition> {
-    let schedule_json = serde_json::to_string(&registration.schedule)?;
+    let schedule = if existing_state.schedule_customized {
+        &existing_state.definition.schedule
+    } else {
+        &registration.schedule
+    };
+    let schedule_json = schedule_json(schedule, existing_state.schedule_customized)?;
     let next_run_at = next_run_at_ms(
-        &registration.schedule,
+        schedule,
         existing_state.definition.enabled,
         JobRegistrationState::Registered,
         existing_state.definition.deferred_until_ms,
@@ -1516,9 +1524,9 @@ async fn upsert_existing_registration_tx(
     let next_run_at = match (next_run_at, existing_state.definition.next_run_at_ms) {
         (Some(_), Some(missed))
             if missed <= now_ms
-                && existing_state.definition.schedule == registration.schedule
+                && existing_state.definition.schedule == *schedule
                 && matches!(
-                    registration.schedule,
+                    schedule,
                     JobSchedule::Daily { .. } | JobSchedule::Weekly { .. }
                 ) =>
         {
@@ -1665,6 +1673,7 @@ async fn update_definition_schedule_state_tx(
         transaction,
         definition_state,
         &definition_state.definition.schedule,
+        definition_state.schedule_customized,
         deferred_until_ms,
         enabled,
         now_ms,
@@ -1676,6 +1685,7 @@ async fn update_definition_schedule_tx(
     transaction: &mut SqlTx<'_>,
     definition_state: &StoredJobDefinition,
     schedule: &JobSchedule,
+    customized: bool,
     deferred_until_ms: Option<u64>,
     enabled: bool,
     now_ms: u64,
@@ -1692,7 +1702,7 @@ async fn update_definition_schedule_tx(
         has_active_run,
         now_ms,
     )?;
-    let schedule_json = serde_json::to_string(schedule)?;
+    let schedule_json = schedule_json(schedule, customized)?;
     SqlRuntime::execute(
         SqlExec::Tx(transaction),
         "UPDATE job_definitions
