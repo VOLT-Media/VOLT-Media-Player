@@ -5,7 +5,12 @@
 const CHECK_INTERVAL_MS = 10 * 60_000;
 
 /** The main script the given HTML page loads, such as /player/assets/index-abc.js. */
-export function entryScript(html: string): string | null {
+export function entryScript(html: string, current?: string | null): string | null {
+  // The page for TVs lists two builds, and an up-to-date TV is running one of them.
+  if (html.includes('id="volt-builds"') && current) {
+    const path = new URL(current, location.href).pathname;
+    return html.includes(`"${path}"`) ? path : html.match(/"entry":"([^"]+)"/)?.[1] ?? null;
+  }
   return html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)?.[1]
     ?? html.match(/<script[^>]+src="([^"]+\/assets\/index-[^"]+\.js)"/)?.[1]
     ?? null;
@@ -33,9 +38,9 @@ export function watchForClientUpdates(): void {
     if (pending) { if (!location.pathname.startsWith("/player/watch/")) location.reload(); return; }
     checking = true;
     try {
-      const response = await fetch(new URL("./", new URL(current, location.href)).pathname.replace(/assets\/$/, ""), { cache: "no-store" });
+      const response = await fetch(new URL("./", new URL(current, location.href)).pathname.replace(/(?:tv-)?assets\/$/, ""), { cache: "no-store" });
       if (!response.ok) return;
-      const served = entryScript(await response.text());
+      const served = entryScript(await response.text(), current);
       if (served && new URL(served, location.href).pathname !== new URL(current, location.href).pathname) {
         pending = true;
         if (shouldReload(current, served, location.pathname)) location.reload();
