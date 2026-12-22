@@ -28,7 +28,7 @@ use crate::persistence::sql::runtime::{
 };
 
 #[derive(Clone)]
-pub(crate) struct VerifiedOwner {
+pub(crate) struct VerifiedAccount {
     pub user_id: UserId,
     pub session_id: SessionId,
     pub password_hash: String,
@@ -258,7 +258,7 @@ impl IdentityStore {
     pub(crate) async fn verify_owner_in(
         &self,
         tx: &mut SqlTx<'_>,
-        owner: &VerifiedOwner,
+        owner: &VerifiedAccount,
     ) -> Result<()> {
         lock_ownership(tx).await?;
         let found = SqlRuntime::fetch_optional(
@@ -285,10 +285,40 @@ impl IdentityStore {
         Ok(())
     }
 
+    /// Rechecks inside the transaction that the password and session just verified are
+    /// still the account's own.
+    pub(crate) async fn verify_account_in(
+        &self,
+        tx: &mut SqlTx<'_>,
+        account: &VerifiedAccount,
+    ) -> Result<()> {
+        let found = SqlRuntime::fetch_optional(
+            SqlExec::Tx(tx),
+            "
+            SELECT u.user_id FROM users u
+            JOIN password_credentials p ON p.user_id = u.user_id
+            JOIN sessions s ON s.user_id = u.user_id
+            WHERE u.user_id = {} AND u.disabled = {}
+              AND p.password_hash = {} AND s.session_id = {} AND s.revoked_at_ms IS NULL
+        ",
+            &[
+                SqlArg::Text(account.user_id.to_string()),
+                SqlArg::Bool(false),
+                SqlArg::Text(account.password_hash.clone()),
+                SqlArg::Text(account.session_id.to_string()),
+            ],
+        )
+        .await?;
+        if found.is_none() {
+            bail!("Account or session changed. Sign in again.");
+        }
+        Ok(())
+    }
+
     pub(crate) async fn transfer_owner_in(
         &self,
         tx: &mut SqlTx<'_>,
-        owner: &VerifiedOwner,
+        owner: &VerifiedAccount,
         recipient: UserId,
     ) -> Result<()> {
         self.verify_owner_in(tx, owner).await?;

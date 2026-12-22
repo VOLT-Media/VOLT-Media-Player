@@ -193,6 +193,19 @@ impl UserType {
         is_owner(ctx, &self.id)
     }
 
+    /// Whether this account uses two-step verification.
+    async fn two_step_enabled(&self, ctx: &Context<'_>) -> async_graphql::Result<bool> {
+        app_context(ctx)
+            .app
+            .account_authenticator_enabled(
+                request_actor(ctx),
+                self.id
+                    .parse()
+                    .map_err(|error: uuid::Error| async_graphql::Error::new(error.to_string()))?,
+            )
+            .map_err(super::mutation::to_graphql_error)
+    }
+
     /// Which libraries this account can watch. Requires permission to see users.
     async fn library_access(
         &self,
