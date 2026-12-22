@@ -1,3 +1,4 @@
+import { CastShelf, CrewFacts, useTitleCredits } from "./people";
 import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
@@ -184,6 +185,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
       .catch((reason) => { if (active) setSeasonError(String(reason)); });
     return () => { active = false; };
   }, [runtime, selected.librarySlug, selected.item.titleSlug, seasonSlug, revision, seasonRetry]);
+  const credits = useTitleCredits(runtime, selected.item.titleRef, fullPage);
   const visibleSeason = season?.seasonSlug === seasonSlug ? season : null;
 
   const title = detail ?? selected.item;
@@ -294,10 +296,11 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
         </div>
       </div> : null}
       {fullPage && (!television || tab === "details") && detail?.mediaFeatures?.length ? <aside className="detail-formats"><h3>Media information</h3><ul>{detail.mediaFeatures.map(feature => <li key={feature}>{feature}</li>)}</ul></aside> : null}
+      {fullPage ? <CastShelf credits={credits} /> : null}
       {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>About {title.title}</h3><p className="preview-summary">{title.summary ?? "A synopsis is not available yet."}</p>
         {fullPage ? <dl className="title-facts"><dt>Library</dt><dd>{detail?.library.name}</dd><dt>Type</dt><dd>{title.kind === "SERIES" ? "Series" : "Movie"}</dd>
           {title.subtitle ? <><dt>{title.kind === "MOVIE" && !/^\d{4}$/.test(title.subtitle) ? "Channel" : "Released"}</dt><dd>{title.subtitle}</dd></> : null}
-          {genres.length ? <><dt>Genres</dt><dd>{genres.join(" · ")}</dd></> : null}</dl> : <Link to={playerTitleRoute(selected.librarySlug, selected.item.titleSlug)}>Open full title details →</Link>}
+          {genres.length ? <><dt>Genres</dt><dd>{genres.join(" · ")}</dd></> : null}<CrewFacts credits={credits} /></dl> : <Link to={playerTitleRoute(selected.librarySlug, selected.item.titleSlug)}>Open full title details →</Link>}
       </div>}
     </div>
   </section>;

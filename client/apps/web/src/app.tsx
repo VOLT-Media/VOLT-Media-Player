@@ -95,6 +95,7 @@ import {
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
 import { BrowseSkeleton } from "./loading";
+import { PERSON_ROUTE, PersonPage } from "./people";
 import { episodeItemRef, RatingButton, WatchedButton } from "./title-actions";
 import { ExpandableTitles, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection, type RichTitle } from "./title-preview";
 import { DiscoveryShelves, DiscoveryTypePage, CollectionsPage, reportInteraction } from "./recommendations";
@@ -422,6 +423,7 @@ function ProtectedBrowseShell({
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
             <Route path="/player/games" element={<GamesPage auth={auth} />} />
+            <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />

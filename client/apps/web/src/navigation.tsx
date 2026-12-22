@@ -151,7 +151,7 @@ export function focusBrowseContent(settled = true) {
   revealFocused(target);
 }
 
-const desktopCard = ".browse-title,.continue-play,.episode-preview,.category-tile";
+const desktopCard = ".browse-title,.person-card,.continue-play,.episode-preview,.category-tile";
 
 /** With a keyboard, arrows walk between the cards of the shelf or grid that already has focus. */
 function moveBetweenCards(event: KeyboardEvent, current: HTMLElement) {

@@ -40,7 +40,9 @@
 .rating-clear:hover { color: #fff; background: #ffffff14; }
 
 @media (max-width: 700px) {
-  .title-preview .preview-actions .rating-control { flex: 1; }
+  .title-preview .preview-actions { flex-wrap: wrap; }
+  .title-preview .preview-actions > .secondary-button { flex: 1 1 auto; min-width: max-content; white-space: nowrap; }
+  .title-preview .preview-actions .rating-control { flex: 1 1 auto; }
   .title-preview .preview-actions .rating-control > button { width: 100%; }
   .watched-toggle { width: 44px; height: 44px; }
   .full-title-page .episode-row { gap: 6px; padding-right: 2px; }
