@@ -7,6 +7,7 @@ import { isTelevision } from "./device";
 import { televisionWatchState } from "./tv-browse-playback";
 import { BrowseSkeleton } from "./loading";
 import { ExpandableTitles } from "./title-preview";
+import { findPeople, PeopleResults, type PersonMatch } from "./people";
 import { reportInteraction } from "./recommendations";
 import { TelevisionKeyboard } from "./tv-keyboard";
 import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
@@ -24,6 +25,7 @@ import { useYouTubeChannels, YouTubeChannelCards, YouTubeChannelVideos } from ".
 
 type SearchResults = { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[]; totalCount: number }[] };
 const PAGE_SIZE = 24;
+const PEOPLE_LIMIT = 12;
 
 export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   runtime: VoltRuntimeLike; favoritesOnly?: boolean; revision?: number;
@@ -79,6 +81,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const pageOffset = Number(params.get("offset"));
   const offset = query === urlQuery && Number.isSafeInteger(pageOffset) && pageOffset >= 0 ? pageOffset : 0;
   const libraryFilter = query === urlQuery ? params.get("library") ?? "" : "";
+  const [people, setPeople] = useState<PersonMatch[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -116,13 +119,17 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     if (searchContext.current !== context) {
       searchContext.current = context;
       setResult(null);
+      setPeople([]);
     }
     setError(null);
     if (!query.trim() && !favoritesOnly) { setLoading(false); return; }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void runtime.loadPlayerSearch(query.trim(), { limit: PAGE_SIZE, offset }, favoritesOnly).then(data => {
-        if (active) setResult((data as { playerSearch: SearchResults }).playerSearch);
+      const cast = favoritesOnly || offset > 0 ? Promise.resolve([]) : findPeople(runtime, query.trim(), PEOPLE_LIMIT);
+      void Promise.all([runtime.loadPlayerSearch(query.trim(), { limit: PAGE_SIZE, offset }, favoritesOnly), cast]).then(([data, found]) => {
+        if (!active) return;
+        setResult((data as { playerSearch: SearchResults }).playerSearch);
+        setPeople(found);
       }).catch(() => { if (active) setError("Titles couldn’t load. Try again."); })
         .finally(() => { if (active) setLoading(false); });
     }, query.trim() ? 250 : 0);
@@ -178,7 +185,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     {showChannels && channels && <YouTubeChannelCards channels={channels} />}
     {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>}
     {loading && <BrowseSkeleton label={favoritesOnly ? "Loading your list" : "Searching your library"} />}
-    {!loading && result?.totalCount === 0 && <div className="mobile-empty"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? "Save something for later" : "No matching titles"}</h2><p>{query.trim() ? "Try another title or clear your search." : "Choose My List on any title to keep it here."}</p></div>}
+    {!loading && result?.totalCount === 0 && !people.length && <div className="mobile-empty"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? "Save something for later" : "No matching titles"}</h2><p>{query.trim() ? "Try another title or clear your search." : "Choose My List on any title to keep it here."}</p></div>}
     {result && result.libraries.length > 1 && <div className="spec-filters" role="group" aria-label="Filter matching libraries">
       <button aria-pressed={!libraryFilter} onClick={() => changeParam("library", "")}>All ({result.totalCount})</button>
       {result.libraries.map(({library, totalCount}) => <button key={library.id} aria-pressed={libraryFilter === library.id} onClick={() => changeParam("library", library.id)}>{library.name} ({totalCount})</button>)}</div>}
@@ -186,6 +193,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
       <BrowseTitle item={top} librarySlug={topGroup.library.slug} runtime={runtime} onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: televisionWatchState(resume) })} /> :
       <Link to={playerTitleRoute(topGroup.library.slug,top.titleSlug)}>
         <BrowseArtwork url={top.posterUrl ?? top.backdropUrl} title={top.title}/><span><small>{topGroup.library.name}</small><strong>{top.title}</strong>{top.subtitle && <small>{top.subtitle}</small>}{top.summary && <p>{top.summary}</p>}</span></Link>}</section>}
+    <PeopleResults people={people} />
     {groups.map(group => ({...group,items:group === topGroup ? group.items.slice(1) : group.items})).filter(group => group.items.length).map(({ library, items }) => <section key={library.id} className="mobile-results" aria-label={library.name}>
       <h2>{library.name}</h2><ExpandableTitles items={items} librarySlug={library.slug} title={library.name} runtime={runtime} grid portrait
         onPlay={(ref, resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`, { state: { autostart: true, startMode: resume ? "resume" : "beginning", launchToken: browserUuid() } })} />

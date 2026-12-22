@@ -5,6 +5,7 @@ import { BrowseArtwork, BrowseIcon } from "./browse";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { useHistoryTrail } from "./browse-history";
 import { isTelevision } from "./device";
+import { findPeople, personRoute, titleCountLabel } from "./people";
 import "./desktop-nav.css";
 
 type IconName = Parameters<typeof BrowseIcon>[0]["name"];
@@ -159,11 +160,12 @@ export function HistoryButtons() {
   );
 }
 
-type Suggestion = { card: PlayerTitleCard; library: PlayerLibrary };
+type Suggestion = { key: string; to: string; name: string; note: string; image: string | null | undefined; person?: boolean };
 const SUGGESTION_LIMIT = 6;
+const PEOPLE_LIMIT = 2;
 const SUGGESTION_DELAY_MS = 180;
 
-/** Titles matching what has been typed so far. Null until the first answer for this text. */
+/** Titles and people matching what has been typed so far. Null until the first answer for this text. */
 function useSuggestions(runtime: VoltRuntimeLike | undefined, text: string) {
   const query = text.trim();
   const [found, setFound] = useState<{ query: string; items: Suggestion[]; total: number } | null>(null);
@@ -171,14 +173,24 @@ function useSuggestions(runtime: VoltRuntimeLike | undefined, text: string) {
     if (!runtime || !query) { setFound(null); return; }
     let active = true;
     const timer = setTimeout(() => {
-      void runtime.loadPlayerSearch(query, { limit: SUGGESTION_LIMIT, offset: 0 }).then(data => {
+      void Promise.all([runtime.loadPlayerSearch(query, { limit: SUGGESTION_LIMIT, offset: 0 }), findPeople(runtime, query, PEOPLE_LIMIT)]).then(([data, people]) => {
         if (!active) return;
         const result = (data as { playerSearch: { totalCount: number; libraries: { library: PlayerLibrary; items: PlayerTitleCard[] }[] } }).playerSearch;
-        const items = result.libraries.flatMap(group => group.items.map(card => ({ card, library: group.library })));
+        const titles = result.libraries.flatMap(group => group.items.map((card): Suggestion => ({
+          key: `${group.library.id}:${card.titleRef}`, to: playerTitleRoute(group.library.slug, card.titleSlug), name: card.title,
+          note: [card.subtitle, group.library.name].filter(Boolean).join(" · "), image: card.posterUrl ?? card.backdropUrl,
+        })));
+        const cast = people.map((person): Suggestion => ({
+          key: `person:${person.id}`, to: personRoute(person.id), name: person.name,
+          note: `Person · ${titleCountLabel(person.titleCount)}`, image: person.photoUrl, person: true,
+        }));
         // Titles that start with the text come before titles that only contain it.
-        const starts = (item: Suggestion) => item.card.title.toLocaleLowerCase().startsWith(query.toLocaleLowerCase()) ? 0 : 1;
-        items.sort((a, b) => starts(a) - starts(b));
-        setFound({ query, items: items.slice(0, SUGGESTION_LIMIT), total: result.totalCount });
+        const starts = (item: Suggestion) => item.name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase()) ? 0 : 1;
+        titles.sort((a, b) => starts(a) - starts(b));
+        const shown = titles.slice(0, SUGGESTION_LIMIT - cast.length);
+        // A name typed from its start is more likely meant than a title that mentions it.
+        const items = cast.length && starts(cast[0]) < Math.min(...shown.map(starts), 1) ? [...cast, ...shown] : [...shown, ...cast];
+        setFound({ query, items, total: result.totalCount + people.length });
       }).catch(() => { /* Enter still opens the Search page, which reports the problem. */ });
     }, SUGGESTION_DELAY_MS);
     return () => { active = false; clearTimeout(timer); };
@@ -235,7 +247,7 @@ export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
     const chosen = suggestions?.items[highlighted];
     const query = text.trim();
     close();
-    navigate(chosen ? playerTitleRoute(chosen.library.slug, chosen.card.titleSlug) : searchRoute(query));
+    navigate(chosen ? chosen.to : searchRoute(query));
   };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
@@ -255,21 +267,21 @@ export function QuickSearch({ runtime }: { runtime?: VoltRuntimeLike }) {
       onBlur={event => { if (!(event.relatedTarget instanceof Node && formRef.current?.contains(event.relatedTarget))) { setOpen(false); setText(""); } }}>
       <BrowseIcon name="search" />
       <input ref={inputRef} type="search" name="q" aria-label="Quick search" title="Search (/)"
-        placeholder="Search titles" enterKeyHint="search" autoComplete="off" value={text}
+        placeholder="Search titles and people" enterKeyHint="search" autoComplete="off" value={text}
         role="combobox" aria-autocomplete="list" aria-expanded={rows > 0} aria-controls={rows ? listId : undefined}
         aria-activedescendant={rows && highlighted >= 0 ? optionId(highlighted) : undefined}
         onChange={event => { setText(event.currentTarget.value); setOpen(true); }} onKeyDown={onKeyDown} />
       <kbd className="browse-mini-search-hint" aria-hidden="true">/</kbd>
-      {suggestions ? <div className="quick-results" id={listId} role="listbox" aria-label="Matching titles"
+      {suggestions ? <div className="quick-results" id={listId} role="listbox" aria-label="Matching titles and people"
         // Keep the field focused so the list stays open until the click lands.
         onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()}>
-        {suggestions.items.map(({ card, library }, index) => <Link key={`${library.id}:${card.titleRef}`} id={optionId(index)} role="option"
-          aria-selected={highlighted === index} tabIndex={-1} className="quick-result" to={playerTitleRoute(library.slug, card.titleSlug)}
+        {suggestions.items.map((item, index) => <Link key={item.key} id={optionId(index)} role="option"
+          aria-selected={highlighted === index} tabIndex={-1} className={`quick-result${item.person ? " quick-result-person" : ""}`} to={item.to}
           onPointerMove={() => setHighlighted(index)} onClick={close}>
-          <BrowseArtwork url={card.posterUrl ?? card.backdropUrl} title={card.title} />
-          <span><strong>{card.title}</strong><small>{[card.subtitle, library.name].filter(Boolean).join(" · ")}</small></span>
+          <BrowseArtwork url={item.image} title={item.name} />
+          <span><strong>{item.name}</strong><small>{item.note}</small></span>
         </Link>)}
-        {!suggestions.items.length ? <p className="quick-results-empty">No titles match “{suggestions.query}”.</p> : null}
+        {!suggestions.items.length ? <p className="quick-results-empty">Nothing matches “{suggestions.query}”.</p> : null}
         <Link id={optionId(rows - 1)} role="option" aria-selected={highlighted === rows - 1} tabIndex={-1} className="quick-result quick-results-all"
           to={searchRoute(text.trim())} onPointerMove={() => setHighlighted(rows - 1)} onClick={close}>
           {suggestions.items.length ? `See all ${suggestions.total} ${suggestions.total === 1 ? "result" : "results"}` : "Open Search"}

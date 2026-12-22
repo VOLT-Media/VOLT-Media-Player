@@ -1,0 +1,38 @@
+/* 1rem is 30px on a 1920px screen, and scales with it. No flex gap: older TVs lack it. */
+html { font-size: 1.5625vw; background: #0B0C12; color: #F4F5F0; }
+body { margin: 0; font: 400 1rem/1.5 Inter, Arial, sans-serif; -webkit-user-select: none; user-select: none; }
+::-webkit-scrollbar { display: none; }
+[hidden] { display: none !important; }
+
+main { box-sizing: border-box; min-height: 100vh; padding: 2.4rem 4rem 3rem; }
+section { max-width: 40rem; }
+.brand { display: flex; align-items: center; margin-bottom: 3rem; color: #5FD3D0; font: 800 1.35rem Unbounded, sans-serif; letter-spacing: -.03em; }
+.brand img { width: 2rem; height: 2rem; margin-right: .4rem; }
+h1, h2 { margin: 0 0 1rem; font-family: Unbounded, sans-serif; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
+h1 { font-size: 1.8rem; }
+h2 { font-size: 1.3rem; }
+p { margin: 0 0 1rem; color: #B0C1CA; }
+.hint { margin-top: 1.6rem; font-size: .85rem; }
+.problem { padding: .7rem 1rem; border-radius: .6rem; background: #2B2213; color: #FFCB7D; }
+
+button, input { box-sizing: border-box; border: 0; border-radius: .7rem; font: inherit; outline: none; }
+button { padding: .75rem 1.3rem; background: #1F222C; color: inherit; font-weight: 600; cursor: pointer; }
+input { width: 100%; margin: .4rem 0 1.2rem; padding: .8rem 1.1rem; background: #1F222C; color: #fff; -webkit-user-select: text; user-select: text; }
+input::placeholder { color: #7D8B93; }
+button:focus { background: #F4F5F0; color: #0B0C12; box-shadow: 0 0 0 .13rem #0B0C12, 0 0 0 .27rem #5FD3D0; }
+input:focus { box-shadow: 0 0 0 .13rem #0B0C12, 0 0 0 .27rem #5FD3D0; }
+label { font-weight: 600; }
+
+.actions { display: flex; }
+.actions button { margin-right: .8rem; }
+#servers { margin: 0 0 1rem; padding: 0; list-style: none; }
+#servers li { display: flex; margin-bottom: .7rem; }
+#servers .server { flex: 1 1 0; min-width: 0; margin-right: .7rem; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+#servers small { margin-left: .8rem; font-weight: 400; font-size: .8rem; opacity: .75; }
+
+.progress { width: 18rem; height: .2rem; overflow: hidden; border-radius: 1rem; background: #1F222C; }
+.progress span { display: block; width: 40%; height: 100%; border-radius: inherit; background: #5FD3D0; animation: progress 1.4s ease-in-out infinite alternate; }
+@keyframes progress { to { transform: translateX(150%); } }
+
+.veil { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(5, 6, 10, .82); }
+.dialog { padding: 2rem 2.4rem; border-radius: 1.2rem; background: #16181F; }

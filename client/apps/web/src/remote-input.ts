@@ -6,7 +6,10 @@ const remoteCodes: Record<number, string> = {
   13: "Enter", 27: "Escape", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown",
   415: "MediaPlay", 19: "MediaPause", 413: "MediaStop", 417: "MediaFastForward", 412: "MediaRewind",
   427: "ChannelUp", 428: "ChannelDown", 461: "Escape", 10009: "Escape", 10252: "MediaPlayPause",
+  457: "Info",
 };
+/** LG remotes send the channel buttons as the page keys of a keyboard. */
+const lgChannelKeys: Record<string, string> = { PageUp: "ChannelUp", PageDown: "ChannelDown" };
 const gamepadButtons: Record<number, string> = {
   0: "Enter", 1: "Escape", 6: "MediaRewind", 7: "MediaFastForward", 9: "MediaPlayPause",
   12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight",
@@ -61,6 +64,7 @@ export function pressRemoteKey(key: string) {
 
 export function installRemoteInput() {
   const television = isTelevision(navigator.userAgent);
+  const lg = /web0s/i.test(navigator.userAgent);
   let frame = 0;
   const held = new Map<string, number>();
   const release = () => {
@@ -105,7 +109,8 @@ export function installRemoteInput() {
   function normalize(event: KeyboardEvent) {
     if (event.isTrusted) setGamepad(false);
     if (!television || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-    const key = event.key === "Select" ? "Enter" : (!event.key || event.key === "Unidentified") ? remoteCodes[event.keyCode] : undefined;
+    const key = event.key === "Select" ? "Enter" : (!event.key || event.key === "Unidentified") ? remoteCodes[event.keyCode] :
+      lg && event.isTrusted ? lgChannelKeys[event.key] : undefined;
     if (!key) return;
     event.stopImmediatePropagation();
     const handled = dispatchKey(event.type, key, event.repeat);

@@ -5,9 +5,11 @@ import { formatFileSize, TitleVersions, useTitleVersions, type PlayableVersion }
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+const info = (videoCodec: string) => ({ width: 1920, height: 1080, videoCodec, videoBitDepth: 8, frameRate: 24, bitrateBps: 5_000_000, audio: [], subtitles: [] });
+
 const version = (id: string, feature: string, changes: Partial<PlayableVersion> = {}): PlayableVersion => ({
-  mediaSourceId: id, fileName: `Film ${feature}.mkv`, edition: null, fileSizeBytes: 2_140_000_000, width: 1920, height: 1080,
-  durationMs: 6_000_000, bitrateBps: 5_000_000, videoCodec: "h264", mediaFeatures: [feature], method: "DIRECT_FILE",
+  mediaSourceId: id, fileName: `Film ${feature}.mkv`, edition: null, fileSizeBytes: 2_140_000_000,
+  durationMs: 6_000_000, mediaInfo: info("h264"), mediaFeatures: [feature], method: "DIRECT_FILE",
   isChosen: false, isSelected: false, ...changes,
 });
 
@@ -29,7 +31,7 @@ function Page({ runtime }: { runtime: unknown }) {
 }
 
 it("lists each version with its size, and remembers a choice until Automatic is picked", async () => {
-  const runtime = server([version("a", "1080p"), version("b", "720p", { fileSizeBytes: 700_000_000, videoCodec: "hevc" })]);
+  const runtime = server([version("a", "1080p"), version("b", "720p", { fileSizeBytes: 700_000_000, mediaInfo: info("hevc") })]);
   render(<Page runtime={runtime} />);
   expect(await screen.findByRole("button", { name: /Automatic.*Best for this device: 1080p/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByRole("button", { name: /^1080p/ })).toHaveTextContent("2.1 GB · H.264");

@@ -15,6 +15,7 @@ use volt_model::playback::session::{
     SeekAlignment, StreamDeliveryUrls, StreamLease, StreamRouteScope,
 };
 use volt_model::playback::state::PlaybackState;
+use volt_model::player::PlayerMediaInfo;
 
 use crate::artwork::types::PrimaryArtworkType;
 use crate::context::{app_context, request_actor};
@@ -835,12 +836,10 @@ pub struct PlayableVersionType {
     pub file_name: String,
     pub edition: Option<String>,
     pub file_size_bytes: u64,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
     pub duration_ms: Option<u64>,
-    pub bitrate_bps: Option<u64>,
-    pub video_codec: Option<String>,
     pub media_features: Vec<String>,
+    /// The same facts as a title's `metadata.mediaInfo`.
+    pub media_info: async_graphql::Json<PlayerMediaInfo>,
     pub method: PlaybackMethodType,
     /// The viewer picked this version before.
     pub is_chosen: bool,
@@ -855,12 +854,9 @@ impl From<PlayableVersion> for PlayableVersionType {
             file_name: value.file_name,
             edition: value.edition,
             file_size_bytes: value.file_size_bytes,
-            width: value.width,
-            height: value.height,
             duration_ms: value.duration_ms,
-            bitrate_bps: value.bitrate_bps,
-            video_codec: value.video_codec,
             media_features: value.media_features,
+            media_info: async_graphql::Json(value.media_info),
             method: value.method.into(),
             is_chosen: value.is_chosen,
             is_selected: value.is_selected,

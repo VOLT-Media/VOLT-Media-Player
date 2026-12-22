@@ -24,6 +24,30 @@ pub struct MetadataResolutionReport {
     pub last_candidate_id: Option<IngestCandidateId>,
 }
 
+impl MetadataResolutionReport {
+    /// Adds the counts of a later batch.
+    pub fn add(&mut self, later: &Self) {
+        for (total, more) in [
+            (&mut self.attempted_candidates, later.attempted_candidates),
+            (&mut self.resolved_movies, later.resolved_movies),
+            (&mut self.resolved_episodes, later.resolved_episodes),
+            (&mut self.failed_candidates, later.failed_candidates),
+            (&mut self.smg_enriched_movies, later.smg_enriched_movies),
+            (&mut self.smg_enriched_episodes, later.smg_enriched_episodes),
+            (&mut self.local_fallback_movies, later.local_fallback_movies),
+            (&mut self.local_fallback_episodes, later.local_fallback_episodes),
+            (&mut self.provider_misses, later.provider_misses),
+            (&mut self.provider_ambiguities, later.provider_ambiguities),
+            (&mut self.provider_errors, later.provider_errors),
+            (&mut self.batch_search_requests_sent, later.batch_search_requests_sent),
+            (&mut self.detail_hydrations_sent, later.detail_hydrations_sent),
+        ] {
+            *total = total.saturating_add(more);
+        }
+        self.last_candidate_id = later.last_candidate_id.or(self.last_candidate_id);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedExternalRef {
     pub namespace: String,

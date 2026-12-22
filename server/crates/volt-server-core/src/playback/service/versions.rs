@@ -1,7 +1,7 @@
 //! Choosing between several files of one movie or episode.
 
 use super::*;
-use crate::library::service::media_features;
+use crate::library::service::{media_features, media_info};
 use crate::metadata::filename::edition;
 use volt_model::library::{MediaSourceSummary, resolution_tier};
 use volt_model::playback::model::PlayableVersion;
@@ -20,24 +20,19 @@ fn rank(source: &SelectedPlaybackSource) -> Rank {
     match source.recommended_method {
         PlaybackMethod::DirectFile | PlaybackMethod::HlsRemux => (
             2,
-            resolution_tier(details.width, details.height),
+            resolution_tier(details.width.unwrap_or(0)),
             hdr,
             bitrate(details),
             source.recommended_method == PlaybackMethod::DirectFile,
         ),
         PlaybackMethod::HlsTranscode => {
             let plan = source.transcode_plan_summary.as_ref();
-            let target = |size: fn(&TranscodePlanSummary) -> Option<u32>, original| {
-                plan.and_then(size).or(original)
-            };
+            let width = plan.and_then(|plan| plan.target_video_width).or(details.width);
             let pixels =
                 i64::from(details.width.unwrap_or(0)) * i64::from(details.height.unwrap_or(0));
             (
                 1,
-                resolution_tier(
-                    target(|plan| plan.target_video_width, details.width),
-                    target(|plan| plan.target_video_height, details.height),
-                ),
+                resolution_tier(width.unwrap_or(0)),
                 !hdr,
                 -pixels,
                 false,
@@ -136,12 +131,9 @@ where
                     edition: edition(&source.relative_path),
                     file_name: file_name(&source.relative_path).to_string(),
                     file_size_bytes: source.file_size_bytes,
-                    width: details.width,
-                    height: details.height,
                     duration_ms: details.duration_ms,
-                    bitrate_bps: details.bitrate_bps,
                     media_features: media_features(&details),
-                    video_codec: details.video_codec,
+                    media_info: media_info(&details),
                     method: recommended_method,
                     is_chosen: Some(source.id) == choice,
                     is_selected: Some(source.id) == selected,
@@ -202,7 +194,7 @@ where
 
 fn picture(details: &MediaSourceTechnicalDetails) -> (u8, bool, i64) {
     (
-        resolution_tier(details.width, details.height),
+        resolution_tier(details.width.unwrap_or(0)),
         media_source_is_hdr(details),
         bitrate(details),
     )

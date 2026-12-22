@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use volt_model::audit::{REFRESH_FAILED_TOPIC, SIGN_IN_FAILED_TOPIC};
 use volt_model::identity::access::ViewerAccess;
+use volt_model::identity::events::{SESSION_REFRESHED_TOPIC, SESSION_STARTED_TOPIC};
 use volt_model::identity::session::SessionSummary;
 use volt_model::identity::user::UserAccount;
 use volt_model::library::{
@@ -200,6 +202,16 @@ impl RuntimeCore {
         let scopes: &[InvalidationScope] = if topic == "identity.profile_settings_updated" {
             &[InvalidationScope::Identity, InvalidationScope::Sessions, InvalidationScope::Library,
               InvalidationScope::Personalization, InvalidationScope::Playback, InvalidationScope::Audit]
+        } else if matches!(
+            topic,
+            SESSION_STARTED_TOPIC
+                | SESSION_REFRESHED_TOPIC
+                | SIGN_IN_FAILED_TOPIC
+                | REFRESH_FAILED_TOPIC
+        ) {
+            // Routine: every open app renews its session. Nobody's account or permissions
+            // changed, so other viewers must not reload what they are looking at.
+            &[InvalidationScope::Sessions, InvalidationScope::Audit]
         } else if topic.starts_with("identity.") {
             &[
                 InvalidationScope::Identity,
@@ -288,6 +300,7 @@ fn is_artifact_event_topic(topic: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use volt_model::identity::events::{SESSION_REFRESHED_TOPIC, SESSION_STARTED_TOPIC};
     use volt_model::common::time::TimestampMs;
     use volt_model::identity::access::{
         GlobalEntitlement, LibraryAccess, LibraryAction, ViewerAccess,
@@ -371,6 +384,17 @@ mod tests {
             runtime.player_shell_snapshot().state,
             PlayerShellState::Unauthenticated
         );
+    }
+
+    #[test]
+    fn a_routine_session_renewal_does_not_invalidate_accounts() {
+        let mut runtime = RuntimeCore::new(ClientConfig::default());
+        for topic in [SESSION_STARTED_TOPIC, SESSION_REFRESHED_TOPIC] {
+            assert_eq!(
+                runtime.invalidate_for_event_topic(topic),
+                vec![InvalidationScope::Sessions, InvalidationScope::Audit]
+            );
+        }
     }
 
     #[test]

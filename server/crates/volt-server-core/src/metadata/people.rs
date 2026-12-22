@@ -1,5 +1,6 @@
 //! Cast and crew: who is in a title, what else they are in, and their photos.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use volt_model::jobs::{JobConcurrencyPolicy, JobOwner, JobOwnerKind, JobSchedule
 
 use super::artwork_cache::{ArtworkCache, raster_image_type};
 use super::model::TitleRef;
+use super::people_search::{PeopleSearch, PersonMatch};
 use super::service::MetadataEnrichmentProvider;
 use super::title_store::{PersonRecord, TitleStore};
 use super::tmdb::TmdbMetadataProvider;
@@ -32,6 +34,7 @@ pub struct PeopleService {
     tmdb: Arc<TmdbMetadataProvider>,
     artwork: ArtworkCache,
     photo_dir: PathBuf,
+    search: PeopleSearch,
 }
 
 /// A person's photo and its MIME type.
@@ -52,6 +55,7 @@ impl PeopleService {
             tmdb,
             photo_dir: ArtworkCache::root(config).join("people"),
             artwork,
+            search: PeopleSearch::default(),
         }
     }
 
@@ -88,6 +92,16 @@ impl PeopleService {
                 .save_credits(target, &credits.unwrap_or_default())?;
         }
         Ok(targets.len() as u32)
+    }
+
+    /// People by name, limited to those in `visible_titles`.
+    pub fn search(
+        &self,
+        query: &str,
+        visible_titles: &HashSet<String>,
+        limit: usize,
+    ) -> Result<Vec<PersonMatch>> {
+        self.search.find(&self.store, query, visible_titles, limit)
     }
 
     /// A person with their biography, which is fetched the first time someone looks.

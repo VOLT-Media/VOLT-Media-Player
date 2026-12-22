@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./app";
 import { watchForClientUpdates } from "./client-update";
+import { initializeTelevisionApp } from "./television-app";
+import { installNativeHost } from "./native-host";
 import "./styles.css";
 import "./mobile.css";
 import "./desktop-tv.css";
@@ -16,6 +18,8 @@ import "./secondary-pages.css";
 import "./tv-browse.css";
 
 initializeAppearance();
+initializeTelevisionApp();
+installNativeHost();
 watchForClientUpdates();
 
 const root = document.getElementById("root");

@@ -3,7 +3,7 @@ import { AddToButton } from "./saved-lists";
 import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
-import { TitleVersions, useTitleVersions } from "./title-versions";
+import { TitleVersions, useTitleVersions, type PlayableVersion } from "./title-versions";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { formatRuntime, playerTitleRoute, playerSeasonRoute, type PlayerTitleCard } from "@volt/web-foundation";
@@ -14,6 +14,20 @@ import { RecommendationShelf, reportInteraction } from "./recommendations";
 import { EpisodeSkeleton, SeasonPicker } from "./season-picker";
 import { episodePlayback, titlePlayback } from "./tv-browse-playback";
 import { useBrowseState } from "./browse-history";
+import { mediaInfoRows } from "./player/labels";
+
+/** Facts about the file that plays: the picked version, or else the one the title lists. */
+function MediaInformation({ detail, version }: { detail: PlayerTitleDetail; version?: PlayableVersion }) {
+  const features = version?.mediaFeatures ?? detail.mediaFeatures ?? [];
+  const info = version?.mediaInfo ?? detail.metadata?.mediaInfo;
+  const rows = info ? mediaInfoRows(info) : [];
+  if (!features.length && !rows.length) return null;
+  return <aside className="detail-formats"><h3>Media information</h3>
+    {features.length ? <ul>{features.map(feature => <li key={feature}>{feature}</li>)}</ul> : null}
+    {rows.length ? <dl>{rows.map(row => <div key={row.label}><dt>{row.label}</dt>{row.values.map(value => <dd key={value}>{value}</dd>)}</div>)}</dl> : null}
+    {rows.length && detail.kind === "SERIES" ? <small>From the first episode. Others may differ.</small> : null}
+  </aside>;
+}
 
 export type BrowseSelection = { item: PlayerTitleCard; librarySlug: string };
 
@@ -301,7 +315,7 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
             detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
         </div>
       </div> : null}
-      {fullPage && (!television || tab === "details") && formats?.length ? <aside className="detail-formats"><h3>Media information</h3><ul>{formats.map(feature => <li key={feature}>{feature}</li>)}</ul></aside> : null}
+      {fullPage && (!television || tab === "details") && detail ? <MediaInformation detail={detail} version={versions.selected} /> : null}
       {fullPage ? <CastShelf credits={credits} /> : null}
       {tab !== "details" ? <RecommendationShelf portraitOnPhone runtime={runtime} surface="because_you_watched" anchorRef={selected.item.titleRef} onSelect={onSelect} /> : <div className="preview-detail-copy"><h3>About {title.title}</h3><p className="preview-summary">{title.summary ?? "A synopsis is not available yet."}</p>
         {fullPage ? <dl className="title-facts"><dt>Library</dt><dd>{detail?.library.name}</dd><dt>Type</dt><dd>{title.kind === "SERIES" ? "Series" : "Movie"}</dd>

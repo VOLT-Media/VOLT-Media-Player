@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -35,7 +35,7 @@ use volt_model::personalization::{
 };
 use volt_model::playback::model::PlaybackItemKind;
 use volt_model::player::{
-    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
+    PlayerHome, PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
     PlayerSearchResults, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
 };
 use volt_model::search::{
@@ -110,6 +110,7 @@ use crate::operations::runtime::OperationsRuntime;
 use crate::operations::service::OperationsService;
 use crate::persistence::assembly::DatastoreAssembly;
 use crate::persistence::migrations::MigrationMode;
+use crate::persistence::sql::blocking::wait_for_sql;
 use crate::personalization::model::{
     DisplayPreferences, PersonalizedItemKind, PersonalizedItemRef, UserItemData,
 };
@@ -129,8 +130,9 @@ use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
 mod account_links;
+mod account_security;
 mod administration;
-pub use administration::ServerLink;
+pub use administration::{ServerLink, StoppedPlayback};
 mod api_keys;
 mod artifacts;
 mod backups;
@@ -488,28 +490,8 @@ impl App {
     }
 
     pub fn installation_id(&self) -> Result<String> {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            let store = self.datastore.server_secret_store();
-            let thread = std::thread::Builder::new().name("volt-installation-id".to_string());
-            return thread
-                .spawn(move || {
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()?
-                        .block_on(store.ensure_installation_id())
-                })?
-                .join()
-                .map_err(|_| anyhow!("installation id thread panicked"))?;
-        }
-
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(
-                self.datastore
-                    .server_secret_store()
-                    .ensure_installation_id(),
-            )
+        let store = self.datastore.server_secret_store();
+        wait_for_sql(async move { store.ensure_installation_id().await })
     }
 
     pub fn datastore(&self) -> &DatastoreAssembly {
@@ -1220,6 +1202,37 @@ impl App {
             VisiblePlayerRoots::new(&roots),
             library_slug,
             page,
+            actor.user_id(),
+        )
+    }
+
+    /// The titles of a library with what is needed to sort and filter them.
+    pub fn player_library_index(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+    ) -> Result<Option<Vec<PlayerLibraryIndexEntry>>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_index(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            actor.user_id(),
+            |poster| crate::metadata::artwork_cache::presentation(&self.config, poster),
+        )
+    }
+
+    /// The cards of chosen titles of a library, in the order they were asked for.
+    pub fn player_library_titles(
+        &self,
+        actor: &ActorContext,
+        library_slug: &str,
+        title_refs: &[String],
+    ) -> Result<Vec<PlayerTitleCard>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?.library_titles(
+            VisiblePlayerRoots::new(&roots),
+            library_slug,
+            title_refs,
             actor.user_id(),
         )
     }
@@ -2872,6 +2885,18 @@ impl App {
             .can_read_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
         self.audit.list(&filter, page)
+    }
+
+    /// Names for the ids that audit entries mention, for showing them as sentences.
+    pub fn audit_log_names(
+        &self,
+        actor: &ActorContext,
+        entries: &[crate::audit::model::AuditEntry],
+    ) -> Result<HashMap<String, String>> {
+        self.authz
+            .can_read_operations(actor)
+            .map_err(|error| anyhow!(error.to_string()))?;
+        self.audit.names(entries)
     }
 
     pub fn audit_log_history(

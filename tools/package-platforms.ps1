@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'VIDAA')]
-    [string[]]$Target = @('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'VIDAA'),
+    [ValidateSet('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'Samsung', 'LG', 'VIDAA')]
+    [string[]]$Target = @('WindowsClient', 'WindowsServer', 'AndroidMobile', 'AndroidTV', 'Samsung', 'LG', 'VIDAA'),
     [ValidateSet('debug', 'release')][string]$AndroidMode = 'debug',
     [string]$MediaToolsDirectory,
     [string]$TrailerToolsDirectory,
@@ -161,9 +161,15 @@ Licences are in THIRD-PARTY-NOTICES.txt and the licenses folder.
             'These optimized APKs are signed for local development testing only. They are not Play Store/public release packages. No private signing key is included. Install with adb install -r <apk> or the device package installer.' | Set-Content (Join-Path $output 'Android-local-test-readme.txt')
         }
     }
-    if ($Target -contains 'VIDAA') {
-        Run 'node' @('client/apps/vidaa/build.mjs', '--output', (Join-Path $output 'Volt-VIDAA'))
-        ZipFolder (Join-Path $output 'Volt-VIDAA')
+    $televisions = [ordered]@{ Samsung = 'tizen'; LG = 'webos'; VIDAA = 'vidaa' }
+    foreach ($television in @($televisions.Keys | Where-Object { $Target -contains $_ })) {
+        $launcher = 'client/apps/tv-launcher'
+        if (!(Test-Path -LiteralPath (Join-Path $launcher 'node_modules'))) { Run 'npm' @('ci', '--prefix', $launcher) }
+        $destination = Join-Path $output "Volt-$television"
+        Run 'node' @("$launcher/build.mjs", $televisions[$television], '--output', $destination)
+        # The Samsung package still has to be signed for each TV: see client/apps/tizen/README.md.
+        if ($television -eq 'VIDAA') { ZipFolder $destination }
+        else { Get-ChildItem -LiteralPath $destination -File | Copy-Item -Destination $output }
     }
     $hashes = Get-ChildItem -LiteralPath $output -File | ForEach-Object {
         $hash = Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256

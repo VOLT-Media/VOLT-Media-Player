@@ -5,7 +5,9 @@ import { PasswordField } from "@volt/web-ui";
 import { isTelevision } from "../device";
 import type { VoltRuntimeLike } from "../runtime/module";
 import { accountRequest } from "./account-request";
+import { AccountSecurity } from "./account-security";
 import { NewPasswordFields } from "./forms";
+import { useChange } from "./use-change";
 import { LOCAL_SERVER_ID, errorMessage, passwordProblem, readActiveAccount, rememberSignedInAccount, writeActiveAccount } from "./session";
 
 type SignedInDevice = {
@@ -22,38 +24,19 @@ const CHANGE_PASSWORD = "mutation ChangeMyPassword($input:ChangeMyPasswordInput!
 const SIGN_OUT_DEVICE = "mutation SignOutDevice($sessionId:String!){signOut(sessionId:$sessionId)}";
 const SIGN_OUT_EVERYWHERE = "mutation SignMeOutEverywhere($userId:String!){revokeUserSessions(userId:$userId)}";
 
-/** One change at a time, with its outcome next to the form it belongs to. */
-function useChange() {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "status" | "alert"; text: string } | null>(null);
-  const run = async (done: string, body: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      await body();
-      setMessage({ tone: "status", text: done });
-    } catch (caught) {
-      setMessage({ tone: "alert", text: errorMessage(caught) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const fail = (text: string) => setMessage({ tone: "alert", text });
-  return { busy, run, fail, notice: message && <p role={message.tone} className={message.tone === "alert" ? "error-card" : "settings-saved"}>{message.text}</p> };
-}
-
 export function AccountSettings({ runtime, auth }: { runtime: VoltRuntimeLike; auth: AuthSnapshot }) {
+  const [devicesVersion, setDevicesVersion] = useState(0);
   const profile = auth.viewer?.profile;
   if (!profile) return null;
   // The server refuses account management from TV sign-ins, and passwords are slow to type there.
   if (isTelevision(navigator.userAgent)) {
-    return <p className="settings-note">Use Volt on a phone or computer to change your name or password, or to see where you’re signed in.</p>;
+    return <p className="settings-note">Use Volt on a phone or computer to change your name, password, PIN or two-step sign-in, or to see where you’re signed in.</p>;
   }
   return <>
     <NameForm runtime={runtime} auth={auth} />
     <PasswordForm runtime={runtime} auth={auth} />
-    <Devices runtime={runtime} auth={auth} />
+    <AccountSecurity auth={auth} onSessionsEnded={() => setDevicesVersion(value => value + 1)} />
+    <Devices key={devicesVersion} runtime={runtime} auth={auth} />
   </>;
 }
 

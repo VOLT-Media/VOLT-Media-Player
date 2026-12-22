@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { formatRuntime } from "@volt/web-foundation";
+import { formatRuntime, type PlayerMediaInfo } from "@volt/web-foundation";
+import { videoCodecName } from "./player/labels";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { startingQuality } from "./player/adaptive-quality";
 import { initialQuality } from "./settings-page";
@@ -7,8 +8,7 @@ import "./title-versions.css";
 
 export type PlayableVersion = {
   mediaSourceId: string; fileName: string; edition: string | null; fileSizeBytes: number;
-  width: number | null; height: number | null; durationMs: number | null; bitrateBps: number | null;
-  videoCodec: string | null; mediaFeatures: string[];
+  durationMs: number | null; mediaFeatures: string[]; mediaInfo: PlayerMediaInfo;
   method: "DIRECT_FILE" | "HLS_REMUX" | "HLS_TRANSCODE" | "UNSUPPORTED";
   /** Picked by this person before. */
   isChosen: boolean;
@@ -16,7 +16,6 @@ export type PlayableVersion = {
   isSelected: boolean;
 };
 
-const CODECS: Record<string, string> = { h264: "H.264", hevc: "HEVC", h265: "HEVC", av1: "AV1", vp9: "VP9", mpeg2video: "MPEG-2" };
 /** Shorter differences are only longer credits or logos, not another cut. */
 const OTHER_CUT_MS = 60_000;
 
@@ -91,7 +90,7 @@ export function TitleVersions({ versions, selected, saving, failed, choose, titl
         const unsupported = version.method === "UNSUPPORTED";
         const facts = [
           formatFileSize(version.fileSizeBytes),
-          version.videoCodec ? CODECS[version.videoCodec.toLowerCase()] ?? version.videoCodec.toUpperCase() : null,
+          videoCodecName(version.mediaInfo.videoCodec),
           cutsDiffer && version.durationMs ? formatRuntime(version.durationMs) : null,
           unsupported ? "Can’t play on this device" : version.method === "HLS_TRANSCODE" ? "Converted for this device" : null,
         ].filter(Boolean).join(" · ");

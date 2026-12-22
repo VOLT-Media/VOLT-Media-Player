@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::common::time::TimestampMs;
 use crate::identity::ids::{MediaSourceId, PlaybackDecisionId, PlaybackSessionId};
 use crate::library::SubtitleDeliveryKind;
+use crate::player::PlayerMediaInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -300,20 +301,17 @@ pub struct PlaybackDecisionSource {
 }
 
 /// One file of a movie or episode, and how it would play on the asking device.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayableVersion {
     pub media_source_id: MediaSourceId,
     pub file_name: String,
     /// "Director's Cut", when the file name says so.
     pub edition: Option<String>,
     pub file_size_bytes: u64,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
     pub duration_ms: Option<u64>,
-    pub bitrate_bps: Option<u64>,
-    pub video_codec: Option<String>,
     /// "4K", "HDR" and the other badges a title shows.
     pub media_features: Vec<String>,
+    pub media_info: PlayerMediaInfo,
     pub method: PlaybackMethod,
     /// The viewer picked this version before.
     pub is_chosen: bool,

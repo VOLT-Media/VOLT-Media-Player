@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use async_graphql::{Enum, InputObject, Json, SimpleObject};
 use volt_server_core::audit::model::{
-    AuditCategory, AuditEntry, AuditLogFilter, AuditLogPage, AuditOrigin, AuditOutcome,
-    DEFAULT_AUDIT_LOG_LIMIT, MAX_AUDIT_LOG_LIMIT,
+    ActivityKind, AuditCategory, AuditEntry, AuditLogFilter, AuditLogPage, AuditOrigin,
+    AuditOutcome, DEFAULT_AUDIT_LOG_LIMIT, MAX_AUDIT_LOG_LIMIT,
 };
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -12,6 +14,29 @@ pub enum AuditCategoryType {
     Authorization,
     Library,
     Operations,
+}
+
+/// What an entry is about, as shown in the activity log's type filter.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
+#[graphql(rename_items = "SCREAMING_SNAKE_CASE")]
+pub enum ActivityKindType {
+    SignIns,
+    People,
+    Libraries,
+    Watching,
+    Server,
+}
+
+impl From<ActivityKindType> for ActivityKind {
+    fn from(value: ActivityKindType) -> Self {
+        match value {
+            ActivityKindType::SignIns => Self::SignIns,
+            ActivityKindType::People => Self::People,
+            ActivityKindType::Libraries => Self::Libraries,
+            ActivityKindType::Watching => Self::Watching,
+            ActivityKindType::Server => Self::Server,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Enum)]
@@ -65,6 +90,12 @@ pub struct AuditEntryType {
     pub resource: Option<AuditRefType>,
     pub target: Option<AuditRefType>,
     pub summary_json: Json<serde_json::Value>,
+    /// The person who did it, by display name. Kept for people who have since been removed.
+    pub actor_name: Option<String>,
+    pub device_name: Option<String>,
+    /// The person, library, title or device it was done to. Missing when that is gone.
+    pub resource_name: Option<String>,
+    pub target_name: Option<String>,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -89,6 +120,11 @@ pub struct AuditLogFilterInput {
     pub outcome: Option<AuditOutcomeType>,
     pub origin: Option<AuditOriginType>,
     pub actor_user_id: Option<String>,
+    /// Entries done by this person or to them, including failed sign-ins with their username.
+    pub involves_user_id: Option<String>,
+    pub kind: Option<ActivityKindType>,
+    /// Leave out session renewals, progress reports and other automatic work.
+    pub hide_routine: Option<bool>,
     pub resource_kind: Option<String>,
     pub resource_id: Option<String>,
     pub correlation_id: Option<String>,
@@ -150,6 +186,13 @@ impl TryFrom<AuditLogFilterInput> for AuditLogFilter {
                 .map(|value| value.parse::<volt_model::identity::ids::UserId>())
                 .transpose()
                 .map_err(|error| async_graphql::Error::new(error.to_string()))?,
+            involves_user_id: value
+                .involves_user_id
+                .map(|value| value.parse::<volt_model::identity::ids::UserId>())
+                .transpose()
+                .map_err(|error| async_graphql::Error::new(error.to_string()))?,
+            kind: value.kind.map(Into::into),
+            hide_routine: value.hide_routine.unwrap_or_default(),
             resource_kind: value.resource_kind,
             resource_id: value.resource_id,
             correlation_id: value
@@ -209,9 +252,20 @@ pub fn parse_history_input(
     Ok((value.after_sequence.unwrap_or_default(), limit, filter))
 }
 
-impl From<AuditEntry> for AuditEntryType {
-    fn from(value: AuditEntry) -> Self {
+impl AuditEntryType {
+    pub fn new(value: AuditEntry, names: &HashMap<String, String>) -> Self {
+        let name = |id: Option<String>| id.and_then(|id| names.get(&id).cloned());
+        let item_id = value
+            .summary_json
+            .get("item_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
         Self {
+            actor_name: name(value.actor.user_id.map(|id| id.to_string())),
+            device_name: name(value.actor.device_id.map(|id| id.to_string())),
+            resource_name: name(value.resource.as_ref().map(|resource| resource.id.clone()))
+                .or_else(|| name(item_id)),
+            target_name: name(value.target.as_ref().map(|target| target.id.clone())),
             event_sequence: value.event_sequence,
             event_id: value.event_id.to_string(),
             event_topic: value.event_topic,

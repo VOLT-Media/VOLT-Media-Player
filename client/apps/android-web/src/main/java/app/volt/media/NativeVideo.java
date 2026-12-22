@@ -23,6 +23,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
@@ -46,16 +47,26 @@ import org.json.JSONObject;
 
 /**
  * A native ExoPlayer that the shared web player drives through a JavaScript bridge.
- * Android's WebView cannot open MKV, decode TrueHD/DTS or present HDR, so on TV the
- * web player hands its stream here and keeps drawing its own controls on top.
+ * Android's WebView cannot open MKV, decode TrueHD/DTS or present HDR, so the web
+ * player hands its stream here and keeps drawing its own controls on top. On phones
+ * {@link PhoneMedia} also keeps it playing in the background with lock-screen controls.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class NativeVideo {
     static final String JS_NAME = "VoltNativeVideo";
 
+    /** What the activity does for the page around the video itself. */
+    interface Host {
+        /** Only this server's media may be played, whichever frame asks. */
+        boolean isServerPage(String url);
+        void setFullscreen(boolean active);
+    }
+
     private final Activity activity;
     private final FrameLayout root;
     private final WebView web;
+    private final Host host;
+    private final PhoneMedia phone;
     private final Handler main = new Handler(Looper.getMainLooper());
     private ExoPlayer exo;
     private PlayerView view;
@@ -64,6 +75,7 @@ final class NativeVideo {
     private boolean metadataSent;
     private boolean seeking;
     private boolean closed;
+    private float volume = 1;
     private long generation;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -73,10 +85,12 @@ final class NativeVideo {
         }
     };
 
-    NativeVideo(Activity activity, FrameLayout root, WebView web) {
+    NativeVideo(Activity activity, FrameLayout root, WebView web, Host host, boolean television) {
         this.activity = activity;
         this.root = root;
         this.web = web;
+        this.host = host;
+        phone = television ? null : new PhoneMedia(activity, this::sendToPage);
     }
 
     // ---- JavaScript API (called on a binder thread) ----
@@ -106,8 +120,9 @@ final class NativeVideo {
         }
     }
 
+    /** A negative start joins a broadcast where it is now. */
     @JavascriptInterface public void load(String url, double startMs, int audioTrackOrdinal) {
-        main.post(() -> start(url, (long) Math.max(0, startMs), audioTrackOrdinal));
+        main.post(() -> start(url, startMs < 0 ? C.TIME_UNSET : (long) startMs, audioTrackOrdinal));
     }
 
     @JavascriptInterface public void play() { main.post(() -> { if (exo != null) exo.play(); }); }
@@ -118,7 +133,7 @@ final class NativeVideo {
         main.post(() -> {
             if (exo == null) return;
             seeking = true;
-            exo.seekTo((long) Math.max(0, ms));
+            exo.seekTo(Math.max(0, (long) ms - windowOffsetMs()));
         });
     }
 
@@ -130,11 +145,43 @@ final class NativeVideo {
 
     @JavascriptInterface public void stop() { main.post(this::release); }
 
+    /** Page APIs the app provides; see native-host.ts. The TV app needs none of them. */
+    @JavascriptInterface public String features() {
+        return phone == null ? ""
+                : "{\"mediaSession\":true,\"pageMedia\":true,\"fullscreen\":true,\"volume\":true}";
+    }
+
+    @JavascriptInterface public void setMediaSession(String session) {
+        main.post(() -> {
+            if (phone == null || closed) return;
+            try {
+                phone.update(new JSONObject(session));
+            } catch (JSONException e) {
+                android.util.Log.w("VoltMedia", "Ignored an invalid media session", e);
+            }
+        });
+    }
+
+    @JavascriptInterface public void setFullscreen(boolean active) {
+        main.post(() -> { if (phone != null && !closed) host.setFullscreen(active); });
+    }
+
+    @JavascriptInterface public void setVolume(double level, boolean muted) {
+        main.post(() -> {
+            volume = muted ? 0 : (float) Math.max(0, Math.min(1, level));
+            if (exo != null) exo.setVolume(volume);
+        });
+    }
+
     // ---- Player ----
 
     private void start(String url, long startMs, int ordinal) {
         // The page can queue a load just before its WebView goes away.
         if (closed) return;
+        if (!host.isServerPage(url)) {
+            android.util.Log.w("VoltMedia", "Refused media from another server");
+            return;
+        }
         release();
         long current = ++generation;
         audioOrdinal = ordinal;
@@ -161,7 +208,12 @@ final class NativeVideo {
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
                 .setHandleAudioBecomingNoisy(true)
+                .setSeekBackIncrementMs(PhoneMedia.SKIP_MS)
+                .setSeekForwardIncrementMs(PhoneMedia.SKIP_MS)
+                // Keep the network and processor awake for playback with the screen off.
+                .setWakeMode(phone == null ? C.WAKE_MODE_NONE : C.WAKE_MODE_NETWORK)
                 .build();
+        exo.setVolume(volume);
         exo.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
                 if (current != generation) return;
@@ -180,6 +232,8 @@ final class NativeVideo {
                     Player.PositionInfo newPosition, int reason) {
                 // A seek inside buffered media can finish without leaving STATE_READY.
                 if (current != generation || reason != Player.DISCONTINUITY_REASON_SEEK) return;
+                // The page has to hear about seeks from the lock screen as well as its own.
+                if (metadataSent) seeking = true;
                 main.post(() -> {
                     if (current == generation && seeking && exo != null
                             && exo.getPlaybackState() == Player.STATE_READY) {
@@ -221,6 +275,12 @@ final class NativeVideo {
             }
             @Override public void onPlayerError(PlaybackException error) {
                 if (current != generation) return;
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    // Paused until the server dropped that part of the broadcast: catch up with it.
+                    exo.seekToDefaultPosition();
+                    exo.prepare();
+                    return;
+                }
                 JSONObject extra = new JSONObject();
                 try {
                     extra.put("code", error.errorCode >= 4000 && error.errorCode < 5000 ? 3 : 4);
@@ -247,9 +307,24 @@ final class NativeVideo {
         exo.setMediaItem(MediaItem.fromUri(Uri.parse(url)), startMs);
         exo.setPlayWhenReady(false);
         exo.prepare();
+        if (phone != null) phone.setVideo(exo);
     }
 
-    void onPause() { if (exo != null) exo.pause(); }
+    /** Leaving the app stops the TV; a phone keeps playing. */
+    void onPause() { if (phone == null && exo != null) exo.pause(); }
+
+    /** Whether the page has to keep running although the app is out of sight. */
+    boolean playsInBackground() { return phone != null && phone.isPlaying(); }
+
+    void fullscreenEnded() {
+        try {
+            sendToPage(new JSONObject().put("type", "fullscreen").put("active", false));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private void sendToPage(JSONObject message) {
+        if (!closed) web.evaluateJavascript("window.__voltNativeHost&&window.__voltNativeHost(" + message + ")", null);
+    }
 
     /** Hold off the TV's screensaver and sleep timer only while a video plays. */
     private void keepAwake(boolean on) {
@@ -257,10 +332,20 @@ final class NativeVideo {
         else activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    /** A new page starts with nothing playing. */
+    void pageStarted() {
+        release();
+        if (phone != null) {
+            phone.setVideo(null);
+            host.setFullscreen(false);
+        }
+    }
+
     /** Ends playback for good; the page that owned this player is closing. */
     void close() {
         closed = true;
         release();
+        if (phone != null) phone.release();
     }
 
     void release() {
@@ -268,6 +353,7 @@ final class NativeVideo {
         keepAwake(false);
         generation++;
         if (exo != null) {
+            if (phone != null) phone.videoEnded();
             exo.release();
             exo = null;
         }
@@ -279,6 +365,16 @@ final class NativeVideo {
         web.setBackgroundColor(Color.BLACK);
     }
 
+    /**
+     * How far the watchable part of a broadcast has moved since it was opened. ExoPlayer counts
+     * from the start of that part; the page needs positions that stay put. Zero for a film.
+     */
+    private long windowOffsetMs() {
+        Timeline timeline = exo.getCurrentTimeline();
+        return timeline.isEmpty() ? 0
+                : timeline.getWindow(exo.getCurrentMediaItemIndex(), new Timeline.Window()).getPositionInFirstPeriodMs();
+    }
+
     private void emit(String type) { emit(type, null); }
 
     private void emit(String type, JSONObject extra) {
@@ -288,9 +384,15 @@ final class NativeVideo {
             state.put("type", type);
             if (exo != null) {
                 long duration = exo.getDuration();
-                state.put("positionMs", Math.max(0, exo.getCurrentPosition()));
-                state.put("durationMs", duration == C.TIME_UNSET ? -1 : duration);
-                state.put("bufferedMs", Math.max(0, exo.getBufferedPosition()));
+                long offset = windowOffsetMs();
+                state.put("positionMs", offset + Math.max(0, exo.getCurrentPosition()));
+                state.put("durationMs", duration == C.TIME_UNSET ? -1 : offset + duration);
+                state.put("bufferedMs", offset + Math.max(0, exo.getBufferedPosition()));
+                if (exo.isCurrentMediaItemLive() && duration != C.TIME_UNSET) {
+                    state.put("live", true);
+                    state.put("seekStartMs", offset);
+                    state.put("seekEndMs", offset + duration);
+                }
                 state.put("paused", !exo.getPlayWhenReady());
                 state.put("ended", exo.getPlaybackState() == Player.STATE_ENDED);
                 state.put("ready", exo.getPlaybackState() == Player.STATE_READY

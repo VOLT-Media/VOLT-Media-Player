@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import {
   LiveTvNavigation,
@@ -481,4 +481,71 @@ it("refreshes the tuner guide explicitly without blanking existing channels", as
   fireEvent.click(screen.getByRole("button", { name: "Refresh guide" }));
   await waitFor(() => expect(loadLiveTv).toHaveBeenLastCalledWith(true, true));
   expect(screen.getByRole("heading",{name:"Evening News"})).toBeInTheDocument();
+});
+
+describe("in the VOLT apps", () => {
+  const bridge = () => ({ profile: vi.fn(() => "{}"), load: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(), setRate: vi.fn(), stop: vi.fn() });
+  const report = (state: Parameters<NonNullable<Window["__voltNativeVideo"]>>[0]) => act(async () => window.__voltNativeVideo?.(state));
+  const sessions = () => {
+    let count = 0;
+    return vi.fn(async () => ({ startLiveTv: { id: `s${++count}`, streamUrl: `/media/live-tv/s${count}/index.m3u8` } }));
+  };
+  afterEach(() => { cleanup(); delete window.VoltNativeVideo; });
+
+  async function open(props: Partial<Parameters<typeof LiveTvPlayer>[0]> = {}) {
+    const native = window.VoltNativeVideo = bridge();
+    const startLiveTv = sessions(), stopLiveTv = vi.fn().mockResolvedValue(true);
+    const view = render(<LiveTvPlayer runtime={runtime({ startLiveTv, stopLiveTv })} channel={channel} onClose={() => {}} {...props} />);
+    await waitFor(() => expect(native.load).toHaveBeenCalledOnce());
+    return { native, startLiveTv, stopLiveTv, view };
+  }
+
+  it("plays a channel in the native player, over the whole page", async () => {
+    const { native, stopLiveTv, view } = await open();
+    expect(native.load).toHaveBeenCalledWith(expect.stringContaining("/media/live-tv/s1/index.m3u8"), -1, -1);
+    expect(native.play).toHaveBeenCalled();
+    expect(managed.loadSource).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Volt News live playback" });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(document.documentElement.dataset.liveVideo).toBe("true");
+    await report({ type: "playing", positionMs: 24_000, live: true, seekStartMs: 10_000, seekEndMs: 30_000, paused: false });
+    await report({ type: "timeupdate", positionMs: 24_000, live: true, seekStartMs: 10_000, seekEndMs: 30_000, paused: false });
+    expect(screen.getByRole("slider", { name: "Live timeline" })).toHaveAttribute("min", "10");
+    fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowLeft" });
+    expect(native.seek).toHaveBeenLastCalledWith(14_000);
+    fireEvent.click(screen.getByRole("button", { name: "Pause live channel" }));
+    expect(native.pause).toHaveBeenCalled();
+    view.unmount();
+    await waitFor(() => expect(native.stop).toHaveBeenCalled());
+    expect(stopLiveTv).toHaveBeenCalledWith("s1");
+    expect(document.documentElement.dataset.liveVideo).toBeUndefined();
+  });
+
+  it("reconnects once by itself when a broadcast drops out", async () => {
+    const { native, startLiveTv, stopLiveTv } = await open();
+    await report({ type: "playing", paused: false });
+    // AVPlayer reports itself paused once it has failed.
+    await report({ type: "error", code: 2, paused: true });
+    await waitFor(() => expect(native.load).toHaveBeenLastCalledWith(expect.stringContaining("/s2/"), -1, -1));
+    expect(stopLiveTv).toHaveBeenCalledWith("s1");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await report({ type: "playing", paused: false });
+    await report({ type: "error", code: 2 });
+    expect(screen.getByRole("alert")).toHaveTextContent("No signal");
+    expect(startLiveTv).toHaveBeenCalledTimes(2);
+  });
+
+  it("tunes in again when Play follows a pause the server did not wait for", async () => {
+    const { native, startLiveTv } = await open();
+    await report({ type: "playing", paused: false });
+    await report({ type: "pause", paused: true });
+    await report({ type: "error", code: 2, paused: true });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(startLiveTv).toHaveBeenCalledOnce();
+    // Play on the lock screen reaches the page as an event of the native player.
+    await report({ type: "play", paused: false });
+    await waitFor(() => expect(native.load).toHaveBeenLastCalledWith(expect.stringContaining("/s2/"), -1, -1));
+    expect(startLiveTv).toHaveBeenCalledTimes(2);
+  });
 });

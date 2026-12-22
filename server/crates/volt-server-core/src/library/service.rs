@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use volt_model::common::time::TimestampMs;
 use volt_model::identity::ids::{EpisodeId, LibraryId, MediaSourceId, MovieId};
+use volt_model::player::{PlayerMediaAudio, PlayerMediaInfo, PlayerMediaSubtitle};
 use volt_model::library::{
     IngestCandidateSummary, LibraryItemKind, MediaSourceSummary,
     MediaSourceTechnicalDetails, MetadataExternalRef, resolution_label,
@@ -35,6 +36,10 @@ use crate::library::scanner::filesystem::LocalFilesystemScanner;
 use crate::library::scanner::port::{LibraryScanSink, LibraryScanner};
 use crate::media_runtime::probe::MediaProbeBackend;
 use crate::media_runtime::service::MediaRuntimeService;
+use crate::parallel::map_concurrently;
+
+/// Reading a file's details is mostly waiting for the disk or a network share.
+const PROBES_AT_ONCE: usize = 4;
 
 /// Games libraries were removed along with the bundled emulator (Dec 2026).
 /// Libraries already saved with this type stay in the database so the owner's
@@ -585,10 +590,13 @@ where
             last_probed_source_id: None,
         };
 
-        for source in pending_sources {
+        let results = map_concurrently(&pending_sources, PROBES_AT_ONCE, |source| {
+            self.prober.probe(&source.path)
+        });
+        for (source, result) in pending_sources.into_iter().zip(results) {
             report.attempted_sources += 1;
             report.last_probed_source_id = Some(source.id);
-            match self.prober.probe(&source.path) {
+            match result {
                 Ok(details) => {
                     self.repository.apply_probe_success(source.id, &details)?;
                     report.succeeded_sources += 1;
@@ -1224,11 +1232,44 @@ fn series_summary_from_record(
     }
 }
 
+/// What a title lists under "Media information" for one file.
+pub(crate) fn media_info(details: &MediaSourceTechnicalDetails) -> PlayerMediaInfo {
+    PlayerMediaInfo {
+        width: details.width,
+        height: details.height,
+        video_codec: details.video_codec.clone(),
+        video_bit_depth: details.video_bit_depth,
+        frame_rate: details.frame_rate,
+        bitrate_bps: details.bitrate_bps,
+        audio: details
+            .audio_tracks
+            .iter()
+            .map(|track| PlayerMediaAudio {
+                language: track.language.clone(),
+                codec: track.codec.clone(),
+                profile: track.profile.clone(),
+                channels: track.channels,
+                title: track.title.clone(),
+            })
+            .collect(),
+        subtitles: details
+            .subtitle_tracks
+            .iter()
+            .map(|track| PlayerMediaSubtitle {
+                language: track.language.clone(),
+                title: track.title.clone(),
+                is_forced: track.is_forced,
+                is_sdh: track.is_sdh,
+            })
+            .collect(),
+    }
+}
+
 /// The badges for a file: its resolution, HDR, Dolby Vision and Dolby Atmos.
 pub(crate) fn media_features(details: &MediaSourceTechnicalDetails) -> Vec<String> {
     let mut features = Vec::new();
-    if details.width.is_some() {
-        features.push(resolution_label(details.width, details.height).into());
+    if let Some(width) = details.width {
+        features.push(resolution_label(width).into());
     }
     if details
         .video_dovi_profile

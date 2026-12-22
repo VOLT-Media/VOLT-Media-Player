@@ -5,12 +5,9 @@ query PlayableVersions($playableRef: String!, $playbackProfile: PlaybackProfileI
     fileName
     edition
     fileSizeBytes
-    width
-    height
     durationMs
-    bitrateBps
-    videoCodec
     mediaFeatures
+    mediaInfo
     method
     isChosen
     isSelected
