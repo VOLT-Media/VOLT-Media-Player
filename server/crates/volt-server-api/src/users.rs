@@ -916,6 +916,14 @@ fn authentication_result(
     device_name: String,
     client_device_id: String,
 ) -> AuthenticationResultResponse {
+    // Jellyfin apps keep this one token and never renew it.
+    let access_token = state
+        .app
+        .lasting_access_token(&auth)
+        .unwrap_or_else(|error| {
+            warn!(%error, "failed to issue a lasting sign-in for a jellyfin-compatible app");
+            auth.access_token.clone()
+        });
     AuthenticationResultResponse {
         user: jellyfin_user(state, &auth.viewer, &server_id),
         session_info: jellyfin_session_info(
@@ -927,7 +935,7 @@ fn authentication_result(
             device_name,
             client_device_id,
         ),
-        access_token: auth.access_token,
+        access_token,
         server_id,
     }
 }

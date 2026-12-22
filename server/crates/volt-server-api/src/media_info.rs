@@ -19,7 +19,7 @@ use volt_model::playback::model::{
 use volt_model::playback::session::PlaybackStartPayload;
 use volt_server_core::authz::model::ActorContext;
 
-use crate::schema::{ApiState, is_away_from_home, request_actor};
+use crate::schema::{access_token, ApiState, is_away_from_home, request_actor};
 
 mod device_profile;
 
@@ -412,7 +412,13 @@ async fn playback_info_response(
 
     (
         StatusCode::OK,
-        Json(playback_info(decision, options, payload, media_source)),
+        Json(playback_info(
+            decision,
+            options,
+            payload,
+            media_source,
+            access_token(&headers).as_deref(),
+        )),
     )
         .into_response()
 }
@@ -516,7 +522,14 @@ async fn open_live_stream_response(
             }
         }
     });
-    let mut media_source = playback_info(decision, options, payload, media_source).media_sources;
+    let mut media_source = playback_info(
+        decision,
+        options,
+        payload,
+        media_source,
+        access_token(&headers).as_deref(),
+    )
+    .media_sources;
     let Some(mut media_source) = media_source.pop() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -549,6 +562,7 @@ fn playback_info(
     options: EffectivePlaybackInfo,
     payload: Option<PlaybackStartPayload>,
     media_source: Option<MediaSourceSummary>,
+    token: Option<&str>,
 ) -> PlaybackInfoResponse {
     let technical_details = media_source
         .as_ref()
@@ -567,13 +581,15 @@ fn playback_info(
         .unwrap_or_else(|| "Default".to_string());
     let supports_direct_play =
         options.enable_direct_play && decision.recommended_method == PlaybackMethod::DirectFile;
+    // Apps ask for the file itself when this is set, so a file that has to be repackaged
+    // counts as transcoding, as it does on Jellyfin.
     let supports_direct_stream = options.enable_direct_stream
-        && matches!(
-            decision.recommended_method,
-            PlaybackMethod::DirectFile | PlaybackMethod::HlsRemux
-        );
-    let supports_transcoding =
-        options.enable_transcoding && decision.recommended_method == PlaybackMethod::HlsTranscode;
+        && decision.recommended_method == PlaybackMethod::DirectFile;
+    let supports_transcoding = match decision.recommended_method {
+        PlaybackMethod::HlsRemux => options.enable_direct_stream || options.enable_transcoding,
+        PlaybackMethod::HlsTranscode => options.enable_transcoding,
+        _ => false,
+    };
     let play_session_id = payload
         .as_ref()
         .map(|payload| payload.session.id.to_string())
@@ -583,7 +599,7 @@ fn playback_info(
             decision.recommended_method,
             PlaybackMethod::HlsRemux | PlaybackMethod::HlsTranscode
         )
-        .then(|| jellyfin_hls_url(&decision.media_id, &source_id, &play_session_id, &options))
+        .then(|| jellyfin_hls_url(&decision.media_id, &source_id, &play_session_id, token, &options))
     });
     let media_streams = media_streams(&decision, payload.as_ref(), technical_details);
 
@@ -770,12 +786,17 @@ fn jellyfin_hls_url(
     item_id: &str,
     source_id: &str,
     play_session_id: &str,
+    token: Option<&str>,
     options: &EffectivePlaybackInfo,
 ) -> String {
     let mut url = format!("/Videos/{item_id}/master.m3u8");
     let mut first = true;
     push_query_param(&mut url, &mut first, "MediaSourceId", source_id);
     push_query_param(&mut url, &mut first, "PlaySessionId", play_session_id);
+    // Apps pass this address to a video player that sends no sign-in of its own.
+    if let Some(token) = token {
+        push_query_param(&mut url, &mut first, "api_key", token);
+    }
     push_query_param(&mut url, &mut first, "EnableDirectPlay", "false");
     push_query_param(
         &mut url,
@@ -907,7 +928,7 @@ fn effective_playback_info(
 
 fn playback_profile(options: &EffectivePlaybackInfo) -> PlaybackProfile {
     let mut profile = PlaybackProfile {
-        browser_family: "Jellyfin".to_string(),
+        browser_family: volt_server_core::playback::service::JELLYFIN_FAMILY.to_string(),
         browser_version: None,
         supported_direct_play_containers: if options.enable_direct_play
             || options.enable_direct_stream

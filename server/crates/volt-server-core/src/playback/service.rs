@@ -75,7 +75,7 @@ use hls::{
     hls_tone_map_hdr_to_sdr_from_decision_json as hls_tone_map_hdr_to_sdr,
 };
 use hls_worker::{ActiveWorkerHandle, WorkerCommand};
-pub use receiver::CHROMECAST_FAMILY;
+pub use receiver::{CHROMECAST_FAMILY, JELLYFIN_FAMILY};
 use receiver::ReceiverAccess;
 
 const DECISION_TTL_SECS: u64 = 300;

@@ -301,6 +301,19 @@ async fn authenticate_by_name_should_issue_jellyfin_result_and_bearer_token_case
         .filter(|value| !value.is_empty())
         .ok_or_else(|| anyhow!("missing access token"))?
         .to_string();
+
+    // Jellyfin apps never renew their token, so it has to outlast an evening.
+    let mut unverified = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    unverified.insecure_disable_signature_validation();
+    unverified.validate_aud = false;
+    let claims = jsonwebtoken::decode::<Value>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(b""),
+        &unverified,
+    )?
+    .claims;
+    let lifetime = claims["exp"].as_u64().unwrap_or(0) - claims["iat"].as_u64().unwrap_or(0);
+    assert!(lifetime > 90 * 24 * 60 * 60, "the sign-in lasts {lifetime} seconds");
     let user_id = json["User"]["Id"]
         .as_str()
         .ok_or_else(|| anyhow!("missing user id"))?

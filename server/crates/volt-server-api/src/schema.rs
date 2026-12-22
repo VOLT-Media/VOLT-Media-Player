@@ -2257,7 +2257,7 @@ fn map_lease_access_error(error: LeaseAccessError) -> Response {
     }
 }
 
-fn access_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn access_token(headers: &HeaderMap) -> Option<String> {
     bearer_token(headers)
         .map(str::to_string)
         .or_else(|| media_browser_token(headers))

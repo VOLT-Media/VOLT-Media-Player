@@ -452,7 +452,7 @@ fn fake_ffmpeg_binary(root: &std::path::Path) -> Result<std::path::PathBuf> {
 
 fn media_lease_id_from_location(location: &str) -> Result<String> {
     let remainder = location
-        .strip_prefix("/media/leases/")
+        .strip_prefix("/media/receivers/")
         .ok_or_else(|| anyhow::anyhow!("location should point at a media lease"))?;
     let (lease_id, _) = remainder
         .split_once('/')
@@ -831,7 +831,7 @@ async fn playback_info_stream_reuse_case(
         .get(LOCATION)
         .ok_or_else(|| anyhow::anyhow!("stream route should redirect"))?
         .to_str()?;
-    assert!(location.starts_with("/media/leases/"));
+    assert!(location.starts_with("/media/receivers/"));
     assert!(location.ends_with("/file"));
 
     let response = router
@@ -853,8 +853,15 @@ async fn playback_info_stream_reuse_case(
         .get(LOCATION)
         .ok_or_else(|| anyhow::anyhow!("stream container route should redirect"))?
         .to_str()?;
-    assert!(location.starts_with("/media/leases/"));
+    assert!(location.starts_with("/media/receivers/"));
     assert!(location.ends_with("/file"));
+
+    // The app's video player opens that address without a token or an approved client.
+    let file = router
+        .clone()
+        .oneshot(Request::builder().uri(location).body(Body::empty())?)
+        .await?;
+    assert_eq!(file.status(), StatusCode::OK);
 
     let open_live_stream_response = router
         .clone()
@@ -1010,7 +1017,7 @@ async fn video_stream_should_allow_playback_when_download_is_disabled_case(
         .get(LOCATION)
         .ok_or_else(|| anyhow::anyhow!("video stream route should redirect"))?
         .to_str()?;
-    assert!(location.starts_with("/media/leases/"));
+    assert!(location.starts_with("/media/receivers/"));
     assert!(location.ends_with("/file"));
 
     let response = router
@@ -1308,14 +1315,16 @@ async fn playback_info_hls_url_case(
     assert!(transcoding_url.starts_with(&format!("/Videos/{movie_id}/master.m3u8?")));
     assert!(transcoding_url.contains("PlaySessionId="));
     assert!(transcoding_url.contains("StartTimeTicks=123450000"));
+    assert_eq!(json["MediaSources"][0]["SupportsTranscoding"], true);
+    assert_eq!(json["MediaSources"][0]["SupportsDirectStream"], false);
 
+    // The address carries its own sign-in, because video players send no headers.
     let response = router
         .clone()
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri(transcoding_url)
-                .header(AUTHORIZATION, format!("Bearer {access_token}"))
                 .body(Body::empty())?,
         )
         .await?;
@@ -1326,7 +1335,7 @@ async fn playback_info_hls_url_case(
         .get(LOCATION)
         .ok_or_else(|| anyhow::anyhow!("master route should redirect"))?
         .to_str()?;
-    assert!(location.starts_with("/media/leases/"));
+    assert!(location.starts_with("/media/receivers/"));
     assert!(location.ends_with("/master.m3u8"));
 
     let response = router
@@ -1348,7 +1357,7 @@ async fn playback_info_hls_url_case(
         .get(LOCATION)
         .ok_or_else(|| anyhow::anyhow!("live route should redirect"))?
         .to_str()?;
-    assert!(live_location.starts_with("/media/leases/"));
+    assert!(live_location.starts_with("/media/receivers/"));
     assert!(live_location.ends_with("/master.m3u8"));
     Ok(())
 }
@@ -1440,7 +1449,7 @@ async fn legacy_hls_routes_case(
             .get(LOCATION)
             .ok_or_else(|| anyhow::anyhow!("legacy playlist should redirect"))?
             .to_str()?,
-        format!("/media/leases/{playlist_id}/variant.m3u8")
+        format!("/media/receivers/{playlist_id}/variant.m3u8")
     );
 
     let response = router
@@ -1462,7 +1471,7 @@ async fn legacy_hls_routes_case(
             .get(LOCATION)
             .ok_or_else(|| anyhow::anyhow!("legacy segment should redirect"))?
             .to_str()?,
-        format!("/media/leases/{playlist_id}/segments/segment_00000.m4s")
+        format!("/media/receivers/{playlist_id}/segments/segment_00000.m4s")
     );
 
     let response = router
@@ -1482,7 +1491,7 @@ async fn legacy_hls_routes_case(
             .get(LOCATION)
             .ok_or_else(|| anyhow::anyhow!("jellyfin legacy segment should redirect"))?
             .to_str()?,
-        format!("/media/leases/{playlist_id}/segments/0.ts")
+        format!("/media/receivers/{playlist_id}/segments/0.ts")
     );
 
     let response = router
@@ -1503,7 +1512,7 @@ async fn legacy_hls_routes_case(
             .get(LOCATION)
             .ok_or_else(|| anyhow::anyhow!("hls1 segment should redirect"))?
             .to_str()?,
-        format!("/media/leases/{playlist_id}/segments/0.m4s")
+        format!("/media/receivers/{playlist_id}/segments/0.m4s")
     );
     Ok(())
 }

@@ -1207,6 +1207,16 @@ impl App {
         self.player_for_actor(actor)?.libraries(VisiblePlayerRoots::new(&roots))
     }
 
+    /// A token for an app that cannot renew its sign-in. See
+    /// [`IdentityService::issue_lasting_access_token`].
+    pub fn lasting_access_token(
+        &self,
+        auth: &volt_model::identity::session::SessionAuthenticationPayload,
+    ) -> Result<String> {
+        self.identity
+            .issue_lasting_access_token(&auth.viewer.profile, &auth.session)
+    }
+
     /// Reads for `actor` that share what they load. For one request that opens many titles.
     pub fn player_reading(
         &self,
