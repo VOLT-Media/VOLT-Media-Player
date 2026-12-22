@@ -44,15 +44,24 @@ tap() { # tap <text>: press the first thing on the screen with this text
   echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
 }
 
-# The home screen can hang while a new emulator settles. Android then shows "isn't responding" on
-# top of the app and takes the typed text. Without that window, whatever hangs is ended instead.
-adb shell settings put global hide_error_dialogs 1
 # On a new emulator Play services restarts itself at any moment, and Android then ends every
 # app whose WebView has borrowed a font from it. The app needs nothing else from it.
 adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
+# A new emulator is busy with itself for a while. Whatever hangs then, even the home screen, gets an
+# "isn't responding" window over the app, or is the app itself. So nothing opens before it is calm,
+# and what hung until then is ended without that window.
+adb shell settings put global hide_error_dialogs 1
+calm=0
+for attempt in {1..30}; do
+  read -r total idle <<< "$(adb shell top -b -n 2 -d 2 | grep -oE '[0-9]+%(cpu|idle)' | tail -2 | tr -dc '0-9\n' | paste -sd' ')" || true
+  if (( ${idle:-0} * 2 > ${total:-0} )); then calm=$((calm + 1)); else calm=0; fi
+  [[ $calm == 2 ]] && break
+done
+[[ $calm == 2 ]] || echo "::warning::$flavor: the emulator is still busy (${idle:-?} of ${total:-?} idle)"
+adb shell settings put global hide_error_dialogs 0
 # Android 13 and later ask before an app may show notifications.
 [[ $flavor == mobile ]] && { adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS 2> /dev/null || true; }
 adb logcat -c
