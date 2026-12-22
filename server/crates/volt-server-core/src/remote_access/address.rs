@@ -121,9 +121,13 @@ pub fn is_provider_shared_ip(ip: IpAddr) -> bool {
 /// Reads the address of this computer on a private network. The apps allow plain HTTP
 /// only to addresses that can't be on the internet, so anything else is refused.
 pub fn parse_private_address(input: &str) -> Result<String, String> {
-    const HELP: &str = "Enter this computer's address on your private network, such as 100.101.102.103.";
+    const HELP: &str =
+        "Enter this computer's address on your private network, such as 100.101.102.103.";
     let value = input.trim();
-    let value = value.strip_prefix("http://").unwrap_or(value).trim_end_matches('/');
+    let value = value
+        .strip_prefix("http://")
+        .unwrap_or(value)
+        .trim_end_matches('/');
     let bare = value.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = bare.parse::<IpAddr>() {
         let ip = ip.to_canonical();
@@ -193,7 +197,9 @@ mod tests {
             Ok(PublicHost::Ip("8.8.4.4".parse().unwrap()))
         );
         assert_eq!(
-            PublicHost::parse("[2606:4700::1111]").unwrap().https_url(443),
+            PublicHost::parse("[2606:4700::1111]")
+                .unwrap()
+                .https_url(443),
             "https://[2606:4700::1111]"
         );
     }
@@ -229,7 +235,13 @@ mod tests {
         ] {
             assert_eq!(parse_private_address(input).as_deref(), Ok(expected));
         }
-        for input in ["", "8.8.8.8", "127.0.0.1", "volt.tail1234.ts.net", "10.0.0.1:7070"] {
+        for input in [
+            "",
+            "8.8.8.8",
+            "127.0.0.1",
+            "volt.tail1234.ts.net",
+            "10.0.0.1:7070",
+        ] {
             assert!(parse_private_address(input).is_err(), "{input}");
         }
     }

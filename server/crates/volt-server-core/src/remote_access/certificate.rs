@@ -218,13 +218,13 @@ pub(crate) mod tests {
     pub(crate) fn self_signed(names: &[&str]) -> (String, String) {
         let key = rcgen::KeyPair::generate().unwrap();
         let params = rcgen::CertificateParams::new(
-            names.iter().map(|name| name.to_string()).collect::<Vec<_>>(),
+            names
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>(),
         )
         .unwrap();
-        (
-            params.self_signed(&key).unwrap().pem(),
-            key.serialize_pem(),
-        )
+        (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
     }
 
     #[test]
@@ -232,10 +232,16 @@ pub(crate) mod tests {
         let (chain, key) = self_signed(&["media.example.com", "*.example.net", "8.8.4.4"]);
         let certificate = Certificate::from_pem(chain.as_bytes(), key.as_bytes()).unwrap();
         for covered in ["media.example.com", "tv.example.net", "8.8.4.4"] {
-            assert!(certificate.covers(&PublicHost::parse(covered).unwrap()), "{covered}");
+            assert!(
+                certificate.covers(&PublicHost::parse(covered).unwrap()),
+                "{covered}"
+            );
         }
         for other in ["example.com", "a.tv.example.net", "example.net", "8.8.8.8"] {
-            assert!(!certificate.covers(&PublicHost::parse(other).unwrap()), "{other}");
+            assert!(
+                !certificate.covers(&PublicHost::parse(other).unwrap()),
+                "{other}"
+            );
         }
     }
 
@@ -271,7 +277,10 @@ pub(crate) mod tests {
         write_private(&path, b"one").unwrap();
         write_private(&path, b"two").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"two");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 }

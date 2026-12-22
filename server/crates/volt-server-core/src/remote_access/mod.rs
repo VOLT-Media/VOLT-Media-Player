@@ -221,10 +221,12 @@ impl RemoteAccessService {
             certificate_path: settings.certificate_path,
             key_path: settings.key_path,
             certificate_expires_at_ms: certificate
-                .filter(|_| matches!(
-                    settings.mode,
-                    RemoteAccessMode::Automatic | RemoteAccessMode::OwnCertificate
-                ))
+                .filter(|_| {
+                    matches!(
+                        settings.mode,
+                        RemoteAccessMode::Automatic | RemoteAccessMode::OwnCertificate
+                    )
+                })
                 .map(|certificate| certificate.not_after_ms),
             checks: runtime.checks.clone(),
             tested_at_ms: runtime.tested_at_ms,
@@ -299,8 +301,8 @@ impl RemoteAccessService {
         self.start_task("Testing", async move {
             // Without a usable certificate there is nothing to test yet, so try the
             // whole setup again instead.
-            let lacks_certificate = settings.mode == RemoteAccessMode::Automatic
-                && !service.has_current_certificate();
+            let lacks_certificate =
+                settings.mode == RemoteAccessMode::Automatic && !service.has_current_certificate();
             if lacks_certificate || settings.mode == RemoteAccessMode::PrivateNetwork {
                 service.set_up().await;
             } else {
@@ -559,9 +561,7 @@ impl RemoteAccessService {
                 self.inner.certificates.set_current(certificate);
             }
             RemoteAccessMode::OwnCertificate => self.reload_own_certificate(settings),
-            RemoteAccessMode::Off
-            | RemoteAccessMode::PrivateNetwork
-            | RemoteAccessMode::Proxy => {}
+            RemoteAccessMode::Off | RemoteAccessMode::PrivateNetwork | RemoteAccessMode::Proxy => {}
         }
     }
 
@@ -583,13 +583,16 @@ impl RemoteAccessService {
 
     fn has_current_certificate(&self) -> bool {
         let settings = self.settings();
-        self.inner.certificates.current().is_some_and(|certificate| {
-            certificate.is_valid_at(now_ms())
-                && settings
-                    .host
-                    .as_ref()
-                    .is_some_and(|host| certificate.covers(host))
-        })
+        self.inner
+            .certificates
+            .current()
+            .is_some_and(|certificate| {
+                certificate.is_valid_at(now_ms())
+                    && settings
+                        .host
+                        .as_ref()
+                        .is_some_and(|host| certificate.covers(host))
+            })
     }
 
     fn certificate_needs_renewal(&self) -> bool {
@@ -601,7 +604,8 @@ impl RemoteAccessService {
 
     fn postpone_retry(&self) {
         let mut runtime = self.inner.runtime.lock();
-        runtime.retry_delay_ms = (runtime.retry_delay_ms * 2).clamp(FIRST_RETRY_MS, LONGEST_RETRY_MS);
+        runtime.retry_delay_ms =
+            (runtime.retry_delay_ms * 2).clamp(FIRST_RETRY_MS, LONGEST_RETRY_MS);
         runtime.retry_at_ms = now_ms() + runtime.retry_delay_ms;
     }
 
@@ -615,7 +619,11 @@ impl RemoteAccessService {
         let task = tokio::spawn(async move {
             work.await;
             let mut runtime = inner.runtime.lock();
-            if runtime.task.as_ref().is_some_and(|(current, _)| *current == id) {
+            if runtime
+                .task
+                .as_ref()
+                .is_some_and(|(current, _)| *current == id)
+            {
                 runtime.task = None;
                 runtime.activity = None;
             }
@@ -744,7 +752,11 @@ fn read_own_certificate(settings: &RemoteAccessSettings) -> Result<Certificate> 
             .with_context(|| format!("Enter where the {what} file is on the server."))?;
         // PEM files are small; a mistyped path shouldn't load a film into memory.
         let too_large = std::fs::metadata(path)
-            .with_context(|| format!("VOLT can't open the {what} file. Check the path and that VOLT may read it."))?
+            .with_context(|| {
+                format!(
+                    "VOLT can't open the {what} file. Check the path and that VOLT may read it."
+                )
+            })?
             .len()
             > 1024 * 1024;
         if too_large {
@@ -865,7 +877,10 @@ mod tests {
         let second = service(root.path());
         assert_eq!(*second.wanted_port().borrow(), Some(DEFAULT_HTTPS_PORT));
         assert!(second.certificates().current().is_some());
-        assert_eq!(second.status().url.as_deref(), Some("https://media.example.com"));
+        assert_eq!(
+            second.status().url.as_deref(),
+            Some("https://media.example.com")
+        );
 
         second
             .configure(request(RemoteAccessMode::Off, ""))

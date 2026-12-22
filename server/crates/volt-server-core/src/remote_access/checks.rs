@@ -8,7 +8,8 @@ use tokio::net::TcpStream;
 
 use super::address::{PublicHost, is_provider_shared_ip, is_public_ip};
 use super::model::{
-    Advice, PUBLIC_HTTPS_PORT, RemoteAccessCheck, RemoteAccessMode, RemoteAccessSettings, root_cause,
+    Advice, PUBLIC_HTTPS_PORT, RemoteAccessCheck, RemoteAccessMode, RemoteAccessSettings,
+    root_cause,
 };
 use super::router::RouterError;
 use super::{ListenerState, RemoteAccessService, now_ms};
@@ -107,7 +108,9 @@ impl RemoteAccessService {
         if self.http_address().ip().is_loopback() {
             return failed(Advice::new(
                 "VOLT only accepts connections from this computer.",
-                format!("Start the server with --listen 0.0.0.0:{port} so other devices can connect."),
+                format!(
+                    "Start the server with --listen 0.0.0.0:{port} so other devices can connect."
+                ),
             ));
         }
         let host = url
@@ -208,7 +211,9 @@ impl RemoteAccessService {
             Ok(()) => RemoteAccessCheck::passed(
                 "router",
                 ROUTER_TITLE,
-                format!("Your router sends port {public} to this computer. VOLT set this up and keeps it open."),
+                format!(
+                    "Your router sends port {public} to this computer. VOLT set this up and keeps it open."
+                ),
             ),
             Err(error) => RemoteAccessCheck::unsure(
                 "router",
@@ -301,7 +306,10 @@ impl RemoteAccessService {
         }
         // Nobody outside will test another port for free, so try the way round
         // through the router. Many routers don't allow that, hence "unsure".
-        self.set_activity(&format!("Visiting {}", host.https_url(settings.public_port)));
+        self.set_activity(&format!(
+            "Visiting {}",
+            host.https_url(settings.public_port)
+        ));
         Some(match self.visit(settings).await {
             Ok(_) => RemoteAccessCheck::passed(
                 OUTSIDE,
@@ -428,7 +436,9 @@ impl RemoteAccessService {
     }
 
     async fn live_updates_work(&self, url: &str) -> bool {
-        let Ok(client) = self.visitor() else { return false };
+        let Ok(client) = self.visitor() else {
+            return false;
+        };
         client
             .get(format!("{url}/graphql"))
             .header("Connection", "Upgrade")
@@ -518,11 +528,17 @@ fn address_check(
                 ADDRESS_TITLE,
                 Advice::new(
                     format!("{name} points to {first}, but your internet address is {ip}."),
-                    format!("Where you manage the domain, change its A record to {ip}. If your address changes often, use a dynamic DNS service that updates it for you."),
+                    format!(
+                        "Where you manage the domain, change its A record to {ip}. If your address changes often, use a dynamic DNS service that updates it for you."
+                    ),
                 ),
             )
         }
-        _ => RemoteAccessCheck::passed("address", ADDRESS_TITLE, format!("{name} points to {first}.")),
+        _ => RemoteAccessCheck::passed(
+            "address",
+            ADDRESS_TITLE,
+            format!("{name} points to {first}."),
+        ),
     }
 }
 
@@ -564,10 +580,19 @@ mod tests {
         let missing = address_check("tv.example.com", &[], Some(ip("9.9.9.9")), false);
         assert_eq!(missing.status, CheckStatus::Failed);
         assert!(missing.fix.unwrap().contains("9.9.9.9"));
-        let stale = address_check("tv.example.com", &[ip("8.8.8.8")], Some(ip("9.9.9.9")), false);
+        let stale = address_check(
+            "tv.example.com",
+            &[ip("8.8.8.8")],
+            Some(ip("9.9.9.9")),
+            false,
+        );
         assert_eq!(stale.status, CheckStatus::Unsure);
         // A proxy elsewhere, and home DNS that answers with a home address, are fine.
-        for (address, proxy) in [("8.8.8.8", true), ("192.168.1.5", false), ("9.9.9.9", false)] {
+        for (address, proxy) in [
+            ("8.8.8.8", true),
+            ("192.168.1.5", false),
+            ("9.9.9.9", false),
+        ] {
             let check = address_check("tv.example.com", &[ip(address)], Some(ip("9.9.9.9")), proxy);
             assert_eq!(check.status, CheckStatus::Passed, "{address}");
         }

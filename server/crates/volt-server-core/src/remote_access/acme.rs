@@ -113,10 +113,8 @@ impl AcmeClient {
                 .new_order(&new_order)
                 .await
                 .map_err(|error| explain(host, &error))?;
-            if let Some(result) = self
-                .complete(authority, host, &mut order)
-                .await
-                .map_err(|failure| match failure {
+            if let Some(result) = self.complete(authority, host, &mut order).await.map_err(
+                |failure| match failure {
                     Failure::Refused(problem) => explain_problem(host, &problem),
                     Failure::Error(error) => explain(host, &error),
                     Failure::Internal(error) => Advice::new(
@@ -124,8 +122,8 @@ impl AcmeClient {
                         "Try again. If it keeps failing, the server log has the details.",
                     )
                     .with_technical(format!("{error:#}")),
-                })?
-            {
+                },
+            )? {
                 return Ok(result);
             }
         }
@@ -371,7 +369,10 @@ mod tests {
         let refused = explain_problem(&host, &problem("connection", "Connection refused"));
         let silent = explain_problem(
             &host,
-            &problem("connection", "Timeout during connect (likely firewall problem)"),
+            &problem(
+                "connection",
+                "Timeout during connect (likely firewall problem)",
+            ),
         );
         let dns = explain_problem(&host, &problem("dns", "NXDOMAIN looking up A"));
         let other = explain_problem(&host, &problem("tls", "wrong certificate"));
