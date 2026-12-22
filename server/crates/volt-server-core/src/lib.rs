@@ -30,6 +30,7 @@ pub mod runtime;
 pub mod rate_limit;
 pub mod safe_fs;
 pub mod search;
+pub mod server_events;
 pub mod transcode;
 
 pub use app::{App, BrandingSplashscreenAsset, BrandingSplashscreenError};

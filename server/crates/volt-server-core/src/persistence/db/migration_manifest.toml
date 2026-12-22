@@ -352,6 +352,13 @@ steps = [
   { kind = "sql", file = "migrations/0048_library_integrity.postgres.sql", engine = "postgres" },
 ]
 
+[[migration]]
+version = 49
+description = "notifications"
+steps = [
+  { kind = "sql", file = "migrations/0049_notifications.sql" },
+]
+
 [[baseline]]
 through_version = 10
 file = "baselines/0010_sqlite_baseline.sql"
