@@ -156,6 +156,31 @@ pub(crate) fn library_event_from_envelope(
         return None;
     }
 
+    // Metadata events carry titles and synopses, so apply the profile's viewing
+    // rule just like catalog reads do.
+    if let Some(metadata) = parsed.metadata.as_ref() {
+        let item_ref = match metadata.item_kind {
+            crate::library::types::LibraryItemKindType::Movie => {
+                Some(format!("movie:{}", metadata.item_id))
+            }
+            crate::library::types::LibraryItemKindType::Series => {
+                Some(format!("series:{}", metadata.item_id))
+            }
+            crate::library::types::LibraryItemKindType::Season => metadata
+                .series_id
+                .as_ref()
+                .map(|series_id| format!("series:{series_id}")),
+            crate::library::types::LibraryItemKindType::Episode => {
+                Some(format!("episode:{}", metadata.item_id))
+            }
+        };
+        match item_ref {
+            Some(item_ref) if app.item_allowed_for_actor(actor, &item_ref) => {}
+            _ if actor.is_system || actor.is_admin() => {}
+            _ => return None,
+        }
+    }
+
     Some(LibraryEventType {
         sequence: parsed.sequence,
         occurred_at_ms: parsed.occurred_at_ms,

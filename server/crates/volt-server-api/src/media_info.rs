@@ -305,7 +305,24 @@ pub(crate) async fn bitrate_test_handler(
         Ok(value) => value,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
-    let mut response = Body::from(random_bitrate_test_bytes(size)).into_response();
+    // Stream the payload in small chunks, and only run a few tests at once, so
+    // repeated requests cannot pin large buffers in server memory.
+    static BITRATE_TESTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_BITRATE_TESTS)));
+    let Ok(permit) = BITRATE_TESTS.clone().try_acquire_owned() else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
+    const CHUNK: usize = 64 * 1024;
+    let chunks = size.div_ceil(CHUNK);
+    let body = tokio_stream::StreamExt::map(tokio_stream::iter(0..chunks), move |index| {
+        let _held = &permit;
+        let length = CHUNK.min(size - index * CHUNK);
+        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(random_bitrate_test_bytes(
+            length,
+            index as u64,
+        )))
+    });
+    let mut response = Body::from_stream(body).into_response();
     let headers = response.headers_mut();
     headers.insert(
         CONTENT_TYPE,
@@ -960,14 +977,18 @@ fn optional_ticks_to_ms(value: Option<i64>) -> std::result::Result<Option<u64>, 
         .transpose()
 }
 
-fn random_bitrate_test_bytes(size: usize) -> Vec<u8> {
-    let mut state = u64::try_from(
+const MAX_CONCURRENT_BITRATE_TESTS: usize = 4;
+
+fn random_bitrate_test_bytes(size: usize, salt: u64) -> Vec<u8> {
+    let mut state = (u64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or_default(),
     )
-    .unwrap_or(0xa5a5_5a5a_d3c3_b4b4);
+    .unwrap_or(0xa5a5_5a5a_d3c3_b4b4)
+        ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        | 1;
     let mut bytes = Vec::with_capacity(size);
     while bytes.len() < size {
         state ^= state << 13;

@@ -139,6 +139,7 @@ pub trait LibraryRepository: Send + Sync {
     fn list_recent_movies(&self, root_ids: &[LibraryId], limit: u32) -> Result<Vec<MovieRecord>>;
     fn list_movies(&self, root_ids: &[LibraryId]) -> Result<Vec<MovieRecord>>;
     fn list_movie_genres(&self, root_ids: &[LibraryId]) -> Result<Vec<String>>;
+    fn list_genres_for_movie(&self, movie_id: MovieId) -> Result<Vec<String>>;
     fn count_movies(&self, root_ids: &[LibraryId]) -> Result<u64>;
     fn get_movie(&self, movie_id: MovieId) -> Result<Option<MovieRecord>>;
     fn update_movie_metadata(

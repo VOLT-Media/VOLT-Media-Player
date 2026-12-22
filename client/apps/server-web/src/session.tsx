@@ -281,9 +281,11 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
 
   const signOutBrowser = useCallback(
     async (sessionId?: string | null) => {
-      clearBrowserSession("signed_out", null);
+      // Revoke on the server first; only then forget the session here. Showing
+      // "signed out" while the refresh cookie still works would mislead the next
+      // person at this browser.
       try {
-        const data = await expectGraphqlResult<
+        await expectGraphqlResult<
           { signOutBrowser: boolean },
           { sessionId: string | null }
         >(
@@ -298,7 +300,9 @@ function SessionProviderInner({ children }: { children: ReactNode }) {
             )
             .toPromise(),
         );
-        return data.signOutBrowser ?? false;
+        // The server answered, so this browser's session is over either way.
+        clearBrowserSession("signed_out", null);
+        return true;
       } catch (error) {
         console.error("Failed to revoke the browser session during sign-out", error);
         return false;

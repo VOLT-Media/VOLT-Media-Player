@@ -64,10 +64,12 @@ public final class PlayerActivity extends Activity {
     static URI parseServer(String input) {
         String value = input.trim();
         if (value.isEmpty() || value.contains("\\")) throw new IllegalArgumentException();
-        URI address = URI.create(value.contains("://") ? value : "https://" + value);
+        URI address = URI.create(value.contains("://") ? value : defaultScheme(value) + "://" + value);
         if (address.getScheme() == null) throw new IllegalArgumentException();
         String scheme = address.getScheme().toLowerCase(Locale.ROOT);
         if ((!scheme.equals("http") && !scheme.equals("https")) || address.getHost() == null
+                // Passwords and session tokens must never cross the internet unencrypted.
+                || (scheme.equals("http") && !isHomeNetworkHost(address.getHost()))
                 || address.getRawUserInfo() != null || address.getRawQuery() != null
                 || address.getRawFragment() != null || address.getPort() > 65535
                 || address.getPort() == 0 || address.getRawAuthority().endsWith(":")) {
@@ -78,6 +80,47 @@ public final class PlayerActivity extends Activity {
             throw new IllegalArgumentException();
         }
         return URI.create(scheme + "://" + address.getRawAuthority() + "/player/");
+    }
+
+    /** A bare address uses HTTP only on the home network, otherwise HTTPS. */
+    private static String defaultScheme(String value) {
+        try {
+            String host = URI.create("http://" + value).getHost();
+            return host != null && isHomeNetworkHost(host) ? "http" : "https";
+        } catch (IllegalArgumentException e) {
+            return "https";
+        }
+    }
+
+    /**
+     * This device, a private, link-local or VPN-overlay IP address, or a home-network
+     * name (no dots, or .local, .lan, .home.arpa, .internal).
+     */
+    static boolean isHomeNetworkHost(String rawHost) {
+        String host = rawHost.toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        if (host.equals("localhost") || host.endsWith(".localhost")) return true;
+        if (host.contains(":")) {
+            return host.equals("::1") || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd");
+        }
+        String[] parts = host.split("\\.", -1);
+        if (parts.length == 4 && host.matches("[0-9.]+")) {
+            int[] octets = new int[4];
+            for (int i = 0; i < 4; i++) {
+                if (parts[i].isEmpty() || parts[i].length() > 3) return false;
+                octets[i] = Integer.parseInt(parts[i]);
+                if (octets[i] > 255) return false;
+            }
+            int a = octets[0], b = octets[1];
+            return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
+                    || (a == 169 && b == 254) || (a == 100 && b >= 64 && b <= 127);
+        }
+        if (!host.contains(".")) return true;
+        for (String suffix : new String[] {".local", ".lan", ".home.arpa", ".internal"}) {
+            if (host.endsWith(suffix)) return true;
+        }
+        return false;
     }
 
     private void showSetup(String saved, String message) {
@@ -114,7 +157,7 @@ public final class PlayerActivity extends Activity {
                 getPreferences(MODE_PRIVATE).edit().putString("server", selected.toString()).apply();
                 openServer(selected);
             } catch (IllegalArgumentException e) {
-                address.setError("Enter an HTTP or HTTPS server address, including its port if needed.");
+                address.setError("Enter the server address, including its port if needed. Servers outside your home network need https://.");
             }
         });
         address.setOnEditorActionListener((v, action, event) -> { connect.performClick(); return true; });

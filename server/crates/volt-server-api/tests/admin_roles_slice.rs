@@ -287,3 +287,28 @@ async fn create_user_is_admin_only_and_defaults_to_the_user_role() -> Result<()>
     assert_eq!(created, 2, "createUser is audited against the admin who ran it");
     Ok(())
 }
+
+#[tokio::test]
+async fn only_the_owner_manages_api_keys_and_the_owner_policy() -> Result<()> {
+    let (_temp, app, _schema) = test_app()?;
+    let owner = app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    create_user(&app, "second", AssignableRole::Admin)?;
+    let admin = actor_for(&app, "second")?;
+    let owner_actor = actor_for(&app, "owner")?;
+
+    // API keys act with server authority, so a non-owner admin cannot see or mint them.
+    assert!(app.api_keys(&admin).is_err());
+    assert!(app.create_api_key(&admin, "scripts").is_err());
+    let key = app.create_api_key(&owner_actor, "scripts")?;
+    assert_eq!(app.api_keys(&owner_actor)?.len(), 1);
+    assert!(app.delete_api_key(&admin, &key.access_token).is_err());
+
+    // Nobody else can lock the owner out through the session limit.
+    let lockout = volt_model::identity::policy::UserPolicy {
+        max_active_sessions: Some(0),
+        ..Default::default()
+    };
+    assert!(app.set_user_policy(&admin, owner.id, lockout.clone()).is_err());
+    assert!(app.set_user_policy(&owner_actor, owner.id, lockout).is_err());
+    Ok(())
+}

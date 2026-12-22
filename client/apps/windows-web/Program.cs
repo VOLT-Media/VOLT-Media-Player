@@ -77,7 +77,9 @@ internal static class Program
             || string.IsNullOrEmpty(address.Host)
             || address.UserInfo.Length > 0
             || address.Query.Length > 0
-            || address.Fragment.Length > 0)
+            || address.Fragment.Length > 0
+            // Passwords and session tokens must never cross the internet unencrypted.
+            || (address.Scheme == "http" && !IsHomeNetworkHost(address.IdnHost)))
         {
             return null;
         }
@@ -87,6 +89,34 @@ internal static class Program
             ? basePath + "/"
             : basePath + "/player/";
         return new UriBuilder(address) { Path = playerPath }.Uri;
+    }
+
+    /// <summary>
+    /// This PC, a private, link-local or VPN-overlay IP address, or a home-network
+    /// name (no dots, or .local, .lan, .home.arpa, .internal).
+    /// </summary>
+    internal static bool IsHomeNetworkHost(string rawHost)
+    {
+        var host = rawHost.Trim('[', ']').TrimEnd('.').ToLowerInvariant();
+        if (System.Net.IPAddress.TryParse(host, out var ip))
+        {
+            if (System.Net.IPAddress.IsLoopback(ip))
+                return true;
+            if (ip.IsIPv4MappedToIPv6)
+                ip = ip.MapToIPv4();
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+                return ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+            var b = ip.GetAddressBytes();
+            return b[0] == 10
+                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+                || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254)
+                || (b[0] == 100 && b[1] >= 64 && b[1] <= 127);
+        }
+        if (host == "localhost" || !host.Contains('.'))
+            return true;
+        return new[] { ".local", ".lan", ".home.arpa", ".internal", ".localhost" }
+            .Any(suffix => host.EndsWith(suffix, StringComparison.Ordinal));
     }
 
     internal static Uri? PromptForServer(IWin32Window owner, Uri? currentServer)
@@ -130,7 +160,7 @@ internal static class Program
             playerUrl = ToPlayerUrl(address.Text);
             if (playerUrl is null)
             {
-                MessageBox.Show(dialog, "Enter a complete HTTP or HTTPS address, such as http://127.0.0.1:7070.",
+                MessageBox.Show(dialog, "Enter a complete address, such as http://127.0.0.1:7070. Servers outside your home network need an https:// address.",
                     "VOLT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 address.Focus();
                 return;

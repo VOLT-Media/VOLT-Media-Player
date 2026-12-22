@@ -612,7 +612,13 @@ function Sidebar({
         className="secondary-button"
         onClick={async () => {
           const active = readActiveAccount();
-          await runtime.signOutBrowser(auth.session?.id ?? null);
+          try {
+            await runtime.signOutBrowser(auth.session?.id ?? null);
+          } catch {
+            // The server still holds this session, so stay signed in and say so.
+            window.alert("Couldn't reach the server to sign out. Check the connection and try again.");
+            return;
+          }
           if (active && active.userId === auth.viewer?.profile.id) {
             await runtime.signOutSavedAccount?.(active.serverId, active.userId).catch(() => false);
             writeActiveAccount(null);

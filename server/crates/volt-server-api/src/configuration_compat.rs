@@ -47,8 +47,35 @@ pub(crate) async fn system_configuration_handler(
         Err(response) => return response,
     };
     let value = with_plugin_repositories(value, plugin_repositories);
+    let value = redact_server_paths_for(&actor, value);
 
     (StatusCode::OK, Json(value)).into_response()
+}
+
+/// Viewers may read client-facing settings, but server folders, encoder and device
+/// locations are for administrators only.
+fn redact_server_paths_for(actor: &ActorContext, value: Value) -> Value {
+    if actor.is_system || actor.is_admin() {
+        return value;
+    }
+    redact_server_paths(value)
+}
+
+fn redact_server_paths(value: Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .filter(|(key, _)| {
+                    !["Path", "Location", "Directory", "Device"]
+                        .iter()
+                        .any(|marker| key.contains(marker))
+                })
+                .map(|(key, value)| (key, redact_server_paths(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(redact_server_paths).collect()),
+        other => other,
+    }
 }
 
 pub(crate) async fn update_system_configuration_handler(
@@ -92,6 +119,7 @@ pub(crate) async fn named_configuration_handler(
         Ok(value) => value,
         Err(response) => return response,
     };
+    let value = redact_server_paths_for(&actor, value);
 
     (StatusCode::OK, Json(value)).into_response()
 }
