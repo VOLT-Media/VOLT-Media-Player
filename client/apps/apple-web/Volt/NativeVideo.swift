@@ -203,6 +203,12 @@ final class NativeVideo: NSObject, ObservableObject {
             // Asking before the item loads avoids fetching the beginning of the film first.
             if startMs > 0 { item.seek(to: Self.time(startMs), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
             self.player.replaceCurrentItem(with: item)
+            self.trace("item set")
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard current == self.generation, !self.ready else { return }
+                self.trace("waiting")
+            }
         }
     }
 
@@ -235,8 +241,25 @@ final class NativeVideo: NSObject, ObservableObject {
         }
     }
 
+    // TEMPORARY
+    private func trace(_ step: String) {
+        let item = player.currentItem
+        let access = item?.accessLog()?.events.last.map { "\($0.numberOfMediaRequests) requests \($0.numberOfBytesTransferred) bytes" } ?? "none"
+        let errors = item?.errorLog()?.events.map { "\($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" }.joined(separator: "; ") ?? "none"
+        emit("trace", ["message": "\(step): item=\(item?.status.rawValue ?? -1) player=\(player.status.rawValue) control=\(player.timeControlStatus.rawValue) why=\(player.reasonForWaitingToPlay?.rawValue ?? "-") rate=\(player.rate) duration=\(item?.duration.seconds ?? -1) loaded=\(item?.loadedTimeRanges.count ?? -1) seekable=\(item?.seekableTimeRanges.count ?? -1) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) tracks=\(item?.tracks.count ?? -1) access=\(access) errors=\(errors) error=\(String(describing: item?.error)) app=\(UIApplicationState())"])
+    }
+    private func UIApplicationState() -> String {
+        #if os(iOS)
+        return "\(UIApplication.shared.applicationState.rawValue)"
+        #else
+        return "-"
+        #endif
+    }
+
     private func becomeReady(_ item: AVPlayerItem, startMs: Double, audioOrdinal: Int, generation current: Int) async {
         guard !ready else { return }
+        trace("ready to play")
+        defer { trace("became ready \(ready)") }
         // The page draws subtitles, and picks the audio track by its place in the file.
         if let subtitles = try? await item.asset.loadMediaSelectionGroup(for: .legible) { item.select(nil, in: subtitles) }
         if audioOrdinal >= 0, let audio = try? await item.asset.loadMediaSelectionGroup(for: .audible),

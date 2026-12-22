@@ -63,7 +63,8 @@ const native = bridge => {
   };
   // A broadcast on every app: join it, let it move on, go back, and pause until that part is gone.
   let part = '', joined = 0, opened = 0;
-  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); };
+  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1);
+    setTimeout(() => { if (part === 'join') { say('RELOAD'); bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); } }, 25000); };
   const broadcast = s => {
     const seconds = ms => (ms / 1000).toFixed(1);
     if (s.type === 'loadedmetadata') bridge.play();
@@ -158,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def note(self, text):
         with open(self.log_path, "a", encoding="utf-8") as log:
-            log.write(text.replace("\n", " ") + "\n")
+            log.write(f"{time.monotonic() % 1000:.2f} " + text.replace("\n", " ") + "\n")
 
     def reply(self, status, body=b"", kind="text/html; charset=utf-8", **headers):
         self.send_response(status)
@@ -174,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/player/":
             known = "volt_smoke=1" in self.headers.get("Cookie", "")
             self.note(f"page cookie={'yes' if known else 'no'}")
-            page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "false" if known else "true")
+            page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "true")
             self.reply(200, page.encode(), Cache_Control="no-store",
                        Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         elif url.path == "/log":
@@ -245,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
 
     def live(self, name):
+        self.note(f"live {name} from {self.client_address[1]} {self.headers.get('User-Agent', '')[:60]} {self.headers.get('Range', '')}")
         if name == "index.m3u8":
             Handler.live_since = self.live_since or time.monotonic()
             self.note("live playlist")
