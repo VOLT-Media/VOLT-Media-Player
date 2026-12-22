@@ -195,5 +195,6 @@ mod catalog_tests {
         assert_eq!(keys[46], "0047_title_matching");
         assert_eq!(keys[47], "0048_library_integrity");
         assert_eq!(keys[48], "0049_notifications");
+        assert_eq!(keys[49], "0050_integrations");
     }
 }

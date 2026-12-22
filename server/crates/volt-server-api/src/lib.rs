@@ -86,3 +86,4 @@ mod music;
 pub mod live_tv;
 
 mod updates;
+mod integrations;

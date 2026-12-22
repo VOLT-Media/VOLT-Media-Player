@@ -148,6 +148,7 @@ mod playlists;
 pub mod music;
 mod recommendations;
 mod remote_access;
+mod integrations;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -239,6 +240,7 @@ pub struct App {
     people: crate::metadata::people::PeopleService,
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
+    integrations: crate::integrations::IntegrationRuntime,
     server_events: crate::server_events::ServerEventsService,
 }
 
@@ -442,6 +444,22 @@ impl App {
         let playlists = PlaylistService::new(datastore.datastore());
         let recommendations = crate::recommendations::service::RecommendationService::new(crate::recommendations::store::RecommendationStore::new(datastore.datastore()), config.clone(), event_bus.clone());
         let server_events = crate::server_events::ServerEventsService::new(datastore.datastore(), event_bus.clone());
+        let integrations = crate::integrations::IntegrationRuntime::new(
+            datastore.datastore(),
+            event_bus.clone(),
+            crate::integrations::webhooks::WebhookService::new(
+                datastore.datastore(),
+                configuration.clone(),
+                config.listen_addr.port(),
+            ),
+            crate::integrations::trakt::TraktService::new(
+                &config,
+                datastore.datastore(),
+                configuration.clone(),
+                (*datastore.personalization_store()).clone(),
+                event_bus.clone(),
+            )?,
+        );
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -481,6 +499,7 @@ impl App {
             people,
             artwork,
             updates,
+            integrations,
             server_events,
         };
         app.register_library_jobs()?;
@@ -555,6 +574,7 @@ impl App {
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
         handles.push(self.updates.spawn(shutdown.clone()));
+        handles.extend(self.integrations.spawn(shutdown.clone()));
         handles.extend(self.spawn_server_events(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));

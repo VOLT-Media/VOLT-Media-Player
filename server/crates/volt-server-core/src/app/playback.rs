@@ -43,8 +43,6 @@ use crate::playback::service::{
 
 use super::{App, MAX_EVENT_HISTORY_LIMIT};
 
-const WATCHED_COMPLETION_NUMERATOR: u64 = 95;
-const WATCHED_COMPLETION_DENOMINATOR: u64 = 100;
 const PLAYBACK_EVENT_TOPICS: [&str; 4] = [
     PLAYBACK_STARTED_TOPIC,
     PLAYBACK_PROGRESS_REPORTED_TOPIC,
@@ -1085,13 +1083,7 @@ impl App {
 }
 
 fn playback_session_is_complete(session: &PlaybackSession) -> bool {
-    let Some(runtime_ms) = session.runtime_ms.filter(|runtime_ms| *runtime_ms > 0) else {
-        return false;
-    };
-    session
-        .position_ms
-        .saturating_mul(WATCHED_COMPLETION_DENOMINATOR)
-        >= runtime_ms.saturating_mul(WATCHED_COMPLETION_NUMERATOR)
+    crate::integrations::reached_the_end(session.position_ms, session.runtime_ms)
 }
 
 fn personalized_item_ref_for_playback_session(session: &PlaybackSession) -> PersonalizedItemRef {
