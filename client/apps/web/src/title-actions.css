@@ -21,9 +21,11 @@
 .episode-row { flex: 0 0 clamp(220px, 22vw, 340px); min-width: 0; }
 .episode-row > .episode-preview { position: relative; width: 100%; }
 .full-title-page .episode-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-right: 8px; }
+.episode-row-actions { display: flex; gap: 8px; }
 .full-title-page .season-episode-status .shelf-heading { flex-wrap: wrap; gap: 8px 16px; }
 .full-title-page .shelf-heading .season-link { padding: 0; }
-.full-title-page .shelf-heading .watched-button { margin-left: auto; min-height: 38px; padding: 7px 16px; font-size: .82rem; }
+.full-title-page .shelf-heading .watched-button { margin-left: auto; }
+.full-title-page .shelf-heading :is(.watched-button, .download-button) { min-height: 38px; padding: 7px 16px; font-size: .82rem; }
 
 .episode-marks { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .browse-shell .episode-marks .rating-button { min-height: 40px; padding: 7px 14px; font-size: .8rem; border-radius: 20px; }

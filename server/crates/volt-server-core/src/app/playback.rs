@@ -2,6 +2,7 @@ use anyhow::{Result, anyhow};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
+use volt_model::common::time::TimestampMs;
 use volt_model::events::envelope::EventEnvelope;
 use volt_model::identity::ids::{
     LibraryId, MediaSourceId, PlaybackSessionId, SessionId, StreamLeaseId,
@@ -43,8 +44,8 @@ use crate::playback::service::{
 
 use super::{App, MAX_EVENT_HISTORY_LIMIT};
 
-const WATCHED_COMPLETION_NUMERATOR: u64 = 95;
-const WATCHED_COMPLETION_DENOMINATOR: u64 = 100;
+pub(super) const WATCHED_COMPLETION_NUMERATOR: u64 = 95;
+pub(super) const WATCHED_COMPLETION_DENOMINATOR: u64 = 100;
 const PLAYBACK_EVENT_TOPICS: [&str; 4] = [
     PLAYBACK_STARTED_TOPIC,
     PLAYBACK_PROGRESS_REPORTED_TOPIC,
@@ -472,6 +473,25 @@ impl App {
         media_id: &str,
         position_ms: u64,
     ) -> Result<Option<PlaybackBookmark>> {
+        self.set_playback_bookmark_position_at(
+            action_context,
+            actor,
+            media_id,
+            position_ms,
+            TimestampMs::now().0,
+        )
+    }
+
+    /// `updated_at_ms` is when it was watched, which is earlier than now for something
+    /// watched away from the server.
+    pub(super) fn set_playback_bookmark_position_at(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        media_id: &str,
+        position_ms: u64,
+        updated_at_ms: u64,
+    ) -> Result<Option<PlaybackBookmark>> {
         self.ensure_authorized(
             action_context,
             actor,
@@ -488,7 +508,7 @@ impl App {
             .ok_or_else(|| anyhow!("authenticated user required for playback"))?;
         let bookmark = self
             .playback
-            .set_bookmark_position(user_id, &item, position_ms)?;
+            .set_bookmark_position(user_id, &item, position_ms, updated_at_ms)?;
         let event = self.audit.record_event(
             action_context,
             PLAYBACK_BOOKMARK_UPDATED_TOPIC,

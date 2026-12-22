@@ -1,0 +1,8 @@
+.download-button svg { width: 1.15em; height: 1.15em; flex: none; }
+.download-button[data-state="done"] svg, .download-toggle[data-state="done"] { color: var(--primary); }
+.download-button[data-state="failed"], .download-toggle[data-state="failed"] { color: #ffb4a8; }
+.download-toggle[data-state="active"] { border-color: transparent; color: var(--primary); }
+.download-choice input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.download-choice > span:nth-child(2) { display: grid; gap: 2px; white-space: normal; }
+.download-choice strong { font-weight: 600; }
+.saved-dialog .download-note { color: var(--muted); font-size: .9rem; }

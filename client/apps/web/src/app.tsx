@@ -105,6 +105,8 @@ import { useWatchMediaBridge } from "./watch-media-bridge";
 import { toggleVideoFullscreen, type WebkitVideo } from "./native-playback";
 import { episodeCoordinates, isTelevision, PlayerIcon, PlayerTitleIdentity } from "./player-controls";
 import { DiscoverPage } from "./discover-page";
+import { DownloadButton } from "./download-button";
+import { downloadsBridge, useDownloadsSync } from "./downloads";
 import { automaticQuality, clearAutomaticQuality, lowerStep, startingQuality, useAdaptiveQuality } from "./player/adaptive-quality";
 import { useVideoGestures } from "./player/gestures";
 import { formatPlaybackClock, languageKey, languageName } from "./player/labels";
@@ -324,6 +326,9 @@ function shouldForceBrowserSessionRefresh(): boolean {
 
 function AppRoutes({ state }: { state: AppRuntimeState }) {
   usePlayerPreferencesSync(state.runtime, state.auth.is_authenticated ? state.auth.access_token : null);
+  const viewer = state.auth.is_authenticated ? state.auth.viewer?.profile : null;
+  useDownloadsSync(state.runtime, viewer ? { id: viewer.id, name: viewer.display_name } : null,
+    state.ready && !state.auth.is_authenticated && state.connection.state === "signed_out", state.auth.access_token);
   if (!state.ready || !state.runtime) {
     return <BrowseSkeleton label="Loading Volt" hero />;
   }
@@ -657,6 +662,7 @@ function Sidebar({
           {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
+        {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>Downloads</button> : null}
         <Link to="/player/settings">Account & playback settings</Link>
         <button
           className="secondary-button"
@@ -1196,6 +1202,8 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
               !season.resumeEntry && season.episodes[0] ? <WatchLaunchLink className="primary-button" playableRef={season.episodes[0].playableRef} startMode="beginning">{numberedPlayLabel(season.seasonNumber, season.episodes[0].episodeNumber)}</WatchLaunchLink> : null}
             {season.episodes.length ? <WatchedButton key={season.seasonSlug} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
               played={season.episodes.every(episode => episode.userData?.played)} subject={season.seasonTitle} /> : null}
+            <DownloadButton key={`download:${season.seasonSlug}`} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
+              subject={`${season.title}, ${season.seasonTitle}`} posterUrl={season.posterUrl} />
           </div>
         </div>
       </section>
@@ -1221,6 +1229,7 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
                 <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
                 <RatingButton runtime={runtime} itemRef={episodeItemRef(episode)} rating={episode.userData?.personalRating} title={episode.title} />
                 <AddToButton compact runtime={runtime} itemRef={episodeItemRef(episode)} title={episode.title} />
+                <DownloadButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} subject={episode.title} posterUrl={season.posterUrl} />
               </div>
             </div>
           </article>)}</div> : <EmptyCatalogState title="No episodes available" body="Episodes will appear after this season has been added to your library." />}

@@ -55,7 +55,7 @@ async function change(runtime: VoltRuntimeLike, [operation, input]: readonly [st
 }
 
 /** A small window over the page. It keeps focus inside and gives it back to what opened it. */
-function SavedDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function SavedDialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current!;

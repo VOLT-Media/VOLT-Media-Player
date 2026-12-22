@@ -36,7 +36,7 @@ use crate::media_runtime::probe::MediaProbeBackend;
 use crate::media_runtime::seek::{SeekArtifactBackend, SeekArtifactOutput, SeekArtifactRequest};
 use crate::media_runtime::stream::{
     HlsOutputAudioMode, HlsOutputVideoCodec, HlsSourceVideo, HlsSubtitleTrack, HlsWorkerPlan,
-    StreamWorkerBackend, StreamWorkerCompilation,
+    OfflineFilePlan, StreamWorkerBackend, StreamWorkerCompilation,
 };
 use crate::media_runtime::subtitle::{
     SubtitleArtifactBackend, SubtitleExtractionRequest, SubtitleFontAttachmentExtractionRequest,
@@ -622,6 +622,14 @@ impl StreamWorkerBackend for FfmpegStreamWorkerBackend {
             debug_args: args,
         })
     }
+
+    fn compile_offline_file(
+        &self,
+        plan: &OfflineFilePlan,
+        profile: volt_model::media_runtime::EncodingProfile,
+    ) -> Result<StreamWorkerCompilation> {
+        self.offline_file(plan, profile)
+    }
 }
 
 impl FfmpegStreamWorkerBackend {
@@ -917,6 +925,9 @@ impl FfmpegStreamWorkerBackend {
                 .is_some_and(|profile| profile.eq_ignore_ascii_case("baseline"))
     }
 }
+
+#[path = "offline_file.rs"]
+pub(crate) mod offline_file;
 
 #[cfg(test)]
 #[path = "process_tests.rs"]

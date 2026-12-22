@@ -176,6 +176,7 @@ pub struct QueryRoot(
     crate::remote_access::RemoteAccessQuery,
     TitlesQuery,
     crate::updates::UpdatesQuery,
+    crate::downloads::DownloadsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -201,6 +202,7 @@ pub struct MutationRoot(
     crate::remote_access::RemoteAccessMutation,
     TitlesMutation,
     crate::updates::UpdatesMutation,
+    crate::downloads::DownloadsMutation,
 );
 
 #[derive(MergedSubscription, Default)]
@@ -346,6 +348,18 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         .route(
             "/media/trailers/{ticket}/trailer.mp4",
             get(crate::trailers::stream).head(crate::trailers::stream),
+        )
+        .route(
+            "/media/downloads/{id}",
+            axum::routing::delete(crate::downloads::release_handler),
+        )
+        .route(
+            "/media/downloads/{id}/status",
+            get(crate::downloads::status_handler),
+        )
+        .route(
+            "/media/downloads/{id}/file",
+            get(crate::downloads::file_handler).head(crate::downloads::file_handler),
         )
         .route(
             "/media/leases/{lease_id}/file",

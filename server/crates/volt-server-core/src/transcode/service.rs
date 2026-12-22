@@ -9,7 +9,7 @@ use volt_model::media_runtime::{
 use crate::config::AppConfig;
 use crate::media_runtime::hardware::{HardwareAccelerationService, HardwareSelectionPlan};
 use crate::media_runtime::service::MediaRuntimeService;
-use crate::media_runtime::stream::{HlsWorkerPlan, StreamWorkerBackend, StreamWorkerCompilation};
+use crate::media_runtime::stream::{HlsWorkerPlan, OfflineFilePlan, StreamWorkerBackend, StreamWorkerCompilation};
 
 #[derive(Debug, Clone)]
 pub struct TranscodeService {
@@ -109,6 +109,30 @@ impl TranscodeService {
         let mut selected_plan = plan.clone();
         selected_plan.transcode_execution_path = Some(execution_path);
         self.backend.compile_hls_worker_with_profile(&selected_plan, self.hardware.policy_settings().encoding_profile)
+    }
+
+    /// Every way this server can make the file, best first. A graphics driver can refuse a
+    /// particular film, and the last one always works without it.
+    pub fn compile_offline_file(&self, plan: &OfflineFilePlan) -> Result<Vec<StreamWorkerCompilation>> {
+        let profile = self.hardware.policy_settings().encoding_profile;
+        let mut paths = Vec::new();
+        if plan.video.method == volt_model::playback::model::PlaybackMethod::HlsTranscode {
+            if let Ok(selection) = self.select_execution_plan(&requirements_for_hls_worker(&plan.video)) {
+                paths.push(selection.primary_path);
+                paths.extend(selection.fallback_path);
+            }
+        }
+        if !paths.contains(&TranscodeExecutionPath::software()) {
+            paths.push(TranscodeExecutionPath::software());
+        }
+        paths
+            .into_iter()
+            .map(|path| {
+                let mut plan = plan.clone();
+                plan.video.transcode_execution_path = Some(path);
+                self.backend.compile_offline_file(&plan, profile)
+            })
+            .collect()
     }
 
     pub fn hardware_acceleration(&self) -> HardwareAccelerationService {

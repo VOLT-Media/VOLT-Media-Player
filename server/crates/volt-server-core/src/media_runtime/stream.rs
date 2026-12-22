@@ -122,6 +122,44 @@ pub struct HlsWorkerPlan {
     pub transcode_execution_path: Option<TranscodeExecutionPath>,
 }
 
+/// One audio track of a file made for offline viewing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineAudioTrack {
+    pub stream_index: u32,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    /// Keep the track as it is instead of converting it to AAC.
+    pub copy: bool,
+    pub channels: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OfflineSubtitleSource {
+    /// A text track inside the film's own file.
+    Embedded(u32),
+    /// A WebVTT file beside it.
+    File(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineSubtitleTrack {
+    pub source: OfflineSubtitleSource,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub is_forced: bool,
+    pub is_sdh: bool,
+}
+
+/// A single MP4 with every audio and text subtitle track, for watching without the server.
+#[derive(Debug, Clone)]
+pub struct OfflineFilePlan {
+    /// How to produce the picture. Its audio and subtitle choices are not used.
+    pub video: HlsWorkerPlan,
+    pub audio: Vec<OfflineAudioTrack>,
+    pub subtitles: Vec<OfflineSubtitleTrack>,
+    pub output_path: PathBuf,
+}
+
 #[derive(Debug, Clone)]
 pub struct StreamWorkerCompilation {
     pub process: ManagedProcessSpec,
@@ -137,6 +175,9 @@ pub trait StreamWorkerBackend: Debug + Send + Sync {
     fn compile_hls_worker(&self, plan: &HlsWorkerPlan) -> Result<StreamWorkerCompilation>;
     fn compile_hls_worker_with_profile(&self, plan: &HlsWorkerPlan, _profile: EncodingProfile) -> Result<StreamWorkerCompilation> {
         self.compile_hls_worker(plan)
+    }
+    fn compile_offline_file(&self, _plan: &OfflineFilePlan, _profile: EncodingProfile) -> Result<StreamWorkerCompilation> {
+        anyhow::bail!("this server cannot prepare files for offline viewing")
     }
 }
 
@@ -157,5 +198,8 @@ where
     }
     fn compile_hls_worker_with_profile(&self, plan: &HlsWorkerPlan, profile: EncodingProfile) -> Result<StreamWorkerCompilation> {
         self.as_ref().compile_hls_worker_with_profile(plan, profile)
+    }
+    fn compile_offline_file(&self, plan: &OfflineFilePlan, profile: EncodingProfile) -> Result<StreamWorkerCompilation> {
+        self.as_ref().compile_offline_file(plan, profile)
     }
 }

@@ -22,6 +22,7 @@ pub mod dashboard_compat;
 pub mod devices;
 pub mod devices_compat;
 pub mod display_preferences_compat;
+pub mod downloads;
 pub mod environment_compat;
 pub mod events;
 pub mod filters_compat;

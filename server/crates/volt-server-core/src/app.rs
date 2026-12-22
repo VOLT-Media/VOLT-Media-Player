@@ -137,6 +137,7 @@ mod backups;
 mod clients;
 mod collections;
 mod configuration;
+pub mod downloads;
 mod identity;
 mod profiles;
 mod external_videos;
@@ -238,6 +239,7 @@ pub struct App {
     people: crate::metadata::people::PeopleService,
     artwork: crate::metadata::artwork_cache::ArtworkCache,
     updates: crate::updates::UpdateService,
+    downloads: crate::downloads::OfflineDownloadService,
 }
 
 fn log_metadata_provider_status(
@@ -435,6 +437,13 @@ impl App {
             )?;
         }
         let updates = crate::updates::UpdateService::new(configuration.clone());
+        let downloads = crate::downloads::OfflineDownloadService::new(
+            datastore.datastore(),
+            // Beside the folder for live conversions, which is emptied on every start.
+            config.playback_hls_root_dir.with_file_name("offline-downloads"),
+            playback.clone(),
+            transcode.clone(),
+        );
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -478,6 +487,7 @@ impl App {
             people,
             artwork,
             updates,
+            downloads,
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -551,6 +561,7 @@ impl App {
     ) -> ServerBackgroundTasks {
         let mut handles = Vec::new();
         handles.push(self.updates.spawn(shutdown.clone()));
+        handles.push(self.downloads.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
