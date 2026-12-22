@@ -83,3 +83,4 @@ VOLT has no public release yet, so everything is under "Unreleased". The list co
 - Visitors who come through a proxy never count as the server's own computer.
 - The server limits which addresses it contacts in the home network.
 - Native apps require `https` for servers on the internet.
+- Packages with known security problems are updated. One of them let a signed-in person stop the server with a single crafted request.
