@@ -198,10 +198,45 @@ pub struct PlayerSeasonSummary {
     pub episode_count: u32,
 }
 
+/// What the file behind a title contains, for the title page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub video_bit_depth: Option<u32>,
+    pub frame_rate: Option<f64>,
+    pub bitrate_bps: Option<u64>,
+    pub audio: Vec<PlayerMediaAudio>,
+    pub subtitles: Vec<PlayerMediaSubtitle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaAudio {
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub profile: Option<String>,
+    pub channels: Option<u32>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaSubtitle {
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub is_forced: bool,
+    pub is_sdh: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTitleDetail {
     #[serde(default)]
     pub media_features: Vec<String>,
+    #[serde(default)]
+    pub media_info: Option<PlayerMediaInfo>,
     pub library: PlayerLibrary,
     pub title_ref: String,
     pub title_id: String,

@@ -2917,6 +2917,12 @@ describe("Volt browser player", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).not.toBeInTheDocument();
     await waitFor(() => expect(opener).toHaveFocus());
+    // Focus is back on the button, but Space pauses instead of opening the menu again.
+    const pausedBefore = runtime.playbackControllerSnapshot().paused;
+    await user.keyboard(" ");
+    expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).not.toBeInTheDocument();
+    expect(runtime.playbackControllerSnapshot().paused).toBe(!pausedBefore);
+    await user.keyboard(" ");
     await user.click(document.querySelector("video")!);
     await waitFor(() => expect(runtime.setChromePinned).toHaveBeenLastCalledWith(false));
   });

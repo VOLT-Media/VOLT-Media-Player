@@ -1568,6 +1568,7 @@ function ModernWatchPlaybackSurface({
   const [showDebug, setShowDebug] = useState(false);
   const [panel, setPanel] = useState<PlayerPanel | null>(null);
   const panelOpener = useRef<HTMLElement | null>(null);
+  const tabbingRef = useRef(false);
   const menuOpen = settingsOpen || panel !== null;
   const [touchOnly] = useState(() => window.matchMedia?.("(hover: none)").matches ?? false);
   const [preferences, updatePreferences] = usePlayerPreferences(runtime);
@@ -1868,6 +1869,7 @@ function ModernWatchPlaybackSurface({
     noteControlInteraction();
   });
   const closePanel = useEffectEvent(() => {
+    tabbingRef.current = false;
     setPanel(null);
     runtime.setChromePinned(controlsHoveredRef.current || controlsFocusedRef.current);
     const opener = panelOpener.current;
@@ -2146,6 +2148,7 @@ function ModernWatchPlaybackSurface({
     const handleShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const stage = stageRef.current;
+      if (event.key === "Tab") tabbingRef.current = true;
       if (tvControls && stage && handleTelevisionKey(event, stage)) return;
       if (panel) {
         if (event.key === "Escape") { event.preventDefault(); closePanel(); }
@@ -2154,10 +2157,16 @@ function ModernWatchPlaybackSurface({
       if (event.key === "Escape" && settingsOpen) {
         event.preventDefault();
         setSettingsOpen(false);
+        tabbingRef.current = false;
         stage?.querySelector<HTMLElement>(".watch-settings > summary")?.focus({ preventScroll: true });
         return;
       }
-      if (!playback || shouldIgnorePlaybackShortcut(event) ||
+      // A control keeps focus after a click, or once its menu closes. Space presses it
+      // only when the viewer moved there with Tab; otherwise Space plays and pauses.
+      const spacePauses = !tvControls && event.key === " " && !tabbingRef.current &&
+        event.target instanceof HTMLElement && event.target.closest("button, summary") !== null &&
+        !event.target.closest(".playback-problem, .watch-next-up-overlay, .watch-settings[open], [role='dialog']");
+      if (!playback || (!spacePauses && shouldIgnorePlaybackShortcut(event)) ||
           (tvControls && event.target instanceof HTMLElement && event.target.closest("summary, a, .watch-settings[open]"))) {
         return;
       }
@@ -2188,6 +2197,9 @@ function ModernWatchPlaybackSurface({
       }
       if (key === " " || key.toLowerCase() === "k") {
         event.preventDefault();
+        // Firefox presses the focused button when Space comes up, whatever happened on the way down.
+        if (spacePauses) window.addEventListener("keyup", up => { if (up.key === " ") up.preventDefault(); }, { once: true, capture: true });
+        if (event.repeat) return;
         togglePlayback();
         return;
       }
@@ -2398,7 +2410,7 @@ function ModernWatchPlaybackSurface({
         </video>
         <SubtitleLayer
           video={videoElement}
-          url={activeSubtitleTrack?.deliveryUrl ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
+          url={activeSubtitleTrack?.deliveryUrl && !terminalErrorMessage ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
           offsetMs={subtitleOffsetMs}
           preferences={preferences}
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}
