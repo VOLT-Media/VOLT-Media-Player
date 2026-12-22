@@ -122,8 +122,6 @@ pub(super) fn decision_for_source(
     let selected_subtitle_is_text = selected_subtitle_track.is_some_and(|track| {
         matches!(track.status, PlaybackSubtitleTrackStatus::Ready) && !track.requires_transcode
     });
-    let selected_subtitle_pending = selected_subtitle_track
-        .is_some_and(|track| track.status == PlaybackSubtitleTrackStatus::Pending);
     let selected_subtitle_requires_transcode =
         selected_subtitle_track.is_some_and(|track| track.requires_transcode);
     let selected_subtitle_unavailable = selected_subtitle_track.is_some_and(|track| {
@@ -132,8 +130,7 @@ pub(super) fn decision_for_source(
     let mut tone_map_hdr_to_sdr = source_requires_tone_map_hdr_to_sdr(details, playback_profile);
     let dolby_vision_compatible = dolby_vision_supports_source(playback_profile, details);
 
-    let direct_ok = !selected_subtitle_pending
-        && !selected_subtitle_requires_transcode
+    let direct_ok = !selected_subtitle_requires_transcode
         && !tone_map_hdr_to_sdr
         && dolby_vision_compatible
         && is_direct_file_compatible(
@@ -150,8 +147,7 @@ pub(super) fn decision_for_source(
         reasons.push(PlaybackReasonCode::DirectFileNotSupported);
     }
 
-    let remux_ok = !selected_subtitle_pending
-        && !selected_subtitle_requires_transcode
+    let remux_ok = !selected_subtitle_requires_transcode
         && hls_remux_available
         && playback_profile.supports_hls_fmp4
         && !tone_map_hdr_to_sdr
@@ -169,8 +165,7 @@ pub(super) fn decision_for_source(
 
     let transcode_ok = hls_transcode_available
         && playback_profile.supports_hls_fmp4
-        && actor.transcoding_allowed
-        && !selected_subtitle_pending;
+        && actor.transcoding_allowed;
     if transcode_ok {
         candidates.push(PlaybackMethod::HlsTranscode);
     }
@@ -192,9 +187,6 @@ pub(super) fn decision_for_source(
         }
         if selected_subtitle_requires_transcode {
             reasons.push(PlaybackReasonCode::SubtitleBurnInRequired);
-        }
-        if selected_subtitle_pending {
-            reasons.push(PlaybackReasonCode::SubtitleArtifactPending);
         }
         if selected_subtitle_unavailable {
             reasons.push(PlaybackReasonCode::UnsupportedSubtitleSelection);

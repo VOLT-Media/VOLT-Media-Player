@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, anyhow, bail};
@@ -55,6 +55,38 @@ pub struct ExternalSubtitleUpload {
     pub bytes: Vec<u8>,
 }
 
+/// Holds a file's place in the in-progress set until its subtitles are done, even if
+/// the thread preparing them panics.
+struct SubtitlesInProgress {
+    sources: Arc<Mutex<HashSet<MediaSourceId>>>,
+    media_source_id: MediaSourceId,
+}
+
+impl SubtitlesInProgress {
+    fn claim(
+        sources: &Arc<Mutex<HashSet<MediaSourceId>>>,
+        media_source_id: MediaSourceId,
+    ) -> Option<Self> {
+        sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(media_source_id)
+            .then(|| Self {
+                sources: sources.clone(),
+                media_source_id,
+            })
+    }
+}
+
+impl Drop for SubtitlesInProgress {
+    fn drop(&mut self) {
+        self.sources
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.media_source_id);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ArtifactService {
     store: Arc<ArtifactStore>,
@@ -64,6 +96,8 @@ pub struct ArtifactService {
     seek_backend: Arc<dyn SeekArtifactBackend>,
     trickplay_backend: Arc<dyn TrickplayArtifactBackend>,
     operations: Option<OperationsService>,
+    /// Files whose subtitles are being extracted for someone who is watching them.
+    subtitles_in_progress: Arc<Mutex<HashSet<MediaSourceId>>>,
 }
 
 impl ArtifactService {
@@ -89,6 +123,7 @@ impl ArtifactService {
             seek_backend: media_runtime.seek_backend(),
             trickplay_backend: media_runtime.trickplay_backend(),
             operations: None,
+            subtitles_in_progress: Arc::default(),
         })
     }
 
@@ -240,26 +275,78 @@ impl ArtifactService {
         for record in self.list_pending_records(limit)? {
             report.attempted_tracks += 1;
             report.last_media_source_id = Some(record.media_source_id);
-            match self.derive_record(&record) {
-                Ok(artifact_path) => {
-                    self.mark_ready(record.media_source_id, record.stream_index, &artifact_path)?;
-                    report.ready_tracks += 1;
-                }
-                Err(error) => {
-                    self.mark_failed(
-                        record.media_source_id,
-                        record.stream_index,
-                        &error.to_string(),
-                    )?;
-                    if let Some(operations) = self.operations.as_ref() {
-                        operations.record_subtitle_artifact_failure();
-                    }
-                    report.failed_tracks += 1;
-                }
+            if self.derive_subtitle(&record)? {
+                report.ready_tracks += 1;
+            } else {
+                report.failed_tracks += 1;
             }
         }
         self.cleanup_orphaned_source_directories()?;
         Ok(report)
+    }
+
+    /// Extracts one pending track and records the outcome. True when it is ready.
+    fn derive_subtitle(&self, record: &SubtitleArtifactRecord) -> Result<bool> {
+        match self.derive_record(record) {
+            Ok(artifact_path) => {
+                self.mark_ready(record.media_source_id, record.stream_index, &artifact_path)?;
+                Ok(true)
+            }
+            Err(error) => {
+                self.mark_failed(
+                    record.media_source_id,
+                    record.stream_index,
+                    &error.to_string(),
+                )?;
+                if let Some(operations) = self.operations.as_ref() {
+                    operations.record_subtitle_artifact_failure();
+                }
+                Ok(false)
+            }
+        }
+    }
+
+    /// Whether a track is still waiting for extraction. Asking also starts it, in the
+    /// background and with this track first: a viewer should not wait for a library job.
+    pub(crate) fn subtitle_is_being_prepared(
+        &self,
+        media_source_id: MediaSourceId,
+        stream_index: u32,
+    ) -> Result<bool> {
+        let pending =
+            |record: &SubtitleArtifactRecord| record.status == SubtitleArtifactStatus::Pending;
+        if !self
+            .load_record(media_source_id, stream_index)?
+            .as_ref()
+            .is_some_and(pending)
+        {
+            return Ok(false);
+        }
+        let Some(in_progress) =
+            SubtitlesInProgress::claim(&self.subtitles_in_progress, media_source_id)
+        else {
+            return Ok(true);
+        };
+        let artifacts = self.clone();
+        std::thread::Builder::new()
+            .name("volt-subtitles".to_string())
+            .spawn(move || {
+                let _in_progress = in_progress;
+                let result = artifacts
+                    .load_records_for_source(media_source_id)
+                    .and_then(|mut records| {
+                        records.retain(pending);
+                        records.sort_by_key(|record| record.stream_index != stream_index);
+                        for record in &records {
+                            artifacts.derive_subtitle(record)?;
+                        }
+                        Ok(())
+                    });
+                if let Err(error) = result {
+                    tracing::warn!(%media_source_id, %error, "subtitles could not be prepared");
+                }
+            })?;
+        Ok(true)
     }
 
     pub fn subtitle_vtt(

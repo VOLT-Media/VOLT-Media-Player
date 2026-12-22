@@ -238,7 +238,7 @@ export type VoltRuntimeLike = {
   recoverPlaybackLease(leaseId: string, positionMs: number): Promise<unknown>;
   setAutoplayNextEnabled(enabled: boolean): Promise<unknown>;
   dismissNextUpForCurrentPlayable(): void;
-  playNextPlayable(): Promise<unknown>;
+  playNextPlayable(trackPreferences?: TrackPreferences): Promise<unknown>;
   setAudioTrack(trackIndex?: number | null): Promise<unknown>;
   setSubtitleTrack(trackIndex?: number | null): Promise<unknown>;
   showChrome(): void;

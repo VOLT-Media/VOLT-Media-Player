@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { PlayerChapter } from "./runtime/module";
 
 // "Skip intro" / "Skip credits" from the server's Jellyfin-compatible media
 // segments (chapters or audio shared between episodes of a season).
@@ -6,6 +7,17 @@ import { useEffect, useRef, useState } from "react";
 export type MediaSegment = { type: "Intro" | "Outro" | "Recap" | "Preview" | "Commercial" | "Unknown"; startMs: number; endMs: number };
 
 const TICKS_PER_MS = 10_000;
+const CHAPTER_TYPES: Record<string, MediaSegment["type"]> = {
+  intro: "Intro", opening: "Intro", recap: "Recap", credits: "Outro", "end credits": "Outro",
+};
+
+/** Files that name their chapters need no detection. */
+export function chapterSegments(chapters: PlayerChapter[]): MediaSegment[] {
+  return chapters.flatMap(({ title, startPositionMs, endPositionMs }) => {
+    const type = CHAPTER_TYPES[title?.trim().toLowerCase() ?? ""];
+    return type && endPositionMs !== null ? [{ type, startMs: startPositionMs, endMs: endPositionMs }] : [];
+  });
+}
 /** Hide the button in the last second of a segment: it would only flash. */
 const END_GRACE_MS = 1_000;
 /** A season's first request starts detection; ask once more a bit later. */

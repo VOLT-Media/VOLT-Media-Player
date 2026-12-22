@@ -26,7 +26,7 @@ export function episodeCoordinates(playable: PlayerPlayable): string | null {
     episode !== undefined ? `Episode ${Number(episode)}` : null].filter(Boolean).join(" / ") || playable.subtitle;
 }
 
-export function PlayerIcon({ name }: { name: "back" | "volume" | "muted" | "fullscreen" | "restore" | "settings" }) {
+export function PlayerIcon({ name }: { name: "back" | "volume" | "muted" | "fullscreen" | "restore" | "settings" | "previous" | "next" | "episodes" | "chapters" | "subtitles" | "pip" }) {
   const paths = {
     back: "M20 12H4m7-7-7 7 7 7",
     volume: "M11 4 5 9H2v6h3l6 5ZM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",
@@ -34,6 +34,12 @@ export function PlayerIcon({ name }: { name: "back" | "volume" | "muted" | "full
     fullscreen: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
     restore: "M3 8h5V3m8 0v5h5M8 21v-5H3m18 0h-5v5",
     settings: "M4 7h16M4 17h16M9 4v6m6 4v6",
+    previous: "M6 5v14M19 5.5v13L9 12Z",
+    next: "M18 5v14M5 5.5v13L15 12Z",
+    episodes: "M3 5h18v10H3ZM7 19h10M10.5 7.8v4.4l3.6-2.2Z",
+    chapters: "M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11",
+    subtitles: "M3 5h18v14H3ZM7 11h4M14 11h3M7 15h3M13 15h4",
+    pip: "M21 11V5H3v14h7M13 13h8v6h-8Z",
   };
   return <svg className="watch-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }

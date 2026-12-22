@@ -74,6 +74,7 @@ export function useWatchMediaBridge({
   // Where the attached source has to start. The runtime forgets its own copy as soon
   // as the element reports `play`, which happens before the media has loaded.
   const startTargetRef = useRef<{ positionMs: number; retried: boolean } | null>(null);
+  const convertedRef = useRef(false);
   const playback = controller.playback;
   const nativeVod = playback?.delivery.variantManifestUrl?.endsWith("/native-vod.m3u8");
 
@@ -497,6 +498,18 @@ export function useWatchMediaBridge({
     return () => video.removeEventListener("seeked", handleSeeked);
   }, [controller.pendingDirectSeekPositionMs, nativeVod, playback?.lease.id, runtime]);
 
+  /** Some files claim a format the device then cannot play. Convert once before giving up. */
+  const convertInstead = () => {
+    if (controller.attachStrategy !== "direct_file" || controller.qualityPreference === "direct" || convertedRef.current) return false;
+    convertedRef.current = true;
+    const generation = controller.playbackGeneration;
+    runtime.bridgePlaybackRecovering("Converting this file…");
+    void runtime.setPlaybackQuality("convert").catch(error => {
+      if (activePlaybackGenerationRef.current === generation) runtime.bridgePlaybackFatalError(String(error));
+    });
+    return true;
+  };
+
   /** True until the source reaches the place it was asked to start from. Its earlier
    * positions are not the viewer's, and saving one would lose their place. */
   const startIsPending = (video: HTMLVideoElement) => {
@@ -515,6 +528,7 @@ export function useWatchMediaBridge({
       if (!error || controller.attachStrategy === "hls_js" || error.code === 1) return;
       if (error.code === 2 && playback && deferPlaybackRecovery(playback.lease.id)) return;
       if (error.code === 2) void reportPlayback();
+      if ((error.code === 3 || error.code === 4) && convertInstead()) return;
       const message = error.code === 2
         ? "The video connection was interrupted. Reopen the title to reconnect."
         : error.code === 3

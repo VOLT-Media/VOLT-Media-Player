@@ -218,6 +218,13 @@ where
             return Err(LeaseAccessError::WorkerStarting);
         }
         self.touch_lease(&access, access.lease.route_scope == StreamRouteScope::File)?;
+        if self
+            .artifacts
+            .subtitle_is_being_prepared(access.lease.media_source_id, stream_index)
+            .map_err(|_| LeaseAccessError::Unknown)?
+        {
+            return Err(LeaseAccessError::WorkerStarting);
+        }
         let shift_to_origin = access.lease.route_scope == StreamRouteScope::Hls && !copy_timestamps;
         let contents = self
             .artifacts

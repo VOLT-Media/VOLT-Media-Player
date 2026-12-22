@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
+import { PlayerPreferencesSettings } from "./player/settings-section";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
 const qualities = [["auto","Auto"],["2160","4K"],["1080","1080p"],["720","720p"],["480","480p"]] as const;
@@ -67,7 +68,8 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
           try { localStorage.setItem("volt.streamingQuality/" + auth.viewer?.profile.id,value); setQuality(value); setPlaybackError(""); }
           catch { setPlaybackError("The streaming quality could not be saved on this device."); }
         }}>{label}</button>)}</div></fieldset>
-      {playbackError && <p role="alert">{playbackError}</p>}</div></section>
+      {playbackError && <p role="alert">{playbackError}</p>}</div>
+      <PlayerPreferencesSettings runtime={runtime} /></section>
     <section id="preferences-Your-library" data-selected={section === "Your library"} aria-labelledby="settings-library"><h2 id="settings-library">Your library</h2><div className="settings-group"><Link className="settings-row" to="/player/my-list">My List <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/collections">Collections <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/music">Music <span aria-hidden="true">›</span></Link></div></section>
   </div></section>;
 }

@@ -63,16 +63,18 @@ pub fn preferred_tracks(decision: &Value, preferences: &Value) -> (Option<u32>, 
     });
     let playing_language = chosen_audio.or(default_audio).and_then(track_language);
 
-    let ready = || {
+    let showable = || {
         tracks(decision, "subtitleTracks").iter().filter(|track| {
-            track["status"].as_str() == Some("READY") && track["requiresTranscode"].as_bool() != Some(true)
+            // A pending track is extracted when it is first asked for.
+            matches!(track["status"].as_str(), Some("READY" | "PENDING"))
+                && track["requiresTranscode"].as_bool() != Some(true)
         })
     };
     let forced = |track: &&Value| track["isForced"].as_bool() == Some(true);
     let wanted_subtitles = preferences["subtitleLanguage"].as_str().and_then(language_key);
     let full_track = || {
         let matching = || {
-            ready().filter(|track| !forced(track)).filter(|track| {
+            showable().filter(|track| !forced(track)).filter(|track| {
                 wanted_subtitles.is_none() || track_language(track) == wanted_subtitles
             })
         };
@@ -88,7 +90,7 @@ pub fn preferred_tracks(decision: &Value, preferences: &Value) -> (Option<u32>, 
             if understood.is_none() || playing_language.is_none() {
                 None
             } else if playing_language.as_ref() == understood {
-                ready().filter(forced).find(|track| track_language(track) == playing_language)
+                showable().filter(forced).find(|track| track_language(track) == playing_language)
             } else {
                 full_track()
             }
@@ -115,7 +117,7 @@ mod tests {
                 {"streamIndex": 5, "language": "eng", "status": "READY", "isSdh": true},
                 {"streamIndex": 6, "language": "eng", "status": "READY"},
                 {"streamIndex": 7, "language": "fre", "status": "READY", "requiresTranscode": true},
-                {"streamIndex": 8, "language": "ger", "status": "PENDING"},
+                {"streamIndex": 8, "language": "ger", "status": "UNAVAILABLE"},
             ],
         })
     }
