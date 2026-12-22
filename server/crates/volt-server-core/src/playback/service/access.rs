@@ -72,6 +72,13 @@ where
     pub(crate) fn profile_session_for_lease(&self,lease_id:&StreamLeaseId)->Result<Option<volt_model::playback::session::PlaybackSession>> {
         Ok(self.store.load_lease_access(lease_id)?.map(|a|super::to_public_session(a.session)))
     }
+    /// Whether a TV that isn't a Volt client may fetch this lease's stream.
+    pub(crate) fn lease_allows_receiver(&self, lease_id: &StreamLeaseId) -> Result<bool> {
+        Ok(self.store.load_lease_access(lease_id)?.is_some_and(|access| {
+            super::ReceiverAccess::from_decision_json(&access.session.decision_json).allowed()
+        }))
+    }
+
     pub fn lease_file_access(
         &self,
         lease_id: &StreamLeaseId,
@@ -209,14 +216,8 @@ where
                 access.session.terminal_failure_summary.clone(),
             ));
         }
-        if access.lease.route_scope == StreamRouteScope::Hls
-            && matches!(
-                access.session.state,
-                PlaybackState::Starting | PlaybackState::Seeking
-            )
-        {
-            return Err(LeaseAccessError::WorkerStarting);
-        }
+        // Subtitles don't need the stream to have started: a player asks for them once,
+        // often before the first segment is ready, and doesn't ask again after an error.
         self.touch_lease(&access, access.lease.route_scope == StreamRouteScope::File)?;
         if self
             .artifacts

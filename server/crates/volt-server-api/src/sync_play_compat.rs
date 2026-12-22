@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
-use volt_model::identity::ids::SessionId;
+use volt_model::identity::ids::{SessionId, UserId};
 use volt_server_core::authz::model::ActorContext;
 
 use crate::schema::{ApiState, is_away_from_home, request_actor};
@@ -149,6 +149,21 @@ impl SyncPlayHub {
                 inner.sockets.remove(&session);
             }
         }
+    }
+
+    /// Sends `message` to every socket of a session that isn't a Volt window, such as
+    /// a Jellyfin app. `false` when there is none.
+    pub(crate) fn send_to_session(&self, session: SessionId, message: &Value) -> bool {
+        let inner = self.inner.lock();
+        let Some(senders) = inner.sockets.get(&session) else {
+            return false;
+        };
+        let message = message.to_string();
+        senders
+            .iter()
+            .filter(|sender| sender.send(message.clone()).is_ok())
+            .count()
+            > 0
     }
 
     fn deliver(&self, outbox: Outbox) {
@@ -687,6 +702,7 @@ fn play_queue(
 
 struct Caller {
     session: SessionId,
+    user: UserId,
     user_name: String,
 }
 
@@ -699,6 +715,7 @@ fn caller(
     match (actor.user.as_ref(), actor.session_id()) {
         (Some(user), Some(session)) => Ok(Caller {
             session,
+            user: user.id,
             user_name: if user.display_name.trim().is_empty() {
                 user.username.clone()
             } else {
@@ -817,8 +834,12 @@ pub(crate) struct SocketQuery {
     device_id: Option<String>,
 }
 
-/// `GET /socket?api_key=…`: the Jellyfin WebSocket. Volt only pushes SyncPlay
-/// messages on it and answers keep-alives.
+/// Clients are told to send a keep-alive every 60 seconds at most. A window that
+/// has been silent for longer is gone, even if the network never said so.
+const SOCKET_SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// `GET /socket?api_key=…`: the Jellyfin WebSocket. It carries SyncPlay, remote
+/// control (see `crate::remote`) and keep-alives.
 pub(crate) async fn socket_handler(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -835,11 +856,18 @@ pub(crate) async fn socket_handler(
     };
     let hub = state.sync_play.clone();
     let app = state.app.clone();
+    let remote_hub = state.remote.clone();
     upgrade.on_upgrade(move |socket| async move {
         let (mut sink, mut stream) = socket.split();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
         hub.register_socket(caller.session, sender.clone());
         let _ = sender.send(json!({ "MessageType": "ForceKeepAlive", "Data": 60 }).to_string());
+        let remote = remote_hub.open_socket(
+            caller.session,
+            caller.user,
+            peer_addr.ip(),
+            sender.clone(),
+        );
         let writer = tokio::spawn(async move {
             while let Some(message) = receiver.recv().await {
                 if sink.send(Message::Text(message.into())).await.is_err() {
@@ -848,20 +876,31 @@ pub(crate) async fn socket_handler(
             }
         });
         while let Some(Ok(message)) = tokio::select! {
-            message = stream.next() => message,
+            message = tokio::time::timeout(SOCKET_SILENCE_LIMIT, stream.next()) => message.ok().flatten(),
             _ = app.restart_requested() => None,
         } {
             match message {
                 Message::Text(text) => {
                     let value: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
                     if value.get("MessageType").and_then(Value::as_str) == Some("KeepAlive") {
+                        // The socket outlives the request that was authorized.
+                        let request_is_remote = is_away_from_home(peer_addr);
+                        if app
+                            .actor_for_active_session(caller.session, request_is_remote)
+                            .is_err()
+                        {
+                            break;
+                        }
                         let _ = sender.send(json!({ "MessageType": "KeepAlive" }).to_string());
+                    } else {
+                        remote.receive(&value);
                     }
                 }
                 Message::Close(_) => break,
                 _ => {}
             }
         }
+        drop(remote);
         drop(sender);
         writer.abort();
         hub.prune_sockets(caller.session);

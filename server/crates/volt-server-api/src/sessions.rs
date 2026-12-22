@@ -5,6 +5,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tracing::warn;
 use volt_model::common::time::TimestampMs;
@@ -12,10 +13,14 @@ use volt_model::devices::capability::{DeviceCapability, DeviceClientCapabilities
 use volt_model::devices::device::DeviceProfile;
 use volt_model::identity::ids::{SessionId, UserId};
 use volt_model::identity::session::SessionSummary;
-use volt_model::identity::user::UserProfile;
 use volt_server_core::authz::model::ActorContext;
 
+use crate::remote::{
+    Target, general_command, play_message, playstate_from_name, playstate_message,
+};
 use crate::schema::{ApiState, is_away_from_home, request_actor};
+
+const TICKS_PER_MS: u64 = 10_000;
 
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,10 +126,31 @@ pub(crate) async fn sessions_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    let Some(session) = state.app.session(&actor) else {
-        return (StatusCode::OK, Json(Vec::<SessionInfoResponse>::new())).into_response();
+    let own_session = state.app.session(&actor).map(|session| session.id);
+    let visible = match state.app.sessions(&actor) {
+        Ok(sessions) => sessions,
+        Err(error) => {
+            warn!(%error, "failed to list jellyfin-compatible sessions");
+            return StatusCode::BAD_REQUEST.into_response();
+        }
     };
-    if !matches_session_query(&session, &query) {
+    // Besides the caller itself, only apps that are open right now: those are the
+    // ones a remote control can reach.
+    let sessions = visible
+        .into_iter()
+        .map(|session| {
+            let player = state.remote.player(session.id);
+            (session, player)
+        })
+        .filter(|(session, player)| {
+            !session.revoked
+                && (player.is_some() || Some(session.id) == own_session)
+                && matches_session_query(session, player.is_some(), &query)
+                && (query.controllable_by_user_id.is_none()
+                    || state.app.can_control_session(&actor, session))
+        })
+        .collect::<Vec<_>>();
+    if sessions.is_empty() {
         return (StatusCode::OK, Json(Vec::<SessionInfoResponse>::new())).into_response();
     }
 
@@ -132,22 +158,70 @@ pub(crate) async fn sessions_handler(
         Ok(server_id) => server_id,
         Err(response) => return response,
     };
-    let device = current_device(&state, &actor, &session);
-    let user_name = actor
-        .user
-        .as_ref()
-        .map(|user| user.username.as_str())
-        .unwrap_or_default();
-    let response = session_info(
-        &session,
-        actor.user.as_ref(),
-        user_name,
-        device.as_ref(),
-        &server_id,
-        peer_addr.ip().to_string(),
-    );
+    let devices = state.app.devices(&actor).unwrap_or_default();
+    let response = sessions
+        .iter()
+        .map(|(session, player)| {
+            let device = devices.iter().find(|device| device.id == session.device_id);
+            let own = Some(session.id) == own_session;
+            let user_name = match actor.user.as_ref() {
+                Some(user) if user.id == session.user_id => user.username.clone(),
+                _ => state
+                    .app
+                    .user(&actor, session.user_id)
+                    .ok()
+                    .flatten()
+                    .map(|account| account.profile.username)
+                    .unwrap_or_default(),
+            };
+            let end_point = own.then(|| peer_addr.ip().to_string()).unwrap_or_default();
+            let mut info = session_info(session, user_name, device, &server_id, end_point);
+            if let Some(player) = player {
+                info.show_player(player, &server_id);
+            }
+            info
+        })
+        .collect::<Vec<_>>();
 
-    (StatusCode::OK, Json(vec![response])).into_response()
+    (StatusCode::OK, Json(response)).into_response()
+}
+
+impl SessionInfoResponse {
+    fn show_player(&mut self, player: &Target, server_id: &str) {
+        self.supports_media_control = true;
+        self.supports_remote_control = true;
+        let Some(playing) = &player.playing else {
+            return;
+        };
+        let ticks = |ms: u64| ms.saturating_mul(TICKS_PER_MS);
+        let position = if playing.paused || playing.buffering {
+            playing.position_ms
+        } else {
+            playing.position_ms + player.age_ms
+        };
+        self.play_state = Some(json!({
+            "PositionTicks": ticks(playing.duration_ms.map_or(position, |end| position.min(end))),
+            "CanSeek": true,
+            "IsPaused": playing.paused,
+            "IsMuted": player.muted,
+            "VolumeLevel": player.volume.map(|level| (level * 100.0).round() as u64),
+            "AudioStreamIndex": playing.audio_track,
+            "SubtitleStreamIndex": playing.subtitle_track,
+            "RepeatMode": "RepeatNone",
+        }));
+        self.now_playing_item = Some(json!({
+            "Id": playing.item_id,
+            "ServerId": server_id,
+            "Name": playing.title,
+            "Type": match playing.playable_ref.split(':').next() {
+                Some("movie") => "Movie",
+                Some("episode") => "Episode",
+                _ => "Video",
+            },
+            "MediaType": "Video",
+            "RunTimeTicks": playing.duration_ms.map(ticks),
+        }));
+    }
 }
 
 pub(crate) async fn capabilities_handler(
@@ -268,7 +342,16 @@ pub(crate) async fn remote_viewing_handler(
         return response;
     }
 
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    let argument = |key: &str| query_values(raw_query.as_deref(), key).into_iter().next();
+    let message = general_command(
+        "DisplayContent",
+        json!({
+            "ItemType": argument("itemType"),
+            "ItemId": argument("itemId"),
+            "ItemName": argument("itemName"),
+        }),
+    );
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| Some(message))
 }
 
 pub(crate) async fn remote_playing_handler(
@@ -278,10 +361,33 @@ pub(crate) async fn remote_playing_handler(
     AxumPath(session_id): AxumPath<String>,
     RawQuery(raw_query): RawQuery,
 ) -> Response {
-    if let Err(response) = validate_remote_play_query(raw_query.as_deref()) {
+    let raw_query = raw_query.as_deref();
+    if let Err(response) = validate_remote_play_query(raw_query) {
         return response;
     }
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    let number = |key: &str| {
+        query_values(raw_query, key)
+            .first()
+            .and_then(|value| value.parse::<i64>().ok())
+    };
+    let items = query_values(raw_query, "itemIds");
+    let first = number("startIndex")
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| items.get(index))
+        .unwrap_or(&items[0]);
+    let app = state.app.clone();
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| {
+        Some(play_message(
+            &query_values(raw_query, "playCommand")[0],
+            &items,
+            number("startPositionTicks")
+                .and_then(|ticks| u64::try_from(ticks).ok())
+                .map(|ticks| ticks / TICKS_PER_MS),
+            app.playable_ref_for_item_id(first).as_deref(),
+            number("audioStreamIndex"),
+            number("subtitleStreamIndex"),
+        ))
+    })
 }
 
 pub(crate) async fn remote_playstate_command_handler(
@@ -289,11 +395,17 @@ pub(crate) async fn remote_playstate_command_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath((session_id, command)): AxumPath<(String, String)>,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     if command.trim().is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    let seek_ticks = query_values(raw_query.as_deref(), "seekPositionTicks")
+        .first()
+        .and_then(|value| value.parse::<u64>().ok());
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| {
+        playstate_from_name(&command).map(|name| playstate_message(name, seek_ticks))
+    })
 }
 
 pub(crate) async fn remote_system_command_handler(
@@ -305,7 +417,9 @@ pub(crate) async fn remote_system_command_handler(
     if command.trim().is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| {
+        Some(general_command(command.trim(), json!({})))
+    })
 }
 
 pub(crate) async fn remote_general_command_handler(
@@ -317,7 +431,9 @@ pub(crate) async fn remote_general_command_handler(
     if command.trim().is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| {
+        Some(general_command(command.trim(), json!({})))
+    })
 }
 
 pub(crate) async fn remote_full_general_command_handler(
@@ -325,8 +441,14 @@ pub(crate) async fn remote_full_general_command_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(session_id): AxumPath<String>,
+    body: Bytes,
 ) -> Response {
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |_| {
+        let body = serde_json::from_slice::<Value>(&body).ok()?;
+        let name = body_field(&body, "Name")?.as_str()?;
+        let arguments = body_field(&body, "Arguments").cloned();
+        Some(general_command(name, arguments.unwrap_or_default()))
+    })
 }
 
 pub(crate) async fn remote_message_command_handler(
@@ -334,8 +456,35 @@ pub(crate) async fn remote_message_command_handler(
     headers: HeaderMap,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     AxumPath(session_id): AxumPath<String>,
+    body: Bytes,
 ) -> Response {
-    accept_remote_session_command(state, headers, peer_addr, &session_id)
+    send_remote_session_command(&state, &headers, peer_addr, &session_id, |actor| {
+        let body = serde_json::from_slice::<Value>(&body).ok()?;
+        let text = body_field(&body, "Text")?.as_str()?.trim();
+        let sender = actor.user.as_ref().map(|user| user.display_name.as_str());
+        let header = body_field(&body, "Header")
+            .and_then(Value::as_str)
+            .filter(|header| !header.trim().is_empty())
+            .or(sender);
+        (!text.is_empty()).then(|| {
+            general_command(
+                "DisplayMessage",
+                json!({
+                    "Header": header,
+                    "Text": text,
+                    "TimeoutMs": body_field(&body, "TimeoutMs"),
+                }),
+            )
+        })
+    })
+}
+
+/// Jellyfin clients send either `Name` or `name`.
+fn body_field<'a>(body: &'a Value, name: &str) -> Option<&'a Value> {
+    body.as_object()?
+        .iter()
+        .find(|(key, value)| key.eq_ignore_ascii_case(name) && !value.is_null())
+        .map(|(_, value)| value)
 }
 
 pub(crate) async fn add_session_user_handler(
@@ -358,8 +507,7 @@ pub(crate) async fn remove_session_user_handler(
 
 fn session_info(
     session: &SessionSummary,
-    user: Option<&UserProfile>,
-    user_name: &str,
+    user_name: String,
     device: Option<&DeviceProfile>,
     server_id: &str,
     remote_end_point: String,
@@ -388,11 +536,7 @@ fn session_info(
         playable_media_types,
         id: session.id.to_string(),
         user_id: session.user_id.to_string(),
-        user_name: if user_name.is_empty() {
-            user.map(|user| user.username.clone()).unwrap_or_default()
-        } else {
-            user_name.to_string()
-        },
+        user_name,
         client,
         last_activity_date: last_seen_at.clone(),
         last_playback_check_in: last_seen_at,
@@ -478,18 +622,6 @@ fn playable_media_types() -> Vec<String> {
         "Audio".to_string(),
         "Photo".to_string(),
     ]
-}
-
-fn current_device(
-    state: &ApiState,
-    actor: &ActorContext,
-    session: &SessionSummary,
-) -> Option<DeviceProfile> {
-    state.app.devices(actor).ok().and_then(|devices| {
-        devices
-            .into_iter()
-            .find(|device| device.id == session.device_id)
-    })
 }
 
 fn target_session_for_capabilities(
@@ -588,8 +720,11 @@ fn normalized_query_value(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn matches_session_query(session: &SessionSummary, query: &SessionsQuery) -> bool {
-    let _ = query.controllable_by_user_id.as_deref();
+fn matches_session_query(
+    session: &SessionSummary,
+    connected: bool,
+    query: &SessionsQuery,
+) -> bool {
     if query
         .device_id
         .as_deref()
@@ -597,7 +732,7 @@ fn matches_session_query(session: &SessionSummary, query: &SessionsQuery) -> boo
     {
         return false;
     }
-    if let Some(active_within_seconds) = query.active_within_seconds {
+    if let Some(active_within_seconds) = query.active_within_seconds.filter(|_| !connected) {
         let active_within_ms = active_within_seconds.saturating_mul(1000);
         let now_ms = TimestampMs::now().0;
         if now_ms.saturating_sub(session.last_seen_at.0) > active_within_ms {
@@ -650,18 +785,30 @@ fn query_values(raw_query: Option<&str>, expected_key: &str) -> Vec<String> {
     values
 }
 
-fn accept_remote_session_command(
-    state: ApiState,
-    headers: HeaderMap,
+/// Delivers a remote-control message to the app behind `session_id`. Like Jellyfin,
+/// answers 204 also when that app isn't open or `message` is empty.
+fn send_remote_session_command(
+    state: &ApiState,
+    headers: &HeaderMap,
     peer_addr: SocketAddr,
     session_id: &str,
+    message: impl FnOnce(&ActorContext) -> Option<Value>,
 ) -> Response {
-    let actor = match authenticated_actor(&state, &headers, peer_addr) {
+    let actor = match authenticated_actor(state, headers, peer_addr) {
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    if let Err(response) = ensure_visible_session(&state, &actor, session_id) {
-        return response;
+    let session = match visible_session(state, &actor, session_id) {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    if !state.app.can_control_session(&actor, &session) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(message) = message(&actor)
+        && !state.remote.send_to_player(session.id, &message)
+    {
+        state.sync_play.send_to_session(session.id, &message);
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -699,16 +846,23 @@ fn ensure_visible_session(
     actor: &ActorContext,
     session_id: &str,
 ) -> std::result::Result<(), Response> {
+    visible_session(state, actor, session_id).map(|_| ())
+}
+
+fn visible_session(
+    state: &ApiState,
+    actor: &ActorContext,
+    session_id: &str,
+) -> std::result::Result<SessionSummary, Response> {
     let session_id = parse_session_id(session_id)?;
     let sessions = state.app.sessions(actor).map_err(|error| {
         warn!(%error, "failed to validate jellyfin-compatible session visibility");
         StatusCode::BAD_REQUEST.into_response()
     })?;
-    if sessions.iter().any(|session| session.id == session_id) {
-        Ok(())
-    } else {
-        Err(StatusCode::NOT_FOUND.into_response())
-    }
+    sessions
+        .into_iter()
+        .find(|session| session.id == session_id)
+        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
 fn parse_session_id(value: &str) -> std::result::Result<SessionId, Response> {

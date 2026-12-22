@@ -50,3 +50,21 @@ Select **Test now** on the same page to check the address, the router, the certi
 - Certificates are free, come from [Let’s Encrypt](https://letsencrypt.org/), and renew by themselves while the port stays open. The address appears in public certificate records.
 - Some internet providers share one address between many homes, and then nobody can reach your router from outside. The page tells you when that’s the case. Use Tailscale instead.
 - Certificates and settings are stored in the `remote-access` folder next to VOLT’s database. Don’t share that folder, because it holds the private key.
+
+## Play on your TV from your phone
+
+Select the cast icon in the player or at the top of any page, then choose a screen. Your phone or computer becomes the remote: play, pause, seek, volume, audio, subtitles and next episode.
+
+| Screen | What you need |
+| --- | --- |
+| VOLT on a TV or another device | Open VOLT there and sign in to the same account. On a TV, the remote also has arrows and a keyboard. |
+| Chromecast, or a TV with Google Cast | The device is on the same home network as the VOLT server. The server finds it and sends the video itself, so this works in any browser, also on an iPhone. |
+| Apple TV, or a TV with AirPlay | Play the title in Safari on an iPhone, iPad or Mac, then select the cast icon and **AirPlay**. |
+
+A Chromecast fetches the video from the server, so the server must accept connections from your home network (it does by default in the Windows server and in Docker). Extra settings, as environment variables of the server:
+
+| Variable | Use it when |
+| --- | --- |
+| `VOLT_CAST_DEVICES` | The server can’t find your Chromecast, for example in a Docker bridge network. List addresses: `Living Room=192.168.1.20, Bedroom=192.168.1.21`. |
+| `VOLT_CAST_BASE_URL` | The Chromecast can’t reach the server at the address the server picked. Set the address your TV should use, such as `http://192.168.1.50:7070`. Docker with a bridge network needs this. |
+| `VOLT_CAST_ENABLED` | Set to `false` to turn Chromecast off. |

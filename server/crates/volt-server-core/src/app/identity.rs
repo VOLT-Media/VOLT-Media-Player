@@ -226,6 +226,13 @@ impl App {
         Ok(true)
     }
 
+    /// Whether `actor` may tell the app behind `session` what to play or show.
+    pub fn can_control_session(&self, actor: &ActorContext, session: &SessionSummary) -> bool {
+        self.authz
+            .can_control_session(actor, session.id, session.user_id)
+            .is_ok()
+    }
+
     pub fn viewer(&self, actor: &ActorContext) -> Option<UserAccount> {
         actor.user_account()
     }
