@@ -35,7 +35,7 @@ export function ConfirmAction({ label, message, confirmLabel, action }: {
 
 type OwnerCandidate = {id:string; displayName:string; role:string; isOwner:boolean; disabled:boolean};
 
-function TransferOwnership({ ownerId }: {ownerId: string}) {
+function TransferOwnership({ ownerId, username }: {ownerId: string; username?: string}) {
   const client=useSessionClient();
   const {invalidate}=useInvalidation();
   const {clearBrowserSession}=useSession();
@@ -54,7 +54,7 @@ function TransferOwnership({ ownerId }: {ownerId: string}) {
     <button className="secondary-button" onClick={()=>reload({requestPolicy:"network-only"})}>Try again</button></Panel>;
   if (!owner || owner.id!==ownerId) return <AuthenticatorPanel owner={false}/>;
   const keyStatus=result.data?.serverSigningKeyStatus;
-  return <><AuthenticatorPanel owner/><Panel title="Rotate server credentials"><div className="stack">
+  return <><AuthenticatorPanel owner username={username}/><Panel title="Rotate server credentials"><div className="stack">
     <p>Rotating the signing key ends every session on this server. Everyone, including you, must sign in again.</p>
     {keyStatus && <dl><dt>Key fingerprint</dt><dd><code>{keyStatus.fingerprint}</code></dd><dt>Key last set</dt><dd>{new Date(keyStatus.updatedAtMs).toLocaleString()}</dd></dl>}
     <label>Owner password for key rotation<input type="password" autoComplete="current-password" value={rotationPassword} onChange={event=>setRotationPassword(event.target.value)}/></label>
@@ -155,7 +155,7 @@ export function MyAccountPage({ auth }: { auth: AuthSnapshot }) {
           invalidate(["identity","sessions","audit"]); setNotice("Server signing key rotated.");
         }} />
       </Panel>
-      {id && <TransferOwnership key={id} ownerId={id}/>}
+      {id && <TransferOwnership key={id} ownerId={id} username={auth.viewer?.profile.username}/>}
     </div>
   </PageSection>;
 }

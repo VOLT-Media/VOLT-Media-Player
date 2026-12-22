@@ -268,6 +268,36 @@ impl IdentityMutation {
         Ok(result)
     }
 
+    /// Signs a saved account out of this browser using its own HttpOnly cookie. The
+    /// account in use stays as it is, and an account locked with a PIN stays locked.
+    async fn sign_out_saved_account(
+        &self,
+        ctx: &Context<'_>,
+        user_id: String,
+    ) -> async_graphql::Result<bool> {
+        let user_id = UserId::from_str(user_id.trim()).map_err(to_graphql_error)?;
+        let cookie_name = account_refresh_cookie_name(user_id);
+        let cookies = request_cookies(ctx);
+        let Some(refresh_token) = cookies.get(&cookie_name) else {
+            return Ok(false);
+        };
+        let ended = app_context(ctx)
+            .app
+            .sign_out_saved_session_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                user_id,
+                refresh_token,
+            )
+            .map_err(to_graphql_error)?;
+        let is_https = request_metadata(ctx).is_https;
+        if cookies.get(BROWSER_REFRESH_COOKIE_NAME) == Some(refresh_token) {
+            response_cookies(ctx).push(clear_refresh_cookie(BROWSER_REFRESH_COOKIE_NAME, is_https));
+        }
+        response_cookies(ctx).push(clear_refresh_cookie(&cookie_name, is_https));
+        Ok(ended)
+    }
+
     /// Self-service account creation (only when the owner allows it). Returns a
     /// signed-in session for the new, non-admin account.
     async fn create_account(

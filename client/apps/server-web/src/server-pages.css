@@ -28,6 +28,8 @@ button.server-switcher-current:hover,.server-switcher-list a:hover { border-colo
 .library-dialog > .muted-copy { margin:0 0 24px; }
 .dialog-body { display:grid; gap:12px; margin-bottom:20px; line-height:1.55; }
 .dialog-body p { margin:0; }
+.authenticator-qr { width:12rem; height:12rem; padding:.5rem; box-sizing:border-box; border-radius:12px; background:#fff; }
+.authenticator-qr svg { display:block; width:100%; height:100%; }
 #root .admin-dialog--wide { width:min(720px,calc(100vw - 32px)); }
 @media(max-width:720px) {
   .server-switcher { margin-bottom:16px; }

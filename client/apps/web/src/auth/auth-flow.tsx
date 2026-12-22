@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
 import { OwnerSetupElsewhere } from "@volt/web-ui";
 import { AuthCard, NewAccountForm, SignInForm } from "./forms";
@@ -9,7 +10,6 @@ import {
   ADMIN_LIBRARY_ROUTE,
   PLAYER_ROOT_ROUTE,
   browserDeviceId,
-  normalizeAuthSnapshot,
 } from "@volt/web-foundation";
 import type { AuthSnapshot, OwnerBootstrapStatus, VoltRuntimeLike } from "../runtime/module";
 import {
@@ -36,6 +36,8 @@ import {
 // The browser player is served by the server it talks to, so there is no
 // Connect step: the flow starts at the handshake and walks through
 // approval → owner setup | account selector → sign in / create account.
+
+const SIGN_OUT_SAVED_ACCOUNT = "mutation SignOutSavedAccount($userId:String!){signOutSavedAccount(userId:$userId)}";
 
 type Stage =
   | { kind: "loading" }
@@ -360,33 +362,18 @@ export function AuthFlow({
 
   const signOutAccount = (account: SavedAccount, removeFromDevice: boolean) => {
     void run(removeFromDevice ? "Removing account…" : "Signing out…", async () => {
-      const previousUserId = currentUserId;
       if (account.userId === currentUserId) {
         await runtime.signOutBrowser(auth.session?.id ?? null);
       } else if (account.signedIn) {
-        // End the server session too, not just the local tile: resume that
-        // account's cookie, sign it out, then return to whoever was active.
-        let revocationFailure: unknown = null;
+        // End the server session too, not just the local tile. The server reads this
+        // browser's own cookie for the account, so nobody is switched and an account
+        // locked with a PIN can be signed out. If it fails the server may still honour
+        // that cookie, so keep the tile and let the user try again.
         try {
-          await runtime.refreshBrowserSession(account.userId);
-          const snapshot = normalizeAuthSnapshot(runtime.authSnapshot());
-          await runtime.signOutBrowser(snapshot.session?.id ?? null);
+          await accountRequest(SIGN_OUT_SAVED_ACCOUNT, { userId: account.userId });
         } catch (caught) {
-          revocationFailure = caught;
-        }
-        if (previousUserId) {
-          await runtime.refreshBrowserSession(previousUserId).catch(() => undefined);
-        }
-        // A session that has already ended is fine to forget. Any other failure
-        // means the server may still honour this browser's cookie for the account,
-        // so keep the tile and let the user try again.
-        if (revocationFailure !== null) {
-          const failure = revocationFailure as { code?: string; status?: number } | null;
-          const ended = failure?.code === "UNAUTHENTICATED" || failure?.status === 401 ||
-            /invalid refresh token|refresh token.*(?:expired|revoked)|session.*(?:expired|revoked)|refresh cookie is missing|HTTP 401/i.test(errorMessage(revocationFailure));
-          if (!ended) {
-            throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
-          }
+          if (isClientNotAuthorized(caught)) throw caught;
+          throw new Error(`Couldn't sign ${account.displayName} out on the server. Check the connection and try again.`);
         }
       }
       if (removeFromDevice) {
@@ -492,7 +479,7 @@ export function AuthFlow({
             await runtime.refreshBrowserSession(stage.account.userId, pin); setPin(""); await completeSignIn();
           }); }}>
             <label>Account PIN<input autoFocus type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} /></label>
-            <p>Forgot your PIN? Ask a server administrator to reset it.</p>
+            <p>Forgot your PIN? Ask the person who runs this server to make a new one on the Users page. On the server computer, <code>volt users clear-pin --username {stage.account.username}</code> removes it.</p>
             {error ? <div className="error-card" role="alert">{error}</div> : null}
             <button className="primary-button" type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock account"}</button>
             <button className="link-button" type="button" disabled={busy} onClick={() => { setPin(""); setError(null); setStage({ kind: "accounts" }); }}>Back to accounts</button>

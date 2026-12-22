@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "urql";
 
 import type { OwnerBootstrapStatus } from "@volt/web-foundation";
-import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField } from "@volt/web-ui";
+import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField, TwoStepHelp } from "@volt/web-ui";
 
 import { graphqlErrorMessage } from "../graphql";
 import {
@@ -175,6 +175,7 @@ export function SignInPage() {
         </>}
         {changed && <p role="status">Password updated. Use a fresh verification code to sign in.</p>}
         {!bootstrapAllowed && factorRequired && <label>Authenticator or recovery code<input required autoFocus autoComplete="one-time-code" maxLength={32} value={factor} onChange={e=>setFactor(e.target.value)}/></label>}
+        {!bootstrapAllowed && factorRequired ? <TwoStepHelp /> : null}
         {!bootstrapAllowed && pinRequired ? <label>Account PIN
           <input type="password" inputMode="numeric" autoComplete="off" minLength={4} maxLength={6} required value={pin} onChange={event => setPin(event.target.value)} />
         </label> : null}

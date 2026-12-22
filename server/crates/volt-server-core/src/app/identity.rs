@@ -226,6 +226,68 @@ impl App {
         Ok(true)
     }
 
+    /// Ends the session behind a browser's saved refresh token. The token proves the
+    /// browser holds that session, so an account locked with a PIN can be signed out
+    /// here without unlocking it. Returns false when there is nothing left to end.
+    pub fn sign_out_saved_session_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+        refresh_token: &str,
+    ) -> Result<bool> {
+        let Some(session) = self
+            .identity
+            .session_for_refresh_token(refresh_token)?
+            .filter(|session| session.user_id == user_id)
+        else {
+            return Ok(false);
+        };
+        let commit = self.identity.sign_out_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            session,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(true)
+    }
+
+    /// Turns two-step verification off for someone who lost both their authenticator
+    /// and their recovery codes. Only for the command line on the server computer.
+    pub fn recover_authenticator_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> Result<bool> {
+        if !actor.is_system {
+            bail!("Two-step verification can only be recovered on the server computer.");
+        }
+        if !self.identity.remove_authenticator(user_id)? {
+            return Ok(false);
+        }
+        let event = self.audit.record_event(
+            action_context,
+            "identity.authenticator_recovered",
+            &json!({ "userId": user_id }),
+            AuditInsertRow {
+                category: AuditCategory::Security,
+                action: "recover_authenticator".into(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "user".into(),
+                    id: user_id.to_string(),
+                }),
+                target: None,
+                summary_json: json!({}),
+            },
+        )?;
+        self.event_bus.publish_committed(event)?;
+        Ok(true)
+    }
+
     pub fn viewer(&self, actor: &ActorContext) -> Option<UserAccount> {
         actor.user_account()
     }
