@@ -346,7 +346,7 @@ final class NativeVideo {
         keepAwake(false);
         generation++;
         if (exo != null) {
-            if (phone != null) phone.setVideo(null);
+            if (phone != null) phone.videoEnded();
             exo.release();
             exo = null;
         }

@@ -5,6 +5,8 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
@@ -36,6 +38,9 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 final class PhoneMedia {
     static final long SKIP_MS = 10_000;
+    /** How long the controls wait for the next title before they go away. */
+    private static final long BETWEEN_TITLES_MS = 10_000;
+    private static int sessions;
 
     interface Page { void send(JSONObject message); }
 
@@ -43,6 +48,9 @@ final class PhoneMedia {
     private final Page page;
     private final PagePlayer pagePlayer;
     private final Set<String> actions = new HashSet<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable noNextTitle = () -> show(null);
+    private boolean betweenTitles;
     private MediaMetadata metadata = MediaMetadata.EMPTY;
     @Nullable private Player video;
     @Nullable private Player shown;
@@ -60,21 +68,34 @@ final class PhoneMedia {
         });
     }
 
-    /** The native player took over, or stopped when null. */
+    /**
+     * This title is over and the next may follow. Its session stays until then: Android does
+     * not let the app start playing in the background again once it has given that up.
+     */
+    void videoEnded() {
+        if (video == null) return;
+        long position = video.getCurrentPosition();
+        long duration = video.getDuration();
+        video = null;
+        actions.clear();
+        pagePlayer.update(metadata, false, position, duration, 1);
+        metadata = MediaMetadata.EMPTY;
+        show(pagePlayer);
+        betweenTitles = true;
+        main.postDelayed(noNextTitle, BETWEEN_TITLES_MS);
+    }
+
+    /** The native player took over, or stopped for good when null. */
     void setVideo(@Nullable Player player) {
         video = player;
-        if (player == null) {
-            // The next title or track describes itself; do not show this one's name on it.
-            metadata = MediaMetadata.EMPTY;
-            actions.clear();
-            show(null);
-        } else {
-            show(player);
-        }
+        // Each title describes itself; do not show the last one's name on it.
+        metadata = MediaMetadata.EMPTY;
+        actions.clear();
+        show(player);
     }
 
     boolean isPlaying() {
-        return video != null ? video.getPlayWhenReady() : shown == pagePlayer && pagePlayer.isPagePlaying();
+        return betweenTitles || (video != null ? video.getPlayWhenReady() : shown == pagePlayer && pagePlayer.isPagePlaying());
     }
 
     /** What the page set on navigator.mediaSession. */
@@ -97,14 +118,17 @@ final class PhoneMedia {
             return;
         }
         String playback = state.optString("playbackState", "none");
-        if (playback.equals("none")) { show(null); return; }
+        if (playback.equals("none")) {
+            if (!betweenTitles) show(null);
+            return;
+        }
         JSONObject position = state.optJSONObject("position");
         double duration = position == null ? Double.NaN : position.optDouble("duration");
         pagePlayer.update(metadata, playback.equals("playing"),
                 position == null ? 0 : (long) (position.optDouble("position", 0) * 1000),
                 Double.isNaN(duration) ? C.TIME_UNSET : (long) (duration * 1000),
                 position == null ? 1 : (float) position.optDouble("playbackRate", 1));
-        if (shown != pagePlayer) show(pagePlayer);
+        if (shown != pagePlayer || betweenTitles) show(pagePlayer);
         else if (actionsChanged) reopen();
     }
 
@@ -125,6 +149,8 @@ final class PhoneMedia {
     }
 
     private void show(@Nullable Player player) {
+        betweenTitles = false;
+        main.removeCallbacks(noNextTitle);
         if (player != null && session != null) {
             shown = player;
             reopen();
@@ -143,6 +169,8 @@ final class PhoneMedia {
         Intent open = new Intent(activity, activity.getClass())
                 .setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         session = new MediaSession.Builder(activity.getApplicationContext(), new PagePlaylist(player))
+                // Its own id, so that a button from an earlier notification cannot reach this session.
+                .setId("volt-" + ++sessions)
                 .setSessionActivity(PendingIntent.getActivity(activity, 0, open,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setMediaButtonPreferences(ImmutableList.of(

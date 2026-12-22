@@ -44,14 +44,21 @@ const native = bridge => {
   // Phone and Apple apps: a longer film, described for the lock screen.
   let last = -1;
   const features = bridge.features && bridge.features();
-  window.__voltNativeHost = m => say('host-' + m.type + ' ' + (m.action || m.active));
+  window.__voltNativeHost = m => {
+    say('host-' + m.type + ' ' + (m.action || m.active));
+    // As the player does for the next episode: close this title, then open another.
+    if (m.action === 'nexttrack') { bridge.stop(); setTimeout(() => film(40000, 'Next film'), 500); }
+  };
   const longPlay = () => {
     step = 5;
     say('native-features ' + features);
     document.documentElement.style.background = document.body.style.background = 'transparent';
-    bridge.load(location.origin + '/media/background.mp4', 10000, -1);
+    film(10000, 'Smoke film');
+  };
+  const film = (start, title) => {
+    bridge.load(location.origin + '/media/background.mp4', start, -1);
     bridge.setMediaSession(JSON.stringify({ source: 'player', actions: ['nexttrack'], playbackState: 'playing',
-      metadata: { title: 'Smoke film', artist: 'Volt', album: '', artwork: null } }));
+      metadata: { title, artist: 'Volt', album: '', artwork: null } }));
   };
   bridge.load(location.origin + '/media/h264_8bit.mp4', 0, -1);
 };
