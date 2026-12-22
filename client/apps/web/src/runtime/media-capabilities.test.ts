@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybackProfile } from "@volt/web-foundation";
+import { maxVideoSize } from "./adapters";
 import { enrichPlaybackCapabilities } from "./media-capabilities";
 
 const profile = {
@@ -134,5 +135,17 @@ describe("device capability negotiation", () => {
     expect((await enrichPlaybackCapabilities(profile)).supportedAudioCodecs.length).toBe(3);
     decoder(config => config.audio?.contentType.includes("mp4a") === true);
     expect((await enrichPlaybackCapabilities(profile)).supportedAudioCodecs.map(codec => codec.codec)).toEqual(["aac"]);
+  });
+});
+
+describe("the largest video to send", () => {
+  it("does not shrink 1080p for a phone held upright or a small laptop", () => {
+    expect(maxVideoSize({ width: 412, height: 915 }, 2.625)).toEqual({ maxWidth: 2402, maxHeight: 1082 });
+    expect(maxVideoSize({ width: 390, height: 844 }, 1)).toEqual({ maxWidth: 1920, maxHeight: 1080 });
+    expect(maxVideoSize({ width: 1366, height: 768 }, 1)).toEqual({ maxWidth: 1920, maxHeight: 1080 });
+  });
+  it("sends 4K to a 4K screen and sets no limit for an unknown one", () => {
+    expect(maxVideoSize({ width: 3840, height: 2160 }, 1)).toEqual({ maxWidth: 3840, maxHeight: 2160 });
+    expect(maxVideoSize(undefined, 1)).toEqual({ maxWidth: null, maxHeight: null });
   });
 });

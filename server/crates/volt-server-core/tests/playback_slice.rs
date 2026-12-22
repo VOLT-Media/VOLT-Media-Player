@@ -1695,6 +1695,72 @@ async fn startup_failures_should_not_leak_worker_capacity_case(
     Ok(())
 }
 
+#[tokio::test]
+async fn a_player_that_went_away_does_not_keep_the_next_viewer_out() -> Result<()> {
+    let temp = tempdir()?;
+    let root = temp.path();
+    let database_path = root.join("volt.sqlite3");
+    let mut config = AppConfig {
+        database_path: database_path.clone(),
+        ..AppConfig::default()
+    };
+    config.media_ffmpeg_path = Some(running_runtime_ffmpeg_binary(root)?);
+    config.playback_max_concurrent_workers = 1;
+    let app = app_for_config(config, DatastoreEngine::Sqlite)?;
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
+    let movie_id = MovieId::new().to_string();
+    seed_hls_remux_movie(&app, &database_path, &movie_id)?;
+    let start = |device: &str| -> Result<_> {
+        let sign_in = app.sign_in(SignInCommand {
+            username: "owner".to_string(),
+            password: "secret-password".to_string(),
+            device: DeviceRegistration {
+                client_device_id: device.to_string(),
+                name: device.to_string(),
+                platform: "web".to_string(),
+            },
+            request_is_remote: false,
+        })?;
+        let actor = app.authenticate_access_token(&sign_in.access_token, false)?;
+        let decision = app.playback_decision(
+            &actor,
+            &PlaybackDecisionInput {
+                media_id: movie_id.clone(),
+                playback_profile: chromium_playback_profile(),
+                selected_audio_track_index: None,
+                selected_subtitle_track_index: None,
+            },
+        )?;
+        app.start_playback(
+            &actor,
+            &StartPlaybackInput {
+                decision_id: decision.id,
+                start_position_ms: Some(0),
+            },
+        )
+    };
+
+    let first = start("closed-tab")?;
+    let refused = start("phone").expect_err("the only slot is in use");
+    assert!(refused.to_string().contains("Try again in a minute"));
+
+    let pool = app
+        .datastore()
+        .sqlite_services()
+        .context("SQLite")?
+        .pool()
+        .clone();
+    sqlx::query(
+        "update playback_sessions set last_heartbeat_at_ms = last_heartbeat_at_ms - 31000
+          where playback_session_id = ?1",
+    )
+    .bind(first.session.id.to_string())
+    .execute(&pool)
+    .await?;
+    start("phone")?;
+    Ok(())
+}
+
 #[test]
 fn playback_decision_should_transcode_when_client_resolution_limit_is_exceeded() -> Result<()> {
     run_datastore_case(

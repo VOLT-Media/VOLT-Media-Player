@@ -1339,7 +1339,7 @@ function ModernWatchPage({
     }
     void request.current.promise.then(
       () => { if (current) setReadyKey(activeWatchLoadKey); },
-      error => { if (current) setLoadError(String(error)); },
+      error => { if (current) setLoadError(watchErrorMessage(error)); },
     );
     return () => { current = false; };
   }, [activeWatchLoadKey, playableRef, requestedStartMode, runtime]);
@@ -2104,7 +2104,7 @@ function ModernWatchPlaybackSurface({
               <button type="button" onClick={() => {
                 setSurfaceError(null);
                 void runtime.loadWatch(playable.playableRef, "resume", controller.qualityPreference)
-                  .catch(error => setSurfaceError(String(error)));
+                  .catch(error => setSurfaceError(watchErrorMessage(error)));
               }}>Retry playback</button>
             </div>
           ) : null}
@@ -2408,6 +2408,13 @@ export function ModernWatchRail({ remote = false, bufferedPercent, chapters, cur
       onBlur={() => { if (!dragging.current) commit(); }}
       onKeyUp={event => { if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","PageUp","PageDown"].includes(event.key)) commit(); }} />}
   </div>;
+}
+
+function watchErrorMessage(error: unknown): string {
+  const message = String(error).replace(/^Error: /, "");
+  return message.includes("did not include playableForWatch")
+    ? "This title isn't available. It may have been removed, or your account may not have access to it."
+    : message;
 }
 
 function WatchLoadingArt({ url }: { url?: string | null }) {

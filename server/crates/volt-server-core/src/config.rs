@@ -234,7 +234,10 @@ impl Default for AppConfig {
                 15,
             ),
             playback_lease_grace_window_secs: env_u64("VOLT_PLAYBACK_LEASE_GRACE_WINDOW_SECS", 15),
-            playback_max_concurrent_workers: env_u32("VOLT_PLAYBACK_MAX_CONCURRENT_WORKERS", 2),
+            playback_max_concurrent_workers: env_u32(
+                "VOLT_PLAYBACK_MAX_CONCURRENT_WORKERS",
+                default_concurrent_workers(),
+            ),
             playback_hls_workspace_budget_bytes: env_u64(
                 "VOLT_PLAYBACK_HLS_WORKSPACE_BUDGET_BYTES",
                 20 * 1024 * 1024 * 1024,
@@ -269,6 +272,13 @@ fn env_bool(name: &str, default: bool) -> bool {
         warn_invalid_env(name, &value, "a boolean (true/false, yes/no, 1/0)");
         default
     })
+}
+
+/// Most streams only repackage the video, which costs little, so a small server can still
+/// serve a household. Bigger machines can convert more at once.
+fn default_concurrent_workers() -> u32 {
+    let cores = std::thread::available_parallelism().map_or(4, |cores| cores.get());
+    u32::try_from(cores.clamp(4, 16)).unwrap_or(4)
 }
 
 fn env_u32(name: &str, default: u32) -> u32 {

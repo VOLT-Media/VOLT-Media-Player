@@ -351,10 +351,7 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     supportsImageSubtitles: false,
     supportsHdr: false,
     supportsDolbyVision: false,
-    maxWidth: window.screen?.width ? Math.round(window.screen.width * window.devicePixelRatio) : null,
-    maxHeight: window.screen?.height
-      ? Math.round(window.screen.height * window.devicePixelRatio)
-      : null,
+    ...maxVideoSize(window.screen, window.devicePixelRatio),
     maxVideoBitDepth: null,
     maxVideoFrameRateMillifps: 120_000,
     maxVideoRefFrames: null,
@@ -364,6 +361,20 @@ function detectPlaybackClientProfile(): PlaybackProfile {
     maxBitrateBps: null,
     bandwidthHintBps: null,
     supportsHlsFmp4: supportsH264 && supportsAac && (supportsManagedHls || supportsNativeHls),
+  };
+}
+
+/**
+ * The largest video worth sending. Phones report a portrait screen, and video fills it
+ * sideways. Every device can show 1080p, so a smaller screen is no reason to convert it.
+ */
+export function maxVideoSize(screen: { width: number; height: number } | undefined, pixelRatio: number) {
+  if (!screen?.width || !screen.height) return { maxWidth: null, maxHeight: null };
+  const width = Math.round(screen.width * pixelRatio);
+  const height = Math.round(screen.height * pixelRatio);
+  return {
+    maxWidth: Math.max(1920, width, height),
+    maxHeight: Math.max(1080, Math.min(width, height)),
   };
 }
 
