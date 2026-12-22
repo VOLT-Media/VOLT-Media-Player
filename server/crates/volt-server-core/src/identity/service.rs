@@ -56,6 +56,7 @@ pub struct PasswordChangeRequired;
 mod events;
 mod account_links;
 mod quick_connect;
+mod single_sign_on;
 mod tokens;
 
 use self::tokens::{refresh_token_hash, refresh_token_id, verify_refresh_token};

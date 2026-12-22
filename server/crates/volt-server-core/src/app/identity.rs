@@ -1347,7 +1347,7 @@ fn remove_existing_profile_image_files(directory: &Path, keep_path: &Path) -> Re
     Ok(())
 }
 
-fn classify_sign_in_error(error: &anyhow::Error) -> Option<&'static str> {
+pub(super) fn classify_sign_in_error(error: &anyhow::Error) -> Option<&'static str> {
     if let Some(pin)=error.downcast_ref::<crate::identity::profile::ProfileError>() {return Some(pin.code());}
     error
         .downcast_ref::<IdentityAuthError>()

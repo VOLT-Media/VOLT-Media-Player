@@ -7,6 +7,7 @@
 .connection-actions { display:flex; flex-wrap:wrap; gap:10px; }
 .connection-choices { display:grid; margin-top:8px; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .dialog-fields .connection-choices label { display:flex; align-items:center; gap:10px; min-height:44px; padding:0 14px; cursor:pointer; border:1px solid var(--admin-border); border-radius:var(--radius-md); }
+.connection-choices--wrap { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
 .connection-choices label[data-selected=true] { border-color:var(--primary); background:rgba(var(--tint-rgb),.08); }
 .connection-choices label:focus-within { outline:var(--focus-ring); outline-offset:var(--focus-gap); }
 .dialog-fields :is(.connection-choices,.connection-checkbox) input { flex:none; width:18px; height:18px; margin:0; padding:0; accent-color:var(--primary); }
@@ -16,6 +17,10 @@
 .connection-events legend { margin-bottom:4px; padding:0; color:var(--admin-muted); font-size:12px; }
 .connection-secret { display:flex; flex-wrap:wrap; gap:10px; }
 .connection-secret p { flex-basis:100%; margin:0; font-size:13px; line-height:1.5; }
+.attention-note + .connection-actions { margin-top:16px; }
+.connection-field { display:grid; gap:8px; }
+.connections .dialog-fields label > small,.connections .password-field small { color:var(--admin-muted); font-size:13px; font-weight:400; line-height:1.5; }
+.connections[tabindex="-1"]:focus { outline:none; }
 .connection-copy { display:flex; gap:8px; }
 .connection-copy input { flex:1; min-width:0; }
 .connection-history { gap:0; max-height:50vh; overflow:auto; }

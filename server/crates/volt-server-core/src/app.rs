@@ -152,6 +152,7 @@ pub mod music;
 mod recommendations;
 mod remote_access;
 mod integrations;
+pub mod single_sign_on;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -244,6 +245,7 @@ pub struct App {
     updates: crate::updates::UpdateService,
     downloads: crate::downloads::OfflineDownloadService,
     integrations: crate::integrations::IntegrationRuntime,
+    single_sign_on: crate::single_sign_on::SingleSignOnService,
     server_events: crate::server_events::ServerEventsService,
 }
 
@@ -470,6 +472,10 @@ impl App {
                 event_bus.clone(),
             )?,
         );
+        let single_sign_on = crate::single_sign_on::SingleSignOnService::new(
+            datastore.datastore(),
+            config.listen_addr.port(),
+        );
         let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
         let app = Self {
             abuse_limits: Default::default(),
@@ -512,6 +518,7 @@ impl App {
             updates,
             downloads,
             integrations,
+            single_sign_on,
             server_events,
         };
         app.register_library_jobs()?;

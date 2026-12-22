@@ -216,7 +216,7 @@ describe("browser auth flow", () => {
   it("replaces a temporary password before retrying sign-in with the new credentials", async () => {
     const runtime = new FakeAuthRuntime();
     runtime.signInBrowser.mockRejectedValueOnce(new Error("Change your temporary password to continue."));
-    const request=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
+    const request=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>new Response(JSON.stringify({data:{completeRequiredPasswordChange:true}})));
     try {
       const user=userEvent.setup();
       renderFlow(runtime);

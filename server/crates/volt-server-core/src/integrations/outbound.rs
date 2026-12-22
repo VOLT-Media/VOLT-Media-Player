@@ -3,7 +3,8 @@
 //! The server sits inside the home, so an address must not become a way to reach
 //! things its owner didn't mean. The host is looked up once per request, every answer
 //! is checked, and the connection is pinned to the answers that passed. Redirects are
-//! never followed and response bodies are never read or shown.
+//! never followed. Bodies are only read by `ask`, for services that answer with data,
+//! up to a fixed size, and are never shown to anyone.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
@@ -14,6 +15,7 @@ use url::{Host, Url};
 const MAX_ADDRESS_LENGTH: usize = 2048;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_ANSWER_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -35,6 +37,22 @@ pub struct Destination {
 pub struct Answer {
     pub status: u16,
     pub retry_after: Option<Duration>,
+}
+
+/// Whether a name or address belongs to this computer or a home network, going by the
+/// host alone. Nothing is looked up.
+pub fn is_home_host(host: &Host<&str>) -> bool {
+    match host {
+        Host::Ipv4(ip) => reach_v4(*ip) == Reach::Home,
+        Host::Ipv6(ip) => reach_v6(*ip) == Reach::Home,
+        Host::Domain(name) => {
+            let name = name.trim_end_matches('.').to_ascii_lowercase();
+            !name.contains('.')
+                || [".localhost", ".local", ".lan", ".home.arpa", ".internal"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+        }
+    }
 }
 
 /// Checks what can be checked without looking the host up.
@@ -159,35 +177,84 @@ impl Destination {
 
     /// Sends one request. The error is a sentence for the person who set it up.
     pub async fn post(&self, headers: &[(&str, String)], body: String) -> Result<Answer> {
-        let host = self.url.host_str().context("The address needs a host name.")?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(concat!("VOLT-Server/", env!("CARGO_PKG_VERSION")))
-            .resolve_to_addrs(host, &self.addresses)
-            .build()?;
-        let mut request = client
+        let mut request = self
+            .client()?
             .post(self.url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body);
         for (name, value) in headers {
             request = request.header(*name, value);
         }
-        // The address can hold a secret, so the library's own error text is dropped.
-        let response = match request.send().await {
-            Ok(response) => response,
+        let response = self.send(request).await?;
+        Ok(Answer {
+            status: response.status().as_u16(),
+            retry_after: retry_after(response.headers()),
+        })
+    }
+
+    /// Sends a form, or a plain GET without one, and reads the answer.
+    pub async fn ask(
+        &self,
+        authorization: Option<&str>,
+        form: Option<&[(&str, &str)]>,
+    ) -> Result<(u16, Vec<u8>)> {
+        let client = self.client()?;
+        let mut request = match form {
+            Some(form) => {
+                let body = url::form_urlencoded::Serializer::new(String::new())
+                    .extend_pairs(form)
+                    .finish();
+                client
+                    .post(self.url.clone())
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        "application/x-www-form-urlencoded",
+                    )
+                    .body(body)
+            }
+            None => client.get(self.url.clone()),
+        }
+        .header(reqwest::header::ACCEPT, "application/json");
+        if let Some(authorization) = authorization {
+            request = request.header(reqwest::header::AUTHORIZATION, authorization);
+        }
+        let mut response = self.send(request).await?;
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) if body.len() + chunk.len() > MAX_ANSWER_BYTES => {
+                    bail!("Its answer was too long.")
+                }
+                Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+                Ok(None) => return Ok((status, body)),
+                Err(_) => bail!("It stopped answering halfway."),
+            }
+        }
+    }
+
+    fn client(&self) -> Result<reqwest::Client> {
+        let host = self.url.host_str().context("The address needs a host name.")?;
+        Ok(reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .user_agent(concat!("VOLT-Server/", env!("CARGO_PKG_VERSION")))
+            .resolve_to_addrs(host, &self.addresses)
+            .build()?)
+    }
+
+    /// The address can hold a secret, so the library's own error text is dropped.
+    async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        match request.send().await {
+            Ok(response) => Ok(response),
             Err(error) if error.is_timeout() => bail!("It didn’t answer in time."),
             Err(_) if self.url.scheme() == "https" => {
                 bail!("VOLT couldn’t make a secure connection to it.")
             }
             Err(_) => bail!("VOLT couldn’t connect to it."),
-        };
-        Ok(Answer {
-            status: response.status().as_u16(),
-            retry_after: retry_after(response.headers()),
-        })
+        }
     }
 }
 

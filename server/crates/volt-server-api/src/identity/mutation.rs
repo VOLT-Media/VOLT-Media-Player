@@ -27,7 +27,7 @@ use volt_server_core::identity::model::{DeviceRegistration, RefreshSessionComman
 
 // Session ownership follows the authenticated install, not a caller-supplied
 // device label. Otherwise revoking that install could leave its sessions alive.
-fn registered_client_device_id(ctx: &Context<'_>, submitted: String) -> String {
+pub(crate) fn registered_client_device_id(ctx: &Context<'_>, submitted: String) -> String {
     ctx.data_opt::<RequestClient>()
         .and_then(|request| request.client.as_ref())
         .map_or(submitted, |client| client.client_device_id.clone())
@@ -714,6 +714,12 @@ fn graphql_error_code(error: &AnyhowError) -> Option<&'static str> {
     }
 
     if let Some(error) = error.downcast_ref::<volt_server_core::identity::links::AccountLinkError>() {
+        return Some(error.code());
+    }
+
+    if let Some(error) =
+        error.downcast_ref::<volt_server_core::single_sign_on::SingleSignOnError>()
+    {
         return Some(error.code());
     }
 

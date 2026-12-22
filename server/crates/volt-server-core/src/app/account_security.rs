@@ -134,7 +134,7 @@ impl App {
 
     /// Asks for the password again before a sensitive change. A stolen or borrowed
     /// session gets no more guesses at it than the sign-in page allows.
-    fn confirm_own_password(
+    pub(super) fn confirm_own_password(
         &self,
         actor: &ActorContext,
         password: &str,

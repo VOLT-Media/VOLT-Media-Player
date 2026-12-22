@@ -41,6 +41,7 @@ export const adminSections: Array<{ label: string; pages: AdminPageLink[] }> = [
   { label: msg("People"), pages: [
     { to: "/admin/users", label: msg("Users"), allowed: canManageUsers },
     { to: "/admin/clients", label: msg("Devices"), allowed: canManageUsers },
+    { to: "/admin/single-sign-on", label: msg("Single sign-on"), allowed: isAdmin },
   ] },
   { label: msg("Server"), pages: [
     { to: "/admin/settings", label: msg("General"), allowed: isAdmin },

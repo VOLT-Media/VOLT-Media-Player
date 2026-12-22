@@ -39,6 +39,7 @@ import { SignInPage } from "./routes/sign-in-page";
 import { ADMIN_TITLES_ROUTE, TitlesPage } from "./routes/titles-page";
 import { MyAccountPage, UserHistoryPage, UsersPage } from "./routes/users-page";
 import { SettingsPage } from "./routes/settings-page";
+import { ADMIN_SINGLE_SIGN_ON_ROUTE, SingleSignOnPage } from "./routes/single-sign-on-page";
 import { ADMIN_TRAKT_ROUTE, TraktPage } from "./routes/trakt-page";
 import { ADMIN_WEBHOOKS_ROUTE, WebhooksPage } from "./routes/webhooks-page";
 import { StatisticsPage } from "./routes/statistics-page";
@@ -127,6 +128,7 @@ function ProtectedShell({
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title={t("Watching now")} description={t("Everything playing on this server right now.")}><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_WEBHOOKS_ROUTE} element={isAdmin(auth) ? <WebhooksPage /> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_SINGLE_SIGN_ON_ROUTE} element={isAdmin(auth) ? <SingleSignOnPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TRAKT_ROUTE} element={isAdmin(auth) ? <TraktPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TITLES_ROUTE} element={canManageLibrary(auth) ? <TitlesPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />

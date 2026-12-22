@@ -68,6 +68,8 @@ const phrases: Record<string, Phrase> = {
   create_invite_link: [msg("{who} made an invite link."), msg("make an invite link")],
   create_password_reset_link: [msg("{who} made a password reset link."), msg("make a password reset link")],
   delete_account_link: [msg("{who} cancelled an invite or reset link."), msg("cancel an invite or reset link")],
+  connect_single_sign_on: [msg("{who} connected {person}’s single sign-on."), msg("connect {person}’s single sign-on")],
+  disconnect_single_sign_on: [msg("{who} disconnected {person}’s single sign-on."), msg("disconnect {person}’s single sign-on")],
 
   // Sign-ins and devices
   sign_out: [msg("{who} signed out."), msg("sign out")],
@@ -143,6 +145,8 @@ const phrases: Record<string, Phrase> = {
   set_hardware_acceleration_policy: [msg("{who} changed the video conversion settings."), msg("change the video conversion settings")],
   configure_remote_access: [msg("{who} changed remote access."), msg("change remote access")],
   set_server_access_policy: [msg("{who} changed who can join this server."), msg("change who can join this server")],
+  single_sign_on_updated: [msg("{who} changed single sign-on."), msg("change single sign-on")],
+  single_sign_on_removed: [msg("{who} removed single sign-on."), msg("remove single sign-on")],
   set_tmdb_api_key: [msg("{who} changed the TMDB key."), msg("change the TMDB key")],
   rotate_jwt_signing_key: [msg("{who} renewed this server’s sign-in keys."), msg("renew this server’s sign-in keys")],
   rotate_server_credentials: [msg("{who} renewed this server’s sign-in keys, which signed everyone out."), msg("renew this server’s sign-in keys, which signs everyone out")],
@@ -168,6 +172,8 @@ const ownPhrases: Record<string, Phrase> = {
   reset_password_with_link: [msg("{who} reset their password."), msg("reset their password")],
   recover_authenticator: [msg("{who} turned off their two-step sign-in."), msg("turn off their two-step sign-in")],
   revoke_user_sessions: [msg("{who} signed out on every device."), msg("sign out on every device")],
+  connect_single_sign_on: [msg("{who} connected their single sign-on."), msg("connect their single sign-on")],
+  disconnect_single_sign_on: [msg("{who} disconnected their single sign-on."), msg("disconnect their single sign-on")],
 };
 
 const roleSentences: Record<string, string> = {
@@ -184,6 +190,7 @@ const failedSignIns: Record<string, string> = {
   user_disabled: msg("The account is turned off."),
   remote_access_denied: msg("The account can’t be used away from home."),
   max_active_sessions_exceeded: msg("The account is signed in on too many devices."),
+  not_connected: msg("They used single sign-on, and that account isn’t connected to one here."),
 };
 
 function special(entry: ActivityEntry): string | null {
@@ -193,6 +200,9 @@ function special(entry: ActivityEntry): string | null {
     case "sign_in": {
       const withCode = text(entry, "authentication_method") === "quick_connect";
       const signIn = { ...values, device: entry.deviceName ?? "" };
+      if (text(entry, "authentication_method") === "single_sign_on") {
+        return entry.deviceName ? t("{who} signed in on {device} with single sign-on.", signIn) : t("{who} signed in with single sign-on.", signIn);
+      }
       if (entry.deviceName) return withCode ? t("{who} signed in on {device} with a code.", signIn) : t("{who} signed in on {device}.", signIn);
       return withCode ? t("{who} signed in with a code.", signIn) : t("{who} signed in.", signIn);
     }
@@ -202,6 +212,7 @@ function special(entry: ActivityEntry): string | null {
     }
     case "refresh_failed": return t("An old sign-in had expired.");
     case "accept_invite": return t("{person} joined with an invite.", values);
+    case "join_with_single_sign_on": return t("{person} joined with single sign-on.", values);
     case "create_account": return t("{person} created an account.", values);
     case "request_client_authorization": return t("{device} asked to connect.", values);
     case "approve_client": return text(entry, "automatic") ? t("VOLT let {device} connect automatically.", values) : null;
