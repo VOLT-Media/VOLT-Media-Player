@@ -3,9 +3,9 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "urql";
 
 import type { OwnerBootstrapStatus } from "@volt/web-foundation";
-import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField, TwoStepHelp } from "@volt/web-ui";
+import { ForgotPasswordHelp, OwnerSetupElsewhere, PasswordField, SingleSignOnButton, TwoStepHelp } from "@volt/web-ui";
 
-import { graphqlErrorMessage } from "../graphql";
+import { expectGraphqlResult, graphqlErrorMessage } from "../graphql";
 import {
   bootstrapOwnerBrowserWithClient,
   signInBrowserWithClient,
@@ -189,6 +189,9 @@ export function SignInPage() {
               ? "Create owner"
               : "Sign in"}
         </button>
+        {bootstrapAllowed || changeRequired ? null : <SingleSignOnButton returnTo={destination} signInPath="/admin/"
+          request={(query, variables) => expectGraphqlResult(client.mutation(query, variables).toPromise())}
+          appHelp={name => `In a Volt app, open this page in your web browser instead to sign in with ${name}.`} />}
         {bootstrapAllowed || changeRequired ? null : <ForgotPasswordHelp />}
       </form>
     </div>

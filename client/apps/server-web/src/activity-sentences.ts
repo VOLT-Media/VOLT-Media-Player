@@ -66,6 +66,8 @@ const phrases: Record<string, Phrase> = {
   create_invite_link: ["made", "make", plain("an invite link")],
   create_password_reset_link: ["made", "make", plain("a password reset link")],
   delete_account_link: ["cancelled", "cancel", plain("an invite or reset link")],
+  connect_single_sign_on: ["connected", "connect", theirs("single sign-on")],
+  disconnect_single_sign_on: ["disconnected", "disconnect", theirs("single sign-on")],
 
   // Sign-ins and devices
   sign_out: ["signed out", "sign out"],
@@ -141,6 +143,8 @@ const phrases: Record<string, Phrase> = {
   set_hardware_acceleration_policy: ["changed", "change", plain("the video conversion settings")],
   configure_remote_access: ["changed", "change", plain("remote access")],
   set_server_access_policy: ["changed", "change", plain("who can join this server")],
+  single_sign_on_updated: ["changed", "change", plain("single sign-on")],
+  single_sign_on_removed: ["removed", "remove", plain("single sign-on")],
   set_tmdb_api_key: ["changed", "change", plain("the TMDB key")],
   rotate_jwt_signing_key: ["renewed", "renew", plain("this server’s sign-in keys")],
   rotate_server_credentials: ["renewed", "renew", plain("this server’s sign-in keys, which signed everyone out")],
@@ -164,13 +168,14 @@ const failedSignIns: Record<string, string> = {
   user_disabled: "The account is turned off.",
   remote_access_denied: "The account can’t be used away from home.",
   max_active_sessions_exceeded: "The account is signed in on too many devices.",
+  not_connected: "They used single sign-on, and that account isn’t connected to one here.",
 };
 
 function special(entry: ActivityEntry, actor: string): string | null {
   switch (entry.action) {
     case "sign_in": {
       const on = entry.deviceName ? ` on ${entry.deviceName}` : "";
-      return `${actor} signed in${on}${text(entry, "authentication_method") === "quick_connect" ? " with a code" : ""}.`;
+      return `${actor} signed in${on}${text(entry, "authentication_method") === "quick_connect" ? " with a code" : text(entry, "authentication_method") === "single_sign_on" ? " with single sign-on" : ""}.`;
     }
     case "sign_in_failed": {
       const name = text(entry, "attempted_username");
@@ -178,6 +183,7 @@ function special(entry: ActivityEntry, actor: string): string | null {
     }
     case "refresh_failed": return "An old sign-in had expired.";
     case "accept_invite": return `${person(entry)} joined with an invite.`;
+    case "join_with_single_sign_on": return `${person(entry)} joined with single sign-on.`;
     case "create_account": return `${person(entry)} created an account.`;
     case "request_client_authorization": return `${device(entry)} asked to connect.`;
     case "approve_client": return text(entry, "automatic") ? `VOLT let ${device(entry)} connect automatically.` : null;

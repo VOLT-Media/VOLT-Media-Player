@@ -7,13 +7,11 @@ import { accountRequest } from "./account-request";
 import { AuthCard, NewAccountForm, NewPasswordFields, type NewAccountInput } from "./forms";
 import { SESSION_HINT_KEY } from "./quick-connect";
 import {
-  LOCAL_SERVER_ID,
   browserClientDevice,
   errorMessage,
   isClientNotAuthorized,
-  parseServerIdentity,
   passwordProblem,
-  rememberSignedInAccount,
+  rememberOnThisServer,
 } from "./session";
 
 /** Where invite and password reset links land. The token stays in the URL
@@ -88,13 +86,7 @@ function AccountLinkFlow({ token, runtime, auth }: { token: string; runtime: Vol
   };
 
   const finishSignIn = async () => {
-    let serverId = LOCAL_SERVER_ID;
-    try {
-      serverId = parseServerIdentity(await runtime.loadServerIdentity?.())?.id ?? LOCAL_SERVER_ID;
-    } catch {
-      // The account still works; the picker files it under this server's address.
-    }
-    await rememberSignedInAccount(runtime, serverId);
+    await rememberOnThisServer(runtime);
     navigate(PLAYER_ROOT_ROUTE, { replace: true });
   };
 

@@ -24,6 +24,7 @@ const USERS_QUERY = `
       role
       isOwner
       twoStepEnabled
+      singleSignOnAccount
       libraryAccess { allLibraries libraryIds }
       profileSettings { ageGroup pinEnabled maxUkAge hideUnrated }
       policy {

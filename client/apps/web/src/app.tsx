@@ -81,6 +81,7 @@ import {
   PLAYER_HOME_ROUTE,
   PLAYER_ROOT_ROUTE,
   PLAYER_SIGN_IN_ROUTE,
+  SINGLE_SIGN_ON_ROUTE,
   PLAYER_WATCH_ROUTE,
   formatRuntime,
   normalizeAuthSnapshot,
@@ -126,6 +127,7 @@ import { RemoteReceiver, useRemotePlayer } from "./remote/remote-receiver";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
 import { ACCOUNT_LINK_ROUTE, AccountLinkPage } from "./auth/account-link";
+import { SingleSignOnPage } from "./auth/single-sign-on";
 import { readActiveAccount, writeActiveAccount } from "./auth/session";
 
 type AppRuntimeState = {
@@ -352,6 +354,10 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
       <Route
         path={ACCOUNT_LINK_ROUTE}
         element={<AccountLinkPage runtime={state.runtime} auth={effectiveAuth} />}
+      />
+      <Route
+        path={SINGLE_SIGN_ON_ROUTE}
+        element={<SingleSignOnPage runtime={state.runtime} auth={effectiveAuth} />}
       />
       <Route
         path={`${PLAYER_WATCH_ROUTE}/:playableRef`}

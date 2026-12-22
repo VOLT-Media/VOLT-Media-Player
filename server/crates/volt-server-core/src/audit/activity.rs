@@ -21,6 +21,7 @@ const PEOPLE_ACTIONS: &[&str] = &[
     "delete_user",
     "grant_global_entitlement",
     "grant_scoped_entitlement",
+    "join_with_single_sign_on",
     "set_account_profile",
     "set_user_disabled",
     "set_user_display_name",
@@ -68,6 +69,8 @@ const SERVER_ACTIONS: &[&str] = &[
     "server_restored",
     "set_server_access_policy",
     "set_tmdb_api_key",
+    "single_sign_on_removed",
+    "single_sign_on_updated",
 ];
 
 /// Things apps and the server do by themselves, many times a day.

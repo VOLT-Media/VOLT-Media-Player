@@ -36,6 +36,7 @@ export function SignInForm({
   onBack,
   onCreateAccount,
   onQuickConnect,
+  otherWay,
   onSubmit,
 }: {
   initialUsername: string;
@@ -46,6 +47,8 @@ export function SignInForm({
   onBack: (() => void) | null;
   onCreateAccount: () => void;
   onQuickConnect?: () => void;
+  /** Another way to sign in, under the password button. */
+  otherWay?: ReactNode;
   onSubmit: (username: string, password: string, pin?: string, twoFactorCode?:string) => Promise<void>;
 }) {
   const [username, setUsername] = useState(initialUsername);
@@ -125,6 +128,7 @@ export function SignInForm({
       <button className="primary-button" disabled={busy || changing} type="submit">
         {changing ? "Saving…" : changeRequired ? "Change password" : busy ? "Signing in…" : "Sign in"}
       </button>
+      {changeRequired ? null : otherWay}
       <div className="auth-links">
         {onBack ? (
           <button type="button" className="link-button" onClick={onBack}>

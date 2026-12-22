@@ -134,6 +134,17 @@ export async function rememberSignedInAccount(runtime: VoltRuntimeLike, serverId
   writeActiveAccount({ serverId, userId: profile.id });
 }
 
+/** The same, for sign-ins that don't know this server's id yet. */
+export async function rememberOnThisServer(runtime: VoltRuntimeLike): Promise<void> {
+  let serverId = LOCAL_SERVER_ID;
+  try {
+    serverId = parseServerIdentity(await runtime.loadServerIdentity?.())?.id ?? LOCAL_SERVER_ID;
+  } catch {
+    // The account still works; the picker files it under this server's address.
+  }
+  await rememberSignedInAccount(runtime, serverId);
+}
+
 export function isClientNotAuthorized(error: unknown): boolean {
   if (!error) return false;
   const code = (error as { code?: unknown }).code;

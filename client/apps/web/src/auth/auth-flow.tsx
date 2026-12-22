@@ -3,13 +3,15 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { accountRequest } from "./account-request";
 import { QuickConnectCard } from "./quick-connect";
 import { ChangeServerButton } from "../television-app";
-import { OwnerSetupElsewhere } from "@volt/web-ui";
+import { OwnerSetupElsewhere, SingleSignOnButton } from "@volt/web-ui";
+import { singleSignOnAppHelp } from "./single-sign-on";
 import { AuthCard, NewAccountForm, SignInForm } from "./forms";
 import { isTelevision, isTelevisionBackKey } from "../device";
 
 import {
   ADMIN_LIBRARY_ROUTE,
   PLAYER_ROOT_ROUTE,
+  PLAYER_SIGN_IN_ROUTE,
   browserDeviceId,
 } from "@volt/web-foundation";
 import type { AuthSnapshot, OwnerBootstrapStatus, VoltRuntimeLike } from "../runtime/module";
@@ -547,6 +549,9 @@ export function AuthFlow({
             setError(null);
             setStage({ kind: "quick-connect" });
           }}
+          otherWay={television ? null : (
+            <SingleSignOnButton request={accountRequest} returnTo={destination} signInPath={PLAYER_SIGN_IN_ROUTE} appHelp={singleSignOnAppHelp} />
+          )}
           onSubmit={(username, password, pin, twoFactorCode) =>
             run("Signing in…", async () => {
               if (twoFactorCode) await runtime.signInBrowser(username, password, device, pin, twoFactorCode);
