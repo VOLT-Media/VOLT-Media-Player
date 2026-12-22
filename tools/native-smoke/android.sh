@@ -55,6 +55,8 @@ adb exec-out screencap -p > "$out/$flavor-player.png"
 if [[ $flavor == mobile ]]; then
   echo "== Home and screen off: keeps playing, with lock-screen controls"
   state() { adb shell dumpsys media_session | tr -d '\r' | grep -A25 "$package" || true; }
+  # The media_session command can't press buttons before Android 12.
+  press() { if (( $(adb shell getprop ro.build.version.sdk | tr -d '\r') >= 31 )); then adb shell cmd media_session dispatch "$1"; else adb shell input keyevent "KEYCODE_MEDIA_${1^^}"; fi; }
   adb shell input keyevent KEYCODE_HOME
   expect 30 "native-position .* hidden" 3
   adb shell input keyevent KEYCODE_SLEEP; sleep 2
@@ -66,9 +68,9 @@ if [[ $flavor == mobile ]]; then
   adb exec-out screencap -p > "$out/$flavor-lock-screen.png"
   adb shell cmd statusbar collapse
   pauses=$(grep -c "native-pause" "$log" || true); plays=$(grep -c "native-play$" "$log" || true)
-  adb shell cmd media_session dispatch pause; expect 10 "native-pause" $((pauses + 1))
-  adb shell cmd media_session dispatch play; expect 10 "native-play$" $((plays + 1))
-  adb shell cmd media_session dispatch next; expect 10 "host-action nexttrack"
+  press pause; expect 10 "native-pause" $((pauses + 1))
+  press play; expect 10 "native-play$" $((plays + 1))
+  press next; expect 10 "host-action nexttrack"
   # The next title takes over with the app still in the background.
   expect 30 "native-started-at 40"; expect 30 "native-position .* hidden next" 4
   state > "$out/$flavor-media-session.txt"
