@@ -172,10 +172,13 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "setUserItemRatingForPlayable"
                 | "recordRecommendationInteractions"
                 | "createCollection"
+                | "renameCollection"
+                | "deleteCollection"
                 | "addCollectionItems"
                 | "removeCollectionItems"
                 | "createPlaylist"
                 | "updatePlaylist"
+                | "deletePlaylist"
                 | "addPlaylistItems"
                 | "movePlaylistItem"
                 | "removePlaylistItems"
@@ -272,8 +275,15 @@ mod tests {
         use volt_client_core::{
             devices::graphql as devices, identity::graphql as identity,
             library::graphql as library, personalization::graphql as personal,
-            playback::graphql as playback,
+            playback::graphql as playback, saved_lists::graphql as saved,
         };
+        let saved_lists = [
+            saved::saved_lists_query(),
+            saved::saved_collection_query(),
+            saved::saved_playlist_query(),
+        ];
+        let saved_changes =
+            saved::SAVED_LIST_OPERATIONS.map(|name| saved::saved_list_mutation(name).unwrap());
         // Check the requests used by both native and WASM clients, so adding
         // the TV boundary cannot silently break their browse/playback flow.
         for query in [
@@ -313,7 +323,11 @@ mod tests {
             playback::SET_PLAYBACK_BOOKMARK_POSITION_FOR_PLAYABLE_MUTATION,
             volt_client_core::projection::event::CLIENT_INVALIDATION_HISTORY_QUERY,
             volt_client_core::projection::event::CLIENT_INVALIDATIONS_SUBSCRIPTION,
-        ] {
+        ]
+        .into_iter()
+        .chain(saved_lists.iter().map(String::as_str))
+        .chain(saved_changes)
+        {
             let document = async_graphql::parser::parse_query(query).unwrap();
             assert!(
                 document

@@ -335,7 +335,7 @@ function emptySubtitleTracks(): PlaybackSubtitleTrackOption[] {
 
 class MockRuntime implements VoltRuntimeLike {
   loadPlayerSearch = vi.fn(async () => ({ playerSearch: { totalCount: 0, libraries: [] } }));
-  loadCollections = vi.fn(async () => ({collections:[]}));
+  loadSavedLists = vi.fn(async () => ({ collections: [], playlists: [] }));
   loadDiscoveryNavigation = vi.fn(async () => ({discoveryNavigation:{movies:1,shows:1,anime:0}}));
   loadDiscoveryHome = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({discoveryHome:{shelves:[]}}));
   loadDiscoveryCatalog = vi.fn(async () => ({discoveryCatalog:{page:{requestId:"catalog",modelVersion:"test",surface:"for_you",label:"All Titles",confidence:0,items:[]},hasMore:false}}));
@@ -2135,14 +2135,14 @@ describe("Volt browser player", () => {
     renderApp(runtime, "/player");
     const menu = await screen.findByRole("navigation", { name: "Main navigation" });
     expect(await within(menu).findByRole("link", { name: "Movies" })).toBeInTheDocument();
-    await waitFor(() => expect(runtime.loadCollections).toHaveBeenCalled(), { timeout: 3_000 });
+    await waitFor(() => expect(runtime.loadSavedLists).toHaveBeenCalled(), { timeout: 3_000 });
     expect(within(menu).queryByRole("link", { name: "Library" })).not.toBeInTheDocument();
     expect(within(menu).queryByRole("link", { name: "Collections" })).not.toBeInTheDocument();
     cleanup();
 
     const withExtras = new MockRuntime();
     withExtras.restoreAuthenticated();
-    withExtras.loadCollections.mockResolvedValue({ collections: [{ id: "c1", name: "Favourites", items: [] }] } as never);
+    withExtras.loadSavedLists.mockResolvedValue({ collections: [], playlists: [{ id: "p1", name: "Tonight", itemIds: [], titles: [] }] } as never);
     withExtras.playerLibraries = [...withExtras.playerLibraries, { ...withExtras.playerLibraries[0], id: "home-videos", slug: "home-videos", name: "Home videos", kind: "MIXED" }];
     renderApp(withExtras, "/player");
     const fullMenu = await screen.findByRole("navigation", { name: "Main navigation" });

@@ -171,6 +171,30 @@ impl PlaylistStore {
             .ok_or_else(|| anyhow!("updated playlist was not found"))
     }
 
+    /// Removes a playlist with its items and shares. The titles themselves stay in the library.
+    pub(crate) async fn delete_in(
+        &self,
+        tx: &mut SqlTx<'_>,
+        playlist_id: PlaylistId,
+    ) -> Result<Playlist> {
+        let Some(playlist) = load_playlist_tx(tx, playlist_id).await? else {
+            bail!("playlist not found");
+        };
+        for statement in [
+            "DELETE FROM playlist_items WHERE playlist_id = {}",
+            "DELETE FROM playlist_shares WHERE playlist_id = {}",
+            "DELETE FROM playlists WHERE playlist_id = {}",
+        ] {
+            SqlRuntime::execute(
+                SqlExec::Tx(tx),
+                statement,
+                &[SqlArg::Text(playlist_id.to_string())],
+            )
+            .await?;
+        }
+        Ok(playlist)
+    }
+
     pub fn add_items(
         &self,
         playlist_id: PlaylistId,

@@ -136,6 +136,9 @@ use volt_client_core::projection::state::ProjectionState;
 use volt_client_core::runtime::{
     BrowserSessionState, InvalidationScope, RuntimeCore, RuntimeEventKind,
 };
+use volt_client_core::saved_lists::graphql::{
+    saved_collection_query, saved_list_mutation, saved_lists_query, saved_playlist_query,
+};
 use volt_client_core::search::graphql::{LOAD_SEARCH_STATUS_QUERY, SEARCH_QUERY};
 use volt_client_core::search::projection::{SearchQuerySnapshot, SearchStatusQuerySnapshot};
 use volt_model::common::time::TimestampMs;
@@ -1246,6 +1249,64 @@ impl VoltRuntime {
             .borrow_mut()
             .clear_scope(InvalidationScope::Collections);
         self.emit(RuntimeEventKind::ConnectionStateChanged);
+        to_js_value(&data)
+    }
+
+    /// The collections and playlists of this account, with a few posters each.
+    #[wasm_bindgen(js_name = loadSavedLists)]
+    pub async fn load_saved_lists(&self) -> Result<JsValue, JsValue> {
+        let data = self
+            .graphql(
+                &saved_lists_query(),
+                json!({}),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        to_js_value(&data)
+    }
+
+    /// One list with all of its titles. `kind` is `collection` or `playlist`.
+    #[wasm_bindgen(js_name = loadSavedList)]
+    pub async fn load_saved_list(&self, kind: String, id: String) -> Result<JsValue, JsValue> {
+        let query = if kind == "playlist" {
+            saved_playlist_query()
+        } else {
+            saved_collection_query()
+        };
+        let data = self
+            .graphql(
+                &query,
+                json!({ "id": id }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        to_js_value(&data)
+    }
+
+    /// Creates, renames, fills, reorders or deletes a list; `operation` names the mutation.
+    #[wasm_bindgen(js_name = changeSavedList)]
+    pub async fn change_saved_list(
+        &mut self,
+        operation: String,
+        input: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let document = saved_list_mutation(&operation)
+            .ok_or_else(|| JsValue::from_str("unknown change to a saved list"))?;
+        let data = self
+            .graphql(
+                document,
+                json!({ "input": js_to_json(input)? }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        for scope in [
+            InvalidationScope::Collections,
+            InvalidationScope::Playlists,
+            InvalidationScope::Audit,
+        ] {
+            self.runtime.borrow_mut().invalidate(scope);
+        }
+        self.emit(RuntimeEventKind::DataInvalidated);
         to_js_value(&data)
     }
 
@@ -5003,6 +5064,14 @@ impl VoltRuntime {
                     error.message.clone(),
                     CLIENT_NOT_AUTHORIZED_CODE,
                 ));
+            }
+            // An older server that lacks a feature is still connected; the page
+            // that asked decides what to show without it.
+            if errors
+                .iter()
+                .all(|error| error.message.starts_with("Unknown field"))
+            {
+                return Err(js_error(errors[0].message.clone()));
             }
             if let Some(error) = errors.iter().find(|error| {
                 matches!(

@@ -35,8 +35,8 @@ use volt_model::personalization::{
 };
 use volt_model::playback::model::PlaybackItemKind;
 use volt_model::player::{
-    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSearchResults,
-    PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
+    PlayerHome, PlayerLibrary, PlayerLibraryPage, PlayerPlayable, PlayerSavedTitle,
+    PlayerSearchResults, PlayerSeasonDetail, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind,
 };
 use volt_model::search::{
     SearchHit, SearchInput, SearchOwnerKind, SearchResult, SearchSection, SearchSectionKind,
@@ -1265,6 +1265,18 @@ impl App {
         let roots = self.library_roots(actor)?;
         self.player_for_actor(actor)?
             .playable_for_watch(VisiblePlayerRoots::new(&roots), playable_ref, user_id)
+    }
+
+    /// Titles of a collection or playlist that `actor` can open, at most `limit` of them.
+    pub fn player_saved_titles(
+        &self,
+        actor: &ActorContext,
+        item_ids: &[String],
+        limit: usize,
+    ) -> Result<Vec<PlayerSavedTitle>> {
+        let roots = self.library_roots(actor)?;
+        self.player_for_actor(actor)?
+            .saved_titles(VisiblePlayerRoots::new(&roots), item_ids, limit)
     }
 
     pub fn managed_library_root_paths(

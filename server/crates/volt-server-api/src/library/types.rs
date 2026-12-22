@@ -5,6 +5,7 @@ use crate::artwork::types::PrimaryArtworkType;
 use crate::audit::types::ConnectionPageInput;
 use crate::context::{app_context, request_actor};
 use crate::personalization::types::PersonalizedItemKindType;
+use volt_model::player::{PlayerSavedTitle, PlayerUserItemKind};
 use volt_server_core::library::jobs::scan_root_job_id;
 use volt_server_core::library::model::{
     IngestCandidateFilter, IngestCandidatesPage, IngestCounts, LibraryBrowsePage,
@@ -465,6 +466,61 @@ impl PlayerLibraryPageType {
         ctx: &Context<'_>,
     ) -> Result<Vec<crate::library::external_videos::ExternalVideoType>> {
         crate::library::external_videos::list(ctx, &self.library.id)
+    }
+}
+
+/// The most titles one collection or playlist returns at once.
+const MAX_SAVED_TITLES: u32 = 1_000;
+
+/// One saved movie, show or episode of a collection or playlist.
+#[derive(Debug, Clone, SimpleObject)]
+pub struct SavedTitleType {
+    /// The reference as it was saved, matching the list's `itemIds`.
+    pub item_id: String,
+    pub kind: PersonalizedItemKindType,
+    pub title: String,
+    pub episode_title: Option<String>,
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub library_slug: String,
+    pub title_slug: String,
+    pub season_slug: Option<String>,
+    pub playable_ref: Option<String>,
+}
+
+impl SavedTitleType {
+    pub(crate) fn load(
+        ctx: &Context<'_>,
+        item_ids: &[String],
+        limit: Option<u32>,
+    ) -> Result<Vec<Self>> {
+        let limit = limit.unwrap_or(MAX_SAVED_TITLES).min(MAX_SAVED_TITLES) as usize;
+        let titles = app_context(ctx)
+            .app
+            .player_saved_titles(request_actor(ctx), item_ids, limit)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(titles.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<PlayerSavedTitle> for SavedTitleType {
+    fn from(value: PlayerSavedTitle) -> Self {
+        Self {
+            item_id: value.item_id,
+            kind: match value.kind {
+                PlayerUserItemKind::Movie => PersonalizedItemKindType::Movie,
+                PlayerUserItemKind::Series => PersonalizedItemKindType::Series,
+                PlayerUserItemKind::Episode => PersonalizedItemKindType::Episode,
+            },
+            title: value.title,
+            episode_title: value.episode_title,
+            subtitle: value.subtitle,
+            poster_url: value.poster_url,
+            library_slug: value.library_slug,
+            title_slug: value.title_slug,
+            season_slug: value.season_slug,
+            playable_ref: value.playable_ref,
+        }
     }
 }
 

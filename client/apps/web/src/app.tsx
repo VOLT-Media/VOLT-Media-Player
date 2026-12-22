@@ -97,7 +97,8 @@ import { BrowseSkeleton } from "./loading";
 import { PERSON_ROUTE, PersonPage } from "./people";
 import { episodeItemRef, RatingButton, WatchedButton } from "./title-actions";
 import { ExpandableTitles, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection, type RichTitle } from "./title-preview";
-import { DiscoveryShelves, DiscoveryTypePage, CollectionsPage, reportInteraction } from "./recommendations";
+import { DiscoveryShelves, DiscoveryTypePage, reportInteraction } from "./recommendations";
+import { AddToButton, COLLECTION_ROUTE, COLLECTIONS_ROUTE, CollectionsPage, PLAYLIST_ROUTE, SavedListPage } from "./saved-lists";
 import voltMark from "../../../packages/web-ui/assets/volt-transparent.png";
 import { useWatchMediaBridge } from "./watch-media-bridge";
 import { toggleVideoFullscreen, type WebkitVideo } from "./native-playback";
@@ -400,7 +401,7 @@ function ProtectedBrowseShell({
   }
 
   return (
-    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !location.pathname.startsWith("/player/browse/") ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <div key={auth.viewer?.profile.id} className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
@@ -418,7 +419,9 @@ function ProtectedBrowseShell({
             <Route path={PLAYER_ROOT_ROUTE} element={<PlayerHomePage runtime={runtime} auth={auth} />} />
             <Route path="/player/discover" element={<PlayerDiscoverPage runtime={runtime} />} />
             <Route path="/player/browse/:mediaKind" element={<DiscoveryTypePage runtime={runtime} revision={catalogueRevision} />} />
-            <Route path="/player/collections" element={<CollectionsPage runtime={runtime} />} />
+            <Route path={COLLECTIONS_ROUTE} element={<CollectionsPage runtime={runtime} revision={catalogueRevision} />} />
+            <Route path={COLLECTION_ROUTE} element={<SavedListPage runtime={runtime} kind="collection" revision={catalogueRevision} />} />
+            <Route path={PLAYLIST_ROUTE} element={<SavedListPage runtime={runtime} kind="playlist" revision={catalogueRevision} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
             <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
@@ -545,16 +548,15 @@ function Sidebar({
           youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null,
           kinds: Object.fromEntries(libraries.map(library => [library.slug ?? "", library.kind?.toUpperCase() ?? ""])) }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true })); });
-      void runtime.loadCollections().then(data => {
-        const count = (data as { collections?: unknown[] }).collections?.length ?? 0;
-        if (active) setExtras(current => ({ ...current, collections: count > 0 }));
+      void (runtime.loadSavedLists?.() ?? Promise.resolve(null)).then(lists => {
+        if (active) setExtras(current => ({ ...current, collections: !!lists && lists.collections.length + lists.playlists.length > 0 }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, collections: true })); });
     }, SIDEBAR_EXTRAS_DELAY_MS);
     return () => { active = false; window.clearTimeout(timer); };
   }, [catalogueRevision, runtime]);
   const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
   const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
-  const showCollectionsLink = extras.collections || location.pathname === "/player/collections";
+  const showCollectionsLink = extras.collections || location.pathname.startsWith(COLLECTIONS_ROUTE);
   // Music appears once a library of that type exists (or while you're on the page).
   const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
 
@@ -1177,6 +1179,7 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
               <div className="episode-marks">
                 <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
                 <RatingButton runtime={runtime} itemRef={episodeItemRef(episode)} rating={episode.userData?.personalRating} title={episode.title} />
+                <AddToButton compact runtime={runtime} itemRef={episodeItemRef(episode)} title={episode.title} />
               </div>
             </div>
           </article>)}</div> : <EmptyCatalogState title="No episodes available" body="Episodes will appear after this season has been added to your library." />}

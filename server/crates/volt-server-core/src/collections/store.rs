@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use anyhow::{Result, anyhow, bail};
 use volt_model::common::time::TimestampMs;
 use volt_model::identity::ids::{CollectionId, UserId};
@@ -152,7 +154,7 @@ impl CollectionStore {
         insert_collection_items_tx(
             tx,
             collection_id,
-            &input.item_ids,
+            &unique_item_ids(input.item_ids),
             input.owner_user_id,
             now_ms,
         )
@@ -160,6 +162,55 @@ impl CollectionStore {
         load_collection_tx(tx, collection_id)
             .await?
             .ok_or_else(|| anyhow!("created collection was not found"))
+    }
+
+    pub(crate) async fn rename_in(
+        &self,
+        tx: &mut SqlTx<'_>,
+        collection_id: CollectionId,
+        name: String,
+    ) -> Result<Collection> {
+        SqlRuntime::execute(
+            SqlExec::Tx(tx),
+            "
+            UPDATE collections
+               SET name = {},
+                   updated_at_ms = {}
+             WHERE collection_id = {}
+            ",
+            &[
+                SqlArg::Text(name),
+                SqlArg::I64(timestamp_now_i64()?),
+                SqlArg::Text(collection_id.to_string()),
+            ],
+        )
+        .await?;
+        load_collection_tx(tx, collection_id)
+            .await?
+            .ok_or_else(|| anyhow!("collection not found"))
+    }
+
+    /// Removes a collection and its item list. The titles themselves stay in the library.
+    pub(crate) async fn delete_in(
+        &self,
+        tx: &mut SqlTx<'_>,
+        collection_id: CollectionId,
+    ) -> Result<Collection> {
+        let Some(collection) = load_collection_tx(tx, collection_id).await? else {
+            bail!("collection not found");
+        };
+        for statement in [
+            "DELETE FROM collection_items WHERE collection_id = {}",
+            "DELETE FROM collections WHERE collection_id = {}",
+        ] {
+            SqlRuntime::execute(
+                SqlExec::Tx(tx),
+                statement,
+                &[SqlArg::Text(collection_id.to_string())],
+            )
+            .await?;
+        }
+        Ok(collection)
     }
 
     pub(crate) async fn add_items_in(
@@ -174,6 +225,7 @@ impl CollectionStore {
         let now_ms = timestamp_now_i64()?;
         let mut items = collection.item_ids;
         items.extend(item_ids);
+        let items = unique_item_ids(items);
         replace_collection_items_tx(tx, collection_id, &items, collection.owner_user_id, now_ms)
             .await?;
         touch_collection_tx(tx, collection_id, now_ms).await?;
@@ -201,6 +253,15 @@ impl CollectionStore {
             .await?
             .ok_or_else(|| anyhow!("updated collection was not found"))
     }
+}
+
+/// A collection holds each title once, in the order it was first added.
+fn unique_item_ids(item_ids: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    item_ids
+        .into_iter()
+        .filter(|item_id| seen.insert(item_id.clone()))
+        .collect()
 }
 
 async fn load_collection_tx(
