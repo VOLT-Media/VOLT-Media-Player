@@ -2042,6 +2042,16 @@ describe("Volt browser player", () => {
     }
   });
 
+  it("adds Movies to the menu once a new library has been counted", async () => {
+    const runtime = new MockRuntime(); runtime.restoreAuthenticated();
+    runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:0,shows:0,anime:0}});
+    renderApp(runtime,"/player");
+    const menu = await screen.findByRole("navigation", {name:"Main navigation"});
+    expect(within(menu).queryByRole("link",{name:"Movies"})).not.toBeInTheDocument();
+    runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:1,shows:0,anime:0}});
+    expect(await within(menu).findByRole("link",{name:"Movies"},{timeout:7000})).toBeVisible();
+  }, 10_000);
+
   it("uses server shelf order and hides empty media navigation", async () => {
     const runtime = new MockRuntime(); runtime.restoreAuthenticated();
     runtime.loadDiscoveryNavigation.mockResolvedValue({discoveryNavigation:{movies:100,shows:0,anime:0}});

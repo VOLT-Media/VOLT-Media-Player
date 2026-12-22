@@ -9,6 +9,8 @@ const workspaceRoot = resolve(specDir, "../../../..");
 const runtimeRoot = resolve(workspaceRoot, ".tmp/e2e/first-transcoded-movie");
 const libraryRoot = resolve(runtimeRoot, "library");
 const fixturePath = resolve(libraryRoot, "one/two/three/four/five/Arrival (2016).mkv");
+// The server asks for at least 8 characters.
+const ownerPassword = "e2e-owner-password";
 
 test.beforeAll(async () => {
   await mkdir(dirname(fixturePath), { recursive: true });
@@ -62,25 +64,25 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   ).toBeVisible();
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Display name").fill("Admin");
-  await page.getByLabel(/^Password$/).fill("admin");
-  await page.getByLabel("Confirm password").fill("admin");
+  await page.getByLabel(/^Password$/).fill(ownerPassword);
+  await page.getByLabel("Confirm password").fill(ownerPassword);
   await page.getByRole("button", { name: "Create owner" }).click();
 
   await expect(page).toHaveURL(/\/admin\/operations$/);
 
   await page.goto("/admin/library");
-  await expect(page.getByRole("heading", { name: "Library setup", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Libraries", level: 1 })).toBeVisible();
   await expect.poll(() => (graphqlAuthHeader ? 1 : 0)).toBeGreaterThan(0);
 
   await page.getByRole("button", { name: "+ Add library" }).click();
   await expect(page.getByRole("dialog", { name: "Add a library" })).toBeVisible();
-  await expect(page.getByLabel("Library name")).toBeFocused();
+  await expect(page.getByRole("dialog").getByRole("radio", { checked: true })).toBeFocused();
   await page.getByLabel("Library name").fill("Fixtures");
   await page.getByLabel("Folder on the server").fill(libraryRoot);
   await page.getByRole("button", { name: "Add library", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await expect(page.getByRole("button", { name: /^Fixtures\b/, pressed: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show Fixtures", exact: true, pressed: true })).toBeVisible();
   // No manual job triggers: discovery, ffprobe, metadata and seek artifacts must progress automatically.
   await expect.poll(async () => {
     const summary = await loadRootSummary(page, graphqlAuthHeader!, "Fixtures");
@@ -92,7 +94,8 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await expect(page.getByRole("region", { name: "Featured title" })).toBeVisible();
   await expect(page.getByRole("heading", {name:"Next Up", exact:true})).toHaveCount(0);
   // Movies, Shows and Music cover every library here, so the menu has no separate Library link.
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Library", exact: true })).toHaveCount(0);
+  // The counts behind it come from a job that runs every 15 seconds.
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Library", exact: true })).toHaveCount(0, { timeout: 40_000 });
   await page.goto("/player/discover?view=libraries");
   await expect(page.getByRole("link", { name: "Fixtures", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Fixtures", exact: true }).click();
@@ -247,13 +250,13 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/player-cinema-phone.png") });
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto("/admin/operations");
-  await expect(page.getByRole("heading", { name: "Server overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
   await expect(page.locator(".upload-chart .chart-line--system").first()).toBeVisible();
   await expect(page.locator(".upload-chart .chart-line--volt").first()).toBeVisible();
   await expect(page.getByRole("img", { name: /Server upload/ })).toBeVisible();
   await page.screenshot({ path: resolve(workspaceRoot, "_ci/admin-overview-e2e.png"), fullPage: true });
   await page.getByRole("navigation", { name: "Server navigation" })
-    .getByRole("link", { name: "Users & history" }).click();
+    .getByRole("link", { name: "Watch history", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Users overview" })).toBeVisible();
   await page.getByRole("button", { name: "View Admin watch history" }).click();
   await expect(page.getByRole("region", { name: "Admin", exact: true })).toContainText("Arrival");
@@ -270,7 +273,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   }, { timeout: 60_000 }).toBe("2:2");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/operations");
-  await expect(page.getByRole("heading", { name: "Server overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible();
   const adminHeader = page.getByRole("complementary").filter({
     has: page.getByRole("link", { name: "Volt player" }),
   });
@@ -282,7 +285,7 @@ test("boots a fresh server to the first browser-played transcoded movie", async 
   await adminHeader.getByRole("button", { name: "Menu", exact: true }).click();
   await expect(adminHeader.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Server navigation" })
-    .getByRole("link", { name: "Manage users", exact: true }).click();
+    .getByRole("link", { name: "Users", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Disable admin" })).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "Role for admin" })).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("Invalid Date");
@@ -310,7 +313,7 @@ async function verifySocketRevocation(page: import("@playwright/test").Page, adm
     const clientToken = registrationBody.data.requestClientAuthorization.clientToken;
     const signIn = await clientApi.post("/graphql", { data: {
       query: "mutation($input: SignInInput!) { signIn(input:$input) { accessToken } }",
-      variables: { input: { username: "admin", password: "admin", device } },
+      variables: { input: { username: "admin", password: ownerPassword, device } },
     } });
     const signInBody = await signIn.json();
     expect(signInBody.errors).toBeUndefined();
@@ -486,7 +489,7 @@ async function ensurePlayerSignedIn(page: import("@playwright/test").Page) {
     return;
   }
   await page.getByLabel("Username").fill("admin");
-  await page.getByLabel("Password").fill("admin");
+  await page.getByLabel(/^Password$/).fill(ownerPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(homeHeading).toBeVisible();
 }

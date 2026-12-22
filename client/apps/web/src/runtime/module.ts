@@ -369,6 +369,11 @@ export async function renewExpiringSession(runtime: VoltRuntimeLike, auth: AuthS
   }
 }
 
+function isEmptyNavigation(value: unknown): boolean {
+  const counts = (value as { discoveryNavigation?: Record<string, number> } | null)?.discoveryNavigation;
+  return !!counts && Object.values(counts).every(count => count === 0);
+}
+
 export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
   // Rust keeps an exclusive borrow for the entire async call. React can mount,
   // unmount and read snapshots while a request is pending, so these operations
@@ -467,7 +472,9 @@ export function wrapWasmRuntime(runtime: VoltRuntimeLike): VoltRuntimeLike {
         const normalized = invocation.then((resolved) => {
           if (cacheKey && access !== accessEpoch) throw new DOMException("Account access changed", "AbortError");
           const value = normalizeFromWasm(resolved);
-          if (cacheKey && epoch === cacheEpoch && !disposed) {
+          // An empty menu only means a new library is still being counted, so ask again next time.
+          const uncounted = name === "loadDiscoveryNavigation" && isEmptyNavigation(value);
+          if (cacheKey && epoch === cacheEpoch && !disposed && !uncounted) {
             if (browseCache.size >= 80) browseCache.delete(browseCache.keys().next().value!);
             browseCache.set(cacheKey, { value, expires: Date.now() + 30_000 });
           }

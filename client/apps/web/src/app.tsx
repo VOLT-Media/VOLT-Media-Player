@@ -570,6 +570,21 @@ function Sidebar({
     }, SIDEBAR_EXTRAS_DELAY_MS);
     return () => { active = false; window.clearTimeout(timer); };
   }, [catalogueRevision, runtime]);
+  // A new library's titles are counted by a job that runs every 15 seconds, so
+  // the first count can be zero. Ask again for a while instead of leaving
+  // Movies and Shows out of the menu until the next visit.
+  const uncounted = types.movies + types.shows + types.anime === 0
+    && Object.values(extras.kinds).some(kind => kind === "MOVIES" || kind === "SERIES");
+  useEffect(() => {
+    if (!uncounted) return;
+    let left = 8;
+    const timer = window.setInterval(() => {
+      setRetry(value => value + 1);
+      left -= 1;
+      if (left === 0) window.clearInterval(timer);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [uncounted]);
   const onLibraries = location.pathname === "/player/discover" && location.search.includes("view=libraries");
   const showLibraryLink = extras.otherLibraries || onLibraries || types.movies + types.shows + types.anime === 0;
   const showCollectionsLink = extras.collections || location.pathname.startsWith(COLLECTIONS_ROUTE);
