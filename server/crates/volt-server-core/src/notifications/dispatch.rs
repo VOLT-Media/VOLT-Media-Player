@@ -47,7 +47,7 @@ impl NotificationService {
     /// Works through every event since the last run.
     pub(super) fn dispatch(&self, now_ms: u64) -> Result<()> {
         loop {
-            let events = self.event_log.list_events_after_topics(
+            let events = self.event_log.list_settled_events_after_topics(
                 self.store.cursor()?,
                 &TOPICS,
                 EVENTS_PER_READ,
