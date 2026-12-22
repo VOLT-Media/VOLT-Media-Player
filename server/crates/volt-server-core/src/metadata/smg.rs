@@ -775,7 +775,7 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
         let (details, detail_requests) = self.fetch_movie_details(&accepted_ids)?;
 
         let mut outcomes = Vec::with_capacity(seeds.len());
-        for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
+        for (seed, batch_item) in seeds.iter().zip(batch_results) {
             let outcome = match pick_movie_candidate(seed, &batch_item) {
                 MatchSelection::Selected(id) => details
                     .get(&tvdb_id(id))
@@ -812,7 +812,7 @@ impl MetadataEnrichmentProvider for SmgMetadataProvider {
         let (details, detail_requests) = self.fetch_series_details(&accepted_ids)?;
         let mut outcomes = Vec::with_capacity(seeds.len());
         let mut matched = Vec::new();
-        for (seed, batch_item) in seeds.iter().zip(batch_results.into_iter()) {
+        for (seed, batch_item) in seeds.iter().zip(batch_results) {
             let outcome = match pick_series_candidate(seed, &batch_item) {
                 MatchSelection::Selected(id) => match details.get(&tvdb_id(id)) {
                     Some(series) => {
@@ -1130,7 +1130,7 @@ fn registration_response<T: for<'de> Deserialize<'de>>(
     let retry_after = parse_retry_after(response.headers().get(RETRY_AFTER));
     let body = response.text()?;
     if status.is_success() {
-        return Ok(serde_json::from_str(&body).context("invalid SMG registration response")?);
+        return serde_json::from_str(&body).context("invalid SMG registration response");
     }
     let summary = format!("{phase} ({status}): {}", safe_gateway_error(&body));
     if status == StatusCode::TOO_MANY_REQUESTS || retry_after.is_some() {

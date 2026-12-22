@@ -465,6 +465,10 @@ impl LibraryProjectionState {
         self.roots.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
+
     pub fn get(&self, id: &str) -> Option<&LibraryRootSummary> {
         self.roots.get(id)
     }

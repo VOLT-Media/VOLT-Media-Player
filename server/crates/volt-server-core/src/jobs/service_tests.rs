@@ -32,13 +32,13 @@ fn jobs_service(root: &std::path::Path) -> anyhow::Result<JobsService> {
     config.database_path = root.join("volt.sqlite3");
     let datastore_config = config.datastore_config(MigrationMode::Apply)?;
     let datastore = wait_for_sql(DatastoreAssembly::connect(datastore_config))?;
-    Ok(JobsService::new(
+    JobsService::new(
         datastore.jobs_store(),
         AuditService::new(datastore.audit_store()),
         Arc::new(EventBus::default()),
         EventRetentionService::new(datastore.retention_store()),
         2,
-    )?)
+    )
 }
 
 #[test]

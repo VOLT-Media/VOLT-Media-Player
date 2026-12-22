@@ -75,7 +75,7 @@ impl PeopleService {
         let mut targets = self.store.titles_needing_credits(stale, limit)?;
         let mut failures = 0;
         for target in &mut targets {
-            target.references.sort_by_key(|reference| rank(reference));
+            target.references.sort_by_key(rank);
             let credits = match self.tmdb.credits(target.kind, &target.references) {
                 Ok(credits) => credits,
                 Err(error) => {

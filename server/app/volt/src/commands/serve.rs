@@ -8,16 +8,10 @@ use volt_server_api::ServeOutcome;
 use volt_server_core::backups::restore;
 use volt_server_core::{App, AppConfig};
 
-#[derive(Debug, Clone, Args)]
+#[derive(Debug, Clone, Default, Args)]
 pub struct ServeArgs {
     #[arg(long)]
     pub listen: Option<SocketAddr>,
-}
-
-impl Default for ServeArgs {
-    fn default() -> Self {
-        Self { listen: None }
-    }
 }
 
 pub async fn run(mut config: AppConfig, args: ServeArgs) -> Result<()> {

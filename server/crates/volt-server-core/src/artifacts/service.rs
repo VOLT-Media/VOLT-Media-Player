@@ -1448,8 +1448,8 @@ fn remove_file_if_exists(path: &Path) -> Result<()> {
 
 fn parse_webvtt_time_range(line: &str) -> Option<(u64, u64)> {
     let (start, end) = line.split_once("-->")?;
-    let start = start.trim().split_whitespace().next()?;
-    let end = end.trim().split_whitespace().next()?;
+    let start = start.split_whitespace().next()?;
+    let end = end.split_whitespace().next()?;
     Some((parse_webvtt_timestamp(start)?, parse_webvtt_timestamp(end)?))
 }
 

@@ -26,13 +26,13 @@ fn due(source: &Source, mode: RefreshMode, now: i64) -> (bool, bool) {
         60_000
     };
     let guide_interval = if source.device_guide && source.guide_url.is_none() {
-        24 * 3600_000 // HDHomeRun's hosted guide has a separate daily refresh.
+        24 * 3_600_000 // HDHomeRun's hosted guide has a separate daily refresh.
     } else if mode == RefreshMode::Manual {
         60_000
     } else if source.guide_message.is_some() {
         300_000
     } else {
-        4 * 3600_000
+        4 * 3_600_000
     };
     (
         now - source.refreshed_at >= channel_interval,

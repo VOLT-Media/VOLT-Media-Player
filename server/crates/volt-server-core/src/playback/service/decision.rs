@@ -759,10 +759,10 @@ fn total_bitrate_budget_bps(
     profile_budget_bps
 }
 
-pub(super) fn choose_audio_track<'a>(
-    tracks: &'a [MediaAudioTrack],
+pub(super) fn choose_audio_track(
+    tracks: &[MediaAudioTrack],
     selected_track_index: Option<u32>,
-) -> Result<Option<&'a MediaAudioTrack>> {
+) -> Result<Option<&MediaAudioTrack>> {
     if tracks.is_empty() {
         return Ok(None);
     }
@@ -805,10 +805,10 @@ fn client_selects_file_audio(playback_profile: &PlaybackProfile) -> bool {
         && playback_profile.supports_native_audio_tracks == Some(true)
 }
 
-pub(super) fn choose_playback_subtitle_track<'a>(
-    tracks: &'a [PlaybackSubtitleTrackOption],
+pub(super) fn choose_playback_subtitle_track(
+    tracks: &[PlaybackSubtitleTrackOption],
     selected_track_index: Option<u32>,
-) -> Result<Option<&'a PlaybackSubtitleTrackOption>> {
+) -> Result<Option<&PlaybackSubtitleTrackOption>> {
     if tracks.is_empty() {
         return Ok(None);
     }
@@ -959,8 +959,7 @@ fn target_audio_channels(audio_track: Option<&MediaAudioTrack>, max_channels: Op
         (None, Some(max)) => max,
         (None, None) => DEFAULT_HLS_AUDIO_CHANNELS,
     }
-    .min(MAX_AAC_TRANSCODE_CHANNELS)
-    .max(1);
+    .clamp(1, MAX_AAC_TRANSCODE_CHANNELS);
 
     channels = match channels {
         3 | 4 => DEFAULT_HLS_AUDIO_CHANNELS,

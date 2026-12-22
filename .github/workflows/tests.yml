@@ -1,6 +1,7 @@
 # Runs every automated test on each pull request:
 #
 #   server   the whole Rust workspace, against SQLite and PostgreSQL
+#   lint     clippy, Rust's linter, over the whole workspace
 #   player   type check and unit tests for the web player
 #   admin    type check and unit tests for server administration
 #   add-ons  the Kodi add-on worker
@@ -67,6 +68,21 @@ jobs:
         run: cargo nextest run --workspace --locked --no-run
       - name: Run the tests
         run: cargo nextest run --workspace --locked --no-fail-fast
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-lint
+      # Only clippy's errors fail this for now. Once the planned reformat is in, add
+      # `-- -D warnings` here and a `cargo fmt --all --check` step.
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked
 
   player:
     name: Player
@@ -247,7 +263,7 @@ jobs:
   all:
     name: All tests
     if: always()
-    needs: [server, player, admin, addons, tv-apps, browser]
+    needs: [server, lint, player, admin, addons, tv-apps, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
