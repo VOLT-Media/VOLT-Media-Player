@@ -9,6 +9,7 @@ bundled fixture and reports what the app did. Every line of the log is one fact:
     media cookie=<yes|no>    the native player fetched media, with or without the session
     file <name> <answer>     a phone asked for a download; "released" once it needs no more
     live playlist            the native player asked for the broadcast's playlist
+    live segment <number>    the native player fetched a piece of the broadcast
     feed <key> shown=<ids>   the app asked for new alerts, naming those it has shown
 
 With --downloads the page downloads two episodes instead of playing something. The first
@@ -63,8 +64,7 @@ const native = bridge => {
   };
   // A broadcast on every app: join it, let it move on, go back, and pause until that part is gone.
   let part = '', joined = 0, opened = 0;
-  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1);
-    setTimeout(() => { if (part === 'join') { say('RELOAD'); bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); } }, 35000); };
+  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); };
   const broadcast = s => {
     const seconds = ms => (ms / 1000).toFixed(1);
     if (s.type === 'loadedmetadata') bridge.play();
@@ -159,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def note(self, text):
         with open(self.log_path, "a", encoding="utf-8") as log:
-            log.write(f"{time.monotonic() % 1000:.2f} " + text.replace("\n", " ") + "\n")
+            log.write(text.replace("\n", " ") + "\n")
 
     def reply(self, status, body=b"", kind="text/html; charset=utf-8", **headers):
         self.send_response(status)
@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/player/":
             known = "volt_smoke=1" in self.headers.get("Cookie", "")
             self.note(f"page cookie={'yes' if known else 'no'}")
-            page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "true")
+            page = DOWNLOADS_PAGE if self.downloads else PAGE.replace("BROADCAST", "false" if known else "true")
             self.reply(200, page.encode(), Cache_Control="no-store",
                        Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         elif url.path == "/log":
@@ -246,7 +246,6 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
 
     def live(self, name):
-        self.note(f"live {name} from {self.client_address[1]} {self.headers.get('User-Agent', '')[:60]} {self.headers.get('Range', '')}")
         if name == "index.m3u8":
             Handler.live_since = self.live_since or time.monotonic()
             self.note("live playlist")
@@ -261,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         if not found or int(found[1]) >= len(LIVE_SEGMENTS):
             self.reply(404)
             return
+        self.note(f"live segment {int(found[1])}")
         start, size = LIVE_SEGMENTS[int(found[1])]
         self.reply(200, LIVE.read_bytes()[start:start + size], "video/mp2t", Cache_Control="private, no-store")
 

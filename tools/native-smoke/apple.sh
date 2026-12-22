@@ -12,9 +12,10 @@ make() { # make <destination>
 serve() { log="$out/$1.log"; shift; python3 "$here/smoke_server.py" --log "$log" "$@" & server=$!; n=0; }
 expect() { bash "$here/expect.sh" "$log" "$@" || failed=1; }
 # The first launch also watches a live channel: join it, go back, and carry on after a long pause.
-expect_live() {
+expect_live() { # expect_live [simctl spawn <device>]
   [[ $n == 1 ]] || return 0
-  expect 60 "native-live-joined now"; expect 30 "native-live-advanced"; expect 15 "native-live-went-back ok"
+  bash "$here/expect.sh" "$log" 60 "native-live-joined now" || { failed=1; player_problems "$@"; }
+  expect 30 "native-live-advanced"; expect 15 "native-live-went-back ok"
   expect 50 "native-live-resumed"
 }
 # A simulator's first launch can outlast the app's own page timeout, so start the app again then.
@@ -28,6 +29,14 @@ open_app() { # open_app <pages expected in the log>
 # Shows why the app could not ask for alerts, if that happened.
 alert_problems() { # alert_problems [simctl spawn <device>]
   "$@" log show --last 5m --style compact --predicate 'subsystem == "app.volt.media"' 2> /dev/null | grep "alerts" || true
+}
+# Shows what the player and Apple's media services did, when a broadcast did not start.
+player_problems() { # player_problems [simctl spawn <device>]
+  echo "The player's own log:"
+  "$@" log show --last 2m --style compact --predicate 'subsystem == "app.volt.media" AND category == "player"' 2> /dev/null || true
+  echo "Apple's media services:"
+  "$@" log show --last 2m --style compact --predicate 'subsystem == "com.apple.coremedia" AND (messageType == error OR messageType == fault)' 2> /dev/null \
+    | cut -c1-300 | tail -80 || true
 }
 # Alerts are on, as if the page had turned them on, so the app asks for them at launch.
 arguments=(-voltServerAddress http://127.0.0.1:7199 -voltAlertsServer http://127.0.0.1:7199 -voltAlertsKey smoke-key)
@@ -43,7 +52,7 @@ echo "== macOS"
 serve macos
 for cookie in no yes; do
   "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
-  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect_live; expect 60 "native-started-at (9|10)" $n
+  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect_live command; expect 60 "native-started-at (9|10)" $n
   expect 5 "media cookie=yes"; expect 30 "native-position 1[46] " $n; sleep 1
   screencapture -x "$out/macos-$cookie.png" || true
   kill $app; wait $app 2>/dev/null || true
@@ -59,7 +68,7 @@ for kind in iPhone iPad; do
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
   serve "$kind"
   for cookie in no yes; do
-    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect_live; expect 90 "native-started-at (9|10)" $n
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect_live xcrun simctl spawn "$device"; expect 90 "native-started-at (9|10)" $n
     expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
     xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
     # Another app comes to the front: the film and the page following it carry on.

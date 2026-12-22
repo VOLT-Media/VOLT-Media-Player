@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import Combine
+import os
 import WebKit
 
 #if os(iOS)
@@ -55,6 +56,7 @@ final class PlayerSurface: PlatformView {
 @MainActor
 final class NativeVideo: NSObject, ObservableObject {
     static let handlerName = "voltNative"
+    private static let log = Logger(subsystem: "app.volt.media", category: "player")
 
     @Published private(set) var isActive = false
     @Published private(set) var isFullscreen = false
@@ -96,12 +98,6 @@ final class NativeVideo: NSObject, ObservableObject {
         surface.playerLayer.player = player
         surface.playerLayer.videoGravity = .resizeAspect
         surface.playerLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
-        #if os(iOS)
-        for name in [AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.mediaServicesWereLostNotification] {
-            NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main)
-                .sink { [weak self] note in MainActor.assumeIsolated { self?.trace(note.name.rawValue) } }.store(in: &observers)
-        }
-        #endif
         nowPlaying.perform = { [weak self] command in self?.perform(command) }
         player.publisher(for: \.timeControlStatus).dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] status in MainActor.assumeIsolated { self?.timeControlChanged(status) } }
@@ -209,21 +205,25 @@ final class NativeVideo: NSObject, ObservableObject {
             // Asking before the item loads avoids fetching the beginning of the film first.
             if startMs > 0 { item.seek(to: Self.time(startMs), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil) }
             self.player.replaceCurrentItem(with: item)
-            self.trace("item set")
-            for turn in 0..<30 {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard current == self.generation, !self.ready else { return }
-                self.trace("waiting \(turn)")
-                if turn == 8 {
-                    // Does a second player open what this one can't?
-                    let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
-                    self.probe = AVPlayer(playerItem: item)
-                }
-                if turn > 8, let item = self.probe?.currentItem {
-                    self.emit("trace", ["message": "second player: item=\(item.status.rawValue) loaded=\(item.loadedTimeRanges.count) error=\(String(describing: item.error))"])
-                }
-            }
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            guard !Task.isCancelled, current == self.generation, !self.ready else { return }
+            self.reportSlowStart(item)
         }
+    }
+
+    /// AVPlayer can wait for ever without an error, so the device's log says what it had by then.
+    private func reportSlowStart(_ item: AVPlayerItem) {
+        let error = item.error as NSError?
+        let problems = item.errorLog()?.events.map { "\($0.errorDomain) \($0.errorStatusCode)" } ?? []
+        Self.log.error("""
+            not ready after 20 s: broadcast=\(self.isBroadcast) item=\(item.status.rawValue) \
+            control=\(self.player.timeControlStatus.rawValue) \
+            waiting=\(self.player.reasonForWaitingToPlay?.rawValue ?? "none", privacy: .public) \
+            loaded=\(item.loadedTimeRanges.count) seekable=\(item.seekableTimeRanges.count) tracks=\(item.tracks.count) \
+            requests=\(item.accessLog()?.events.count ?? 0) \
+            error=\(error.map { "\($0.domain) \($0.code)" } ?? "none", privacy: .public) \
+            problems=\(problems.joined(separator: ", "), privacy: .public)
+            """)
     }
 
     private func observe(_ item: AVPlayerItem, startMs: Double, audioOrdinal: Int, generation current: Int) {
@@ -255,26 +255,8 @@ final class NativeVideo: NSObject, ObservableObject {
         }
     }
 
-    // TEMPORARY
-    private var probe: AVPlayer?
-    private func trace(_ step: String) {
-        let item = player.currentItem
-        let access = item?.accessLog()?.events.last.map { "\($0.numberOfMediaRequests) requests \($0.numberOfBytesTransferred) bytes" } ?? "none"
-        let errors = item?.errorLog()?.events.map { "\($0.errorStatusCode) \($0.errorDomain) \($0.errorComment ?? "")" }.joined(separator: "; ") ?? "none"
-        emit("trace", ["message": "\(step): item=\(item?.status.rawValue ?? -1) player=\(player.status.rawValue) control=\(player.timeControlStatus.rawValue) why=\(player.reasonForWaitingToPlay?.rawValue ?? "-") rate=\(player.rate) duration=\(item?.duration.seconds ?? -1) loaded=\(item?.loadedTimeRanges.count ?? -1) seekable=\(item?.seekableTimeRanges.count ?? -1) likely=\(item?.isPlaybackLikelyToKeepUp ?? false) tracks=\(item?.tracks.count ?? -1) access=\(access) errors=\(errors) error=\(String(describing: item?.error)) app=\(UIApplicationState())"])
-    }
-    private func UIApplicationState() -> String {
-        #if os(iOS)
-        return "\(UIApplication.shared.applicationState.rawValue)"
-        #else
-        return "-"
-        #endif
-    }
-
     private func becomeReady(_ item: AVPlayerItem, startMs: Double, audioOrdinal: Int, generation current: Int) async {
         guard !ready else { return }
-        trace("ready to play")
-        defer { trace("became ready \(ready)") }
         // The page draws subtitles, and picks the audio track by its place in the file.
         if let subtitles = try? await item.asset.loadMediaSelectionGroup(for: .legible) { item.select(nil, in: subtitles) }
         if audioOrdinal >= 0, let audio = try? await item.asset.loadMediaSelectionGroup(for: .audible),
