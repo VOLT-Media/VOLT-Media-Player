@@ -85,7 +85,7 @@ use volt_client_core::personalization::graphql::{
     LOAD_USER_ITEM_DATA_FOR_PLAYABLE_QUERY, LOAD_USER_ITEM_DATA_QUERY,
     SAVE_DISPLAY_PREFERENCES_MUTATION, SET_USER_ITEM_FAVORITE_FOR_PLAYABLE_MUTATION,
     SET_USER_ITEM_FAVORITE_MUTATION, SET_USER_ITEM_PLAYED_FOR_PLAYABLE_MUTATION,
-    SET_USER_ITEM_PLAYED_MUTATION, SET_USER_ITEM_RATING_FOR_PLAYABLE_MUTATION,
+    SET_USER_ITEM_PLAYED_MUTATION, SET_USER_ITEMS_PLAYED_MUTATION, SET_USER_ITEM_RATING_FOR_PLAYABLE_MUTATION,
     SET_USER_ITEM_RATING_MUTATION, USER_ITEM_DATA_EVENT_HISTORY_QUERY,
 };
 use volt_client_core::personalization::projection::{
@@ -925,6 +925,20 @@ impl VoltRuntime {
     #[wasm_bindgen(js_name = stopLiveTv)]
     pub async fn stop_live_tv(&self, session_id: String) -> Result<JsValue, JsValue> {
         let data = self.graphql("mutation($id:String!){stopLiveTv(sessionId:$id)}", json!({"id":session_id}), Some(self.current_access_token()?)).await?;
+        to_value(&data).map_err(js_error_from)
+    }
+
+    /// The cast and crew of a movie or a show.
+    #[wasm_bindgen(js_name = loadTitleCredits)]
+    pub async fn load_title_credits(&self, item_id: String) -> Result<JsValue, JsValue> {
+        let data = self.graphql("query TitleCredits($itemId: String!) { titleCredits(itemId: $itemId) { person { id name photoUrl } kind character job position } }", json!({"itemId":item_id}), Some(self.current_access_token()?)).await?;
+        to_value(&data).map_err(js_error_from)
+    }
+
+    /// One person and the titles of theirs that this viewer can see.
+    #[wasm_bindgen(js_name = loadPerson)]
+    pub async fn load_person(&self, id: String) -> Result<JsValue, JsValue> {
+        let data = self.graphql("query Person($id: String!) { person(id: $id) { id name biography photoUrl birthday deathday birthplace titles { itemKind itemId title year posterUrl character job librarySlug titleSlug } } }", json!({"id":id}), Some(self.current_access_token()?)).await?;
         to_value(&data).map_err(js_error_from)
     }
 
@@ -2498,6 +2512,23 @@ impl VoltRuntime {
             .await?;
         UserItemDataSnapshot::from_set_played_graphql_data(&data)
             .map_err(|error| js_error(error.to_string()))?;
+        to_js_value(&data)
+    }
+
+    /// Marks several movies or episodes, such as a whole season, in one request.
+    #[wasm_bindgen(js_name = setUserItemsPlayed)]
+    pub async fn set_user_items_played(
+        &mut self,
+        item_refs: Vec<String>,
+        played: bool,
+    ) -> Result<JsValue, JsValue> {
+        let data = self
+            .graphql(
+                SET_USER_ITEMS_PLAYED_MUTATION,
+                json!({ "input": { "itemRefs": item_refs, "played": played } }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
         to_js_value(&data)
     }
 

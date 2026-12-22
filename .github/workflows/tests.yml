@@ -1,0 +1,179 @@
+# Runs every automated test on each pull request:
+#
+#   server   the whole Rust workspace
+#   player   type check and unit tests for the web player
+#   admin    type check and unit tests for server administration
+#   add-ons  the Kodi add-on worker
+#   browser  a real server and Chromium, from first owner to a playing movie
+#
+# "All tests" is the one check to require in branch protection. The native apps
+# have their own workflow, and release packages come from release.yml.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Full debug info makes the test binaries too large for the runner's disk.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  NODE_VERSION: "22"
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-server
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Build the tests
+        run: cargo nextest run --workspace --locked --no-run
+      - name: Run the tests
+        run: cargo nextest run --workspace --locked --no-fail-fast
+
+  player:
+    name: Player
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: client/apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/apps/web/package-lock.json
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-player
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: npm ci
+      - name: Build the client core
+        run: npm run build:wasm -- --no-opt
+      - name: Check types
+        run: npx tsc --noEmit -p .
+      - name: Run the tests
+        run: npm test
+
+  admin:
+    name: Admin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client/apps/server-web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/apps/server-web/package-lock.json
+      - run: npm ci
+      - name: Check types
+        run: npx tsc --noEmit -p .
+      - name: Run the tests
+        run: npm test
+
+  addons:
+    name: Add-ons
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - name: Run the tests
+        working-directory: plugins/kodi
+        run: python -m unittest discover -v
+
+  browser:
+    name: Browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            client/apps/web/package-lock.json
+            client/apps/server-web/package-lock.json
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests-browser
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - name: Build the player and admin
+        run: cargo xtask web build
+      - name: Build the server
+        run: cargo build --locked --package volt
+      - name: Install Chromium
+        working-directory: client/apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Play a movie on a fresh server
+        working-directory: client/apps/web
+        env:
+          VOLT_E2E_SERVER_BINARY: ${{ github.workspace }}/target/debug/volt
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-test-results
+          path: client/apps/web/test-results
+          if-no-files-found: ignore
+
+  all:
+    name: All tests
+    if: always()
+    needs: [server, player, admin, addons, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            [[ "$result" == success ]] || exit 1
+          done

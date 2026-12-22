@@ -74,6 +74,8 @@ pub enum GlobalEntitlement {
     OperationsManage,
     BackupsManage,
     ServerLifecycleManage,
+    /// Browse, play and download from every library, including ones added later.
+    LibraryWatchAll,
 }
 
 impl GlobalEntitlement {
@@ -100,6 +102,7 @@ impl GlobalEntitlement {
             Self::OperationsManage,
             Self::BackupsManage,
             Self::ServerLifecycleManage,
+            Self::LibraryWatchAll,
         ]
     }
 
@@ -126,6 +129,7 @@ impl GlobalEntitlement {
             Self::OperationsManage => "operations_manage",
             Self::BackupsManage => "backups_manage",
             Self::ServerLifecycleManage => "server_lifecycle_manage",
+            Self::LibraryWatchAll => "library_watch_all",
         }
     }
 
@@ -146,6 +150,7 @@ impl GlobalEntitlement {
                 | Self::OperationsManage
                 | Self::BackupsManage
                 | Self::ServerLifecycleManage
+                | Self::LibraryWatchAll
         )
     }
 }

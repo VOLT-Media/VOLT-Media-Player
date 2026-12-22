@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -19,6 +21,9 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -41,7 +46,10 @@ public final class PlayerActivity extends Activity {
     private View video;
     private WebChromeClient.CustomViewCallback videoCallback;
     private Bitmap televisionPoster;
+    private ValueCallback<Uri[]> fileCallback;
     private URI server;
+
+    private static final int CHOOSE_FILE = 1;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -217,6 +225,21 @@ public final class PlayerActivity extends Activity {
                     if (player == view) showSetup(server.toString(), error.getDescription().toString());
                 });
             }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                // A refused certificate otherwise leaves a blank page with no way to recover.
+                if (isServerPage(error.getUrl())) view.post(() -> {
+                    if (player == view) showSetup(server.toString(),
+                            "This server's security certificate isn't trusted by this device.");
+                });
+            }
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Low-memory TVs reclaim the page's process. Unhandled, that ends the whole app.
+                view.post(() -> {
+                    if (player == view) showSetup(server.toString(), "The player ran out of memory and closed. Choose Connect to reopen it.");
+                });
+                return true;
+            }
         });
         if (isTelevision()) {
             nativeVideo = new NativeVideo(this, root, player);
@@ -249,11 +272,43 @@ public final class PlayerActivity extends Activity {
                 video.requestFocus();
             }
             @Override public void onHideCustomView() { hideVideo(); }
+
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                finishFileChoice(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), CHOOSE_FILE);
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    finishFileChoice(null);
+                    Toast.makeText(PlayerActivity.this, "No app can choose a file.", Toast.LENGTH_LONG).show();
+                }
+                return true;
+            }
         });
         root.addView(player);
         updateTelevisionWindow();
         player.requestFocus();
         player.loadUrl(server.toString());
+    }
+
+    /** WebView opens no further file pickers until the last one has an answer. */
+    private void finishFileChoice(Uri[] files) {
+        if (fileCallback == null) return;
+        fileCallback.onReceiveValue(files);
+        fileCallback = null;
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == CHOOSE_FILE) finishFileChoice(WebChromeClient.FileChooserParams.parseResult(result, data));
+    }
+
+    private boolean isServerPage(String url) {
+        try {
+            URI target = URI.create(url);
+            return server.getHost().equalsIgnoreCase(target.getHost()) && port(server) == port(target);
+        } catch (IllegalArgumentException e) { return false; }
     }
 
     private static int port(URI uri) {
@@ -272,8 +327,9 @@ public final class PlayerActivity extends Activity {
     }
 
     private void closePlayer() {
+        finishFileChoice(null);
         hideVideo();
-        if (nativeVideo != null) { nativeVideo.release(); nativeVideo = null; }
+        if (nativeVideo != null) { nativeVideo.close(); nativeVideo = null; }
         if (player != null) {
             root.removeView(player);
             player.destroy();
@@ -467,6 +523,8 @@ public final class PlayerActivity extends Activity {
     @Override protected void onPause() {
         if (nativeVideo != null) nativeVideo.onPause();
         if (player != null) player.onPause();
+        // Sign-in tokens change on every visit. Save now, or an app killed in the background signs out.
+        CookieManager.getInstance().flush();
         super.onPause();
     }
 

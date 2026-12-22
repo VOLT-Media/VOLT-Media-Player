@@ -7,6 +7,7 @@ use volt_model::identity::ids::UserId;
 use volt_model::identity::policy::UserPolicy;
 use volt_server_core::authz::model::AuthorizationError;
 use volt_server_core::clients::model::ClientAuthorizationError;
+use volt_server_core::identity::service::library_access::UserLibraryAccess;
 use volt_server_core::identity::model::{
     AccountValidationError, AdminGuardError, CreateAccountCommand, CreateUserCommand,
     IdentityAuthError, REFRESH_TOKEN_TTL_MS,
@@ -315,7 +316,17 @@ impl IdentityMutation {
     ) -> async_graphql::Result<UserType> {
         let api = app_context(ctx);
         let actor = request_actor(ctx);
+        let is_admin = input.role == Some(AssignableRoleType::Admin);
+        let access = match input.library_access {
+            Some(access) => access.parse()?,
+            None => UserLibraryAccess::All,
+        };
+        // Checked first, so a stale choice never leaves a half-made account behind.
         api.app
+            .validate_library_selection(&access)
+            .map_err(to_graphql_error)?;
+        let user = api
+            .app
             .create_user_as_with_action(
                 request_action(ctx),
                 actor,
@@ -326,8 +337,18 @@ impl IdentityMutation {
                     role: input.role.unwrap_or(AssignableRoleType::User).into(),
                 },
             )
-            .map(UserType::from)
-            .map_err(to_graphql_error)
+            .map_err(to_graphql_error)?;
+        if !is_admin {
+            api.app
+                .set_user_library_access_with_action(
+                    request_action(ctx),
+                    actor,
+                    user.profile.id,
+                    access,
+                )
+                .map_err(to_graphql_error)?;
+        }
+        Ok(UserType::from(user))
     }
 
     async fn set_user_role(

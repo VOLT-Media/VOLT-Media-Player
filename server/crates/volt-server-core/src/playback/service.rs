@@ -105,6 +105,20 @@ struct PlaybackRuntimeState {
     live_worker_leases: Mutex<HashSet<StreamLeaseId>>,
     vod_locks: Mutex<HashMap<StreamLeaseId, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     worker_slots: Mutex<HashMap<PlaybackSessionId, std::sync::Weak<()>>>,
+    stopped_streams: Mutex<HashMap<StoppedStreamKey, StoppedStream>>,
+}
+
+/// Players reconnect by themselves when a stream disappears. After an administrator
+/// stops one, that same title stays blocked on that device for this long, so the
+/// player shows the reason instead of quietly starting again.
+const STOPPED_STREAM_HOLD_MS: u64 = 60_000;
+
+type StoppedStreamKey = (UserId, DeviceId, String);
+
+#[derive(Debug)]
+struct StoppedStream {
+    until_ms: u64,
+    reason: String,
 }
 
 #[derive(Debug, Clone)]
@@ -403,6 +417,7 @@ where
         if decision.recommended_method == PlaybackMethod::Unsupported {
             bail!("selected playback decision is unsupported");
         }
+        self.ensure_stream_not_stopped(&decision)?;
         self.preempt_device_sessions(decision.user_id, decision.device_id)?;
 
         let bookmark = self.bookmark_for_identity(decision.user_id, &decision)?;
@@ -980,6 +995,45 @@ where
             .ok_or_else(|| anyhow!("playback session disappeared during ping"))
     }
 
+    /// Ends someone's stream for an administrator, who the caller has already
+    /// authorised. The viewer keeps their place and is shown `reason`.
+    pub fn stop_playback_session(
+        &self,
+        playback_session_id: PlaybackSessionId,
+        reason: String,
+    ) -> Result<PlaybackSession> {
+        self.cleanup_stale_state()?;
+        let session = self
+            .load_session(playback_session_id)?
+            .filter(|session| {
+                !matches!(session.state, PlaybackState::Ended | PlaybackState::Failed)
+            })
+            .ok_or_else(|| anyhow!("That stream has already ended."))?;
+        let now_ms = TimestampMs::now().0;
+        {
+            let mut stopped = self.state.stopped_streams.lock();
+            stopped.retain(|_, stream| stream.until_ms > now_ms);
+            stopped.insert(
+                (session.user_id, session.device_id, session.item_id.clone()),
+                StoppedStream {
+                    until_ms: now_ms.saturating_add(STOPPED_STREAM_HOLD_MS),
+                    reason,
+                },
+            );
+        }
+        let position_ms = session.position_ms;
+        self.end_loaded_session(session, position_ms)
+    }
+
+    fn ensure_stream_not_stopped(&self, decision: &CachedDecision) -> Result<()> {
+        let key = (decision.user_id, decision.device_id, decision.item_id.clone());
+        let now_ms = TimestampMs::now().0;
+        match self.state.stopped_streams.lock().get(&key) {
+            Some(stream) if stream.until_ms > now_ms => bail!("{}", stream.reason),
+            _ => Ok(()),
+        }
+    }
+
     pub fn end_playback_session(
         &self,
         actor: &ActorContext,
@@ -990,11 +1044,19 @@ where
             .load_session(input.playback_session_id)?
             .ok_or_else(|| anyhow!("playback session not found"))?;
         self.ensure_session_actor(actor, &session)?;
+        self.end_loaded_session(session, input.position_ms)
+    }
 
+    fn end_loaded_session(
+        &self,
+        session: PlaybackSessionRow,
+        position_ms: u64,
+    ) -> Result<PlaybackSession> {
+        let playback_session_id = session.playback_session_id;
         let now_ms = TimestampMs::now().0;
         self.store.end_session(EndPlaybackWrite {
-            playback_session_id: input.playback_session_id,
-            position_ms: input.position_ms,
+            playback_session_id,
+            position_ms,
             updated_at_ms: now_ms,
             bookmark: BookmarkWrite {
                 user_id: session.user_id,
@@ -1002,18 +1064,18 @@ where
                 item_kind: session.item_kind,
                 item_id: session.item_id.clone(),
                 media_source_id: session.media_source_id,
-                position_ms: input.position_ms,
+                position_ms,
                 runtime_ms: session.runtime_ms,
                 updated_at_ms: now_ms,
             },
         })?;
-        if let Some(worker) = self.state.workers.lock().remove(&input.playback_session_id) {
+        if let Some(worker) = self.state.workers.lock().remove(&playback_session_id) {
             let _ = worker
                 .command_tx
                 .send(WorkerCommand::Stop(WorkerStopReason::End));
         }
         let _ = self.record_runtime_snapshot();
-        self.load_session(input.playback_session_id)?
+        self.load_session(playback_session_id)?
             .map(to_public_session)
             .ok_or_else(|| anyhow!("playback session disappeared during end"))
     }

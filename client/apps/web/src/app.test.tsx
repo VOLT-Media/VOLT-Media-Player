@@ -808,6 +808,11 @@ class MockRuntime implements VoltRuntimeLike {
       return { setUserItemPlayed: next };
     },
   );
+  setUserItemsPlayed = vi.fn(async (itemRefs: string[], played: boolean) => {
+    for (const itemRef of itemRefs) await this.setUserItemPlayed(itemRef, played, null);
+    return { setUserItemsPlayed: [] };
+  });
+
   setUserItemPlayedForPlayable = vi.fn(
     async (playableRef: string, played: boolean, lastPlayedAtMs?: number | null) => {
       const itemRef = this.itemRefForPlayable(playableRef);
@@ -2236,13 +2241,15 @@ describe("Volt browser player", () => {
       const remote = userEvent.setup();
       search.focus();
       await remote.keyboard("{Enter}");
+      // The remote types on the on-screen keys; a hardware keyboard still reaches the same field.
       const input = await screen.findByRole("searchbox", {name:"Search your library"});
-      expect(input).toHaveFocus();
+      const firstKey = screen.getByRole("button", {name:"A"});
+      expect(firstKey).toHaveFocus();
       await remote.keyboard("arrival");
       expect(input).toHaveValue("arrival");
       search.focus();
       await remote.keyboard("{Enter}");
-      expect(input).toHaveFocus();
+      expect(firstKey).toHaveFocus();
     } finally { geometry.mockRestore(); agent.mockRestore(); }
   });
 

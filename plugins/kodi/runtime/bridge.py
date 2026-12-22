@@ -215,16 +215,18 @@ class Handler(BaseHTTPRequestHandler):
                     except (OSError, ValueError, RuntimeError, KeyError):
                         failures.add("resolve-failed")
                         continue
-                # Only expose standardized categories. Raw add-on errors can contain
-                # private media URLs or provider credentials.
-                reason = next((item for item in ("no-media", "resolve-timeout")
-                               if item in failures), "resolve-failed")
-                self.send_response(502, "No available provider could start this channel")
-                self.send_header("X-Volt-Live-Failure", reason)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
             finally:
+                # Free the slot before answering, so an immediate retry or channel
+                # change is not turned away as busy.
                 server.slot.release()
+            # Only expose standardized categories. Raw add-on errors can contain
+            # private media URLs or provider credentials.
+            reason = next((item for item in ("no-media", "resolve-timeout")
+                           if item in failures), "resolve-failed")
+            self.send_response(502, "No available provider could start this channel")
+            self.send_header("X-Volt-Live-Failure", reason)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
     def stream(self, resolved, deadline):
         server = self.server

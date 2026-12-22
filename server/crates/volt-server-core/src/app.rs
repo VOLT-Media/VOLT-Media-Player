@@ -128,8 +128,11 @@ use crate::search::runtime::SearchRuntime;
 use crate::search::service::SearchService;
 use crate::transcode::service::TranscodeService;
 
+mod administration;
+pub use administration::ServerLink;
 mod api_keys;
 mod artifacts;
+mod backups;
 mod clients;
 mod collections;
 mod configuration;
@@ -140,9 +143,9 @@ pub use external_videos::ExternalVideo;
 mod library;
 mod playback;
 mod playlists;
-pub mod games;
 pub mod music;
 mod recommendations;
+mod remote_access;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
 pub use playback::UploadSubtitleInput;
@@ -174,6 +177,13 @@ fn display_preferences_event_belongs_to_user(event: &EventEnvelope, user_id: Use
         Ok(payload) => payload.user_id == user_id,
         Err(_) => false,
     }
+}
+
+fn ensure_personal_rating(rating: Option<f64>) -> Result<()> {
+    if rating.is_some_and(|value| !(0.0..=10.0).contains(&value)) {
+        bail!("a personal rating must be between 0 and 10");
+    }
+    Ok(())
 }
 
 fn user_item_data_event_belongs_to_user(event: &EventEnvelope, user_id: UserId) -> bool {
@@ -215,10 +225,13 @@ pub struct App {
     search: SearchService,
     plugins: PluginService,
     configuration: ConfigurationService,
+    remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
     collections: CollectionService,
     playlists: PlaylistService,
     metadata_status_store: crate::metadata::smg::SmgEnrollmentStore,
+    backups: crate::backups::BackupService,
+    restart: watch::Sender<bool>,
 }
 
 fn log_metadata_provider_status(
@@ -380,6 +393,22 @@ impl App {
         let player = PlayerService::new(library.clone(), playback.clone(), personalization.clone());
         let plugin_datastore = datastore.datastore();
         let configuration = ConfigurationService::new(datastore.datastore());
+        let backups = crate::backups::BackupService::new(
+            crate::backups::sqlite_database_path(&config)?,
+            configuration.clone(),
+        );
+        if backups.unsupported_reason().is_none() {
+            // A damaged setting must not keep the server from starting.
+            let schedule = backups
+                .settings()
+                .inspect_err(|error| tracing::warn!(%error, "using the default backup schedule"))
+                .unwrap_or_default()
+                .schedule();
+            jobs.register_job(
+                crate::backups::jobs::register_backup_job(backups.clone(), schedule),
+                None,
+            )?;
+        }
         let api_keys = ApiKeyService::new(datastore.datastore());
         let collections = CollectionService::new(datastore.datastore());
         let playlists = PlaylistService::new(datastore.datastore());
@@ -410,10 +439,13 @@ impl App {
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
             configuration,
+            remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
             collections,
             playlists,
             metadata_status_store,
+            backups,
+            restart: watch::Sender::new(false),
         };
         app.register_library_jobs()?;
         Ok(app)
@@ -456,6 +488,26 @@ impl App {
         Arc::clone(&self.event_bus)
     }
 
+    /// Asks the running server to stop and start again in the same process.
+    pub fn request_restart(&self) {
+        self.restart.send_replace(true);
+    }
+
+    pub async fn restart_requested(&self) {
+        let _ = self
+            .restart
+            .subscribe()
+            .wait_for(|requested| *requested)
+            .await;
+    }
+
+    /// Closes every database connection, so that the file can be replaced.
+    pub async fn close_datastore(&self) {
+        if let Some(services) = self.datastore.sqlite_services() {
+            services.pool().close().await;
+        }
+    }
+
     pub fn start_server_background_tasks(&self) {
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
         let _ = self.spawn_server_background_tasks(shutdown_rx);
@@ -469,6 +521,7 @@ impl App {
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
+        handles.push(self.remote_access.spawn_maintenance(shutdown.clone()));
         handles.push(crate::trailers::spawn(self.config.clone(), self.library.repository().clone(), shutdown.clone()));
         handles.extend(JobsRuntime::spawn(self.jobs.clone(), shutdown.clone()).into_handles());
         handles.extend(SearchRuntime::spawn(self.search.clone(), shutdown.clone()).into_handles());
@@ -870,6 +923,29 @@ impl App {
             bail!("authenticated user required for user item data");
         };
         let item = self.authorized_personalized_item(actor, item_ref)?;
+        if item.kind == PersonalizedItemKind::Series {
+            // Watching a show means watching its episodes: next up, resume and the
+            // unwatched filter all read them, not the show's own record.
+            let episodes = self
+                .library
+                .repository()
+                .list_episodes_for_series(item.item_id.parse::<SeriesId>()?)?;
+            let mut items = vec![item];
+            items.extend(episodes.into_iter().map(|episode| PersonalizedItemRef {
+                kind: PersonalizedItemKind::Episode,
+                item_id: episode.id.to_string(),
+            }));
+            let mut commit = self.personalization.set_played_many_with_action(
+                action_context,
+                AuditActorRef::from_actor(actor),
+                user_id,
+                items,
+                played,
+                last_played_at_ms,
+            )?;
+            self.publish_action_commit(&commit)?;
+            return Ok(commit.value.swap_remove(0));
+        }
         let commit = self.personalization.set_played_with_action(
             action_context,
             AuditActorRef::from_actor(actor),
@@ -877,6 +953,40 @@ impl App {
             &item,
             played,
             last_played_at_ms,
+        )?;
+        self.publish_action_commit(&commit)?;
+        Ok(commit.value)
+    }
+
+    /// Marks a group of items, such as every episode of a season, all or nothing.
+    pub fn set_user_items_played_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        item_refs: &[String],
+        played: bool,
+    ) -> Result<Vec<UserItemData>> {
+        const MAX_ITEMS: usize = 1_000;
+        let Some(user_id) = actor.user_id() else {
+            bail!("authenticated user required for user item data");
+        };
+        if item_refs.is_empty() || item_refs.len() > MAX_ITEMS {
+            bail!("between 1 and {MAX_ITEMS} items can be marked at once");
+        }
+        let items = item_refs
+            .iter()
+            .map(|item_ref| self.authorized_personalized_item(actor, item_ref.trim()))
+            .collect::<Result<Vec<_>>>()?;
+        if items.iter().any(|item| item.kind == PersonalizedItemKind::Series) {
+            bail!("mark a series on its own");
+        }
+        let commit = self.personalization.set_played_many_with_action(
+            action_context,
+            AuditActorRef::from_actor(actor),
+            user_id,
+            items,
+            played,
+            None,
         )?;
         self.publish_action_commit(&commit)?;
         Ok(commit.value)
@@ -925,6 +1035,7 @@ impl App {
         item_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<UserItemData> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };
@@ -947,6 +1058,7 @@ impl App {
         playable_ref: &str,
         personal_rating: Option<f64>,
     ) -> Result<Option<UserItemData>> {
+        ensure_personal_rating(personal_rating)?;
         let Some(user_id) = actor.user_id() else {
             bail!("authenticated user required for user item data");
         };
@@ -2660,6 +2772,9 @@ impl App {
         self.authz
             .can_manage_operations(actor)
             .map_err(|error| anyhow!(error.to_string()))?;
+        if job_id == crate::backups::jobs::SERVER_BACKUP_JOB_ID {
+            self.sync_backup_schedule(&schedule)?;
+        }
         self.jobs
             .set_job_schedule(action_context, actor, job_id, schedule)
     }

@@ -289,8 +289,11 @@ internal sealed class PlayerWindow : Form
             var view = browser.CoreWebView2;
             if (view is null)
             {
+                // Playback starts after the player prepares its stream, too late to count as
+                // a click, so the default policy blocks it.
                 var environment = await CoreWebView2Environment.CreateAsync(
-                    userDataFolder: Path.Combine(dataDirectory, "WebView2"));
+                    userDataFolder: Path.Combine(dataDirectory, "WebView2"),
+                    options: new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 if (IsDisposed)
                     return;
 

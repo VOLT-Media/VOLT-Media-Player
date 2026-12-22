@@ -381,6 +381,7 @@ fn parse_global_entitlement(value: &str) -> Result<GlobalEntitlement> {
         "operations_manage" => GlobalEntitlement::OperationsManage,
         "backups_manage" => GlobalEntitlement::BackupsManage,
         "server_lifecycle_manage" => GlobalEntitlement::ServerLifecycleManage,
+        "library_watch_all" => GlobalEntitlement::LibraryWatchAll,
         other => bail!("unknown global entitlement {other}"),
     })
 }

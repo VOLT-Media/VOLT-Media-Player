@@ -1275,7 +1275,10 @@ async fn playback_info_hls_url_case(
     ))));
 
     let playback_info_body = serde_json::to_vec(&serde_json::json!({
-        "StartTimeTicks": 123_450_000_i64
+        "StartTimeTicks": 123_450_000_i64,
+        // The server can send this file as is, so ask for HLS the way Jellyfin clients do.
+        "EnableDirectPlay": false,
+        "EnableDirectStream": false
     }))?;
     let response = router
         .clone()
@@ -1385,7 +1388,9 @@ async fn legacy_hls_routes_case(
                 .uri(format!("/Items/{movie_id}/PlaybackInfo"))
                 .header(AUTHORIZATION, format!("Bearer {access_token}"))
                 .header(CONTENT_TYPE, "application/json")
-                .body(Body::from("{}"))?,
+                .body(Body::from(
+                    r#"{"EnableDirectPlay":false,"EnableDirectStream":false}"#,
+                ))?,
         )
         .await?;
     let body = to_bytes(response.into_body(), 8192).await?;

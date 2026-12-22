@@ -195,7 +195,7 @@ export function attachNativeVideo(video: HTMLVideoElement): boolean {
   define("play", {
     value: () => {
       if (!src) return Promise.reject(new DOMException("No source", "NotSupportedError"));
-      // Like a <video>, playing a finished title starts it again.
+      // Like a real <video>, playing a finished file starts it over.
       if (ended) video.currentTime = 0;
       if (paused) { paused = false; fire("play"); }
       bridge.play();
