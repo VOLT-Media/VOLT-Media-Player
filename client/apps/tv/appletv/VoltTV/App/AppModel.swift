@@ -126,7 +126,10 @@ final class AppModel {
                 return await enter(makeClient(client.origin, account: account), newIdentity: true)
             }
             if let token = await client.clientToken { saved.clientToken = token; saved.store() }
-            if request.state == "APPROVED" { return ownerMissing ? show(.ownerSetup) : await enter(makeClient(client.origin, account: account), newIdentity: true) }
+            if request.state == "APPROVED" {
+                if ownerMissing { return show(.ownerSetup) }
+                return await enter(makeClient(client.origin, account: account), newIdentity: true)
+            }
             show(.approval(request))
             if request.state == "PENDING" { waitForApproval(client) }
         } catch VoltError.notApproved {

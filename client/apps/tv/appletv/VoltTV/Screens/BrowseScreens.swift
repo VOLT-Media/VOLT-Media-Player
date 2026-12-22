@@ -157,7 +157,7 @@ struct ListScreen: View {
     @State private var page: Page?
 
     var body: some View {
-        Loader { isPlaylist ? try await $0.playlist(id) : try await $0.collection(id) } content: { list in
+        Loader { try await (isPlaylist ? $0.playlist(id) : $0.collection(id)) } content: { list in
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
                     Text(list.name).font(.title2.bold())

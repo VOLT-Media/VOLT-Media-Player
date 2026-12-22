@@ -253,8 +253,9 @@ final class PlayerModel {
 
     private func makeItem(_ url: URL) async -> AVPlayerItem {
         // AVPlayer fetches the video by itself, so it gets the cookie that shows it belongs to this Apple TV.
-        let options = client.isOwn(url) ? [AVURLAssetHTTPCookiesKey: await client.mediaCookies()] : [:]
-        return AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        var cookies: [HTTPCookie] = []
+        if client.isOwn(url) { cookies = await client.mediaCookies() }
+        return AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetHTTPCookiesKey: cookies]))
     }
 
     private func play(_ item: AVPlayerItem, at startMs: Int) {
@@ -483,8 +484,10 @@ final class PlayerModel {
     // MARK: What the system's own controls show
 
     private func metadata(title: String, subtitle: String?, about: String?) -> [AVMetadataItem] {
-        [(AVMetadataIdentifier.commonIdentifierTitle, title), (.iTunesMetadataTrackSubTitle, subtitle ?? ""), (.commonIdentifierDescription, about ?? "")]
-            .filter { !$0.1.isEmpty }.map { Self.metadataItem($0.0, $0.1 as NSString) }
+        let values: [(AVMetadataIdentifier, String)] = [
+            (.commonIdentifierTitle, title), (.iTunesMetadataTrackSubTitle, subtitle ?? ""), (.commonIdentifierDescription, about ?? ""),
+        ]
+        return values.filter { !$0.1.isEmpty }.map { Self.metadataItem($0.0, $0.1 as NSString) }
     }
 
     private static func metadataItem(_ identifier: AVMetadataIdentifier, _ value: NSCopying & NSObjectProtocol) -> AVMetadataItem {

@@ -147,7 +147,12 @@ private struct VideoController: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
         private let model: PlayerModel
-        init(_ model: PlayerModel) { self.model = model }
+        private nonisolated let isLive: Bool
+
+        init(_ model: PlayerModel) {
+            self.model = model
+            isLive = model.isLive
+        }
 
         func nextChannelInterstitialViewController(for controller: AVPlayerViewController) -> UIViewController { interstitial(1) }
         func previousChannelInterstitialViewController(for controller: AVPlayerViewController) -> UIViewController { interstitial(-1) }
@@ -166,9 +171,9 @@ private struct VideoController: UIViewControllerRepresentable {
             return UIHostingController(rootView: Text(channel.map { "\($0.number)  \($0.name)" } ?? "").font(.title.bold()))
         }
         // Films have no neighbouring channel, so the gesture must not be offered for them.
-        override func responds(to selector: Selector!) -> Bool {
+        nonisolated override func responds(to selector: Selector!) -> Bool {
             let isChannelStep = selector.map { NSStringFromSelector($0).contains("Channel") } ?? false
-            return isChannelStep && !model.isLive ? false : super.responds(to: selector)
+            return isChannelStep && !isLive ? false : super.responds(to: selector)
         }
     }
 
@@ -262,7 +267,7 @@ private struct SubtitleOverlay: View {
             var font = Font.system(size: 52 * style.size.scale, weight: run.bold ? .heavy : .semibold)
             if run.italic { font = font.italic() }
             part.font = font
-            if run.underline { part.underlineStyle = .single }
+            if run.underline { part.underlineStyle = Text.LineStyle.single }
             whole += part
         })
         .foregroundStyle(style.color == .yellow ? Color(red: 1, green: 0.9, blue: 0.3) : style.color == .cyan ? Theme.accent : .white)
