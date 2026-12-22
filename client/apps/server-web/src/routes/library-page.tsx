@@ -268,6 +268,7 @@ const LIBRARY_NAMING: Record<string, string> = {
   tvshows: "TV / Series / Season 01 / Series S01E01.mkv",
   anime: "Anime / Series / Season 01 / Series S01E01.mkv",
   music: "Music / Artist / Album / 01 - Track.flac",
+  books: "Books / Author / Title / Title.epub, or the recordings of an audiobook",
   youtube: "YouTube / Video title.mp4",
 };
 
@@ -278,9 +279,12 @@ function problemCount({ metadataCounts, probeCounts, ingestCounts }: LibraryRoot
 
 const MATCH_PROGRESS_INTERVAL_MS = 5000;
 
+/** Music and books are listed from their own files; nothing is matched online. */
+const listedFromFiles = (type: string | null | undefined) => type === "music" || type === "books";
+
 /** How far matching has come, or null when no file is waiting for its title. */
 function matchProgress({ root, ingestCounts, metadataCounts, probeCounts }: LibraryRootPipelineSummary) {
-  if (!root.enabled || root.collectionType === "music") return null;
+  if (!root.enabled || listedFromFiles(root.collectionType)) return null;
   // Files that couldn’t be read or matched stay “discovered”, but nothing more happens to them.
   const waiting = ingestCounts.discovered - metadataCounts.failed - probeCounts.failed;
   if (waiting <= 0) return null;
@@ -291,8 +295,28 @@ function matchProgress({ root, ingestCounts, metadataCounts, probeCounts }: Libr
 function librarySummary(summary: LibraryRootPipelineSummary): string {
   const { total } = summary.ingestCounts;
   if (summary.root.collectionType === "music") return "Music library";
+  if (summary.root.collectionType === "books") return "Books and audiobooks";
   if (!total) return "Nothing found yet";
   return `${total.toLocaleString()} ${total === 1 ? "file" : "files"}`;
+}
+
+const BOOK_FORMATS = { AUDIO: "Audiobook", EPUB: "EPUB", PDF: "PDF", COMIC: "Comic" } as const;
+
+function LibraryBooks({ rootId }: { rootId: string }) {
+  const [result, reload] = useQuery<{ libraryBooks: Array<{ id: string; title: string; author: string; format: keyof typeof BOOK_FORMATS; files: number }> }>({
+    query: `query LibraryBooks($rootId: String!) { libraryBooks(rootId: $rootId) { id title author format files } }`,
+    variables: { rootId },
+    requestPolicy: "network-only",
+  });
+  useReexecuteOnInvalidation(["jobs", "library"], reload);
+  const books = result.data?.libraryBooks;
+  return <Panel title="Books and audiobooks">
+    {result.error ? <p role="alert">{result.error.message}</p>
+      : !books ? <AdminSkeleton label="Loading books…" />
+      : books.length === 0 ? <><p>No books found in this folder. VOLT reads EPUB, PDF and CBZ files, and audiobooks as M4B, MP3 and other audio files.</p>
+        <div className="expected-naming"><span>Name folders like this</span><code>{LIBRARY_NAMING.books}</code></div></>
+      : <ul className="detail-list">{books.map(book => <li key={book.id}><strong>{book.title}</strong>{book.author && ` · ${book.author}`} · {BOOK_FORMATS[book.format]}{book.files > 1 && `, ${book.files} files`}</li>)}</ul>}
+  </Panel>;
 }
 
 function MatchProgress({ name, done, total }: { name: string; done: number; total: number }) {
@@ -502,7 +526,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
   return (
     <PageSection
       title="Libraries"
-      description="The folders VOLT looks in for films, shows, music and videos."
+      description="The folders VOLT looks in for films, shows, music, books and videos."
       actions={libraryManage && <div className="row-actions">
         {operationsManage && summaries.length > 1 && <button className="secondary-button" type="button" disabled={scanAll.busy} onClick={() => void scanEverything()}>{scanAll.busy ? "Starting…" : "Scan all"}</button>}
         <button id="add-library-button" className="primary-button" type="button" onClick={() => setAddingLibrary(true)}>+ Add library</button>
@@ -582,7 +606,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
 
       {(selectedRootSummary || !rootSummariesResult.data) && <div className="library-studio">
         {selectedRootSummary && <h2 className="library-detail-title">{selectedRootSummary.root.name}</h2>}
-        {selectedRootSummary && !musicRoot && <aside className="library-attention"><Panel title="Needs attention">
+        {selectedRootSummary && !listedFromFiles(selectedRootSummary.root.collectionType) && <aside className="library-attention"><Panel title="Needs attention">
           {([
             ["Waiting to be matched", selectedRootSummary.ingestCounts.discovered, "ingestStatus", "DISCOVERED"],
             ["Couldn’t find details", selectedRootSummary.metadataCounts.failed, "metadataStatus", "FAILED"],
@@ -599,7 +623,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
         </div></aside>}
         <section className="library-studio__queue" id="library-media-files" tabIndex={-1}>
           {selectedRootSummary && (selectedRootSummary.root.collectionType === "youtube" || selectedRootSummary.root.collectionType === "other") && <OtherLibraryVideos key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} />}
-          {musicRoot ? <Panel title={useAlbumCatalog ? "Player music catalog" : "Music tracks"}>
+          {selectedRootSummary?.root.collectionType === "books" ? <LibraryBooks key={selectedRootSummary.root.id} rootId={selectedRootSummary.root.id} /> : musicRoot ? <Panel title={useAlbumCatalog ? "Player music catalog" : "Music tracks"}>
             {useAlbumCatalog && !folderCountKnown && <p>Showing tracks from all music libraries available to this account.</p>}
             {trackError ? <p role="alert">{trackError.message}</p>
               : !tracks ? <AdminSkeleton label="Loading tracks…" />

@@ -8,6 +8,9 @@ import { SkipSegmentButton, activeSkippableSegment, chapterSegments, useMediaSeg
 import { RemoteSubtitleSearch } from "./remote-subtitles";
 import { LinkDevicePage, QUICK_CONNECT_ROUTE } from "./auth/quick-connect";
 import { MusicPage } from "./music-page";
+import { AudiobookBar, AudiobookProvider } from "./books/audiobook-player";
+import { BookPage, BooksPage, StartedBooks } from "./books/books-page";
+import { BookReader } from "./books/reader";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { InboxProvider, useInbox } from "./notifications/inbox";
@@ -93,6 +96,7 @@ import {
   resolveBrowserEndpoint,
   subtitleTrackLabel,
   subtitleTrackLanguage,
+  isBooksLibrary,
   isMusicLibrary,
 } from "@volt/web-foundation";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
@@ -387,7 +391,7 @@ function sectionTitle(pathname: string, search: string): string | null {
   if (path === "/player/discover") return params.get("channel") ?? (params.get("view") === "libraries" ? "Library" : "Search");
   const names: Record<string, string> = {
     [PLAYER_HOME_ROUTE.replace(/\/+$/, "")]: "Home", "/player/browse/movies": "Movies", "/player/browse/shows": "Shows",
-    "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music",
+    "/player/browse/anime": "Anime", "/player/collections": "Collections", "/player/my-list": "My List", "/player/music": "Music", "/player/books": "Books",
     "/player/live-tv": "Live TV", "/player/settings": "Settings", [NOTIFICATIONS_ROUTE]: "Notifications",
   };
   return names[path] ?? null;
@@ -424,7 +428,8 @@ function ProtectedBrowseShell({
 
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
-    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <AudiobookProvider accessToken={auth.access_token} onPlaying={() => musicAudio.current?.pause()}>
+    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections|books)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">Skip to content</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label="Browse shortcuts">
@@ -448,6 +453,9 @@ function ProtectedBrowseShell({
             <Route path={PLAYLIST_ROUTE} element={<SavedListPage runtime={runtime} kind="playlist" revision={catalogueRevision} />} />
             <Route path="/player/my-list" element={<PlayerDiscoverPage runtime={runtime} favoritesOnly />} />
             <Route path="/player/music" element={<></>} />
+            <Route path="/player/books" element={<BooksPage accessToken={auth.access_token} revision={catalogueRevision} canManage={auth.viewer?.profile.role === "admin"} />} />
+            <Route path="/player/books/:bookId" element={<BookPage accessToken={auth.access_token} />} />
+            <Route path="/player/books/:bookId/read" element={<BookReader accessToken={auth.access_token} />} />
             <Route path={PERSON_ROUTE} element={<PersonPage runtime={runtime} revision={catalogueRevision} />} />
             <Route path="/player/live-tv" element={<LiveTvRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
@@ -479,11 +487,13 @@ function ProtectedBrowseShell({
             />
           </Routes>
           <MusicPage auth={auth} audioRef={musicAudio} visible={location.pathname.replace(/\/$/, "") === "/player/music"} />
+          <AudiobookBar hidden={/^\/player\/books\/[^/]+/.test(location.pathname)} />
         </div>
       </main>
       {!isTelevision(navigator.userAgent) && <RemoteBar />}
       {homeRoute && isTelevision(navigator.userAgent) && <TelevisionHomeHints />}
     </div>
+    </AudiobookProvider>
     </InboxProvider>
   );
 }
@@ -575,14 +585,14 @@ function Sidebar({
   // Shows and Music already reach every library) or show an empty page
   // (Collections before any exist) stay out of the menu. Checked after the
   // page's own content has loaded, since runtime calls run one at a time.
-  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, youtube: null as string | null, kinds: {} as Record<string, string> });
+  const [extras, setExtras] = useState({ otherLibraries: false, collections: false, music: false, books: false, youtube: null as string | null, kinds: {} as Record<string, string> });
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       void runtime.loadPlayerLibraries().then(data => {
         const libraries = (data as { playerLibraries?: { slug?: string; kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
-        const other = libraries.some(library => !isMusicLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
-        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary),
+        const other = libraries.some(library => !isMusicLibrary(library) && !isBooksLibrary(library) && !["MOVIES", "SERIES"].includes(library.kind?.toUpperCase() ?? ""));
+        if (active) setExtras(current => ({ ...current, otherLibraries: other, music: libraries.some(isMusicLibrary), books: libraries.some(isBooksLibrary),
           youtube: libraries.find(library => library.collectionType?.toLowerCase() === "youtube")?.slug ?? null,
           kinds: Object.fromEntries(libraries.map(library => [library.slug ?? "", library.kind?.toUpperCase() ?? ""])) }));
       }).catch(() => { if (active) setExtras(current => ({ ...current, otherLibraries: true, music: true })); });
@@ -619,7 +629,7 @@ function Sidebar({
   const section = (to: string) => path === to || path.startsWith(`${to}/`);
   // A library, or a title inside one, belongs to the menu entry that leads to it.
   const librarySlug = path.split("/")[2] ?? "";
-  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
+  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") && !section("/player/books") ? extras.kinds[librarySlug] : undefined;
   const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
     { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !onLibraries },
@@ -628,6 +638,7 @@ function Sidebar({
     ...(types.shows > 0 ? [{ key: "shows", to: "/player/browse/shows", label: "Shows", icon: "shows", current: section("/player/browse/shows") || inShows } as const] : []),
     ...(types.anime > 0 ? [{ key: "anime", to: "/player/browse/anime", label: "Anime", icon: "anime", current: section("/player/browse/anime") } as const] : []),
     ...(showMusicLink ? [{ key: "music", to: "/player/music", label: "Music", icon: "music", current: section("/player/music") } as const] : []),
+    ...(extras.books || section("/player/books") ? [{ key: "books", to: "/player/books", label: "Books", icon: "books", current: section("/player/books") } as const] : []),
     // The first YouTube library gets its own link.
     ...(extras.youtube ? [{ key: "youtube", to: playerLibraryRoute(extras.youtube), label: "YouTube", icon: "youtube", current: section(playerLibraryRoute(extras.youtube)) } as const] : []),
     ...(showLibraryLink ? [{ key: "library", to: "/player/discover?view=libraries", label: "Library", icon: "library", extra: true, current: onLibraries || (!!libraryKind && !inMovies && !inShows) } as const] : []),
@@ -672,6 +683,7 @@ function Sidebar({
           {types.shows > 0 && <Link to="/player/browse/shows">Shows</Link>}
           {types.anime > 0 && <Link to="/player/browse/anime">Anime</Link>}
           <Link to="/player/music">Music</Link>
+          {extras.books && <Link to="/player/books">Books</Link>}
           {showCollectionsLink && <Link to="/player/collections">Collections</Link>}
           {adminRoute && <a href={adminRoute}>Server</a>}
         </div>}
@@ -803,6 +815,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
               </BrowseShelf></div>}
           </HomeFirstView>
+          <StartedBooks accessToken={auth.access_token} revision={catalogueRevision} />
           <AddonHomeShelves runtime={runtime} />
 
           {home.recentRails.filter(rail => rail.items.length > 0).map(({ library, items }) =>
@@ -880,6 +893,40 @@ function ContinueWatchingCard({ entry }: { entry: PlayerHome["continueWatching"]
   </article>;
 }
 
+/** Home with nothing to watch. A server may still hold music or books. */
+function EmptyHome({ runtime, canManageLibrary }: { runtime: VoltRuntimeLike; canManageLibrary: boolean }) {
+  const [listen, setListen] = useState({ music: false, books: false });
+  useEffect(() => {
+    let active = true;
+    void runtime.loadPlayerLibraries?.().then(data => {
+      const libraries = (data as { playerLibraries?: { kind?: string; isMusic?: boolean; collectionType?: string | null }[] }).playerLibraries ?? [];
+      if (active) setListen({ music: libraries.some(isMusicLibrary), books: libraries.some(isBooksLibrary) });
+    }).catch(() => { /* The general message still applies. */ });
+    return () => { active = false; };
+  }, [runtime]);
+  if (listen.music || listen.books) return (
+    <section className="home-feature">
+      <div className="home-feature-copy">
+        <h2>No films or shows yet</h2>
+        <div className="preview-actions">
+          {listen.books && <Link className="primary-button" to="/player/books">Open books</Link>}
+          {listen.music && <Link className={listen.books ? "secondary-button" : "primary-button"} to="/player/music">Open music</Link>}
+        </div>
+      </div>
+    </section>
+  );
+  return (
+    <section className="home-feature">
+      <div className="home-feature-copy">
+        <h2>Your library is empty</h2>
+        {canManageLibrary
+          ? <a className="primary-button" href="/admin/library">Set up your library</a>
+          : <div className="home-empty-note">You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.</div>}
+      </div>
+    </section>
+  );
+}
+
 function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: PlayerHome; runtime: VoltRuntimeLike; onPlay: (ref: string, resume: boolean) => void; canManageLibrary: boolean }) {
   const television = isTelevision(navigator.userAgent);
   const [preview, setPreview] = useState<BrowseSelection | null>(null);
@@ -914,16 +961,7 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
     }).catch(() => { /* The catalogue hero remains available during a detail refresh. */ });
     return () => { active = false; };
   }, [runtime, librarySlug, feature?.titleSlug]);
-  if (!feature) return (
-    <section className="home-feature">
-      <div className="home-feature-copy">
-        <h2>Your library is empty</h2>
-        {canManageLibrary
-          ? <a className="primary-button" href="/admin/library">Set up your library</a>
-          : <div className="home-empty-note">You’re signed in, but there’s nothing for you to watch yet. If you expected something here, ask the person who runs this server which libraries they’ve shared with you.</div>}
-      </div>
-    </section>
-  );
+  if (!feature) return <EmptyHome runtime={runtime} canManageLibrary={canManageLibrary} />;
   const matchingTitle = home.recentRails.filter((shelf) => shelf.library.slug === librarySlug).flatMap((shelf) => shelf.items)
     .find((title) => title.titleSlug === feature.titleSlug);
   const selection = matchingTitle ?? (detail ? { ...detail, runtimeMs: null } : null);

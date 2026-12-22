@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
-import { browserUuid, isMusicLibrary, playerLibraryRoute, playerTitleRoute, playerWatchRoute, type PlayerLibrary, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
+import { browserUuid, isBooksLibrary, isMusicLibrary, playerLibraryRoute, playerTitleRoute, playerWatchRoute, type PlayerLibrary, type PlayerLibraryPage, type PlayerTitleCard } from "@volt/web-foundation";
 import type { VoltRuntimeLike } from "./runtime/module";
 import { BrowseArtwork, BrowseIcon, BrowseTitle } from "./browse";
 import { isTelevision } from "./device";
@@ -12,11 +12,17 @@ import { reportInteraction } from "./recommendations";
 import { TelevisionKeyboard } from "./tv-keyboard";
 import { televisionPlayAttributes, televisionPlayTarget } from "./tv-cards";
 
-function libraryIcon(kind: string | undefined) {
-  switch (kind?.toUpperCase()) {
+/** Music and books have pages of their own instead of a title grid. */
+function ownPage(library: PlayerLibrary): string | null {
+  return isMusicLibrary(library) ? "/player/music" : isBooksLibrary(library) ? "/player/books" : null;
+}
+
+function libraryIcon(library: PlayerLibrary) {
+  if (isMusicLibrary(library)) return "music";
+  if (isBooksLibrary(library)) return "books";
+  switch (library.kind?.toUpperCase()) {
     case "MOVIES": return "movies";
     case "SERIES": return "shows";
-    case "MUSIC": return "music";
     default: return "library";
   }
 }
@@ -105,7 +111,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const phoneVideos = activePhonePage?.externalVideos ?? [];
   const landscape = activePhonePage?.library.collectionType === "youtube";
   useEffect(() => {
-    if (!phone || !libraryView || !activeLibrary || isMusicLibrary(activeLibrary)) return;
+    if (!phone || !libraryView || !activeLibrary || ownPage(activeLibrary)) return;
     let current = true;
     setPhonePage(null);
     void runtime.loadPlayerLibrary(activeLibrary.slug,{limit:24,offset:0}).then(raw => {
@@ -168,7 +174,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
         onChange={event => editQuery(event.currentTarget.value)} />
     </label>}
     {libraryView && phone && activeLibrary && <><div role="group" aria-label="Choose library" className="spec-filters">
-      {libraries.map(item => isMusicLibrary(item) ? <Link key={item.id} to="/player/music">{item.name}</Link> :
+      {libraries.map(item => ownPage(item) ? <Link key={item.id} to={ownPage(item)!}>{item.name}</Link> :
         <button key={item.id} aria-pressed={item.slug===activeLibrary.slug} onClick={() => {setError(null);setSelectedLibrary(item.slug);}}>{item.name}</button>)}</div>
       {activePhonePage && <div className="phone-library-titles">
         {phoneVideos.length > 0 && <LibraryVideoLinks videos={phoneVideos} />}
@@ -177,9 +183,9 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
           onPlay={(ref,resume) => navigate(`/player/watch/${encodeURIComponent(ref)}`,{state:{autostart:true,startMode:resume ? "resume" : "beginning",launchToken:browserUuid()}})}/> :
           phoneVideos.length === 0 && <p>No titles in this library yet.</p>}
       </div>}
-      <Link to={activeLibrary.kind?.toLowerCase()==="music" ? "/player/music" : playerLibraryRoute(activeLibrary.slug)}>Browse all {activeLibrary.name}</Link></>}
+      <Link to={ownPage(activeLibrary) ?? playerLibraryRoute(activeLibrary.slug)}>Browse all {activeLibrary.name}</Link></>}
     {!favoritesOnly && !query.trim() && !(libraryView && phone && activeLibrary) && <div className="mobile-library-grid" aria-label="Your libraries">
-      {libraries.map(library => <Link key={library.id} to={isMusicLibrary(library) ? "/player/music" : playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={isMusicLibrary(library) ? "music" : libraryIcon(library.kind)} /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
+      {libraries.map(library => <Link key={library.id} to={ownPage(library) ?? playerLibraryRoute(library.slug)} aria-label={library.name}><BrowseIcon name={libraryIcon(library)} /><strong>{library.name}</strong><span>Browse library <span aria-hidden="true">›</span></span></Link>)}
       {!libraries.length && !error && <p>Your libraries will appear here when they’re added to this server.</p>}
     </div>}
     {showChannels && channels && <YouTubeChannelCards channels={channels} />}

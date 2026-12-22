@@ -4,12 +4,12 @@ import { ServerFolderPicker } from "./server-folder-picker";
 
 export const libraryKinds = [
   ["movies", "Movies"], ["tvshows", "TV shows"], ["anime", "Anime"],
-  ["music", "Music"], ["youtube", "YouTube"], ["other", "Other"],
+  ["music", "Music"], ["books", "Books"], ["youtube", "YouTube"], ["other", "Other"],
 ] as const;
 
 const kindHelp: Record<string, string> = {
   movies: "Films, one file or folder each", tvshows: "Series with seasons and episodes", anime: "Series and films",
-  music: "Artists, albums and tracks", youtube: "Downloaded videos and links",
+  music: "Artists, albums and tracks", books: "Audiobooks, EPUB, PDF and comics", youtube: "Downloaded videos and links",
   other: "Home videos and anything else",
 };
 

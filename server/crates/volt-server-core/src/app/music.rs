@@ -1,4 +1,5 @@
-use super::{ActorContext, App, LibraryId, SessionId};
+use super::media_grants::MediaGrants;
+use super::{ActorContext, App, LibraryId};
 use crate::library::model::{LibraryScanReport, LibraryWalkProgress, LibraryWalkSummary};
 use crate::library::service::{LibraryScanExecutionReport, LibraryScanObserver};
 use anyhow::{Result, anyhow, bail};
@@ -64,23 +65,15 @@ impl MusicFolder {
     }
 }
 #[derive(Debug, Default)]
-struct Index {
+pub(crate) struct Index {
     albums: Vec<Album>,
     files: HashMap<String, PathBuf>,
 }
 type CachedIndex = Arc<Mutex<Option<(Instant, Arc<Index>)>>>;
-#[derive(Debug, Clone)]
-struct Grant {
-    session: SessionId,
-    root: LibraryId,
-    directory: PathBuf,
-    index: Arc<Index>,
-    expires: Instant,
-}
 #[derive(Debug, Default)]
 pub(crate) struct MusicCatalog {
     directories: Mutex<HashMap<PathBuf, CachedIndex>>,
-    grants: Mutex<HashMap<Uuid, Grant>>,
+    grants: MediaGrants<Index>,
 }
 impl MusicCatalog {
     fn cache(&self, dir: &Path) -> CachedIndex {
@@ -171,47 +164,9 @@ impl MusicCatalog {
             },
         })
     }
-
-    fn issue(
-        &self,
-        session: SessionId,
-        root: LibraryId,
-        directory: PathBuf,
-        index: Arc<Index>,
-    ) -> Result<Uuid> {
-        let mut grants = self.grants.lock();
-        let now = Instant::now();
-        grants.retain(|_, grant| grant.expires > now);
-        let expires = now + Duration::from_secs(12 * 3600);
-        if let Some((id, grant)) = grants
-            .iter_mut()
-            .find(|(_, g)| g.root == root && g.session == session && g.directory == directory)
-        {
-            grant.expires = expires;
-            grant.index = index;
-            return Ok(*id);
-        }
-        if grants.len() >= 8192 {
-            bail!("Too many active music sessions");
-        }
-        let mut bytes = [0u8; 16];
-        aws_lc_rs::rand::fill(&mut bytes).map_err(|_| anyhow!("Cannot issue music grant"))?;
-        let id = Uuid::from_bytes(bytes);
-        grants.insert(
-            id,
-            Grant {
-                session,
-                root,
-                directory,
-                index,
-                expires,
-            },
-        );
-        Ok(id)
-    }
 }
 
-fn file_id(path: &Path) -> String {
+pub(crate) fn file_id(path: &Path) -> String {
     format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))
 }
 pub(crate) fn is_audio(path: &Path) -> bool {
@@ -416,7 +371,7 @@ impl App {
             .ok_or_else(|| anyhow!("Sign in to browse music"))?;
         let mut albums = Vec::new();
         for folder in self.music_folders(actor)? {
-            let ticket = self.library.music.issue(
+            let ticket = self.library.music.grants.issue(
                 session,
                 folder.library,
                 folder.directory,
@@ -437,62 +392,25 @@ impl App {
     }
     /// Every music folder this account may play, with its indexed albums.
     pub fn music_folders(&self, actor: &ActorContext) -> Result<Vec<MusicFolder>> {
-        if !self.content_filter_for_actor(actor)?.allows(None) {
-            return Ok(Vec::new());
-        }
-        let mut folders = Vec::new();
-        for root in self.library_roots(actor)? {
-            if !root.enabled
-                || root.collection_type.as_deref() != Some("music")
-                || self.authz.can_play_library(actor, root.id).is_err()
-            {
-                continue;
-            }
-            for folder in self.library_root_paths(actor, root.id)? {
-                let dir = fs::canonicalize(&folder)
-                    .map_err(|e| anyhow!("Cannot open music folder {folder}: {e}"))?;
-                folders.push(MusicFolder {
+        self.playable_folders(actor, "music")?
+            .into_iter()
+            .map(|(root, directory)| {
+                Ok(MusicFolder {
                     library: root.id,
-                    library_name: root.name.clone(),
-                    index: self.library.music.index(&dir)?,
-                    directory: dir,
-                });
-            }
-        }
-        Ok(folders)
+                    library_name: root.name,
+                    index: self.library.music.index(&directory)?,
+                    directory,
+                })
+            })
+            .collect()
     }
     /// Whether this account may save copies from the library.
     pub fn can_download_music(&self, actor: &ActorContext, library: LibraryId) -> bool {
         self.authz.can_download_library(actor, library).is_ok()
     }
     pub fn music_asset(&self, ticket: Uuid, asset: &str, remote: bool) -> Result<PathBuf> {
-        let grant = self
-            .library
-            .music
-            .grants
-            .lock()
-            .get(&ticket)
-            .filter(|g| g.expires > Instant::now())
-            .cloned()
-            .ok_or_else(|| anyhow!("Music session expired"))?;
-        let actor = self
-            .identity
-            .actor_for_active_session(grant.session, remote)?;
-        self.authz
-            .can_play_library(&actor, grant.root)
-            .map_err(|e| anyhow!(e.to_string()))?;
-        if !self.content_filter_for_actor(&actor)?.allows(None)
-            || !self.library_roots(&actor)?.iter().any(|r| {
-                r.id == grant.root && r.enabled && r.collection_type.as_deref() == Some("music")
-            })
-            || !self
-                .library_root_paths(&actor, grant.root)?
-                .iter()
-                .filter_map(|p| fs::canonicalize(p).ok())
-                .any(|p| p == grant.directory)
-        {
-            bail!("Music library unavailable");
-        }
+        let grant = self.library.music.grants.get(ticket)?;
+        self.ensure_media_grant(&grant, "music", remote)?;
         let file = grant
             .index
             .files

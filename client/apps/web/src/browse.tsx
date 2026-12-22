@@ -7,13 +7,14 @@ import { isTelevision } from "./device";
 import { resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import type { VoltRuntimeLike } from "./runtime/module";
 
-export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "live" | "youtube" | "download" | "bell" }) {
+export function BrowseIcon({ name }: { name: "home" | "discover" | "library" | "heart" | "settings" | "search" | "movies" | "shows" | "anime" | "collections" | "server" | "music" | "books" | "live" | "youtube" | "download" | "bell" }) {
   const paths = {
     home: "M3 10 12 3l9 7-2 0v11h-5v-7h-4v7H5V10Z",
     discover: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16 8l-3 5-5 3 3-5Z",
     library: "M4 4h4v16H4Zm6 0h4v16h-4Zm5 1.3 3.9-1 4 15.4-3.9 1Z",
     heart: "M12 21 3.5 12.5C-2 6 6 0 12 6c6-6 14 0 8.5 6.5Z",
     settings: "m9 3 1-2h4l1 2 2 1 2-1 2 3-1 2v3l2 2-2 3-2-1-2 2v3h-4l-1-3-2-1-2 1-2-3 1-2V9L1 7l2-3 2 1 2-1ZM15 11a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
+    books: "M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2Zm0 0v14",
     music: "M9 17V5l11-2v12m-11 2c0 4-6 5-6 2 0-3 6-5 6-2Zm11-2c0 4-6 5-6 2 0-3 6-5 6-2Z",
     movies: "M3 8h18v13H3z M3 8l-1-4 18-3 1 4z M7 3l3 3m3-4 3 3",
     shows: "M2 4h20v14H2z M8 22h8m-4-4v4",

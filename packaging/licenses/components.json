@@ -26,5 +26,19 @@
       "MIT.txt",
       "Apache-2.0.txt"
     ]
+  },
+  {
+    "name": "PDF.js fonts, character maps and image decoders",
+    "version": "6.5.438",
+    "license": "Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND OFL-1.1",
+    "source": "https://github.com/mozilla/pdf.js",
+    "texts": [
+      "../../../client/apps/web/node_modules/pdfjs-dist/cmaps/LICENSE",
+      "../../../client/apps/web/node_modules/pdfjs-dist/standard_fonts/LICENSE_FOXIT",
+      "../../../client/apps/web/node_modules/pdfjs-dist/standard_fonts/LICENSE_LIBERATION",
+      "../../../client/apps/web/node_modules/pdfjs-dist/wasm/LICENSE_JBIG2",
+      "../../../client/apps/web/node_modules/pdfjs-dist/wasm/LICENSE_OPENJPEG",
+      "../../../client/apps/web/node_modules/pdfjs-dist/wasm/LICENSE_QCMS"
+    ]
   }
 ]

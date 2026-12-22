@@ -72,6 +72,7 @@
   .home-layout .recent-grid { order: 1; min-width: 0; }
   .home-layout #home-music-slot { order: 2; }
   .home-layout .home-continue { order: 3; }
+  .home-layout .home-books { order: 3; min-width: 0; }
   .home-layout .discovery-shelves { order: 4; }
   #root .home-layout .recent-grid .browse-shelf-items { gap: 12px; scroll-snap-type: x proximity; }
   #root .home-layout .recent-grid .browse-shelf-items > .browse-title { flex: 0 0 min(62%, 230px); scroll-snap-align: start; }

@@ -4,6 +4,7 @@ pub mod artifacts;
 pub mod audit;
 pub mod authz;
 pub mod backups;
+pub mod books;
 pub mod casting;
 pub mod clients;
 pub mod collections;

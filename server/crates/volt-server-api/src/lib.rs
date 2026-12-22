@@ -10,6 +10,7 @@ pub mod audit;
 pub mod auth_compat;
 pub mod backup_compat;
 pub mod backups;
+mod books;
 pub mod base_item_dto;
 pub mod branding_compat;
 pub mod channels_compat;
