@@ -1,0 +1,54 @@
+/* Watched and rating controls on title and season pages. */
+.watched-button svg, .rating-button svg { width: 1.15em; height: 1.15em; flex: none; }
+.watched-button .watched-check { opacity: .55; }
+.watched-button[aria-pressed="true"] .watched-check { opacity: 1; color: var(--primary); }
+.rating-button svg { color: var(--primary); }
+.title-action-error { flex-basis: 100%; color: #ffb4a8; font-size: .85rem; }
+
+.watched-toggle {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+  color: #edf3f580; background: transparent; border: 1.5px solid #ffffff3d; cursor: pointer; transition: color 140ms, background 140ms, border-color 140ms;
+}
+.watched-toggle svg { width: 19px; height: 19px; }
+.watched-toggle:hover { color: #edf3f5; border-color: #ffffff80; }
+.watched-toggle[aria-pressed="true"] { color: #07151a; background: var(--primary); border-color: var(--primary); }
+
+.watched-mark { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #07151a; background: var(--primary); }
+.browse-shell .episode-preview > .watched-mark { display: grid; margin: 0; }
+.watched-mark svg { width: 16px; height: 16px; }
+
+/* In a rail the row is only a wrapper; on a title's own page it holds the tick beside the episode. */
+.episode-row { flex: 0 0 clamp(220px, 22vw, 340px); min-width: 0; }
+.episode-row > .episode-preview { position: relative; width: 100%; }
+.full-title-page .episode-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-right: 8px; }
+.full-title-page .season-episode-status .shelf-heading { flex-wrap: wrap; gap: 8px 16px; }
+.full-title-page .shelf-heading .season-link { padding: 0; }
+.full-title-page .shelf-heading .watched-button { margin-left: auto; min-height: 38px; padding: 7px 16px; font-size: .82rem; }
+
+.episode-marks { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.browse-shell .episode-marks .rating-button { min-height: 40px; padding: 7px 14px; font-size: .8rem; border-radius: 20px; }
+
+.rating-control { position: relative; display: inline-flex; }
+.rating-panel {
+  position: absolute; z-index: 30; bottom: calc(100% + 8px); left: 0; display: flex; align-items: center; gap: 2px; padding: 6px 8px;
+  background: #14191f; border: 1px solid #ffffff24; border-radius: 12px; box-shadow: 0 14px 40px #000a; white-space: nowrap;
+}
+.rating-panel-end { left: auto; right: 0; }
+.rating-star { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 8px; color: var(--primary); background: transparent; cursor: pointer; }
+.rating-star svg { width: 25px; height: 25px; }
+.rating-clear { min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; color: #c7d2d6; background: transparent; font-size: .82rem; cursor: pointer; }
+.rating-clear:hover { color: #fff; background: #ffffff14; }
+
+@media (max-width: 700px) {
+  .title-preview .preview-actions .rating-control { flex: 1; }
+  .title-preview .preview-actions .rating-control > button { width: 100%; }
+  .watched-toggle { width: 44px; height: 44px; }
+  .full-title-page .episode-row { gap: 6px; padding-right: 2px; }
+}
+
+[data-device="television"] .watched-toggle { width: clamp(36px, 3.4vw, 68px); height: clamp(36px, 3.4vw, 68px); }
+[data-device="television"] .watched-toggle svg { width: 50%; height: 50%; }
+[data-device="television"] .rating-star { width: clamp(40px, 3.8vw, 76px); height: clamp(40px, 3.8vw, 76px); }
+[data-device="television"] .rating-star svg { width: 62%; height: 62%; }
+[data-device="television"] .rating-clear { font-size: var(--tv-body-size); }
+@media (prefers-reduced-motion: reduce) { .watched-toggle { transition: none; } }

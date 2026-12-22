@@ -151,10 +151,12 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
   const top = topGroup?.items[0];
   // On TV the remote types on an on-screen keyboard; the field only shows what was typed.
   const keyboard = television && !libraryView && !favoritesOnly;
+  // There is nothing to search in a list that is still empty.
+  const emptyList = favoritesOnly && !query.trim() && result?.totalCount === 0;
   return <section className={`mobile-discovery${favoritesOnly ? " saved-discovery" : ""}${keyboard ? " tv-search" : ""}`}>
     <h1>{favoritesOnly ? "My List" : libraryView ? "Library" : "Search"}</h1>
     {keyboard && <TelevisionKeyboard value={query} onChange={editQuery} />}
-    {!libraryView && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
+    {!libraryView && !emptyList && <label className="mobile-search"><BrowseIcon name="search" /><span className="sr-only">Search {favoritesOnly ? "My List" : "your library"}</span>
       <input ref={field} type="search" readOnly={keyboard} tabIndex={keyboard ? -1 : undefined} value={query} maxLength={256} enterKeyHint="search" placeholder={favoritesOnly ? "Search My List" : "Movies, shows and more"}
         onChange={event => editQuery(event.currentTarget.value)} />
     </label>}

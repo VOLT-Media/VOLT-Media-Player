@@ -126,9 +126,13 @@ export function BrowseHistory({children}: { children: ReactNode }) {
   }
   const shownPath = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const path = location.pathname + (new URLSearchParams(location.search).get("channel") ?? "");
-    const changed = shownPath.current !== null && shownPath.current !== path;
+    const path = location.pathname + (new URLSearchParams(location.search).get("channel") ?? "") +
+      JSON.stringify((location.state as { music?: unknown } | null)?.music ?? "");
+    const first = shownPath.current === null;
+    const changed = !first && shownPath.current !== path;
     shownPath.current = path;
+    // The app can also start on a page other than Home, where nothing else takes focus.
+    if (first && tv && document.activeElement === document.body) document.getElementById("browse-content")?.focus({ preventScroll: true });
     if (!changed || location.hash) return;
     if (navigation === "POP" && (entry?.bookmark || entry?.page?.y)) return;
     // A page that was just opened starts at its top, not at the last page's offset.

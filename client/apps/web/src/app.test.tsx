@@ -807,6 +807,11 @@ class MockRuntime implements VoltRuntimeLike {
       return { setUserItemPlayed: next };
     },
   );
+  setUserItemsPlayed = vi.fn(async (itemRefs: string[], played: boolean) => {
+    for (const itemRef of itemRefs) await this.setUserItemPlayed(itemRef, played, null);
+    return { setUserItemsPlayed: [] };
+  });
+
   setUserItemPlayedForPlayable = vi.fn(
     async (playableRef: string, played: boolean, lastPlayedAtMs?: number | null) => {
       const itemRef = this.itemRefForPlayable(playableRef);

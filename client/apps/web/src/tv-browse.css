@@ -17,6 +17,7 @@
 #root [data-device="television"] .browse-shell .tv-search .channel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 [data-device="television"] .tv-search .mobile-search { min-height: calc(72 * var(--tv-px)); font-size: max(14px, 30 * var(--tv-px)); border-radius: calc(16 * var(--tv-px)); }
 [data-device="television"] .tv-search .mobile-search:focus-within { outline: none; }
+[data-device="television"] .mobile-search input:is(:focus, :focus-visible) { outline: none; }
 [data-device="television"] .tv-search .mobile-search svg { width: calc(30 * var(--tv-px)); height: calc(30 * var(--tv-px)); }
 
 .tv-keyboard { display: flex; flex-direction: column; gap: calc(12 * var(--tv-px)); }
@@ -43,6 +44,11 @@
 
 /* Remote hints sit at the foot of the screen, as on the TV home board. */
 [data-device="television"] .tv-home-hints kbd { font: 500 max(11px, 17 * var(--tv-px)) "JetBrains Mono", ui-monospace, monospace; padding: 3px calc(10 * var(--tv-px)); border: 2px solid #3a3e4c; border-radius: calc(6 * var(--tv-px)); color: #f4f5f0; background: none; }
+
+/* The music bar starts beside the menu rail instead of under it. */
+[data-device="television"] .browse-shell .studio-transport { left: var(--desktop-rail); }
+[data-device="television"] .browse-shell .music-studio :is(.studio-nav, .music-catalog, .studio-queue) button { scroll-margin-bottom: calc(200 * var(--tv-px)); }
+[data-device="television"] .browse-shell .studio-enqueue { border-radius: 10px; }
 
 /* A season opens on its episodes: the first row shows without scrolling. */
 [data-device="television"] .is-season .page-heading, [data-device="television"] .is-season .page-section__header { margin-bottom: 0; }

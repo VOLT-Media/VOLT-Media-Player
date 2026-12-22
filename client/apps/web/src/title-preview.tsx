@@ -1,3 +1,4 @@
+import { episodeItemRef, RatingButton, WatchedButton, WatchedMark } from "./title-actions";
 import { isTelevision, isTelevisionBackKey } from "./device";
 import { TrailerButton } from "./trailer";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -168,7 +169,8 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
     let active = true;
     setSeasonError(null);
     const cached = seasonCache.current.get(seasonSlug);
-    setSeason(cached ?? null);
+    // A refresh keeps the episodes on screen, so a focused episode or button stays put.
+    setSeason(current => cached ?? (current?.seasonSlug === seasonSlug ? current : null));
     if (cached) return;
     void runtime.loadPlayerSeason(selected.librarySlug, selected.item.titleSlug, seasonSlug)
       .then((result) => {
@@ -259,6 +261,8 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           {playActions ?? <button className="primary-button" disabled={!playable} onClick={() => playable && onPlay(playable, resumable)}><span aria-hidden="true">▶</span> {resumable ? "Resume" : episodePlayLabel(playable, {title, season: visibleSeason})}</button>}
           <TrailerButton runtime={runtime} titleRef={selected.item.titleRef} title={title.title} />
           <button className="secondary-button" disabled={saving || !detail} aria-pressed={favorite} onClick={() => void toggleList()}><span aria-hidden="true">{favorite ? "✓" : "+"}</span> {saving ? "Saving…" : "My List"}</button>
+          {detail ? <WatchedButton runtime={runtime} itemRefs={[detail.titleRef]} played={!!detail.userData?.played} subject={title.title} /> : null}
+          {detail && fullPage ? <RatingButton runtime={runtime} itemRef={detail.titleRef} rating={detail.userData?.personalRating} title={title.title} /> : null}
         </div>
         {genres.length ? <div className="preview-genres">{genres.map((genre) => <span key={genre}>{genre}</span>)}</div> : null}
         {error ? <p className="error-card" role="alert">{error}</p> : null}
@@ -277,13 +281,15 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
           className="season-episode-status" aria-busy={!visibleSeason && !seasonError && !!seasonSlug}>
           <div className="shelf-heading"><h3>{visibleSeason?.seasonTitle ?? "Episodes"}</h3>
             {fullPage && seasonSlug ? <Link className="season-link" to={playerSeasonRoute(selected.librarySlug, selected.item.titleSlug, seasonSlug)}>Open season</Link> : null}
-
+            {fullPage && visibleSeason?.episodes.length ? <WatchedButton key={visibleSeason.seasonSlug} runtime={runtime} whole="season"
+              itemRefs={visibleSeason.episodes.map(episodeItemRef)} played={visibleSeason.episodes.every(episode => episode.userData?.played)} subject={visibleSeason.seasonTitle} /> : null}
           </div>
           {seasonError ? <div role="alert"><p>Couldn’t load these episodes.</p><button className="secondary-button" onClick={() => setSeasonRetry(value => value + 1)}>Try again</button></div> :
-          visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <button className="episode-preview" data-browse-item={episode.playableRef} aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} key={episode.episodeId} aria-label={`${episode.bookmark?.resumable ? "Resume" : television && episode.userData?.played ? "Play next after" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => void playEpisode(episode)}>
+          visibleSeason ? visibleSeason.episodes.length ? <ShelfRail label="Episodes" className="preview-related-rail" key={seasonSlug}>{visibleSeason.episodes.map((episode) => <div className="episode-row" key={episode.episodeId}><button className="episode-preview" data-browse-item={episode.playableRef} aria-current={episode.playableRef === (detail?.resumeEntry?.playableRef ?? detail?.nextUpEntry?.playableRef) ? "true" : undefined} aria-label={`${episode.bookmark?.resumable ? "Resume" : television && episode.userData?.played ? "Play next after" : numberedPlayLabel(visibleSeason.seasonNumber, episode.episodeNumber)} — ${episode.title}`} onClick={() => void playEpisode(episode)}>
             <BrowseArtwork title={episode.title} url={episode.imageUrl} />
+            {!fullPage && episode.userData?.played ? <WatchedMark /> : null}
             <span><strong>{episode.episodeNumber}. {episode.title}</strong>{fullPage && episode.summary && <span className="episode-summary">{episode.summary}</span>}<small className="tech-value">{episode.runtimeMs ? formatRuntime(episode.runtimeMs) : ""}</small></span>
-          </button>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
+          </button>{fullPage ? <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} /> : null}</div>)}</ShelfRail> : <p>No episodes are available in this season yet.</p> :
             detail?.seasons.length === 0 ? <p>No episodes are available yet.</p> : <EpisodeSkeleton />}
         </div>
       </div> : null}

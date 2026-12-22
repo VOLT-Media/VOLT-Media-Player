@@ -18,13 +18,28 @@ function leavesField(field: HTMLElement, key: string) {
   return key === "ArrowLeft" ? field.selectionStart === 0 : key === "ArrowRight" && field.selectionEnd === field.value.length;
 }
 
-/** Settings keeps its sections beside their panel, whose controls rarely line up with the section's row. */
-function settingsTarget(current: HTMLElement, items: HTMLElement[], key: string) {
-  const settings = current.closest(".mobile-settings");
-  if (!settings) return;
-  if (key === "ArrowRight" && current.closest(".settings-sections")) return items.find(item => item.closest(".settings-content"));
-  if (key === "ArrowLeft" && current.closest(".settings-content") && !directionalTarget(current, items.filter(item => item.closest(".settings-content")), key))
-    return items.find(item => item.closest(".settings-sections") && item.getAttribute("aria-pressed") === "true");
+/** Pages laid out in columns whose rows rarely line up, each listed from left to right. */
+const columnLayouts = [[".settings-sections", ".settings-content"], [".studio-nav", ".music-catalog", ".studio-queue"]];
+
+/** Up and Down stay in a column; Left and Right cross to the next one even when nothing there is level. */
+function columnTarget(current: HTMLElement, items: HTMLElement[], key: string) {
+  for (const layout of columnLayouts) {
+    const index = layout.findIndex(column => current.closest(column));
+    if (index < 0) continue;
+    const inColumn = (column: string) => items.filter(item => item.closest(column));
+    const own = directionalTarget(current, inColumn(layout[index]), key);
+    if (own) return own;
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      // Past the end of a column comes whatever is outside them all, such as the music bar.
+      return directionalTarget(current, items.filter(item => !item.closest(layout.join())), key) ?? (key === "ArrowDown" ? current : undefined);
+    }
+    for (let next = index + (key === "ArrowRight" ? 1 : -1); layout[next]; next += key === "ArrowRight" ? 1 : -1) {
+      const column = inColumn(layout[next]);
+      const target = column.find(item => item.matches('[aria-pressed="true"],[aria-current="page"]') && next < index) ??
+        directionalTarget(current, column, key) ?? column.find(item => item.matches("[data-tv-primary]")) ?? column[0];
+      if (target) return target;
+    }
+  }
 }
 
 /** Resolve directional focus from rendered geometry, including horizontal shelves. */
@@ -62,6 +77,12 @@ function verticalGridTarget(current: HTMLElement, items: HTMLElement[], key: str
   }).filter(card => card.distance > from.height / 2);
   const nearestRow = Math.min(...rows.map(card => card.distance));
   return rows.filter(card => card.distance <= nearestRow + 12).sort((a,b) => a.across - b.across)[0]?.item;
+}
+
+/** An episode's own tick and rating come before those of a neighbour whose card is shorter. */
+function episodeTarget(current: HTMLElement, items: HTMLElement[], key: string) {
+  const card = current.closest(".episode-card");
+  if (card && (key === "ArrowDown" || key === "ArrowUp")) return directionalTarget(current, items.filter(item => card.contains(item)), key);
 }
 
 function visible(item: HTMLElement) {
@@ -150,6 +171,31 @@ function moveBetweenCards(event: KeyboardEvent, current: HTMLElement) {
 function currentMenuLink(sidebar: Element) {
   return sidebar.querySelector<HTMLElement>('.nav-list [aria-current="page"]') ??
     sidebar.querySelector<HTMLElement>('.nav-list a[href="/player"]');
+}
+
+/** Puts the remote on a page's main control. Rendered beside the page, so that the page exists when this runs. */
+export function BrowseContentFocus() {
+  const location = useLocation();
+  const gamepad = useGamepadNavigation();
+  useEffect(() => {
+    const tvDevice = isTelevision(navigator.userAgent);
+    if (location.pathname.startsWith("/player/watch/")) return;
+    // A page opens before its content has loaded. Take its main control as soon
+    // as that appears, or whatever is there once the page has gone quiet.
+    const main = tvDevice || gamepad ? document.getElementById("browse-content") : null;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const claim = () => {
+      if (document.activeElement !== main || main?.hasAttribute("data-restoring-focus")) return;
+      focusBrowseContent(false);
+      clearTimeout(settle);
+      settle = setTimeout(() => { if (document.activeElement === main) focusBrowseContent(); }, CONTENT_SETTLE_MS);
+    };
+    const observer = main ? new MutationObserver(claim) : null;
+    if (main) observer?.observe(main, {childList:true, subtree:true});
+    if (main) claim();
+    return () => { observer?.disconnect(); clearTimeout(settle); };
+  }, [location.key, location.pathname, gamepad]);
+  return null;
 }
 
 export function BrowseNavigationSupport() {
@@ -301,34 +347,21 @@ export function BrowseNavigationSupport() {
         rowTarget ??= directionalTarget(current, rowItems, event.key);
         if (rowTarget && adjacentRow === ".preview-tabs") titleActionOrigins.set(title, current);
       }
-      const next = current === document.body || modal && !modal.contains(current) ? content[0] :
-        rowTarget ?? menuTarget ?? settingsTarget(origin, content, event.key) ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
+      // The page itself holds focus while it loads, or when it has no main control.
+      const holding = current.id === "browse-content" && event.key !== "ArrowLeft";
+      const next = current === document.body || holding || modal && !modal.contains(current) ? content[0] :
+        rowTarget ?? menuTarget ?? episodeTarget(origin, content, event.key) ?? columnTarget(origin, content, event.key) ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
         (!modal && !inMenu && sidebar && (verticalMenu ? event.key === "ArrowLeft" : event.key === "ArrowUp") ? currentMenuLink(sidebar) : undefined);
       if (next) { event.preventDefault(); next.focus({preventScroll:true}); revealFocused(next); }
       else if (modal || profile) event.preventDefault();
       else fallbackOrigin = current;
     };
-    // A page opens before its content has loaded. Take its main control as soon
-    // as that appears, or whatever is there once the page has gone quiet.
-    const main = tvDevice || gamepad ? document.getElementById("browse-content") : null;
-    let settle: ReturnType<typeof setTimeout> | undefined;
-    const claim = () => {
-      if (document.activeElement !== main || main?.hasAttribute("data-restoring-focus")) return;
-      focusBrowseContent(false);
-      clearTimeout(settle);
-      settle = setTimeout(() => { if (document.activeElement === main) focusBrowseContent(); }, CONTENT_SETTLE_MS);
-    };
-    const observer = main ? new MutationObserver(claim) : null;
-    if (main) observer?.observe(main, {childList:true, subtree:true});
-    if (main) claim();
     document.addEventListener("keydown", onKey);
     if (tvDevice || gamepad) {
       document.addEventListener("focusin", onFocus);
       document.addEventListener("keyup", clearFallback);
     }
     return () => {
-      observer?.disconnect();
-      clearTimeout(settle);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("keyup", clearFallback);

@@ -21,7 +21,7 @@ import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-brows
 import { useGamepadNavigation } from "./remote-input";
 import { useTvSeek } from "./tv-seek";
 import { SeekThumbnail, chapterSkipAction } from "./seek-preview";
-import { BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
+import { BrowseContentFocus, BrowseNavigationSupport, directionalTarget, focusBrowseContent } from "./navigation";
 import {
   CSSProperties,
   FormEvent,
@@ -95,6 +95,7 @@ import {
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf } from "./browse";
 import { BrowseSkeleton } from "./loading";
+import { episodeItemRef, RatingButton, WatchedButton } from "./title-actions";
 import { ExpandableTitles, TitleFacts, TitleIdentity, TitlePreview, type BrowseSelection, type RichTitle } from "./title-preview";
 import { DiscoveryShelves, DiscoveryTypePage, CollectionsPage, reportInteraction } from "./recommendations";
 import voltMark from "../../../packages/web-ui/assets/volt-transparent.png";
@@ -351,6 +352,7 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
         }
       />
     </Routes>
+      <BrowseContentFocus />
     </BrowseHistory>
   );
 }
@@ -564,7 +566,7 @@ function Sidebar({
   const section = (to: string) => path === to || path.startsWith(`${to}/`);
   // A library, or a title inside one, belongs to the menu entry that leads to it.
   const librarySlug = path.split("/")[2] ?? "";
-  const libraryKind = librarySlug !== extras.youtube ? extras.kinds[librarySlug] : undefined;
+  const libraryKind = librarySlug !== extras.youtube && !section("/player/music") ? extras.kinds[librarySlug] : undefined;
   const inMovies = libraryKind === "MOVIES" && types.movies > 0, inShows = libraryKind === "SERIES" && types.shows > 0;
   const navItems: MainNavItem[] = [
     { key: "search", to: "/player/discover", label: "Search", icon: "search", extra: true, current: onDiscover && !onLibraries },
@@ -1153,6 +1155,8 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
             {season.resumeEntry ? <WatchLaunchLink className="primary-button" playableRef={season.resumeEntry.playableRef} startMode="resume">Resume {season.resumeEntry.playableTitle}</WatchLaunchLink> : null}
             {season.nextUpEntry ? <WatchLaunchLink className={season.resumeEntry ? "secondary-button" : "primary-button"} playableRef={season.nextUpEntry.playableRef} startMode="beginning">{episodePlayLabel(season.nextUpEntry.playableRef, {entry: season.nextUpEntry, season, fallback: "Play next"})}</WatchLaunchLink> :
               !season.resumeEntry && season.episodes[0] ? <WatchLaunchLink className="primary-button" playableRef={season.episodes[0].playableRef} startMode="beginning">{numberedPlayLabel(season.seasonNumber, season.episodes[0].episodeNumber)}</WatchLaunchLink> : null}
+            {season.episodes.length ? <WatchedButton key={season.seasonSlug} runtime={runtime} whole="season" itemRefs={season.episodes.map(episodeItemRef)}
+              played={season.episodes.every(episode => episode.userData?.played)} subject={season.seasonTitle} /> : null}
           </div>
         </div>
       </section>
@@ -1174,6 +1178,10 @@ function PlayerSeasonPage({ runtime }: { runtime: VoltRuntimeLike }) {
                 {episode.bookmark?.resumable ? <WatchLaunchLink className="primary-button" playableRef={episode.playableRef} startMode="resume">Resume</WatchLaunchLink> : null}
                 <WatchLaunchLink className="secondary-button" playableRef={episode.playableRef} startMode="beginning">{episode.bookmark?.resumable ? `${numberedPlayLabel(season.seasonNumber, episode.episodeNumber)} from beginning` : numberedPlayLabel(season.seasonNumber, episode.episodeNumber)}</WatchLaunchLink>
               </div>}
+              <div className="episode-marks">
+                <WatchedButton compact runtime={runtime} itemRefs={[episodeItemRef(episode)]} played={!!episode.userData?.played} subject={episode.title} />
+                <RatingButton runtime={runtime} itemRef={episodeItemRef(episode)} rating={episode.userData?.personalRating} title={episode.title} />
+              </div>
             </div>
           </article>)}</div> : <EmptyCatalogState title="No episodes available" body="Episodes will appear after this season has been added to your library." />}
       </Panel>

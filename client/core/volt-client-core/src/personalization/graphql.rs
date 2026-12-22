@@ -226,6 +226,16 @@ mutation SetUserItemPlayed($input: SetUserItemPlayedInputType!) {
 }
 "#;
 
+pub const SET_USER_ITEMS_PLAYED_MUTATION: &str = r#"
+mutation SetUserItemsPlayed($input: SetUserItemsPlayedInputType!) {
+  setUserItemsPlayed(input: $input) {
+    itemRef
+    played
+    updatedAtMs
+  }
+}
+"#;
+
 pub const SET_USER_ITEM_PLAYED_FOR_PLAYABLE_MUTATION: &str = r#"
 mutation SetUserItemPlayedForPlayable($input: SetUserItemPlayedForPlayableInputType!) {
   setUserItemPlayedForPlayable(input: $input) {
