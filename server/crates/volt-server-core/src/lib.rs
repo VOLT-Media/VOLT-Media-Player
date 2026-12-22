@@ -18,6 +18,7 @@ pub mod media_runtime;
 pub mod metadata;
 pub mod notifications;
 pub mod operations;
+pub mod parallel;
 pub mod persistence;
 pub mod personalization;
 pub mod playback;

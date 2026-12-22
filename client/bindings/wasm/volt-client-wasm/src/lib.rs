@@ -60,7 +60,8 @@ use volt_client_core::jobs::projection::{
 use volt_client_core::library::graphql::{
     ADD_LIBRARY_ROOT_MUTATION, LIBRARY_EVENT_HISTORY_QUERY, LOAD_LIBRARY_INGEST_CANDIDATES_QUERY,
     LOAD_LIBRARY_ROOTS_QUERY, LOAD_MOVIE_QUERY, LOAD_MOVIES_QUERY, LOAD_PLAYER_HOME_QUERY,
-    LOAD_PLAYER_LIBRARIES_QUERY, LOAD_PLAYER_LIBRARY_QUERY, LOAD_PLAYER_SEARCH_QUERY,
+    LOAD_PLAYER_LIBRARIES_QUERY, LOAD_PLAYER_LIBRARY_QUERY,
+    LOAD_PLAYER_LIBRARY_TITLES_QUERY, LOAD_PLAYER_SEARCH_QUERY,
     LOAD_WEB_PLAYER_LIBRARY_LEGACY_QUERY, LOAD_WEB_PLAYER_LIBRARY_QUERY,
     LOAD_PLAYER_SEASON_QUERY, LOAD_PLAYER_TITLE_QUERY, LOAD_SERIES_DETAIL_QUERY,
     LOAD_SERIES_LIST_QUERY, SCAN_LIBRARY_ROOT_MUTATION, UPDATE_EPISODE_METADATA_MUTATION,
@@ -942,6 +943,19 @@ impl VoltRuntime {
     #[wasm_bindgen(js_name = loadPerson)]
     pub async fn load_person(&self, id: String) -> Result<JsValue, JsValue> {
         let data = self.graphql("query Person($id: String!) { person(id: $id) { id name biography photoUrl birthday deathday birthplace titles { itemKind itemId title year posterUrl character job librarySlug titleSlug } } }", json!({"id":id}), Some(self.current_access_token()?)).await?;
+        to_value(&data).map_err(js_error_from)
+    }
+
+    /// Cast and crew by name, from titles this viewer can see.
+    #[wasm_bindgen(js_name = searchPeople)]
+    pub async fn search_people(&self, query: String, limit: Option<u32>) -> Result<JsValue, JsValue> {
+        let data = self
+            .graphql(
+                "query SearchPeople($query: String!, $limit: Int) { searchPeople(query: $query, limit: $limit) { id name photoUrl titleCount } }",
+                json!({ "query": query, "limit": limit }),
+                Some(self.current_access_token()?),
+            )
+            .await?;
         to_value(&data).map_err(js_error_from)
     }
 
@@ -2212,6 +2226,23 @@ impl VoltRuntime {
             .graphql(
                 LOAD_WEB_PLAYER_LIBRARY_QUERY,
                 variables,
+                Some(self.current_access_token()?),
+            )
+            .await?;
+        to_js_value(&data)
+    }
+
+    /// The cards of chosen titles of a library, in the order given.
+    #[wasm_bindgen(js_name = loadPlayerLibraryTitles)]
+    pub async fn load_player_library_titles(
+        &self,
+        library_slug: String,
+        title_refs: Vec<String>,
+    ) -> Result<JsValue, JsValue> {
+        let data = self
+            .graphql(
+                LOAD_PLAYER_LIBRARY_TITLES_QUERY,
+                json!({ "slug": library_slug, "titleRefs": title_refs }),
                 Some(self.current_access_token()?),
             )
             .await?;

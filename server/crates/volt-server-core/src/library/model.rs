@@ -87,7 +87,7 @@ pub struct LibraryScanReport {
     pub ambiguous_move_fallbacks_resolved: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaProbeReport {
     pub attempted_sources: u32,
     pub succeeded_sources: u32,

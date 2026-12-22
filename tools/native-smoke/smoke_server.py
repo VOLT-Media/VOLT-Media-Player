@@ -8,15 +8,23 @@ bundled fixture and reports what the app did. Every line of the log is one fact:
     event <text>             the page observed something (playback, native bridge)
     media cookie=<yes|no>    the native player fetched media, with or without the session
     feed <key> shown=<ids>   the app asked for new alerts, naming those it has shown
+    live playlist            the native player asked for the broadcast's playlist
 """
 import argparse
 import json
+import re
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 FIXTURES = Path(__file__).resolve().parents[2] / "resources" / "media-fixtures"
 TYPES = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm"}
+# A broadcast: live.ts holds its two-second segments, which appear one after another.
+LIVE = Path(__file__).with_name("live.ts")
+LIVE_SEGMENTS = [(int(start), int(size)) for size, start in
+                 re.findall(r"BYTERANGE:(\d+)@(\d+)", LIVE.with_suffix(".m3u8").read_text())]
+LIVE_WINDOW = 6
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>Volt smoke</title>
 <body style="background:#123;color:#fff;font:24px sans-serif"><h1>Volt smoke page</h1><input type=file>
 <video width=320 playsinline></video><script>
@@ -37,7 +45,8 @@ const native = bridge => {
     if (s.type === 'loadedmetadata' && step === 0) { step = 1; bridge.play(); }
     if (s.type === 'ended' && step === 1) { step = 2; bridge.seek(0); bridge.play(); }
     else if (s.type === 'seeked' && step === 2) { step = 3; bridge.pause(); bridge.seek(999999); }
-    else if (s.type === 'seeked' && step === 3) { step = 4; say('native-seek-to-end-finished'); if (features) longPlay(); }
+    else if (s.type === 'seeked' && step === 3) { step = 4; say('native-seek-to-end-finished'); if (BROADCAST) live(); else if (features) longPlay(); }
+    if (step === 10) return broadcast(s);
     if (step === 5 && s.type === 'loadedmetadata') { say('native-started-at ' + Math.round(s.positionMs / 1000)); bridge.play(); }
     if (step === 5 && s.type === 'seeked') say('native-seeked-to ' + Math.round(s.positionMs / 1000));
     const mark = Math.floor(s.positionMs / 2000);
@@ -46,6 +55,29 @@ const native = bridge => {
       say('native-position ' + mark * 2 + ' ' + document.visibilityState + (next ? ' next' : ''));
       // Simulators have no lock-screen buttons to press, so there the page moves on by itself.
       if (document.hidden && !next && !/Android/.test(navigator.userAgent) && ++unseen === 5) playNext();
+    }
+  };
+  // A broadcast on every app: join it, let it move on, go back, and pause until that part is gone.
+  let part = '', joined = 0, opened = 0;
+  const live = () => { step = 10; part = 'join'; bridge.load(location.origin + '/media/live/index.m3u8', -1, -1); };
+  const broadcast = s => {
+    const seconds = ms => (ms / 1000).toFixed(1);
+    if (s.type === 'loadedmetadata') bridge.play();
+    if (!s.live) return;
+    const where = seconds(s.positionMs) + ' of ' + seconds(s.seekStartMs) + '-' + seconds(s.seekEndMs);
+    if (part === 'join' && s.type === 'timeupdate' && !s.paused) {
+      part = 'advance'; joined = s.positionMs; opened = s.seekStartMs;
+      // Joining where the broadcast is now, not at the oldest part of it.
+      say('native-live-joined ' + (s.positionMs > s.seekStartMs + 1000 ? 'now ' : 'late ') + where);
+    } else if (part === 'advance' && s.positionMs > joined + 5000 && s.seekStartMs > opened + 3000) {
+      part = 'back'; say('native-live-advanced ' + where); joined = s.seekStartMs + 3000; bridge.seek(joined);
+    } else if (part === 'back' && s.type === 'seeked') {
+      say('native-live-went-back ' + (Math.abs(s.positionMs - joined) < 2500 ? 'ok ' : 'wrong ') + where);
+      part = 'pause'; bridge.pause(); joined = s.positionMs;
+      setTimeout(() => { part = 'resume'; bridge.play(); }, 20000);
+    } else if (part === 'resume' && s.type === 'timeupdate' && s.positionMs > joined + 4000) {
+      part = 'done'; say('native-live-resumed ' + where); bridge.stop();
+      if (features) setTimeout(longPlay, 500);
     }
   };
   // Phone and Apple apps: a longer film, described for the lock screen.
@@ -83,6 +115,7 @@ window.VoltNativeVideo ? native(window.VoltNativeVideo) : web();
 
 class Handler(BaseHTTPRequestHandler):
     log_path = None
+    live_since = None
 
     def log_message(self, *_):
         pass
@@ -105,11 +138,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/player/":
             known = "volt_smoke=1" in self.headers.get("Cookie", "")
             self.note(f"page cookie={'yes' if known else 'no'}")
-            self.reply(200, PAGE.encode(), Cache_Control="no-store",
+            self.reply(200, PAGE.replace("BROADCAST", "false" if known else "true").encode(), Cache_Control="no-store",
                        Set_Cookie="volt_smoke=1; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
         elif url.path == "/log":
             self.note("event " + parse_qs(url.query).get("m", [""])[0])
             self.reply(204)
+        elif url.path.startswith("/media/live/"):
+            self.live(url.path.rsplit("/", 1)[1])
         elif url.path.startswith("/media/"):
             name = Path(unquote(url.path)).name
             if name == "background.mp4":
@@ -130,6 +165,24 @@ class Handler(BaseHTTPRequestHandler):
                  "body": "Season 1, episode 2", "link": "/player/open/series:1"}
         alerts = [] if alert["id"] in question["shown"] else [alert]
         self.reply(200, json.dumps({"notifications": alerts}).encode(), "application/json")
+
+    def live(self, name):
+        if name == "index.m3u8":
+            Handler.live_since = self.live_since or time.monotonic()
+            self.note("live playlist")
+            first = min(int((time.monotonic() - self.live_since) / 2), len(LIVE_SEGMENTS) - LIVE_WINDOW)
+            lines = ["#EXTM3U", "#EXT-X-VERSION:6", "#EXT-X-TARGETDURATION:2", f"#EXT-X-MEDIA-SEQUENCE:{first}",
+                     "#EXT-X-INDEPENDENT-SEGMENTS"]
+            for index in range(first, first + LIVE_WINDOW):
+                lines += ["#EXTINF:2.000000,", f"segment_{index:06d}.ts"]
+            self.reply(200, "\n".join([*lines, ""]).encode(), "application/vnd.apple.mpegurl", Cache_Control="private, no-store")
+            return
+        found = re.fullmatch(r"segment_(\d{6})\.ts", name)
+        if not found or int(found[1]) >= len(LIVE_SEGMENTS):
+            self.reply(404)
+            return
+        start, size = LIVE_SEGMENTS[int(found[1])]
+        self.reply(200, LIVE.read_bytes()[start:start + size], "video/mp2t", Cache_Control="private, no-store")
 
     def media(self, path):
         if not path.is_file() or path.suffix not in TYPES:

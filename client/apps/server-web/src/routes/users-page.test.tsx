@@ -186,6 +186,26 @@ describe("UsersPage roles", () => {
     expect(await screen.findByText("Kid’s account was deleted.")).toBeInTheDocument();
   });
 
+  it("turns off two-step sign-in for someone who is stuck, but never for the owner", async () => {
+    mutationMock.mockResolvedValue({ data: { resetAuthenticator: true } });
+    useQueryMock.mockImplementation((options: { query: string }) => queryResult(
+      options.query.includes("LoadSessions") ? { sessions: [] }
+        : options.query.includes("LoadUsers") ? { users: USERS.map(user => ({ ...user, twoStepEnabled: user.id !== "u-ops" })) }
+          : { libraryRoots: LIBRARIES }));
+    const user = userEvent.setup();
+    render(<UsersPage auth={AUTH} />);
+
+    await user.click(screen.getByRole("button", { name: /Owner/ }));
+    expect(screen.queryByRole("button", { name: "Turn off two-step sign-in" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Ops/ }));
+    expect(screen.getByText(/Off\. Each person can turn it on/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Kid/ }));
+    await user.click(screen.getByRole("button", { name: "Turn off two-step sign-in" }));
+    expect(mutationMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm turn off" }));
+    await waitFor(() => expect(mutationMock).toHaveBeenCalledWith(expect.stringContaining("resetAuthenticator"), { userId: "u-kid" }));
+  });
+
   it("clears an existing session limit when Unlimited is selected", async () => {
     const user = userEvent.setup();
     const users = USERS.map((account) => ({

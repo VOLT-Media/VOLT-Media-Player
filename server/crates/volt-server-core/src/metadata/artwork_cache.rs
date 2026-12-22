@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -11,9 +12,18 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::AppConfig;
+use crate::parallel::Gate;
 
 pub const CACHE_ROUTE: &str = "/artwork/cache/";
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+/// TMDB's picture server allows about 20 connections from one address. There are two
+/// caches (one for each metadata source), and people browse from the same address.
+const DOWNLOADS_AT_ONCE: usize = 8;
+/// Encoding uses a whole processor core for each picture, so one stays free for playback.
+static ENCODERS: LazyLock<Gate> = LazyLock::new(|| {
+    let cores = std::thread::available_parallelism().map_or(2, usize::from);
+    Gate::new(cores.saturating_sub(1).clamp(1, 8))
+});
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ProviderArtwork {
@@ -32,6 +42,7 @@ pub struct ArtworkCache {
     root: PathBuf,
     ffmpeg: Option<PathBuf>,
     http: Client,
+    downloads: Arc<Gate>,
     presentation_lock: std::sync::Arc<std::sync::Mutex<()>>,
     /// A configured TMDB image mirror, as an origin such as `https://images.example`.
     image_mirror: Option<String>,
@@ -107,6 +118,7 @@ impl ArtworkCache {
         Ok(Self {
             root: Self::root(config),
             presentation_lock: Default::default(),
+            downloads: Arc::new(Gate::new(DOWNLOADS_AT_ONCE)),
             image_mirror: config
                 .tmdb_image_base_url
                 .as_deref()
@@ -302,6 +314,7 @@ impl ArtworkCache {
         {
             bail!("unsupported metadata artwork origin");
         }
+        let _pass = self.downloads.enter();
         let response = self.http.get(parsed).send()?.error_for_status()?;
         if response
             .content_length()
@@ -463,6 +476,7 @@ pub(super) fn run_encoder(command: &mut Command) -> Result<()> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
+    let _pass = ENCODERS.enter();
     let mut child = command.spawn().context("could not start artwork encoder")?;
     let started = Instant::now();
     loop {
@@ -474,7 +488,7 @@ pub(super) fn run_encoder(command: &mut Command) -> Result<()> {
             let _ = child.kill(); let _ = child.wait();
             bail!("artwork encoding timed out");
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

@@ -28,6 +28,7 @@ export type UserRecord = {
   isOwner: boolean;
   policy: UserPolicy;
   profileSettings?: AccountProfile;
+  twoStepEnabled?: boolean;
   libraryAccess?: LibraryAccess;
 };
 
@@ -153,8 +154,8 @@ function PermissionsPanel({ user, mayChangeRole }: { user: UserRecord; mayChange
   </div></Panel>;
 }
 
-function SignInPanel({ user, sessions, currentSessionId, sessionsLoaded, revoke }: {
-  user: UserRecord; sessions: SessionRecord[]; currentSessionId?: string; sessionsLoaded: boolean;
+function SignInPanel({ user, self, mayResetTwoStep, sessions, currentSessionId, sessionsLoaded, revoke }: {
+  user: UserRecord; self: boolean; mayResetTwoStep: boolean; sessions: SessionRecord[]; currentSessionId?: string; sessionsLoaded: boolean;
   revoke: (query: string, variables: Record<string, string>) => Promise<unknown>;
 }) {
   const { run, busy, error } = useAdminMutation();
@@ -178,6 +179,14 @@ function SignInPanel({ user, sessions, currentSessionId, sessionsLoaded, revoke 
       <p role="status">{notice}</p>
     </form>}
     {!user.isOwner && !user.disabled && <ResetLinkButton userId={user.id} displayName={user.displayName} />}
+    {user.twoStepEnabled !== undefined && <>
+      <h3>Two-step sign-in</h3>
+      <p className="muted-copy">{user.twoStepEnabled ? `On. ${user.displayName} needs a code from an authenticator app to sign in with a password.` : "Off. Each person can turn it on in their own account settings."}</p>
+      {user.twoStepEnabled && mayResetTwoStep && <ConfirmAction key={`two-step-${user.id}`} label="Turn off two-step sign-in" confirmLabel="Confirm turn off"
+        message={`Only do this if ${user.displayName} lost their authenticator and recovery codes. Their password alone will be enough to sign in until they set it up again.`}
+        action={() => revoke("mutation ResetAuthenticator($userId: String!) { resetAuthenticator(userId: $userId) }", { userId: user.id })} />}
+      {user.twoStepEnabled && user.isOwner && !self && <p className="muted-copy">Only the owner can turn this off.</p>}
+    </>}
     <h3>Signed-in devices</h3>
     {!sessionsLoaded ? <p role="status">Loading…</p> : !sessions.length ? <p className="muted-copy">Not signed in anywhere.</p> :
       <ul className="account-device-list">{sessions.map(session => {
@@ -229,7 +238,7 @@ export function UserDetails({ auth, user, sessions, sessionsLoaded, revoke, onRe
       <AccountProfileSettings userId={user.id} profile={user.profileSettings} admin={user.role === "ADMIN"}
         editable={admin && (!user.isOwner || self)} />
     </Panel>
-    <SignInPanel user={user} sessions={sessions} sessionsLoaded={sessionsLoaded} currentSessionId={auth.session?.id} revoke={revoke} />
+    <SignInPanel user={user} self={self} mayResetTwoStep={!self && !user.isOwner && (admin || user.role !== "ADMIN")} sessions={sessions} sessionsLoaded={sessionsLoaded} currentSessionId={auth.session?.id} revoke={revoke} />
     {admin && !user.isOwner && !self && <RemovePanel user={user} onRemoved={onRemoved} />}
   </>;
 }
