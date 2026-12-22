@@ -226,6 +226,9 @@ public final class PlayerActivity extends Activity {
                     if (player == view) showSetup(server.toString(), error.getDescription().toString());
                 });
             }
+            // Android can end the app at any moment, not only after onPause.
+            @Override public void onPageFinished(WebView view, String url) { saveSignIn(); }
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) { saveSignIn(); }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 // A refused certificate otherwise leaves a blank page with no way to recover.
@@ -521,6 +524,11 @@ public final class PlayerActivity extends Activity {
                         else playerMenu();
                     });
         }
+    }
+
+    /** Writing takes a moment, so it stays off the main thread while the page is in use. */
+    private static void saveSignIn() {
+        new Thread(() -> CookieManager.getInstance().flush(), "volt-cookies").start();
     }
 
     @Override protected void onPause() {
