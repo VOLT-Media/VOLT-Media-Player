@@ -27,7 +27,7 @@ private struct FormButtons<Content: View>: View {
 
 private extension View {
     /// The system draws an empty field almost black, which disappears on this background.
-    func visibleField() -> some View { background(Theme.surface, in: Capsule()) }
+    func visibleField() -> some View { background(Theme.surface, in: Capsule()).overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2)) }
 }
 
 private struct RetryButtons: View {
