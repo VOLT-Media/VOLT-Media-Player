@@ -17,6 +17,7 @@ import "../../../packages/web-ui/src/product.css";
 import "./home-layout.css";
 import "./secondary-pages.css";
 import "./tv-browse.css";
+import "../../../packages/web-ui/src/controls.css";
 
 initializeAppearance();
 initializeTelevisionApp();

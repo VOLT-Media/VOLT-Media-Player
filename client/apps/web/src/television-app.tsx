@@ -117,7 +117,7 @@ export function ChangeServerButton() {
   const [failed, setFailed] = useState(false);
   if (!televisionApp()) return null;
   return <>
-    <button type="button" className="change-server" onClick={() => { setFailed(false); chooseAnotherServer(() => setFailed(true)); }}>{t("Use a different server")}</button>
+    <button type="button" className="secondary-button change-server" onClick={() => { setFailed(false); chooseAnotherServer(() => setFailed(true)); }}>{t("Use a different server")}</button>
     {failed ? <p className="change-server-problem" role="alert">{t("Close VOLT and open it again. Press Back while it connects to see your servers.")}</p> : null}
   </>;
 }

@@ -185,7 +185,7 @@ export function DiscoverPage({ runtime, favoritesOnly = false, revision = 0 }: {
     {showChannels && channels && <YouTubeChannelCards channels={channels} />}
     {error && <p role="alert">{error} <button className="text-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></p>}
     {loading && <BrowseSkeleton label={favoritesOnly ? t("Loading your list") : t("Searching your library")} />}
-    {!loading && result?.totalCount === 0 && !people.length && <div className="mobile-empty"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? t("Save something for later") : t("No matching titles")}</h2><p>{query.trim() ? t("Try another title or clear your search.") : t("Choose My List on any title to keep it here.")}</p></div>}
+    {!loading && result?.totalCount === 0 && !people.length && <div className="empty-note"><BrowseIcon name={favoritesOnly ? "heart" : "search"} /><h2>{favoritesOnly && !query.trim() ? t("Save something for later") : t("No matching titles")}</h2><p>{query.trim() ? t("Try another title or clear your search.") : t("Choose My List on any title to keep it here.")}</p></div>}
     {result && result.libraries.length > 1 && <div className="spec-filters" role="group" aria-label={t("Filter matching libraries")}>
       <button aria-pressed={!libraryFilter} onClick={() => changeParam("library", "")}>{t("All ({count})", { count: result.totalCount })}</button>
       {result.libraries.map(({library, totalCount}) => <button key={library.id} aria-pressed={libraryFilter === library.id} onClick={() => changeParam("library", library.id)}>{library.name} ({totalCount})</button>)}</div>}

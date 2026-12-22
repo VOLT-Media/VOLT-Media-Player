@@ -119,7 +119,7 @@ export function LiveTvPage({ runtime, channelId, onChannelOpened, onPlaying }: {
     <h1 className="sr-only">{t("Live TV")}</h1>
     {error && <p role="alert">{error} <button onClick={() => setRetry(value => value+1)}>{t("Retry guide")}</button></p>}
     {guide?.enabled ? <LiveGuide runtime={runtime} guide={guide} refresh={retry} onRefresh={() => setRetry(value=>value+1)}
-      channelId={channelId} onChannelOpened={onChannelOpened} onPlaying={onPlaying}/> : guide && <div className="live-tv-empty"><h2>{t("Live TV is off")}</h2>
+      channelId={channelId} onChannelOpened={onChannelOpened} onPlaying={onPlaying}/> : guide && <div className="empty-note"><h2>{t("Live TV is off")}</h2>
       <p>{t("Your server owner can enable it in Server settings → TV Guide. Live broadcasts are available to adult profiles.")}</p></div>}
   </section>;
 }

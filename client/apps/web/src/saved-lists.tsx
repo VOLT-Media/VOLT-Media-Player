@@ -36,7 +36,7 @@ const WORDS = {
     one: msg("Collection"), many: msg("Collections"), name: msg("Collection name"), create: msg("New collection"),
     loading: msg("Loading collection"), notLoaded: msg("This collection couldn’t load."), missing: msg("Collection not found"),
     notSaved: msg("That change couldn’t be saved, so the collection is as it was. Try again."),
-    empty: msg("Nothing here yet. Open a movie or show and choose Add to."),
+    empty: msg("Open a movie or show and choose Add to."),
     rename: msg("Rename collection"), remove: msg("Delete collection"),
     removeNote: msg("The collection goes away for good. Everything in it stays in your library."),
   },
@@ -44,7 +44,7 @@ const WORDS = {
     one: msg("Playlist"), many: msg("Playlists"), name: msg("Playlist name"), create: msg("New playlist"),
     loading: msg("Loading playlist"), notLoaded: msg("This playlist couldn’t load."), missing: msg("Playlist not found"),
     notSaved: msg("That change couldn’t be saved, so the playlist is as it was. Try again."),
-    empty: msg("Nothing here yet. Open a movie or episode and choose Add to."),
+    empty: msg("Open a movie or episode and choose Add to."),
     rename: msg("Rename playlist"), remove: msg("Delete playlist"),
     removeNote: msg("The playlist goes away for good. Everything in it stays in your library."),
   },
@@ -237,7 +237,7 @@ export function CollectionsPage({ runtime, revision = 0 }: { runtime: VoltRuntim
             <ListCover list={list} /><div className="browse-caption"><strong>{list.name}</strong><span>{countLabel(list.itemIds.length)}</span></div>
           </Link>)}</div>
       </section>)
-      : <p className="saved-empty">{t("Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.")}</p>}
+      : <div className="empty-note"><h2>{t("No collections or playlists yet")}</h2><p>{t("Group movies and shows in a collection, or line up movies and episodes in a playlist. Make one here, or choose Add to on any title’s page.")}</p></div>}
     {creating ? <SavedDialog label={t(WORDS[creating].create)} onClose={() => setCreating(null)}><h2>{t(WORDS[creating].create)}</h2>
       <NameForm kind={creating} action={t("Create")} onCancel={() => setCreating(null)} onSubmit={async name => {
         const made = await change(runtime, changes.create(creating, name, []));
@@ -335,7 +335,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
     <BackLink className="back-link" to={COLLECTIONS_ROUTE}>{`← ${t("Collections and playlists")}`}</BackLink>
     {failed === "load" && !loaded ? <div className="error-card" role="alert">{t(WORDS[kind].notLoaded)} <button type="button" className="secondary-button" onClick={() => setRetry(value => value + 1)}>{t("Try again")}</button></div>
       : !loaded ? <BrowseSkeleton label={t(WORDS[kind].loading)} rows={1} />
-      : !list ? <div className="saved-empty"><h1>{t(WORDS[kind].missing)}</h1><p>{t("It may have been deleted.")}</p></div>
+      : !list ? <div className="empty-note"><h1>{t(WORDS[kind].missing)}</h1><p>{t("It may have been deleted.")}</p></div>
       : <>
         <header className="saved-header"><div><h1>{list.name}</h1><p>{t(WORDS[kind].one)} · {countLabel(entries.length)}</p></div>
           <div className="saved-actions">
@@ -346,7 +346,7 @@ export function SavedListPage({ runtime, kind, revision = 0 }: { runtime: VoltRu
           </div>
         </header>
         {failed === "save" ? <p role="alert" className="saved-error">{t(WORDS[kind].notSaved)}</p> : null}
-        {!entries.length ? <p className="saved-empty">{t(WORDS[kind].empty)}</p>
+        {!entries.length ? <div className="empty-note"><h2>{t("Nothing here yet")}</h2><p>{t(WORDS[kind].empty)}</p></div>
           : editing || kind === "playlist" ? <ol ref={rows} className={`saved-rows${editing ? " is-editing" : ""}`}>{(editing ? entries : shown).map((entry, index, all) => {
             const { title } = entry, target = title && entryTarget(list, kind, entry.key, title), name = title ? heading(title) : t("Unavailable title");
             const copy = <><div className="saved-row-art"><BrowseArtwork url={title?.posterUrl} title={name} /></div>

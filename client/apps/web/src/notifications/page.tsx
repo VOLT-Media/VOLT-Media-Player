@@ -92,7 +92,7 @@ export function NotificationsPage() {
     {error ? <p className="error-card" role="alert">{error}</p> : null}
     {notifications.length ? <ul>{notifications.map((notification, index) => <Entry key={notification.id} notification={notification} first={index === 0}
       onOpen={() => { if (!notification.read) read(notification.id); }} onRemove={() => remove(notification.id)} />)}</ul>
-      : inbox ? <div className="notifications-empty"><BrowseIcon name="bell" /><h2>{t("You’re all caught up")}</h2>
+      : inbox ? <div className="empty-note"><BrowseIcon name="bell" /><h2>{t("You’re all caught up")}</h2>
         <p>{t("New episodes of shows you watch and your finished recordings will appear here.")}</p></div>
         : failed ? <p className="error-card" role="alert">{t("Notifications couldn’t be loaded.")} <button type="button" className="text-button" onClick={() => void refresh?.()}>{t("Try again")}</button></p>
           : <p role="status">{t("Loading notifications…")}</p>}
@@ -116,7 +116,7 @@ export function OpenTitlePage({ runtime }: { runtime: VoltRuntimeLike }) {
     return () => { active = false; };
   }, [runtime, itemRef, attempt]);
   if (result?.path) return <Navigate to={result.path} replace />;
-  return result?.error ? <section className="notifications-empty"><h1>{result.error}</h1>
+  return result?.error ? <section className="empty-note"><h1>{result.error}</h1>
     <p><button type="button" className="secondary-button" onClick={() => setAttempt(value => value + 1)}>{t("Try again")}</button> <Link className="secondary-button" to={NOTIFICATIONS_ROUTE}>{t("Notifications")}</Link></p></section>
     : <p role="status">{t("Opening…")}</p>;
 }

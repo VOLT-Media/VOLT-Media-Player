@@ -225,7 +225,7 @@ export function MusicPage({ auth, visible = true, audioRef }: {
         {error && <div role="alert" className="studio-alert">{error} <button onClick={() => setRetry(value => value + 1)}>{t("Retry")}</button></div>}
         {albums && !allAlbums.length && <div className="studio-empty"><MusicArtwork/><div>
           <small>{t("Music library")}</small><h1>{t("Your music library is empty")}</h1><p>{t("Albums appear here after your server scans a music folder.")}</p>
-          <button className="studio-pill primary" data-tv-primary onClick={() => setRetry(value => value + 1)}>{t("Refresh music")}</button>
+          <button className="primary-button" data-tv-primary onClick={() => setRetry(value => value + 1)}>{t("Refresh music")}</button>
           {auth.viewer?.profile.role === "admin" && !isTelevision(navigator.userAgent) && <a href="/admin/library">{t("Manage libraries")}</a>}
         </div></div>}
         {album && (gallery ? <>
@@ -239,12 +239,12 @@ export function MusicPage({ auth, visible = true, audioRef }: {
               {album.tracks.some(t => t.durationMs) && <span>{t("{minutes} min", { minutes: Math.round(album.tracks.reduce((sum,t) => sum + (t.durationMs ?? 0),0)/60000) })}</span>}
               {album.tracks[0]?.format && <code>{album.tracks[0].format}</code>}</p>
             <div className="studio-actions">
-              <button className="studio-pill primary" data-tv-primary aria-label={`▶ ${t("Play album")}`} disabled={!rows.length} onClick={() => playAlbum(rows,0)}>{`▶　${t("Play")}`}</button>
-              <button className="studio-pill" disabled={rows.length < 2} onClick={startShuffled}>{t("Shuffle")}</button>
+              <button className="primary-button" data-tv-primary aria-label={`▶ ${t("Play album")}`} disabled={!rows.length} onClick={() => playAlbum(rows,0)}>{`▶　${t("Play")}`}</button>
+              <button className="secondary-button" disabled={rows.length < 2} onClick={startShuffled}>{t("Shuffle")}</button>
               <button className="studio-circle" aria-label={t("Add album to queue")} disabled={!rows.length} onClick={() => setQueue(q => [...q,...rows])}>＋</button>
             </div></div></header> : <header className="studio-browse-heading"><small>{t("Music library")}</small><h1>{collectionTitle}</h1>
-              <div className="studio-actions"><button className="studio-pill primary" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>{`▶　${t("Play")}`}</button>
-              {section === "Playlist" && <button className="studio-pill" onClick={() => {
+              <div className="studio-actions"><button className="primary-button" disabled={!rows.length} onClick={() => playAlbum(rows,0)}>{`▶　${t("Play")}`}</button>
+              {section === "Playlist" && <button className="secondary-button" onClick={() => {
                 const next = {...saved.playlists}; delete next[activePlaylist]; save({...saved, playlists:next}); navigate(MUSIC_ROUTE, { replace: true, state: { music: { section: "Albums" } satisfies MusicView } });
               }}>{t("Remove playlist")}</button>}</div></header>}
           <div className="studio-track-heading" aria-hidden="true"><span>#</span><span>{t("Title")}</span><span>{t("Time")}</span></div>
