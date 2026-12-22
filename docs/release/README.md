@@ -44,7 +44,9 @@ Keep the Android keystore safe. Every future update must be signed with the same
 | Tag, with signing set up | Your certificate. The build stops if a file isn't correctly signed. |
 | Tag, without signing set up | Nothing. The build warns, and Windows shows "Unknown publisher" when people install VOLT. |
 
-Set these under **Settings → Secrets and variables → Actions → Variables**. None of them is a password.
+Signing isn't set up yet: the first release is planned to go out unsigned, and the README tells users what Windows will show. Remove that note from the README once signing is on.
+
+To turn signing on, set these under **Settings → Secrets and variables → Actions → Variables**. None of them is a password.
 
 | Variable | Used for |
 | --- | --- |
@@ -75,7 +77,7 @@ Servers ask GitHub for this repository's published releases once a day and tell 
 
 1. Set `version` in the root `Cargo.toml` to the new version. The workflow warns if the tag and Cargo version differ.
 2. Tag the commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-3. Wait for the **Release** workflow to finish and check that it has no unsigned-package warning, then open the draft under **Releases**. Install a few packages and check them.
+3. Wait for the **Release** workflow to finish and check its warnings (an unsigned-package warning is expected until Windows signing is set up), then open the draft under **Releases**. Install a few packages and check them.
 4. Select **Publish release**. Publishing starts the Docker push, and servers start telling their admins about the update.
 
 Tags with a suffix, such as `v0.2.0-beta.1`, become prereleases and don't move the `latest` Docker tag. MSI files use the numeric part of the version. Android version codes are `MMmmpp` followed by two digits that put prereleases before the final build.
