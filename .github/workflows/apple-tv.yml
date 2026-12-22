@@ -45,12 +45,6 @@ jobs:
         run: cargo build -p volt --locked
       - name: Test
         run: client/apps/tv/appletv/tools/test.sh target/debug/volt "$RUNNER_TEMP/apple-tv"
-      # TEMPORARY: for looking at the screens from a place that can't download artifacts.
-      - name: Show screenshots
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP/apple-tv/screenshots" 2>/dev/null || exit 0
-          for f in *.png; do sips -s format jpeg -s formatOptions 45 -Z 800 "$f" --out s.jpg > /dev/null && echo "SHOT $f $(base64 -i s.jpg | tr -d '\n')"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with:

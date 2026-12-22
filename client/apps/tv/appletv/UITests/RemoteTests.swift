@@ -233,9 +233,12 @@ final class RemoteTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) is not on the screen")
         for step in 0..<24 {
             if focused(element) { return }
-            let level = second != nil && step > 0 && app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex
-                .contains { abs($0.frame.midY - element.frame.midY) < 60 }
-            remote.press(level ? second! : first)
+            let level = second == nil || step == 0 ? nil : app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
+                .allElementsBoundByIndex.first { abs($0.frame.midY - element.frame.midY) < 60 }
+            if let second, let level {
+                // The focus can land anywhere in the row, also past the element.
+                remote.press(second == .right && element.frame.midX < level.frame.midX ? .left : second)
+            } else { remote.press(first) }
             usleep(300_000)
         }
         XCTAssertTrue(focused(element), "\(element) could not be reached")
