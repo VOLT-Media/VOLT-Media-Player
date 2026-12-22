@@ -2226,13 +2226,15 @@ describe("Volt browser player", () => {
       const remote = userEvent.setup();
       search.focus();
       await remote.keyboard("{Enter}");
+      // The remote types on the on-screen keys; a hardware keyboard still reaches the same field.
       const input = await screen.findByRole("searchbox", {name:"Search your library"});
-      expect(input).toHaveFocus();
+      const firstKey = screen.getByRole("button", {name:"A"});
+      expect(firstKey).toHaveFocus();
       await remote.keyboard("arrival");
       expect(input).toHaveValue("arrival");
       search.focus();
       await remote.keyboard("{Enter}");
-      expect(input).toHaveFocus();
+      expect(firstKey).toHaveFocus();
     } finally { geometry.mockRestore(); agent.mockRestore(); }
   });
 

@@ -59,7 +59,7 @@ describe("desktop navigation", () => {
   it("opens search results and focuses the bar field with / and Ctrl+K", () => {
     vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
     render(<MemoryRouter initialEntries={["/player"]}><QuickSearch /><Where /></MemoryRouter>);
-    const field = screen.getByRole("searchbox", { name: "Quick search" });
+    const field = screen.getByRole("combobox", { name: "Quick search" });
     act(() => { fireEvent.keyDown(document.body, { key: "/" }); });
     expect(field).toHaveFocus();
     field.blur();

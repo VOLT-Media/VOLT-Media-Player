@@ -225,6 +225,20 @@ export function TitlePreview({ selected, catalogue, runtime, onClose, onSelect, 
     finally { setSaving(false); }
   }
 
+  // Escape closes an open preview from anywhere on the page, not only from inside it.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (fullPage || television) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open],[role=dialog][aria-modal=true]")) return;
+      event.preventDefault();
+      close.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [fullPage, television]);
+
   const Heading = fullPage ? "h1" : "h2";
   return <section ref={panel} className={`title-preview${fullPage ? " title-page" : ""}`} aria-label={`${title.title} details`}
     onKeyDown={(event) => {
