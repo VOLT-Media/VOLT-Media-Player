@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 
 use self::assets::{CompiledMigrationBundle, CompiledMigrationCatalog};
 
-const CURRENT_MIGRATION_VERSION: u32 = 54;
+const CURRENT_MIGRATION_VERSION: u32 = 55;
 const EMBEDDED_MIGRATION_CATALOG: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/migration_catalog.json.zst"));
 const EMBEDDED_MIGRATION_PAYLOAD: &[u8] =
@@ -200,5 +200,6 @@ mod catalog_tests {
         assert_eq!(keys[51], "0052_playback_version_choices");
         assert_eq!(keys[52], "0053_single_sign_on");
         assert_eq!(keys[53], "0054_book_progress");
+        assert_eq!(keys[54], "0055_plugins");
     }
 }

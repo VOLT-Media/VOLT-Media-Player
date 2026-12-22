@@ -157,6 +157,7 @@ mod recommendations;
 mod remote_access;
 mod integrations;
 pub mod single_sign_on;
+mod plugins;
 mod updates;
 
 pub use configuration::{BrandingSplashscreenAsset, BrandingSplashscreenError};
@@ -235,6 +236,7 @@ pub struct App {
     jobs: JobsService,
     search: SearchService,
     plugins: PluginService,
+    plugin_runtime: crate::plugins::installed::PluginRuntime,
     configuration: ConfigurationService,
     remote_access: crate::remote_access::RemoteAccessService,
     api_keys: ApiKeyService,
@@ -483,6 +485,16 @@ impl App {
             config.listen_addr.port(),
         );
         let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
+        let metadata = MetadataService::with_providers(library_repository.clone(), providers)
+            .with_local_video(&config)
+            .with_artwork(artwork.clone());
+        let plugin_runtime = crate::plugins::installed::PluginRuntime::new(
+            datastore.datastore(),
+            identity.clone(),
+            notifications.clone(),
+            metadata.clone(),
+            config.listen_addr.port(),
+        )?;
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -497,9 +509,7 @@ impl App {
             identity,
             devices,
             clients,
-            metadata: MetadataService::with_providers(library_repository.clone(), providers)
-                .with_local_video(&config)
-                .with_artwork(artwork.clone()),
+            metadata,
             personalization,
             notifications,
             playback,
@@ -510,6 +520,7 @@ impl App {
             jobs,
             search,
             plugins: PluginService::new(plugin_host, plugin_datastore),
+            plugin_runtime,
             configuration,
             remote_access: crate::remote_access::RemoteAccessService::new(&config),
             api_keys,
@@ -584,6 +595,7 @@ impl App {
         handles.extend(self.integrations.spawn(shutdown.clone()));
         handles.extend(self.spawn_server_events(shutdown.clone()));
         handles.extend(self.notifications.spawn(shutdown.clone()));
+        handles.push(self.plugin_runtime.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));
@@ -3303,7 +3315,7 @@ fn merge_live_streaming_snapshot(
     }
 }
 
-mod titles;
+pub(crate) mod titles;
 pub use titles::{
     AdminTitle, MetadataSources, PersonDetails, PersonTitleDetails, TitleDetailsUpdate,
     locked_field_names,

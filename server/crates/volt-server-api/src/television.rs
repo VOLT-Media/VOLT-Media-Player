@@ -96,6 +96,8 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "titleCredits"
                 | "person"
                 | "searchPeople"
+                | "pluginPages"
+                | "pluginPage"
                 | "playerHome"
                 | "playerLibrary"
                 | "playerLibraryIndex"
@@ -161,6 +163,7 @@ fn player_field(kind: OperationType, name: &str) -> bool {
                 | "renameCurrentDevice"
                 | "updateDeviceCapabilities"
                 | "prepareTrailer"
+                | "runPluginAction"
                 | "startLiveTv"
                 | "stopLiveTv"
                 | "scheduleLiveTvRecording"
@@ -328,6 +331,9 @@ mod tests {
             "mutation { scheduleLiveTvRecording(channelId: \"1\", startsAt: \"0\") }",
             "mutation { cancelLiveTvRecording(id: \"1\") }",
             "mutation { deleteLiveTvRecording(id: \"1\") }",
+            "query { pluginPages(language: \"en\") }",
+            "query { pluginPage(plugin: \"a\", page: \"b\", language: \"en\") }",
+            "mutation { runPluginAction(plugin: \"a\", page: \"b\", action: \"c\", language: \"en\") }",
             "query { titleCredits(itemId: \"1\") { position } }",
             "query { searchPeople(query: \"al\") { id } }",
             "query { playerLibraryIndex(slug: \"films\") { titleRef } }",

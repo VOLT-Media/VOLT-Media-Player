@@ -90,3 +90,4 @@ pub mod live_tv;
 
 mod updates;
 mod integrations;
+mod plugins;

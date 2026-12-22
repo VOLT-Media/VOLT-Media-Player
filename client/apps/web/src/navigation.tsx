@@ -364,6 +364,8 @@ export function BrowseNavigationSupport() {
       const holding = current.id === "browse-content" && event.key !== "ArrowLeft";
       const next = current === document.body || holding || modal && !modal.contains(current) ? content[0] :
         rowTarget ?? menuTarget ?? episodeTarget(origin, content, event.key) ?? columnTarget(origin, content, event.key) ?? homeRowTarget(origin, content, event.key) ?? verticalGridTarget(origin, content, event.key) ?? directionalTarget(origin, content, event.key) ??
+        // The way out of the keyboard, also when nothing found is level with this key.
+        (event.key === "ArrowRight" && current.closest(".tv-keyboard") ? content.find(item => !item.closest(".tv-keyboard")) : undefined) ??
         (!modal && !inMenu && sidebar && (verticalMenu ? event.key === "ArrowLeft" : event.key === "ArrowUp") ? currentMenuLink(sidebar) : undefined);
       if (next) { event.preventDefault(); next.focus({preventScroll:true}); revealFocused(next); }
       else if (modal || profile) event.preventDefault();

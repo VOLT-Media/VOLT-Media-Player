@@ -18,6 +18,7 @@ impl App {
     pub fn set_http_port(&self, port: u16) {
         self.integrations.webhooks().set_own_port(port);
         self.single_sign_on.set_own_port(port);
+        self.plugin_runtime.set_own_port(port);
     }
 
     pub fn webhooks(&self, actor: &ActorContext) -> Result<Vec<Webhook>> {
@@ -152,6 +153,23 @@ impl App {
         change: &str,
         id: &str,
     ) -> Result<()> {
+        self.record_named_change(context, actor, integration, change, id, None)
+    }
+
+    /// `name` is what people call it, for things that may be gone when somebody reads the log.
+    pub(super) fn record_named_change(
+        &self,
+        context: &ActionContext,
+        actor: &ActorContext,
+        integration: &str,
+        change: &str,
+        id: &str,
+        name: Option<&str>,
+    ) -> Result<()> {
+        let mut summary = json!({ "integration": integration, "change": change });
+        if let Some(name) = name {
+            summary["name"] = json!(name);
+        }
         let event = self.audit.record_event(
             context,
             INTEGRATION_CHANGED_TOPIC,
@@ -167,7 +185,7 @@ impl App {
                     id: id.to_string(),
                 }),
                 target: None,
-                summary_json: json!({ "integration": integration, "change": change }),
+                summary_json: summary,
             },
         )?;
         self.event_bus

@@ -15,6 +15,7 @@ import { BookReader } from "./books/reader";
 import { InfiniteLoader, YouTubeShelf } from "./library-extras";
 import { LibraryBrowser, LibraryVideoLinks } from "./library-browser";
 import { InboxProvider, useInbox } from "./notifications/inbox";
+import { PLUGIN_PAGE_ROUTE, PlayerPluginPage, usePlayerPluginPages } from "./plugins";
 import { NOTIFICATIONS_ROUTE, NotificationsBell, NotificationsPage, OPEN_ROUTE, OpenTitlePage } from "./notifications/page";
 import { GuideReminderAlerts } from "./guide-reminders";
 import {LiveTvRoute, useLiveTvEnabled} from "./live-tv";
@@ -102,7 +103,7 @@ import {
   isMusicLibrary,
   t, locale, plural,
 } from "@volt/web-foundation";
-import { useLanguage, useSavedLanguage, rich } from "@volt/web-ui";
+import { pluginPageRoute, useLanguage, useSavedLanguage, rich } from "@volt/web-ui";
 import { episodePlayLabel, numberedPlayLabel } from "./episode-label";
 import { ArtworkAccessToken, BrowseArtwork, BrowseIcon, BrowseShelf, useArtworkUrl } from "./browse";
 import { BrowseSkeleton } from "./loading";
@@ -440,7 +441,7 @@ function ProtectedBrowseShell({
   return (
     <InboxProvider key={auth.viewer?.profile.id} runtime={runtime}>
     <AudiobookProvider accessToken={auth.access_token} onPlaying={() => musicAudio.current?.pause()}>
-    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections|books)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
+    <div className={`app-shell browse-shell${homeRoute ? " is-home" : ""}${/^\/player\/[^/]+\/[^/]+/.test(location.pathname) && !/^\/player\/(browse|collections|books|plugins)\//.test(location.pathname) ? " is-title" : ""}${/^\/player\/[^/]+\/[^/]+\/season\//.test(location.pathname) ? " is-season" : ""}${scrolled ? " is-scrolled" : ""}`}>
       <a className="browse-skip-link" href="#browse-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} runtime={runtime} liveTvEnabled={liveTvEnabled} />
       <nav className="browse-side-rail" aria-label={t("Browse shortcuts")}>
@@ -472,6 +473,7 @@ function ProtectedBrowseShell({
             <Route path={ADDONS_ROUTE} element={<AddonRoute runtime={runtime} onPlaying={() => musicAudio.current?.pause()} />} />
             <Route path="/player/settings" element={<SettingsPage runtime={runtime} auth={auth} />} />
             <Route path={NOTIFICATIONS_ROUTE} element={<NotificationsPage />} />
+            <Route path={PLUGIN_PAGE_ROUTE} element={<PlayerPluginPage runtime={runtime} />} />
             <Route path={OPEN_ROUTE} element={<OpenTitlePage runtime={runtime} />} />
             <Route path={REMOTE_ROUTE} element={<RemotePage />} />
             <Route path={QUICK_CONNECT_ROUTE} element={<LinkDevicePage accessToken={auth.access_token} />} />
@@ -634,6 +636,7 @@ function Sidebar({
   // Music appears once a library of that type exists (or while you're on the page).
   const showMusicLink = extras.music || location.pathname.startsWith("/player/music");
 
+  const pluginPages = usePlayerPluginPages(runtime);
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   const path = location.pathname.replace(/\/+$/, "");
   const onDiscover = location.pathname === "/player/discover";
@@ -699,6 +702,7 @@ function Sidebar({
           {adminRoute && <a href={adminRoute}>{t("Server")}</a>}
         </div>}
         {downloadsBridge() && !television ? <button type="button" className="secondary-button" onClick={() => downloadsBridge()?.open()}>{t("Downloads")}</button> : null}
+        {pluginPages.map(page => <Link key={`${page.plugin}/${page.page}`} to={pluginPageRoute("player", page.plugin, page.page)}>{page.title}</Link>)}
         <Link to="/player/settings">{t("Account & playback settings")}</Link>
         <button
           className="secondary-button"

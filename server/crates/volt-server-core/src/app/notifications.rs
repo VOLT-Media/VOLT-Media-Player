@@ -20,6 +20,8 @@ pub struct NotificationInbox {
     pub preferences: NotificationPreferences,
     /// Only people who can see how the server is doing hear about its problems.
     pub hears_server_problems: bool,
+    /// Whether a plugin here can send this person messages.
+    pub hears_plugins: bool,
     pub push_public_key: String,
     pub browser_registered: bool,
     pub app_registered: bool,
@@ -73,6 +75,7 @@ impl App {
             notifications,
             preferences: self.notifications.preferences(owner.user_id)?,
             hears_server_problems: self.authz.can_read_operations(actor).is_ok(),
+            hears_plugins: self.plugin_runtime.sends_messages(),
             push_public_key: self.notifications.push_public_key(),
             browser_registered: self.notifications.browser_registered(owner.session_id)?,
             app_registered: self.notifications.app_registered(owner.session_id)?,

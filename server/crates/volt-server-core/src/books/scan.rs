@@ -13,6 +13,7 @@ use lofty::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
@@ -178,7 +179,7 @@ pub(crate) fn comic_pages(archive: &Archive) -> Vec<String> {
         .names()
         .filter(|name| is_picture(name) && !name.starts_with("__MACOSX/"))
         .filter(|name| !name.rsplit('/').next().unwrap_or_default().starts_with('.'))
-        .map(str::to_owned)
+        .map(Cow::into_owned)
         .collect();
     pages.sort_by_cached_key(|name| natural_order(name));
     pages

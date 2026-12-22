@@ -59,7 +59,8 @@ it("goes from the server's name to a finished server, skipping what isn't wanted
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(mocks.run).toHaveBeenCalledWith(expect.stringContaining("setServerName"), { name: "Living room" }, expect.anything());
   const next = async (heading: string, button: string) => {
-    expect(await screen.findByRole("heading", { level: 1, name: heading })).toHaveFocus();
+    const title = await screen.findByRole("heading", { level: 1, name: heading });
+    await waitFor(() => expect(title).toHaveFocus());
     await user.click(screen.getByRole("button", { name: button }));
   };
   await next("Add your films, shows and music", "Skip for now");

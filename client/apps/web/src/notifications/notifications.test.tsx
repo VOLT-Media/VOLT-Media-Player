@@ -41,8 +41,8 @@ beforeEach(() => {
   refuse = () => null;
   inbox = {
     notifications: [entry("dark"), entry("seen", { read: true })],
-    preferences: { newEpisodes: "following", newMovies: false, recordings: true, serverProblems: true },
-    hearsServerProblems: false, pushPublicKey: "BAEC", browserRegistered: false, appRegistered: false,
+    preferences: { newEpisodes: "following", newMovies: false, recordings: true, serverProblems: true, plugins: true },
+    hearsServerProblems: false, hearsPlugins: false, pushPublicKey: "BAEC", browserRegistered: false, appRegistered: false,
   };
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;

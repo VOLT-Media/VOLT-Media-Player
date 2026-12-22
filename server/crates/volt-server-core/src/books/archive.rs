@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use std::{
+    borrow::Cow,
     fs::File,
     io::{BufReader, Read},
     path::Path,
@@ -18,8 +19,9 @@ impl Archive {
         Ok(Self(ZipArchive::new(BufReader::new(file))?))
     }
 
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.file_names()
+    /// Leaves out names that can't be read as text.
+    pub(crate) fn names(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        self.0.file_names().filter_map(Result::ok)
     }
 
     pub(crate) fn size(&mut self, name: &str) -> Option<u64> {

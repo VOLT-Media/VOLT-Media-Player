@@ -86,7 +86,7 @@ impl NotificationService {
                 if let Some(problem) = decode::<ServerProblem>(event) {
                     return self
                         .store
-                        .settle(problem_group(&problem), event.sequence, now_ms);
+                        .settle(problem_group(&problem), Some(event.sequence), now_ms);
                 }
                 Vec::new()
             }
@@ -209,6 +209,7 @@ impl NotificationService {
                         title: problem.title.clone(),
                         body: problem.message.clone(),
                         link: link.to_string(),
+                        item: None,
                     },
                     None,
                 )
@@ -240,6 +241,7 @@ fn finished_recording(recording: RecordingFinished, audience: &Audience) -> Vec<
                     title: title.clone(),
                     body: body.clone(),
                     link: "/player/live-tv".to_string(),
+                    item: None,
                 },
                 None,
             )

@@ -1,5 +1,6 @@
 pub mod host;
+pub mod package;
 pub mod registry;
-pub mod runtime;
+pub mod sandbox;
 
 pub use host::PluginHost;

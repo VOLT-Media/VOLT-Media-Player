@@ -277,6 +277,15 @@ describe("remote on whole pages", () => {
     expect(tick).toHaveFocus();
   });
 
+  it("leaves the search keyboard to the right, even when nothing there is level with the key", () => {
+    tv();
+    render(<MemoryRouter><BrowseNavigationSupport /><main id="browse-content"><div className="tv-keyboard"><button>A</button><button>B</button></div><button>Ask</button></main></MemoryRouter>);
+    const [a, b, ask] = screen.getAllByRole("button");
+    place(a, 0, 0); place(b, 110, 0); place(ask, 600, 460);
+    a.focus();
+    for (const expected of [b, ask]) { fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" }); expect(expected).toHaveFocus(); }
+  });
+
   it("moves between cards with the arrow keys on a desktop, and leaves other controls alone", () => {
     render(<MemoryRouter><BrowseNavigationSupport /><main id="browse-content"><div data-browse-rail="Movies"><a className="browse-title" href="#a">A</a><a className="browse-title" href="#b">B</a></div><button>Filter</button></main></MemoryRouter>);
     const [a, b] = screen.getAllByRole("link"), filter = screen.getByRole("button");
