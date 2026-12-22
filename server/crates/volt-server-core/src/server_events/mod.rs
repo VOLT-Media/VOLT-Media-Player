@@ -16,6 +16,7 @@ use tokio::task::JoinHandle;
 use volt_model::common::time::TimestampMs;
 
 pub use problems::OpenProblem;
+pub(crate) use titles::load_batch;
 
 use crate::event_bus::EventBus;
 use crate::persistence::event_store::EventLogStore;

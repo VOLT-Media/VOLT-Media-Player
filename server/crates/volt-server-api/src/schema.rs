@@ -406,6 +406,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
             "/api/volt/remote/targets/{target_id}/command",
             post(crate::remote::command_handler),
         )
+        .merge(crate::notifications::routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_authorized_client,
@@ -423,6 +424,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         )
         .merge(crate::jellyfin_compat_routes::router())
         .merge(client_gated)
+        .merge(crate::notifications::feed_route())
         .route("/metrics", get(metrics_handler))
         .route("/operations", get(operations_compat_redirect_handler))
         .route("/playground", get(graphql_playground));

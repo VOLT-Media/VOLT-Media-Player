@@ -2144,6 +2144,47 @@ impl IdentityService {
         request_is_remote: bool,
     ) -> Result<ActorContext> {
         if self.store.unlocked_profile_revision(stored_user.user.id,session.device_id)?.is_none() { return Err(ProfileError::PinRequired.into()); }
+        self.build_actor(stored_user, session, request_is_remote)
+    }
+
+    /// Every enabled account, as if it were signed in at home on a device of its own.
+    /// For work the server does on someone's behalf, never for a request.
+    pub(crate) fn background_actors(&self) -> Result<Vec<ActorContext>> {
+        self.store
+            .list_users()?
+            .into_iter()
+            .filter(|stored| !stored.user.disabled)
+            .map(|stored| self.background_actor(stored))
+            .collect()
+    }
+
+    /// One account, as [`Self::background_actors`] gives it.
+    pub(crate) fn background_actor_for(&self, user_id: UserId) -> Result<Option<ActorContext>> {
+        self.store
+            .find_user_by_id(user_id)?
+            .filter(|stored| !stored.user.disabled)
+            .map(|stored| self.background_actor(stored))
+            .transpose()
+    }
+
+    fn background_actor(&self, stored: StoredUser) -> Result<ActorContext> {
+        let session = SessionSummary {
+            id: SessionId::new(),
+            user_id: stored.user.id,
+            device_id: volt_model::identity::ids::DeviceId::new(),
+            authentication_method: AuthenticationMethod::LocalPassword,
+            last_seen_at: TimestampMs::now(),
+            revoked: false,
+        };
+        self.build_actor(stored, session, false)
+    }
+
+    fn build_actor(
+        &self,
+        stored_user: StoredUser,
+        session: SessionSummary,
+        request_is_remote: bool,
+    ) -> Result<ActorContext> {
         let global_entitlements = implicit_and_persisted_entitlements(
             stored_user.user.role,
             self.store.list_global_entitlements(stored_user.user.id)?,
