@@ -49,35 +49,49 @@ Name: "{autodesktop}\{#ProductName}"; Filename: "{app}\{#ExeName}"; Tasks: deskt
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#ProductName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// Inno Setup closes a running app before an update, but not before removing it, and Windows
-// keeps the files of a running app. Found by its path: the player and the server's own
-// program have the same file name.
-function RunningApp: Integer;
+// Windows keeps the files of a running app, so VOLT has to close first. Inno Setup does nothing
+// about that when it removes an app. When it updates one it asks Windows to close it, which works
+// for the player but not for the server, whose programs have no windows of their own.
+var
+  ReopenApp: Boolean;
+  ReopenParameters: String;
+
+// Found by its path: the player and the server's own program have the same file name.
+function RunningApp(var Parameters: String): Integer;
 var
   Locator, Service, Found: Variant;
-  Path: String;
+  App, Path: String;
 begin
   Result := 0;
-  Path := ExpandConstant('{app}\{#ExeName}');
+  Parameters := '';
+  App := ExpandConstant('{app}\{#ExeName}');
+  Path := App;
   StringChangeEx(Path, '\', '\\', True);
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
-    Found := Service.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE ExecutablePath = "' + Path + '"');
+    Found := Service.ExecQuery('SELECT ProcessId, CommandLine FROM Win32_Process WHERE ExecutablePath = "' + Path + '"');
     if Found.Count > 0 then
+    begin
       Result := Found.ItemIndex(0).ProcessId;
+      Parameters := Found.ItemIndex(0).CommandLine;
+      if Copy(Parameters, 1, 1) = '"' then
+        Delete(Parameters, 1, Length(App) + 2)
+      else
+        Delete(Parameters, 1, Length(App));
+      Parameters := Trim(Parameters);
+    end;
   except
     Log('Could not look for a running app: ' + GetExceptionMessage);
   end;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+procedure CloseApp;
 var
   Process, Seconds, Code: Integer;
+  Parameters: String;
 begin
-  if CurUninstallStep <> usUninstall then
-    Exit;
-  Process := RunningApp;
+  Process := RunningApp(Parameters);
   for Seconds := 1 to 40 do
   begin
     if Process = 0 then
@@ -85,8 +99,46 @@ begin
     // Asks it to close, which lets the server finish and close its database.
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/PID ' + IntToStr(Process), '', SW_HIDE, ewWaitUntilTerminated, Code);
     Sleep(1000);
-    Process := RunningApp;
+    Process := RunningApp(Parameters);
   end;
   if Process <> 0 then
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /PID ' + IntToStr(Process), '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+#if ExeName == "Volt_Server.exe"
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  ReopenApp := RunningApp(ReopenParameters) <> 0;
+  if ReopenApp then
+    CloseApp;
+end;
+#endif
+
+// As the person who had it open: the installer itself runs as an administrator.
+procedure Reopen;
+var
+  Code: Integer;
+begin
+  if ReopenApp then
+    ExecAsOriginalUser(ExpandConstant('{app}\{#ExeName}'), ReopenParameters, '', SW_SHOWNORMAL, ewNoWait, Code);
+  ReopenApp := False;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    Reopen;
+end;
+
+// An update that failed or was cancelled leaves the old version, which was running before.
+procedure DeinitializeSetup;
+begin
+  Reopen;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    CloseApp;
 end;

@@ -248,6 +248,7 @@ jobs:
   windows-install:
     name: Windows install, upgrade and remove
     needs: [version, windows]
+    timeout-minutes: 45
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7

@@ -35,16 +35,28 @@ function Shortcuts([string]$Product) {
         -Filter "$Product*.lnk" -Recurse -ErrorAction SilentlyContinue)
 }
 function Running([string]$Folder) { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$Folder\") }) }
+function Run([string]$File, [string[]]$Arguments) {
+    # Not Start-Process -Wait: that also waits for everything the installer started, such as the
+    # server it opened again.
+    $process = Start-Process $File -ArgumentList $Arguments -PassThru
+    $null = $process.Handle # Without it, PowerShell forgets the exit code.
+    if (!$process.WaitForExit(300000)) {
+        Get-CimInstance Win32_Process | Where-Object Name -match 'msiexec|setup|unins|volt|meili' | Format-Table ProcessId, ParentProcessId, CommandLine -Wrap | Out-Host
+        $process.Kill($true)
+        return 'none after 5 minutes'
+    }
+    $process.ExitCode
+}
 function Setup([string]$File, [string[]]$Extra = @()) {
     $log = Join-Path $out ((Split-Path $File -Leaf) + '.log')
-    $process = if ($File.EndsWith('.msi')) {
-        Start-Process msiexec.exe -ArgumentList (@('/i', "`"$File`"", '/qn', '/norestart', '/l*v', "`"$log`"") + $Extra) -PassThru -Wait
+    $code = if ($File.EndsWith('.msi')) {
+        Run msiexec.exe (@('/i', "`"$File`"", '/qn', '/norestart', '/l*v', "`"$log`"") + $Extra)
     } else {
-        Start-Process $File -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $Extra) -PassThru -Wait
+        Run $File (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $Extra)
     }
     # 3010 asks for a restart of Windows, which an app like this should never need.
-    Check ($process.ExitCode -eq 0) "$(Split-Path $File -Leaf) installs (exit code $($process.ExitCode))"
-    if ($process.ExitCode -ne 0) {
+    Check ($code -eq 0) "$(Split-Path $File -Leaf) installs (exit code $code)"
+    if ($code -ne 0) {
         Select-String -Path $log -Pattern 'restart ?manager|RmShutdown|shut ?down|clos|in use|error|cancel' | Select-Object -Last 40 | ForEach-Object { $_.Line } | Out-Host
         Get-Content $log -Tail 25 | Out-Host
         Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue |
@@ -53,12 +65,11 @@ function Setup([string]$File, [string[]]$Extra = @()) {
 }
 function Remove([string]$Product, [string]$Folder, [string]$Kind) {
     if ($Kind -eq 'msi') {
-        $code = (Entries $Product)[0].PSChildName
-        $process = Start-Process msiexec.exe -ArgumentList '/x', $code, '/qn', '/norestart', '/l*v', "`"$(Join-Path $out "$Product remove.log")`"" -PassThru -Wait
+        $code = Run msiexec.exe @('/x', (Entries $Product)[0].PSChildName, '/qn', '/norestart', '/l*v', "`"$(Join-Path $out "$Product remove.log")`"")
     } else {
-        $process = Start-Process "$Folder\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
+        $code = Run "$Folder\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
     }
-    Check ($process.ExitCode -eq 0) "$Product ($Kind) can be removed (exit code $($process.ExitCode))"
+    Check ($code -eq 0) "$Product ($Kind) can be removed (exit code $code)"
     # Inno Setup finishes in a second process, a moment after the first one ends.
     for ($i = 0; $i -lt 30 -and (Entries $Product).Count; $i++) { Start-Sleep -Seconds 1 }
     Start-Sleep -Seconds 2
