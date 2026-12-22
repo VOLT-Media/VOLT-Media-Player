@@ -7,10 +7,15 @@ use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
-use volt_model::identity::ids::{LibraryId, UserId};
+use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
+use volt_model::playback::PLAYBACK_ENDED_TOPIC;
+use volt_model::playback::session::PlaybackEnded;
 
 use super::App;
-use crate::audit::model::{ActionContext, AuditActorRef};
+use crate::audit::model::{
+    ActionContext, AuditActorRef, AuditCategory, AuditInsertRow, AuditOutcome, AuditResourceRef,
+    AuditTargetRef,
+};
 use crate::authz::model::ActorContext;
 use crate::identity::service::library_access::UserLibraryAccess;
 use crate::operations::model::PlayStatistics;
@@ -18,6 +23,7 @@ use crate::operations::model::PlayStatistics;
 pub(super) const SERVER_LINKS_SECTION: &str = "volt-server-links";
 const MAX_SERVER_LINKS: usize = 50;
 const MAX_NAME_CHARS: usize = 64;
+const MAX_STOP_MESSAGE_CHARS: usize = 200;
 
 /// Another VOLT server this server's administrators can switch to. Only a name and
 /// an address are kept; signing in happens on that server.
@@ -174,6 +180,60 @@ impl App {
         }
         self.save_configuration_override(actor, SERVER_LINKS_SECTION, serde_json::to_value(&saved)?)?;
         Ok(saved)
+    }
+
+    /// Stops another person's stream and tells them why.
+    pub fn stop_stream_with_action(
+        &self,
+        action_context: &ActionContext,
+        actor: &ActorContext,
+        playback_session_id: PlaybackSessionId,
+        message: Option<&str>,
+    ) -> Result<()> {
+        self.ensure_authorized(
+            action_context,
+            actor,
+            "stop_stream",
+            self.authz.can_manage_operations(actor),
+        )?;
+        let message = message.map(str::trim).filter(|message| !message.is_empty());
+        ensure!(
+            message.is_none_or(|message| message.chars().count() <= MAX_STOP_MESSAGE_CHARS
+                && !message.chars().any(char::is_control)),
+            "Use a message of up to {MAX_STOP_MESSAGE_CHARS} characters on one line."
+        );
+        let reason = match message {
+            Some(message) => format!("Stopped by the server administrator: {message}"),
+            None => "Stopped by the server administrator.".to_string(),
+        };
+        let session = self
+            .playback
+            .stop_playback_session(playback_session_id, reason)?;
+        let event = self.audit.record_event(
+            action_context,
+            PLAYBACK_ENDED_TOPIC,
+            &PlaybackEnded {
+                playback_session_id: session.id,
+                position_ms: session.position_ms,
+            },
+            AuditInsertRow {
+                category: AuditCategory::Operations,
+                action: "stop_stream".to_string(),
+                outcome: AuditOutcome::Succeeded,
+                origin: action_context.origin,
+                actor: AuditActorRef::from_actor(actor),
+                resource: Some(AuditResourceRef {
+                    kind: "playback_session".to_string(),
+                    id: session.id.to_string(),
+                }),
+                target: Some(AuditTargetRef {
+                    kind: "user".to_string(),
+                    id: session.user_id.to_string(),
+                }),
+                summary_json: json!({ "message": message }),
+            },
+        )?;
+        self.event_bus.publish_committed(event)
     }
 
     pub fn play_statistics(

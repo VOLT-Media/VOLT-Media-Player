@@ -4,7 +4,7 @@
 use std::str::FromStr;
 
 use async_graphql::{Context, InputObject, Json, Object, SimpleObject};
-use volt_model::identity::ids::{LibraryId, UserId};
+use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
 use volt_server_core::api_keys::model::ApiKey;
 use volt_server_core::app::ServerLink;
 use volt_server_core::identity::service::library_access::UserLibraryAccess;
@@ -201,6 +201,25 @@ impl AdministrationMutation {
                 parse_user_id(&user_id)?,
             )
             .map(|removed| removed.is_some())
+            .map_err(to_graphql_error)
+    }
+
+    /// Stops someone's stream. The message, if any, is shown on their screen.
+    async fn stop_stream(
+        &self,
+        ctx: &Context<'_>,
+        playback_session_id: String,
+        message: Option<String>,
+    ) -> async_graphql::Result<bool> {
+        app_context(ctx)
+            .app
+            .stop_stream_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                PlaybackSessionId::from_str(playback_session_id.trim()).map_err(to_graphql_error)?,
+                message.as_deref(),
+            )
+            .map(|()| true)
             .map_err(to_graphql_error)
     }
 
