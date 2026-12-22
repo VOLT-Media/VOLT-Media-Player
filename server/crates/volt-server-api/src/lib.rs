@@ -47,6 +47,8 @@ pub mod playlists_compat;
 pub mod playstate;
 pub mod plugins_compat;
 pub mod quick_connect_compat;
+mod https;
+mod remote_access;
 pub mod remote_images_compat;
 pub mod scheduled_tasks_compat;
 pub mod schema;

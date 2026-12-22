@@ -25,7 +25,7 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Dashboard", "Watching now", "Watch history", "Activity log", "Libraries", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "Playback & encoding", "My account",
+      "Dashboard", "Watching now", "Watch history", "Activity log", "Libraries", "Live TV & DVR", "Kodi add-ons", "Users", "Devices", "Playback & encoding", "Remote access", "My account",
     ]);
     expect(within(nav).getAllByRole("group").map(group => group.getAttribute("aria-labelledby"))).toEqual([
       "nav-home", "nav-activity", "nav-media", "nav-people", "nav-server",
