@@ -130,9 +130,9 @@ private struct ServerForm: View {
         let field = TextField("Server address", text: $address, prompt: Text("https://volt.example.com"))
             .autocorrectionDisabled()
         #if os(iOS)
-        field.keyboardType(.URL).textInputAutocapitalization(.never)
+        return field.keyboardType(.URL).textInputAutocapitalization(.never)
         #else
-        field
+        return field
         #endif
     }
 
