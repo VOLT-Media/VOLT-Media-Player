@@ -51,7 +51,7 @@ export function LanguageControl({ accessToken, className, noteClassName }: {
         <option value="">{t("Same as this device")}</option>
         {LANGUAGES.map(({ code, name }) => <option key={code} value={code} lang={code}>{name}</option>)}
       </select></label>
-    <p className={noteClassName}>{t("Changes VOLT's menus and messages, not your films. Translations are made by machine, so some wording may be off, and some pages are still in English.")}</p>
+    <p className={noteClassName}>{t("Changes VOLT's menus and messages, not your films. Translations are made by machine, so some wording may be off, and a few messages are still in English.")}</p>
     {problem && <p className={noteClassName} role="alert">{problem === "load"
       ? t("That language could not be loaded. Check your connection and try again.")
       : t("The language changed here, but could not be saved to your account.")}</p>}

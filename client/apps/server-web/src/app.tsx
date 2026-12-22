@@ -12,7 +12,7 @@ import {
   ADMIN_SIGN_IN_ROUTE,
   ADMIN_USERS_ROUTE,
   type AuthSnapshot,
-  type ConnectionSnapshot,
+  type ConnectionSnapshot, t,
 } from "@volt/web-foundation";
 
 import { useLanguage, useSavedLanguage } from "@volt/web-ui";
@@ -79,7 +79,7 @@ function AppRouter() {
 
   if (!session.ready) {
     return (
-      <main className="admin-session-loading"><AdminSkeleton label="Connecting to your server…" /></main>
+      <main className="admin-session-loading"><AdminSkeleton label={t("Connecting to your server…")} /></main>
     );
   }
 
@@ -106,12 +106,12 @@ function ProtectedShell({
 
   const defaultRoute = firstAllowedAdminRoute(auth);
   if (!defaultRoute) {
-    return <main className="admin-access-message"><FullPageMessage title="Server settings" body="An administrator account is needed to manage this server." /><a className="secondary-button" href="/player/">Back to Volt</a></main>;
+    return <main className="admin-access-message"><FullPageMessage title={t("Server settings")} body={t("An administrator account is needed to manage this server.")} /><a className="secondary-button" href="/player/">{t("Back to Volt")}</a></main>;
   }
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#server-content">Skip to content</a>
+      <a className="skip-link" href="#server-content">{t("Skip to content")}</a>
       <Sidebar auth={auth} connection={connection} />
       {isAdmin(auth) ? <ScanStatusPopup /> : null}
       <main className="main-column" id="server-content" tabIndex={-1}>
@@ -124,7 +124,7 @@ function ProtectedShell({
             <Route path="/admin/statistics" element={canReadOperations(auth) ? <StatisticsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/tasks" element={canReadOperations(auth) ? <TasksPage auth={auth} /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/settings" element={isAdmin(auth) ? <SettingsPage /> : <Navigate to={defaultRoute} replace />} />
-            <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Everything playing on this server right now."><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title={t("Watching now")} description={t("Everything playing on this server right now.")}><StreamingAnalytics watchingOnly canStop={canManageOperations(auth)} /></PageSection> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_REMOTE_ACCESS_ROUTE} element={isAdmin(auth) ? <RemoteAccessPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_WEBHOOKS_ROUTE} element={isAdmin(auth) ? <WebhooksPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path={ADMIN_TRAKT_ROUTE} element={isAdmin(auth) ? <TraktPage /> : <Navigate to={defaultRoute} replace />} />
@@ -206,7 +206,7 @@ function Sidebar({ auth, connection }: { auth: AuthSnapshot; connection: Connect
     onSignOut={() => {
       setSignOutError(null);
       void signOutBrowser(auth.session?.id ?? null).then((signedOut) => {
-        if (!signedOut) setSignOutError("Couldn't reach the server to sign out. Check the connection and try again.");
+        if (!signedOut) setSignOutError(t("Couldn't reach the server to sign out. Check the connection and try again."));
       });
     }} />;
 }
