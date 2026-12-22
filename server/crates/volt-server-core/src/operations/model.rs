@@ -215,6 +215,39 @@ pub struct ViewingSession {
     pub active: bool,
 }
 
+/// What was played over a number of days, for the statistics page.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStatistics {
+    pub total_plays: u64,
+    pub total_watched_ms: u64,
+    pub days: Vec<PlayStatisticsDay>,
+    pub titles: Vec<PlayStatisticsEntry>,
+    pub users: Vec<PlayStatisticsEntry>,
+    pub platforms: Vec<PlayStatisticsEntry>,
+    pub methods: Vec<PlayStatisticsEntry>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStatisticsDay {
+    /// Local midnight for the requested UTC offset.
+    pub start_ms: i64,
+    pub plays: u64,
+    pub watched_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayStatisticsEntry {
+    pub key: String,
+    pub label: String,
+    pub plays: u64,
+    pub watched_ms: u64,
+    /// Distinct accounts that played this.
+    pub viewers: u64,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewerOverview {
