@@ -6,6 +6,7 @@ import { firstAllowedAdminRoute, PLAYER_SIGN_IN_ROUTE, type AuthSnapshot } from 
 import type { VoltRuntimeLike } from "./runtime/module";
 import { AccountSettings } from "./auth/account-settings";
 import { TraktSettings } from "./auth/trakt-settings";
+import { NotificationSettings } from "./notifications/settings-section";
 import { PlayerPreferencesSettings } from "./player/settings-section";
 import { initials, parseServerIdentity, type ServerIdentity } from "./auth/session";
 
@@ -19,7 +20,7 @@ export function initialQuality(profile?: string) {
 
 export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: AuthSnapshot }) {
   const [quality,setQuality] = useState(() => initialQuality(auth.viewer?.profile.id));
-  const [section,setSection] = useState("Playback");
+  const [section,setSection] = useState(() => window.location.hash === "#notifications" ? "Notifications" : "Playback");
   const [server, setServer] = useState<ServerIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -43,10 +44,11 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
     void loadIdentity();
     return () => { active = false; };
   }, [runtime, attempt]);
+  useEffect(() => { if (window.location.hash === "#notifications") document.getElementById("preferences-Notifications")?.scrollIntoView?.({ block: "start" }); }, []);
   const name = auth.viewer?.profile.display_name || auth.viewer?.profile.username || "Account";
   const adminRoute = isTelevision(navigator.userAgent) ? null : firstAllowedAdminRoute(auth);
   return <section className="mobile-settings"><h1>Settings</h1>
-    <nav aria-label="Settings sections" className="settings-sections">{["Playback","Appearance","Account","Trakt","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
+    <nav aria-label="Settings sections" className="settings-sections">{["Playback","Notifications","Appearance","Account","Trakt","Server","Your library"].map(name => <button key={name} aria-pressed={section === name} onClick={() => { setSection(name); document.getElementById("preferences-" + name.replace(" ","-"))?.scrollIntoView?.({block:"start"}); }}>{name}</button>)}</nav>
     <div className="settings-content"><div id="preferences-Account" data-selected={section === "Account"} className="settings-profile"><span className="settings-avatar" aria-hidden="true">{initials(name)}</span><div><strong>{name}</strong><small>{auth.viewer?.profile.role === "admin" ? "Administrator" : "Member"}</small></div>
       <Link to={PLAYER_SIGN_IN_ROUTE} state={{ switchAccount: true, from: "/player/settings" }}>Switch</Link>
       <Link to="/player/link">Sign in a device</Link>
@@ -74,6 +76,7 @@ export function SettingsPage({ runtime, auth }: { runtime: VoltRuntimeLike; auth
         }}>{label}</button>)}</div></fieldset>
       {playbackError && <p role="alert">{playbackError}</p>}</div>
       <PlayerPreferencesSettings runtime={runtime} /></section>
+    <section id="preferences-Notifications" data-selected={section === "Notifications"} aria-labelledby="settings-notifications"><h2 id="settings-notifications">Notifications</h2><NotificationSettings /></section>
     <section id="preferences-Your-library" data-selected={section === "Your library"} aria-labelledby="settings-library"><h2 id="settings-library">Your library</h2><div className="settings-group"><Link className="settings-row" to="/player/my-list">My List <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/collections">Collections <span aria-hidden="true">›</span></Link><Link className="settings-row" to="/player/music">Music <span aria-hidden="true">›</span></Link></div></section>
   </div></section>;
 }

@@ -217,7 +217,6 @@ pub struct App {
     #[allow(dead_code)]
     personalization: PersonalizationService,
     recommendations: crate::recommendations::service::RecommendationService,
-    #[allow(dead_code)]
     notifications: NotificationService,
     playback: PlaybackService<StoreLibraryRepository>,
     #[allow(dead_code)]
@@ -461,6 +460,7 @@ impl App {
                 event_bus.clone(),
             )?,
         );
+        let notifications = NotificationService::new(datastore.datastore(), identity.clone(), Arc::new(library_repository.clone()), config.clone())?;
         let app = Self {
             abuse_limits: Default::default(),
             recommendations,
@@ -479,7 +479,7 @@ impl App {
                 .with_local_video(&config)
                 .with_artwork(artwork.clone()),
             personalization,
-            notifications: NotificationService::default(),
+            notifications,
             playback,
             transcode,
             artifacts,
@@ -557,6 +557,7 @@ impl App {
         handles.push(self.updates.spawn(shutdown.clone()));
         handles.extend(self.integrations.spawn(shutdown.clone()));
         handles.extend(self.spawn_server_events(shutdown.clone()));
+        handles.extend(self.notifications.spawn(shutdown.clone()));
         handles.push(crate::live_tv::dvr::spawn(self.configuration.clone(), self.identity.clone(), self.server_events.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::live_tv::spawn(self.configuration.clone(), self.config.database_path.clone(), shutdown.clone()));
         handles.push(crate::library::monitor::spawn(self.library.clone(), self.jobs.clone(), shutdown.clone()));

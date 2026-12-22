@@ -19,7 +19,8 @@ open_app() { # open_app <pages expected in the log>
     echo "the app has not opened its page yet (attempt $attempt)"
   done
 }
-arguments=(-voltServerAddress http://127.0.0.1:7199)
+# Alerts are on, as if the page had turned them on, so the app asks for them at launch.
+arguments=(-voltServerAddress http://127.0.0.1:7199 -voltAlertsServer http://127.0.0.1:7199 -voltAlertsKey smoke-key)
 
 echo "== Unit tests"
 xcodebuild test -project "$project" -scheme Volt -destination "platform=macOS" -derivedDataPath "$build" \
@@ -32,7 +33,7 @@ echo "== macOS"
 serve macos
 for cookie in no yes; do
   "$build/Build/Products/Debug/Volt.app/Contents/MacOS/Volt" "${arguments[@]}" & app=$!
-  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 60 "native-started-at (9|10)" $n
+  n=$((n + 1)); expect 60 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect 60 "native-started-at (9|10)" $n
   expect 5 "media cookie=yes"; expect 30 "native-position 1[46] " $n; sleep 1
   screencapture -x "$out/macos-$cookie.png" || true
   kill $app; wait $app 2>/dev/null || true
@@ -47,7 +48,7 @@ for kind in iPhone iPad; do
   xcrun simctl install "$device" "$build/Build/Products/Debug-iphonesimulator/Volt.app"
   serve "$kind"
   for cookie in no yes; do
-    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 90 "native-started-at (9|10)" $n
+    n=$((n + 1)); open_app $n; expect 1 "page cookie=$cookie"; expect 30 "feed smoke-key" $n; expect 90 "native-started-at (9|10)" $n
     expect 5 "media cookie=yes"; expect 30 "native-position 14 visible" $n
     xcrun simctl io "$device" screenshot "$out/$kind-$cookie.png" || true
     # Another app comes to the front: the film and the page following it carry on.

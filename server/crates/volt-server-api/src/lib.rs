@@ -43,6 +43,7 @@ pub mod lyrics_compat;
 pub mod media_info;
 pub mod media_segments_compat;
 pub mod movies_compat;
+mod notifications;
 pub mod operations;
 pub mod personalization;
 pub mod playback;

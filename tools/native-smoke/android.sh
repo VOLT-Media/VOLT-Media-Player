@@ -28,6 +28,7 @@ alive() {
 adb reverse tcp:7199 tcp:7199
 adb uninstall "$package" > /dev/null 2>&1 || true
 adb install -r "$apk"
+[[ $flavor == mobile ]] && adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb logcat -c
 
 echo "== First run: type the server address, press Enter"
@@ -87,6 +88,25 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am force-stop "$package"
 adb shell am start -W -n "$activity"
 expect 60 "page cookie=yes"
+
+if [[ $flavor == mobile ]]; then
+  echo "== An alert arrives while the app is closed, and opens its page"
+  expect 5 "alerts-now on"; expect 5 "alerts-before on"
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+  adb shell cmd jobscheduler run -f "$package" 1
+  expect 30 "feed smoke-key shown=$"; sleep 2
+  adb shell dumpsys notification --noredact | tr -d '\r' > "$out/$flavor-alert.txt"
+  grep -q "New episode of Smoke" "$out/$flavor-alert.txt" || { echo "::error::the alert was not shown"; exit 1; }
+  adb shell cmd statusbar expand-notifications; sleep 3
+  adb exec-out screencap -p > "$out/$flavor-alert.png"
+  adb shell uiautomator dump /sdcard/shade.xml > /dev/null
+  spot=$(adb shell cat /sdcard/shade.xml | grep -oE 'text="New episode of Smoke"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tail -4 | paste -sd' ')
+  read -r left top right bottom <<< "$spot"
+  adb shell input tap $(((left + right) / 2)) $(((top + bottom) / 2))
+  expect 20 "alert-opened /player/open/series:1"
+  adb shell cmd jobscheduler run -f "$package" 1
+  expect 30 "feed smoke-key shown=alert-1"
+fi
 
 echo "== The page's process is killed for memory: the app stays and recovers"
 adb root > /dev/null 2>&1 || true; adb wait-for-device; adb reverse tcp:7199 tcp:7199
