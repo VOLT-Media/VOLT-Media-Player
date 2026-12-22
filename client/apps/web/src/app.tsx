@@ -116,6 +116,7 @@ import {
 } from "./tv-playback";
 import { SettingsPage, initialQuality } from "./settings-page";
 import { AuthFlow } from "./auth/auth-flow";
+import { ACCOUNT_LINK_ROUTE, AccountLinkPage } from "./auth/account-link";
 import { readActiveAccount, writeActiveAccount } from "./auth/session";
 
 type AppRuntimeState = {
@@ -327,6 +328,10 @@ function AppRoutes({ state }: { state: AppRuntimeState }) {
       <Route
         path={PLAYER_SIGN_IN_ROUTE}
         element={<AuthFlow runtime={state.runtime} auth={effectiveAuth} />}
+      />
+      <Route
+        path={ACCOUNT_LINK_ROUTE}
+        element={<AccountLinkPage runtime={state.runtime} auth={effectiveAuth} />}
       />
       <Route
         path={`${PLAYER_WATCH_ROUTE}/:playableRef`}
@@ -840,7 +845,7 @@ function HomeFeature({ home, runtime, onPlay, canManageLibrary }: { home: Player
         <h2>Your library is empty</h2>
         {canManageLibrary
           ? <a className="primary-button" href="/admin/library">Set up your library</a>
-          : <p>Titles will appear here when your server has media available to you.</p>}
+          : <p>You’re signed in, but no libraries have been shared with you yet. Ask the person who runs this server to give you access.</p>}
       </div>
     </section>
   );

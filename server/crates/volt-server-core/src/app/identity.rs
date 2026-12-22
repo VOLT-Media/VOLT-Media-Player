@@ -337,6 +337,18 @@ impl App {
             .join(user_id.to_string())
     }
 
+    /// People look after their own account; anyone else's needs user management.
+    fn can_manage_account(
+        &self,
+        actor: &ActorContext,
+        user_id: UserId,
+    ) -> crate::authz::service::AuthorizationResult<()> {
+        if actor.user_id() == Some(user_id) {
+            return self.authz.ensure_authenticated(actor);
+        }
+        self.authz.can_manage_users(actor)
+    }
+
     pub fn set_user_display_name(
         &self,
         actor: &ActorContext,
@@ -358,7 +370,7 @@ impl App {
             action_context,
             actor,
             "set_user_display_name",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.set_user_display_name_with_action(
             action_context,
@@ -873,7 +885,7 @@ impl App {
             action_context,
             actor,
             "revoke_user_sessions",
-            self.authz.can_manage_users(actor),
+            self.can_manage_account(actor, user_id),
         )?;
         let commit = self.identity.revoke_user_sessions_with_action(
             action_context,

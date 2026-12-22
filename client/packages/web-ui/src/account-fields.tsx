@@ -1,0 +1,44 @@
+import "./account-fields.css";
+import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+
+/** A password box that can be shown while typing, for long passwords and remotes. */
+export function PasswordField({ label, hint, ...input }: {
+  label: string;
+  hint?: ReactNode;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="password-field">
+      <label htmlFor={id}>{label}</label>
+      <div className="password-field__control">
+        <input {...input} id={id} type={visible ? "text" : "password"} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          aria-describedby={hint ? `${id}-hint` : undefined} />
+        <button type="button" aria-controls={id} aria-pressed={visible} title={visible ? "Hide" : "Show"}
+          aria-label={`${visible ? "Hide" : "Show"} what you typed`} onClick={() => setVisible(value => !value)}>
+          {visible ? "Hide" : "Show"}
+        </button>
+      </div>
+      {hint ? <div id={`${id}-hint`}>{hint}</div> : null}
+    </div>
+  );
+}
+
+/** Volt sends no email, so a forgotten password goes through whoever runs the server. */
+export function ForgotPasswordHelp() {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="forgot-password">
+      <button type="button" className="link-button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+        Forgot your password?
+      </button>
+      <div id={id} hidden={!open} className="forgot-password__help">
+        <p>Ask the person who runs this server for a <strong>password reset link</strong>. They can make one on the Users page in the server settings.</p>
+        <p>If you run this server, open a terminal on the server computer and run:</p>
+        <code>volt users set-password --username YOUR_NAME --password-stdin</code>
+        <p>Type the new password, press Enter, then press Ctrl+D (Ctrl+Z and Enter on Windows).</p>
+      </div>
+    </div>
+  );
+}
