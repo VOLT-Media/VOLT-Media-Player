@@ -16,6 +16,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
@@ -62,6 +63,7 @@ final class NativeVideo {
     private boolean audioApplied;
     private boolean metadataSent;
     private boolean seeking;
+    private boolean closed;
     private long generation;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -131,6 +133,8 @@ final class NativeVideo {
     // ---- Player ----
 
     private void start(String url, long startMs, int ordinal) {
+        // The page can queue a load just before its WebView goes away.
+        if (closed) return;
         release();
         long current = ++generation;
         audioOrdinal = ordinal;
@@ -153,6 +157,10 @@ final class NativeVideo {
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
         exo = new ExoPlayer.Builder(activity, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                // Take over from other apps' audio, and pause when headphones are unplugged.
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                .setHandleAudioBecomingNoisy(true)
                 .build();
         exo.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
@@ -163,6 +171,8 @@ final class NativeVideo {
                 } else if (state == Player.STATE_BUFFERING) {
                     emit("waiting");
                 } else if (state == Player.STATE_ENDED) {
+                    // Seeking to the very end goes straight here without becoming ready.
+                    if (seeking) { seeking = false; emit("seeked"); }
                     emit("ended");
                 }
             }
@@ -245,6 +255,12 @@ final class NativeVideo {
     private void keepAwake(boolean on) {
         if (on) activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Ends playback for good; the page that owned this player is closing. */
+    void close() {
+        closed = true;
+        release();
     }
 
     void release() {

@@ -37,7 +37,15 @@ internal static class Program
             return 1;
         }
     }
-    internal static void Open(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+    internal static void Open(string target)
+    {
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or FileNotFoundException or InvalidOperationException)
+        {
+            // For example, no log exists yet when another program already holds the port.
+            MessageBox.Show($"Windows could not open {target}.\n\n{error.Message}", "Volt Server", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
 }
 
 internal sealed record Settings(string DataDirectory, int Port)
@@ -78,7 +86,11 @@ internal sealed class ServerProcess : IDisposable
         if (!File.Exists(executable)) throw new FileNotFoundException("The Volt server program is missing. Extract the complete server package.", executable);
         Dispose();
         Directory.CreateDirectory(directory);
-        log = new StreamWriter(Path.Combine(directory, "server.log"), append: true) { AutoFlush = true };
+        var logPath = Path.Combine(directory, "server.log");
+        // Keep one previous log so a server that runs for years cannot fill the disk.
+        if (File.Exists(logPath) && new FileInfo(logPath).Length > 10 * 1024 * 1024)
+            File.Move(logPath, Path.Combine(directory, "server.previous.log"), overwrite: true);
+        log = new StreamWriter(logPath, append: true) { AutoFlush = true };
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = false,
@@ -207,7 +219,7 @@ internal sealed class TrayContext : ApplicationContext
                 catch (TaskCanceledException) { if (!disposed && !busy) status.Text = "Starting Volt…"; }
                 catch (ObjectDisposedException) when (disposed) { return; }
             }
-            else if (!external) status.Text = server.ExitCode is > 0 ? "Stopped unexpectedly — see logs" : "Server stopped";
+            else if (!external) status.Text = server.ExitCode is not (null or 0) ? "Stopped unexpectedly — see logs" : "Server stopped";
             if (disposed) return;
             icon.Text = "Volt Server · " + (server.Running ? "Running" : external ? "Port in use" : "Stopped");
             UpdateActions();
