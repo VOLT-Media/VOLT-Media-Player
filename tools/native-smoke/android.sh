@@ -32,6 +32,18 @@ alive() {
   echo "::error::$flavor: the app is not running after: $1"; exit 1
 }
 
+tap() { # tap <text>: press the first thing on the screen with this text
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    alive "looking for '$1'"
+    adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
+    bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+    read -r x1 y1 x2 y2 <<< "$bounds" || true
+    [[ -n "${y2:-}" ]] && { adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); return; }
+    sleep 1
+  done
+  echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
+}
+
 # On a new emulator Play services restarts itself at any moment, and Android then ends every
 # app whose WebView has borrowed a font from it. The app needs nothing else from it.
 adb shell pm disable-user --user 0 com.google.android.gms || echo "::warning::$flavor: Play services could not be switched off"
@@ -159,24 +171,14 @@ if [[ -n "$renderer" ]] && adb shell kill -9 $renderer; then
     adb logcat -d | grep -iE "render|sandboxed|$package" | tail -40 || true
     exit 1
   fi
-  adb shell input keyevent KEYCODE_ENTER
+  # After a touch, a phone takes the first key press only as the end of touching.
+  if [[ $flavor == mobile ]]; then tap "Connect|CONNECT"; else adb shell input keyevent KEYCODE_ENTER; fi
   expect 60 "page cookie=yes" 2
 else echo "::warning::$flavor: could not kill the page's process on this image"; fi
 
 if [[ $flavor == mobile ]]; then
   echo "== Downloads: fetch two episodes, one of them in two goes"
   restart_server() { kill $server; wait $server 2> /dev/null || true; python3 "$here/smoke_server.py" --port 7199 --log "$log" "$@" & server=$!; }
-  tap() { # tap <text>: press the first thing on the screen with this text
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do
-      alive "looking for '$1'"
-      adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1 || true
-      bounds=$(adb shell cat /sdcard/screen.xml 2> /dev/null | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]*" | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
-      read -r x1 y1 x2 y2 <<< "$bounds" || true
-      [[ -n "${y2:-}" ]] && { adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); return; }
-      sleep 1
-    done
-    echo "::error::'$1' is not on the screen"; adb shell cat /sdcard/screen.xml; exit 1
-  }
   shot() { adb exec-out screencap -p > "$out/$flavor-$1.png"; }
   playing() { # playing <title> <seconds>: the system reports it as playing
     for ((i = 0; i < $2; i++)); do

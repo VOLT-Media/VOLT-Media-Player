@@ -2354,7 +2354,7 @@ describe("Volt browser player", () => {
       await userEvent.setup().click(moreInfo);
       await screen.findByRole("heading", { level: 1, name: "Arrival" });
       const play = screen.getByRole("link", {name: /Resume at/i});
-      expect(play).toHaveFocus();
+      await waitFor(() => expect(play).toHaveFocus());
       expect(runtime.startPlayback).not.toHaveBeenCalled();
       expect(fireEvent.keyDown(play, { key: "Escape" })).toBe(false);
       expect(await screen.findByRole("region", { name: "Featured title" })).toBeInTheDocument();
