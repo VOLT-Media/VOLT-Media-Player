@@ -42,6 +42,9 @@ final class Alerts {
         this.activity = activity;
         this.isServerPage = isServerPage;
         this.report = report;
+        // Android forgets the job when someone force-stops the app.
+        if (stored(activity).contains(KEY)
+                && activity.getSystemService(JobScheduler.class).getPendingJob(JOB) == null) schedule(activity);
     }
 
     static SharedPreferences stored(Context context) {
