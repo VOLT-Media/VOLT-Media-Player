@@ -3,7 +3,8 @@ use volt_model::identity::ids::{CollectionId, UserId};
 use volt_server_core::collections::model::CreateCollectionInput;
 
 use crate::collections::types::{
-    CollectionType, CreateCollectionInputType, UpdateCollectionItemsInputType,
+    CollectionType, CreateCollectionInputType, RenameCollectionInputType,
+    UpdateCollectionItemsInputType,
 };
 use crate::context::{app_context, request_action, request_actor};
 
@@ -36,6 +37,39 @@ impl CollectionsMutation {
             )
             .map_err(|error| async_graphql::Error::new(error.to_string()))?;
         Ok(collection.into())
+    }
+
+    async fn rename_collection(
+        &self,
+        ctx: &Context<'_>,
+        input: RenameCollectionInputType,
+    ) -> async_graphql::Result<CollectionType> {
+        let api = app_context(ctx);
+        let collection_id = parse_collection_id(&input.collection_id)?;
+        let collection = api
+            .app
+            .rename_collection_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                collection_id,
+                &input.name,
+            )
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(collection.into())
+    }
+
+    /// Deletes a collection. Its titles stay in the library.
+    async fn delete_collection(
+        &self,
+        ctx: &Context<'_>,
+        collection_id: String,
+    ) -> async_graphql::Result<bool> {
+        let api = app_context(ctx);
+        let collection_id = parse_collection_id(&collection_id)?;
+        api.app
+            .delete_collection_with_action(request_action(ctx), request_actor(ctx), collection_id)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(true)
     }
 
     async fn add_collection_items(

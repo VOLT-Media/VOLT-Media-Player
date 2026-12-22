@@ -178,7 +178,10 @@ export type VoltRuntimeLike = {
   loadPlayerLibraries(): Promise<unknown>;
   loadPlayerHome(): Promise<unknown>;
   loadPlayerSearch(query: string, page?: unknown, favoritesOnly?: boolean): Promise<unknown>;
-  loadCollections(ownerUserId?: string): Promise<unknown>;
+  loadSavedLists?(): Promise<import("../saved-lists").SavedLists>;
+  loadSavedList?(kind: "collection" | "playlist", id: string): Promise<{ collection?: import("../saved-lists").SavedList | null; playlist?: import("../saved-lists").SavedList | null }>;
+  /** Runs one collection or playlist mutation, such as `addCollectionItems`, by name. */
+  changeSavedList?(operation: string, input: unknown): Promise<unknown>;
   loadDiscoveryCatalog(kind: string, offset: number): Promise<unknown>;
   loadDiscoveryHome(kind?: string): Promise<unknown>;
   loadDiscoveryCategories?(kind?: string): Promise<unknown>;

@@ -54,6 +54,24 @@ pub struct PlayerUserItemData {
     pub updated_at_ms: u64,
 }
 
+/// What a collection or playlist shows for one saved movie, show or episode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerSavedTitle {
+    /// The reference as it was saved, which can lack its `movie:` style prefix.
+    pub item_id: String,
+    pub kind: PlayerUserItemKind,
+    /// The movie or show. For an episode, `episode_title` names the episode.
+    pub title: String,
+    pub episode_title: Option<String>,
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub library_slug: String,
+    pub title_slug: String,
+    pub season_slug: Option<String>,
+    /// Absent for a show, which opens instead of playing.
+    pub playable_ref: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTitleCard {
     pub title_ref: String,

@@ -1,0 +1,83 @@
+/* Collections, playlists and the "Add to" window. */
+.add-to-button svg { width: 1.25em; height: 1.25em; flex: none; }
+
+.saved-page { display: grid; gap: 28px; align-content: start; }
+.saved-page > .back-link { justify-self: start; padding: 8px 0 0; }
+.saved-page h1 { margin: 0; font-size: clamp(1.5rem, 2.6vw, 2.3rem); line-height: 1.15; overflow-wrap: anywhere; }
+.saved-page h2 { margin: 0 0 14px; font-size: 1.2rem; }
+.saved-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px 24px; }
+.saved-header > div:first-child { min-width: 0; }
+.saved-header p { margin: 6px 0 0; color: var(--muted); }
+.saved-actions, .saved-dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.browse-shell .saved-actions button { min-height: 42px; padding: 9px 20px; }
+#root .browse-shell button.saved-danger.secondary-button { color: #ffb4a8; border-color: #ffb4a859; }
+.saved-error { margin: 0; color: #ffb4a8; }
+.saved-empty { max-width: 62ch; margin: 0; color: var(--muted); line-height: 1.6; }
+.saved-missing { margin: 0; color: var(--muted); font-size: .88rem; }
+
+.saved-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; }
+.saved-grid.saved-lists { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.saved-grid .browse-title { width: auto; min-width: 0; text-decoration: none; }
+#root .saved-grid .browse-title > .browse-artwork { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.saved-cover { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; color: #ffffff80; background: linear-gradient(145deg, #1d3640, #10191f); font-size: 3rem; font-weight: 600; }
+.saved-cover.is-grid { grid-template: 1fr 1fr / 1fr 1fr; }
+#root .saved-cover .browse-artwork { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
+.saved-cover .browse-artwork img, .saved-row-art .browse-artwork img { width: 100%; height: 100%; object-fit: cover; }
+
+.saved-rows { display: grid; gap: 6px; max-width: 980px; margin: 0; padding: 0; list-style: none; }
+.saved-rows > li { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.saved-row-number { flex: none; width: 2ch; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.saved-row-main { flex: 1; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
+a.saved-row-main:hover { background: #ffffff12; }
+.saved-row-art { flex: none; width: 46px; }
+#root .saved-row-art .browse-artwork { width: 100%; height: auto; aspect-ratio: 2 / 3; border-radius: 5px; overflow: hidden; }
+.saved-row-copy { display: grid; gap: 3px; min-width: 0; }
+.saved-row-copy strong, .saved-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-row-copy strong { font-weight: 500; }
+.saved-row-copy small { color: var(--muted); font-size: .82rem; }
+.saved-row-actions { flex: none; display: flex; gap: 8px; }
+.saved-row-actions .watched-toggle { color: #edf3f5; font-size: 1.15rem; line-height: 1; }
+.saved-row-actions [aria-disabled="true"] { cursor: default; }
+.saved-row-actions [aria-disabled="true"] > span { opacity: .3; }
+
+.saved-dialog { width: min(440px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 32px)); margin: auto; padding: 0; overflow: auto; border: 1px solid #ffffff24; border-radius: 16px; color: var(--text); background: #14191f; box-shadow: 0 30px 100px #000c; }
+.saved-dialog::backdrop { background: #000a; }
+.saved-dialog-body { display: grid; gap: 14px; padding: 24px; }
+.saved-dialog h2 { margin: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
+.saved-dialog h3 { margin: 0 0 6px; color: var(--muted); font-size: .85rem; font-weight: 500; }
+.saved-dialog p { margin: 0; line-height: 1.55; }
+.saved-dialog .saved-dialog-title { margin-top: -10px; color: var(--muted); }
+.saved-dialog-actions { margin-top: 6px; }
+.saved-choices, .saved-name-form { display: grid; gap: 16px; }
+.saved-name-form { gap: 10px; }
+#root .saved-name-form label { font: 500 .9rem/1.4 Inter, sans-serif; }
+.saved-name-form input { width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid #45606b; border-radius: 8px; color: var(--text); background: #0b0f13; font: inherit; font-size: 1rem; }
+.saved-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 8px 10px; border: 0; border-radius: 8px; color: var(--text); background: transparent; font: inherit; text-align: left; cursor: pointer; }
+#root .saved-choice:is(:focus, :focus-visible) { outline-offset: -3px; box-shadow: none; }
+.saved-choice:hover { background: #ffffff12; }
+.saved-choice > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-choice small { flex: none; color: var(--muted); }
+.saved-tick { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid #ffffff52; border-radius: 6px; font-size: .9rem; font-weight: 700; }
+.saved-choice[aria-checked="true"] .saved-tick { color: #07151a; background: var(--primary); border-color: var(--primary); }
+.saved-new .saved-tick { border-style: dashed; }
+
+@media (max-width: 700px) {
+  .saved-page { gap: 22px; }
+  .saved-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+  .saved-grid.saved-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saved-rows > li { gap: 6px; }
+  .saved-row-main { gap: 10px; padding-inline: 4px; }
+  .saved-row-actions { gap: 4px; }
+}
+
+[data-device="television"] .saved-page { gap: calc(36 * var(--tv-px)); }
+#root [data-device="television"] .saved-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#root [data-device="television"] .saved-grid.saved-lists { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#root [data-device="television"] .saved-grid .browse-title:is(:focus, :focus-visible), #root [data-device="television"] .saved-row-main:is(:focus, :focus-visible) { outline: 3px solid #5fd3d0; outline-offset: 3px; }
+#root [data-device="television"] .browse-shell .saved-grid .browse-caption > span { display: block; }
+[data-device="television"] .saved-rows { max-width: none; }
+[data-device="television"] .saved-row-copy strong { font-size: var(--tv-body-size); }
+[data-device="television"] .saved-row-copy small, [data-device="television"] .saved-choice { font-size: var(--tv-meta-size); }
+[data-device="television"] .saved-dialog { width: min(calc(860 * var(--tv-px)), 90vw); max-height: 90vh; }
+[data-device="television"] .saved-dialog-body { padding: calc(40 * var(--tv-px)); }
+[data-device="television"] .saved-choice { min-height: calc(76 * var(--tv-px)); }

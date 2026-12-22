@@ -75,6 +75,20 @@ impl PlaylistsMutation {
         Ok(playlist.into())
     }
 
+    /// Deletes a playlist. Its titles stay in the library.
+    async fn delete_playlist(
+        &self,
+        ctx: &Context<'_>,
+        playlist_id: String,
+    ) -> async_graphql::Result<bool> {
+        let api = app_context(ctx);
+        let playlist_id = parse_playlist_id(&playlist_id)?;
+        api.app
+            .delete_playlist_with_action(request_action(ctx), request_actor(ctx), playlist_id)
+            .map_err(|error| async_graphql::Error::new(error.to_string()))?;
+        Ok(true)
+    }
+
     async fn add_playlist_items(
         &self,
         ctx: &Context<'_>,

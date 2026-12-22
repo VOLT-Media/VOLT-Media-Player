@@ -5,9 +5,10 @@ use volt_server_core::playlists::model::{
 };
 
 use crate::context::{app_context, request_actor};
-use crate::library::types::PlayerPlayableType;
+use crate::library::types::{PlayerPlayableType, SavedTitleType};
 
 #[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
 pub struct PlaylistType {
     pub id: String,
     pub name: String,
@@ -39,6 +40,14 @@ impl From<Playlist> for PlaylistType {
             items: value.items.into_iter().map(Into::into).collect(),
             shares: value.shares.into_iter().map(Into::into).collect(),
         }
+    }
+}
+
+#[ComplexObject]
+impl PlaylistType {
+    /// The titles of this playlist that the viewer can open.
+    async fn titles(&self, ctx: &Context<'_>, limit: Option<u32>) -> Result<Vec<SavedTitleType>> {
+        SavedTitleType::load(ctx, &self.item_ids, limit)
     }
 }
 
