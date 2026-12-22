@@ -1,4 +1,4 @@
-import type { PlaybackAudioTrackOption, PlaybackSubtitleTrackOption } from "@volt/web-foundation";
+import type { PlaybackAudioTrackOption, PlaybackSubtitleTrackOption, PlayerMediaInfo } from "@volt/web-foundation";
 
 const ISO_639_2: Record<string, string> = {
   eng: "en", fre: "fr", fra: "fr", ger: "de", deu: "de", spa: "es", ita: "it", jpn: "ja", kor: "ko", chi: "zh", zho: "zh",
@@ -26,13 +26,12 @@ export function languageName(code: string | null | undefined): string | null {
 }
 
 export type TrackLabel = { name: string; detail: string };
-const join = (parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(" · ");
+const join = (parts: (string | number | null | false | undefined)[]) => parts.filter(Boolean).join(" · ");
 
 /** Language first, then what sets this track apart. */
 export function audioLabel(track: PlaybackAudioTrackOption, index: number): TrackLabel {
   const language = languageName(track.language);
-  const channels = track.channels ?? 0;
-  const layout = channels > 6 ? "7.1 surround" : channels > 2 ? "5.1 surround" : channels === 2 ? "Stereo" : channels === 1 ? "Mono" : "";
+  const layout = channelLayout(track.channels);
   const title = track.title && track.title.toLowerCase() !== language?.toLowerCase() ? track.title : "";
   return { name: language ?? track.title ?? `Track ${index + 1}`, detail: join([language && title, layout, track.codec?.toUpperCase()]) };
 }
@@ -48,6 +47,54 @@ export function subtitleLabel(track: PlaybackSubtitleTrackOption, index: number)
       track.status !== "UNAVAILABLE" && track.requiresTranscode && "Converts the video",
     ]),
   };
+}
+
+const ADMIN_STOP = /Stopped by the server administrator(?:\.|: ([\s\S]*\S))\s*$/;
+
+/** Set when an administrator ended the stream; `note` is what they wrote, if anything. */
+export function administratorStop(message: string | null | undefined): { reason: string; note: string | null } | null {
+  const match = message?.match(ADMIN_STOP);
+  return match ? { reason: match[0].trim(), note: match[1] ?? null } : null;
+}
+
+const VIDEO_CODECS: Record<string, string> = {
+  h264: "H.264", hevc: "HEVC (H.265)", h265: "HEVC (H.265)", av1: "AV1", vp9: "VP9", vp8: "VP8", mpeg2video: "MPEG-2", mpeg4: "MPEG-4", vc1: "VC-1",
+};
+const AUDIO_CODECS: Record<string, string> = {
+  aac: "AAC", ac3: "Dolby Digital", eac3: "Dolby Digital Plus", truehd: "Dolby TrueHD", dts: "DTS", flac: "FLAC", mp3: "MP3", opus: "Opus", vorbis: "Vorbis", alac: "ALAC",
+};
+
+function channelLayout(channels: number | null | undefined): string {
+  if (!channels) return "";
+  return channels > 6 ? "7.1 surround" : channels > 2 ? "5.1 surround" : channels === 2 ? "Stereo" : "Mono";
+}
+
+/** The rows under "Media information", best known facts only. */
+export function mediaInfoRows(info: PlayerMediaInfo): { label: string; values: string[] }[] {
+  const video = join([
+    info.width && info.height ? `${info.width} × ${info.height}` : "",
+    info.videoCodec && (VIDEO_CODECS[info.videoCodec.toLowerCase()] ?? info.videoCodec.toUpperCase()),
+    info.videoBitDepth && info.videoBitDepth > 8 && `${info.videoBitDepth}-bit`,
+    info.frameRate && `${Number(info.frameRate.toFixed(3))} fps`,
+    info.bitrateBps && `${(info.bitrateBps / 1_000_000).toFixed(1)} Mbps`,
+  ]);
+  const audio = info.audio.map((track, index) => {
+    const profile = track.profile ?? "";
+    const codec = track.codec?.toLowerCase() ?? "";
+    const format = /atmos|joc/i.test(profile) ? "Dolby Atmos" : codec === "dts" && /^dts/i.test(profile) ? profile
+      : AUDIO_CODECS[codec] ?? (codec.startsWith("pcm") ? "PCM" : codec.toUpperCase());
+    return join([languageName(track.language) ?? track.title ?? `Track ${index + 1}`, format, channelLayout(track.channels)]);
+  });
+  const subtitles = info.subtitles.map((track, index) => {
+    const name = languageName(track.language) ?? track.title ?? `Subtitles ${index + 1}`;
+    const kind = [track.isForced && "forced", track.isSdh && "SDH"].filter(Boolean).join(", ");
+    return kind ? `${name} (${kind})` : name;
+  });
+  return [
+    { label: "Video", values: video ? [video] : [] },
+    { label: "Audio", values: [...new Set(audio)] },
+    { label: "Subtitles", values: subtitles.length ? [[...new Set(subtitles)].join(", ")] : [] },
+  ].filter(row => row.values.length > 0);
 }
 
 /** Plain words for a failure; the original text stays available under details. */

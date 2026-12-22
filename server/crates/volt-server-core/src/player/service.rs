@@ -7,7 +7,8 @@ use volt_model::library::{LibraryRootSummary, MediaSourceSummary, SeriesDetail};
 use volt_model::playback::model::{PlaybackBookmark, PlaybackItemKind};
 use volt_model::player::{
     ContinueWatchingEntry, PlayerAdjacentPlayable, PlayerChapter, PlayerEpisodeEntry, PlayerHome,
-    PlayerLibrary, PlayerLibraryKind, PlayerLibraryPage, PlayerNextUpEntry, PlayerPlayable,
+    PlayerLibrary, PlayerLibraryKind, PlayerLibraryPage, PlayerMediaAudio, PlayerMediaInfo,
+    PlayerMediaSubtitle, PlayerNextUpEntry, PlayerPlayable,
     PlayerRecentRail, PlayerSavedTitle, PlayerSearchLibraryResults, PlayerSearchResults, PlayerSeasonDetail,
     PlayerSeasonSummary, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind, PlayerUserItemData,
     PlayerUserItemKind,
@@ -576,6 +577,7 @@ where
                         });
                 Ok(Some(PlayerTitleDetail {
                     media_features: media_features(detail.media_sources.first()),
+                    media_info: media_info(detail.media_sources.first()),
                     library,
                     title_ref: movie_title_ref(movie.id),
                     title_id: movie.id.to_string(),
@@ -627,15 +629,15 @@ where
                         episode_count: season.episodes.len() as u32,
                     })
                     .collect();
+                let first_source = detail
+                    .seasons
+                    .iter()
+                    .flat_map(|season| &season.episodes)
+                    .flat_map(|episode| &episode.media_sources)
+                    .next();
                 Ok(Some(PlayerTitleDetail {
-                    media_features: media_features(
-                        detail
-                            .seasons
-                            .iter()
-                            .flat_map(|season| &season.episodes)
-                            .flat_map(|episode| &episode.media_sources)
-                            .next(),
-                    ),
+                    media_features: media_features(first_source),
+                    media_info: media_info(first_source),
                     library,
                     title_ref: series_title_ref(series.id),
                     title_id: series.id.to_string(),
@@ -1965,6 +1967,39 @@ fn media_features(source: Option<&MediaSourceSummary>) -> Vec<String> {
         features.push("Dolby Atmos".into());
     }
     features
+}
+
+fn media_info(source: Option<&MediaSourceSummary>) -> Option<PlayerMediaInfo> {
+    let details = source?.technical_details.as_ref()?;
+    Some(PlayerMediaInfo {
+        width: details.width,
+        height: details.height,
+        video_codec: details.video_codec.clone(),
+        video_bit_depth: details.video_bit_depth,
+        frame_rate: details.frame_rate,
+        bitrate_bps: details.bitrate_bps,
+        audio: details
+            .audio_tracks
+            .iter()
+            .map(|track| PlayerMediaAudio {
+                language: track.language.clone(),
+                codec: track.codec.clone(),
+                profile: track.profile.clone(),
+                channels: track.channels,
+                title: track.title.clone(),
+            })
+            .collect(),
+        subtitles: details
+            .subtitle_tracks
+            .iter()
+            .map(|track| PlayerMediaSubtitle {
+                language: track.language.clone(),
+                title: track.title.clone(),
+                is_forced: track.is_forced,
+                is_sdh: track.is_sdh,
+            })
+            .collect(),
+    })
 }
 
 fn page_items<T: Clone>(items: Vec<T>, page: &LibraryBrowsePage) -> Vec<T> {

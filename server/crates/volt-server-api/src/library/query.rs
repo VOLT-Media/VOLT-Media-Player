@@ -242,6 +242,8 @@ impl LibraryQuery {
                 || expected_year.is_some_and(|year| metadata["logoSelection"]["year"].as_u64() != Some(year)) {
                 metadata["logoUrl"] = serde_json::Value::Null;
             }
+            // In `metadata` so older players and servers keep understanding each other.
+            metadata["mediaInfo"] = serde_json::json!(title.media_info);
             let mut result: PlayerTitleDetailType = title.into();
             result.metadata = async_graphql::Json(metadata);
             result

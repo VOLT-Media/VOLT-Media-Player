@@ -151,8 +151,7 @@ impl SyncPlayHub {
         }
     }
 
-    /// Sends `message` to every socket of a session that isn't a Volt window, such as
-    /// a Jellyfin app. `false` when there is none.
+    /// Sends `message` to every open window or app of a session. `false` when there is none.
     pub(crate) fn send_to_session(&self, session: SessionId, message: &Value) -> bool {
         let inner = self.inner.lock();
         let Some(senders) = inner.sockets.get(&session) else {

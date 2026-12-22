@@ -130,7 +130,7 @@ use crate::transcode::service::TranscodeService;
 
 mod account_links;
 mod administration;
-pub use administration::ServerLink;
+pub use administration::{ServerLink, StoppedPlayback};
 mod api_keys;
 mod artifacts;
 mod backups;

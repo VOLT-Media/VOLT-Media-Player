@@ -225,12 +225,14 @@ pub fn build_schema(app: Arc<App>) -> VoltSchema {
     build_schema_with(
         app,
         crate::quick_connect_compat::QuickConnectRegistry::new(),
+        crate::sync_play_compat::SyncPlayHub::new(),
     )
 }
 
 fn build_schema_with(
     app: Arc<App>,
     quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+    sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
 ) -> VoltSchema {
     Schema::build(
         QueryRoot::default(),
@@ -249,6 +251,7 @@ fn build_schema_with(
     .data(RequestCookies::default())
     .data(ResponseCookies::default())
     .data(quick_connect)
+    .data(sync_play)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
@@ -276,7 +279,8 @@ pub fn build_router(app: Arc<App>) -> Router {
 
 pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
     let quick_connect = crate::quick_connect_compat::QuickConnectRegistry::new();
-    let schema = build_schema_with(app.clone(), quick_connect.clone());
+    let sync_play = crate::sync_play_compat::SyncPlayHub::new();
+    let schema = build_schema_with(app.clone(), quick_connect.clone(), sync_play.clone());
     let cors = build_cors_layer(app.config());
     let web_assets = resolve_web_assets(app.config());
     match &web_assets {
@@ -300,7 +304,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         remote,
         web_assets,
         quick_connect,
-        sync_play: crate::sync_play_compat::SyncPlayHub::new(),
+        sync_play,
     };
     // Volt data routes: only approved clients may reach them. GraphQL applies the
     // same rule per operation in `graphql_handler`; Jellyfin-compat routes keep

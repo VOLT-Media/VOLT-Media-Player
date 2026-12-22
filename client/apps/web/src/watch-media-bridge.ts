@@ -5,6 +5,8 @@ import { withStartupPlaylistRetries } from "./hls-startup";
 import { waitForNativePlaylist } from "./native-playback";
 import { managedWatchStreams } from "./runtime/adapters";
 import { attachNativeVideo, setNativeAudioOrdinal } from "./native-video";
+import { administratorStop } from "./player/labels";
+import { syncPlay } from "./sync-play";
 
 import type { PlaybackControllerSnapshot, VoltRuntimeLike } from "./runtime/module";
 
@@ -75,6 +77,7 @@ export function useWatchMediaBridge({
   // as the element reports `play`, which happens before the media has loaded.
   const startTargetRef = useRef<{ positionMs: number; retried: boolean } | null>(null);
   const convertedRef = useRef(false);
+  const stoppedSessionRef = useRef<string | null>(null);
   const playback = controller.playback;
   const nativeVod = playback?.delivery.variantManifestUrl?.endsWith("/native-vod.m3u8");
 
@@ -83,8 +86,13 @@ export function useWatchMediaBridge({
     activeMediaMountVersionRef.current = controller.mediaMountVersion;
   }, [controller.mediaMountVersion, controller.playbackGeneration]);
 
+  // The runtime clears its error whenever the media reports progress, so nothing the
+  // element says after a stop may reach it, or the message would vanish.
+  const wasStopped = () => stoppedSessionRef.current !== null && stoppedSessionRef.current === playback?.session.id;
+
   const bridgeEventIsCurrent = useEffectEvent(
     (playbackGeneration: number, mediaMountVersion: number) =>
+      !wasStopped() &&
       activePlaybackGenerationRef.current === playbackGeneration &&
       activeMediaMountVersionRef.current === mediaMountVersion,
   );
@@ -97,8 +105,52 @@ export function useWatchMediaBridge({
     return true;
   });
 
-  const recoverPlaybackLease = useEffectEvent((leaseId: string, resumeRequested = false) => {
-    if ((!resumeRequested && controller.paused) || playback?.lease.id !== leaseId || leaseRecoveryAttemptedRef.current || !videoRef.current) {
+  const fatal = Boolean(controller.error && !controller.error.recoverable);
+  const stopReported = fatal && administratorStop(controller.error?.message) !== null;
+  const playbackSessionId = playback?.session.id;
+
+  const detachStoppedMedia = useEffectEvent(() => {
+    const video = videoRef.current;
+    stoppedSessionRef.current = playbackSessionId ?? null;
+    if (!video) return;
+    sourceReadyRef.current = false;
+    sourceVersionRef.current++;
+    playRequestVersionRef.current++;
+    deferredNetworkRecoveryRef.current = null;
+    if (hlsRetryTimerRef.current !== null) window.clearTimeout(hlsRetryTimerRef.current);
+    hlsRetryTimerRef.current = null;
+    managedWatchStreams.delete(video);
+    hlsRef.current?.destroy();
+    hlsRef.current = null;
+    video.pause();
+    video.removeAttribute("src");
+    try {
+      video.load();
+    } catch {
+      // jsdom does not implement media loading.
+    }
+  });
+
+  /** An administrator ended this stream. It must stay ended until the viewer asks again. */
+  const endStoppedPlayback = useEffectEvent((sessionId: string, message: string) => {
+    const stop = administratorStop(message);
+    if (!stop) return false;
+    // A late answer about an earlier stream says nothing about this one.
+    if (sessionId === playbackSessionId) {
+      detachStoppedMedia();
+      runtime.bridgePlaybackFatalError(stop.reason);
+    }
+    return true;
+  });
+
+  useEffect(() => syncPlay.onMessage(({ MessageType, Data }) => {
+    if (MessageType === "VoltStreamStopped") endStoppedPlayback(String(Data?.PlaybackSessionId), String(Data?.Reason));
+  }), []);
+
+  /** Starts a new stream in place of one the server dropped. `confirmed` means the server
+   * already said why it is gone; otherwise ask first, in case an administrator ended it. */
+  const recoverPlaybackLease = useEffectEvent((leaseId: string, resumeRequested = false, confirmed = false) => {
+    if (fatal || wasStopped() || (!resumeRequested && controller.paused) || playback?.lease.id !== leaseId || leaseRecoveryAttemptedRef.current || !videoRef.current) {
       return false;
     }
     const generation = controller.playbackGeneration;
@@ -106,7 +158,21 @@ export function useWatchMediaBridge({
     const positionMs = deferred?.leaseId === leaseId ? deferred.positionMs : controller.logicalPositionMs;
     leaseRecoveryAttemptedRef.current = true;
     runtime.bridgePlaybackRecovering("Reconnecting stream…");
-    void runtime.recoverPlaybackLease(leaseId, positionMs).catch(error => {
+    const recover = async () => {
+      if (!confirmed && playbackSessionId) {
+        try {
+          await runtime.reportPlaybackProgress({ playbackSessionId, positionMs, isPaused: controller.paused && !resumeRequested });
+        } catch (error) {
+          if (endStoppedPlayback(playbackSessionId, errorText(error))) {
+            leaseRecoveryAttemptedRef.current = false;
+            return;
+          }
+        }
+        if (activePlaybackGenerationRef.current !== generation || !videoRef.current) return;
+      }
+      await runtime.recoverPlaybackLease(leaseId, positionMs);
+    };
+    void recover().catch(error => {
       if (activePlaybackGenerationRef.current === generation && videoRef.current) {
         leaseRecoveryAttemptedRef.current = false;
         runtime.bridgePlaybackFatalError(String(error));
@@ -116,27 +182,28 @@ export function useWatchMediaBridge({
   });
 
   const reportPlayback = useEffectEvent(async (resumeRequested = false, requestIsCurrent: () => boolean = () => true) => {
-    if (!playback?.session.id || controller.phase === "stopped") return false;
+    if (!playback?.session.id || fatal || wasStopped() || controller.phase === "stopped") return false;
     const { id: leaseId } = playback.lease;
+    const sessionId = playback.session.id;
     try {
       const result = await runtime.reportPlaybackProgress({
-        playbackSessionId: playback.session.id,
+        playbackSessionId: sessionId,
         positionMs: controller.logicalPositionMs,
         isPaused: controller.paused && !resumeRequested,
       }) as { reportPlaybackProgress?: { activeLeaseId?: string | null } };
       return requestIsCurrent() && result?.reportPlaybackProgress?.activeLeaseId === null &&
-        recoverPlaybackLease(leaseId, resumeRequested);
+        recoverPlaybackLease(leaseId, resumeRequested, true);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorText(error);
+      if (endStoppedPlayback(sessionId, message)) return true;
       if (requestIsCurrent() &&
           (message === "playback session has already ended" || message === "playback session not found")) {
-        return recoverPlaybackLease(leaseId, resumeRequested);
+        return recoverPlaybackLease(leaseId, resumeRequested, true);
       }
       return false;
     }
   });
 
-  const playbackSessionId = playback?.session.id;
   useEffect(() => {
     if (!playbackSessionId) return;
     void reportPlayback();
@@ -154,7 +221,7 @@ export function useWatchMediaBridge({
 
   const requestPlaybackStart = useEffectEvent(async (userRequested = false) => {
     const video = videoRef.current;
-    if (!video) {
+    if (!video || stopReported || wasStopped()) {
       return;
     }
     const failedLease = deferredNetworkRecoveryRef.current?.leaseId;
@@ -498,6 +565,12 @@ export function useWatchMediaBridge({
     return () => video.removeEventListener("seeked", handleSeeked);
   }, [controller.pendingDirectSeekPositionMs, nativeVod, playback?.lease.id, runtime]);
 
+  // The same answer can come from a change of quality or track. This runs after the source
+  // effect above, so a stream that is still being attached is taken away too.
+  useEffect(() => {
+    if (stopReported) detachStoppedMedia();
+  }, [stopReported, controller.playbackGeneration, controller.mediaMountVersion]);
+
   /** Some files claim a format the device then cannot play. Convert once before giving up. */
   const convertInstead = () => {
     if (controller.attachStrategy !== "direct_file" || controller.qualityPreference === "direct" || convertedRef.current) return false;
@@ -645,6 +718,10 @@ export function useWatchMediaBridge({
     videoBindings,
     videoRef,
   };
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function bufferedRangeEndMs(video: HTMLVideoElement): number {

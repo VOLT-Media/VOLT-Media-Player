@@ -1853,6 +1853,14 @@ async fn administrators_can_stop_a_stream_case(
     assert_eq!(run(ACTIVE.to_string()).await?["activePlaybackSessions"], serde_json::json!([]));
     let again = run(stop("Bedtime")).await.unwrap_err().to_string();
     assert!(again.contains("already ended"), "{again}");
+    // The player's next report learns why, rather than only that the stream is gone.
+    let report = run(format!(
+        r#"mutation {{ reportPlaybackProgress(input: {{ playbackSessionId: "{id}", positionMs: 46000, isPaused: false }}) {{ id }} }}"#
+    ))
+    .await
+    .unwrap_err()
+    .to_string();
+    assert_eq!(report, "Stopped by the server administrator: Bedtime");
 
     let statistics = run("{ playStatistics(days: 7, utcOffsetMinutes: 60) }".to_string()).await?;
     let statistics = &statistics["playStatistics"];

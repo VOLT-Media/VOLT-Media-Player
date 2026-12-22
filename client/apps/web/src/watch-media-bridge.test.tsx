@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWatchMediaBridge } from "./watch-media-bridge";
 import { withStartupPlaylistRetries } from "./hls-startup";
+import { syncPlay } from "./sync-play";
 import Hls, { type LoadPolicy } from "hls.js";
 import type { PlaybackControllerSnapshot, VoltRuntimeLike } from "./runtime/module";
 
@@ -147,6 +148,82 @@ describe("native media bridge", () => {
     } else {
       expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
     }
+  });
+
+  describe("when an administrator stops the stream", () => {
+    const reason = "Stopped by the server administrator: Bedtime";
+    const playing = (attachStrategy: "direct_file" | "hls_js", overrides = {}) => {
+      const state = controller({ attachStrategy, logicalPositionMs: 52_000, ...overrides });
+      state.playback!.session.id = "session-one";
+      state.playback!.delivery.fileUrl = "/media/film.mp4";
+      return state;
+    };
+    const stopped = (state: PlaybackControllerSnapshot) =>
+      ({ ...state, phase: "failed", error: { message: reason, recoverable: false, code: null } }) as PlaybackControllerSnapshot;
+    let destroy: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      vi.spyOn(Hls.prototype, "loadSource").mockImplementation(() => {});
+      vi.spyOn(Hls.prototype, "attachMedia").mockImplementation(() => {});
+      destroy = vi.spyOn(Hls.prototype, "destroy");
+    });
+
+    it.each(["direct_file", "hls_js"] as const)("ends %s and never reconnects by itself", async attachStrategy => {
+      vi.useFakeTimers();
+      try {
+        const runtime = mockRuntime();
+        vi.mocked(runtime.reportPlaybackProgress).mockResolvedValue({ reportPlaybackProgress: { activeLeaseId: "lease-one" } });
+        const state = playing(attachStrategy);
+        const { container, rerender } = render(<Surface state={state} runtime={runtime} />);
+        await act(async () => {});
+        vi.mocked(runtime.reportPlaybackProgress).mockRejectedValue(new Error(reason));
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledWith(reason);
+        destroy.mockClear();
+        rerender(<Surface state={stopped(state)} runtime={runtime} />);
+        expect(container.querySelector("video")!.getAttribute("src")).toBeNull();
+        if (attachStrategy === "hls_js") expect(destroy).toHaveBeenCalled();
+        vi.mocked(runtime.reportPlaybackProgress).mockClear();
+        await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+        expect(runtime.reportPlaybackProgress).not.toHaveBeenCalled();
+        expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("acts on the server's message at once, for this stream only", () => {
+      const listeners: Parameters<typeof syncPlay.onMessage>[0][] = [];
+      vi.spyOn(syncPlay, "onMessage").mockImplementation(listener => { listeners.push(listener); return () => {}; });
+      const runtime = mockRuntime();
+      const { container } = render(<Surface state={playing("direct_file")} runtime={runtime} />);
+      const video = container.querySelector("video")!;
+      const stop = (PlaybackSessionId: string) => act(() =>
+        listeners.forEach(listener => listener({ MessageType: "VoltStreamStopped", Data: { PlaybackSessionId, Reason: reason } })));
+      stop("session-two");
+      expect(runtime.bridgePlaybackFatalError).not.toHaveBeenCalled();
+      stop("session-one");
+      expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledWith(reason);
+      // Before any new render: a late update from the media would clear the message.
+      expect(video.getAttribute("src")).toBeNull();
+      fireEvent.timeUpdate(video);
+      fireEvent.progress(video);
+      fireEvent.playing(video);
+      expect(runtime.bridgeTimeUpdate).not.toHaveBeenCalled();
+      expect(runtime.bridgePlaybackRecovered).not.toHaveBeenCalled();
+    });
+
+    it("asks why a converted stream is gone before reconnecting", async () => {
+      let hls!: Hls;
+      vi.mocked(Hls.prototype.loadSource).mockImplementation(function (this: Hls) { hls = this; });
+      const runtime = mockRuntime();
+      vi.mocked(runtime.reportPlaybackProgress).mockResolvedValueOnce({ reportPlaybackProgress: { activeLeaseId: "lease-one" } });
+      render(<Surface state={playing("hls_js")} runtime={runtime} />);
+      await act(async () => {});
+      vi.mocked(runtime.reportPlaybackProgress).mockRejectedValue(reason);
+      await act(async () => hls.trigger(Hls.Events.ERROR, {
+        type: Hls.ErrorTypes.NETWORK_ERROR, details: "fragLoadError", fatal: true, response: { code: 410 },
+      } as never));
+      expect(runtime.recoverPlaybackLease).not.toHaveBeenCalled();
+      expect(runtime.bridgePlaybackFatalError).toHaveBeenCalledWith(reason);
+    });
   });
 
   it("ignores a queued pause event after the element has resumed", async () => {
