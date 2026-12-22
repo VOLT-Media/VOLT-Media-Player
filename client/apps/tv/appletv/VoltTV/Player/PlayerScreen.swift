@@ -28,7 +28,7 @@ private struct PlayerStage: View {
 
     var body: some View {
         switch model.stage {
-        case .playing: VideoController(model: model).ignoresSafeArea()
+        case .playing: VideoController(model: model, controls: Controls(model)).ignoresSafeArea()
         case .loading(let title):
             VStack(spacing: 30) {
                 ProgressView()
@@ -91,9 +91,32 @@ private struct UpNext: View {
     }
 }
 
+/// What the system's controls show. SwiftUI only notices changes that a view's body reads, so it is gathered there.
+@MainActor
+private struct Controls: Equatable {
+    let segment: MediaSegment?
+    let hasNext: Bool
+    let subtitleTracks: [SubtitleTrack]
+    let subtitle: Int?
+    let audioTracks: [AudioTrack]
+    let audio: Int?
+    let quality: Quality
+
+    init(_ model: PlayerModel) {
+        segment = model.segment
+        hasNext = model.hasNext
+        subtitleTracks = model.subtitleTracks
+        subtitle = model.subtitle
+        audioTracks = model.audioTracks
+        audio = model.audio
+        quality = model.chosenQuality
+    }
+}
+
 /// The system's player, with VOLT's subtitles over the video and its choices in the controls.
 private struct VideoController: UIViewControllerRepresentable {
     let model: PlayerModel
+    let controls: Controls
 
     func makeCoordinator() -> Coordinator { Coordinator(model) }
 
@@ -108,14 +131,18 @@ private struct VideoController: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ host: Host, context: Context) {
-        host.show(actions: actions, menus: menus)
+        // Setting these again closes a menu someone has open, so only do it for a real change.
+        guard host.shown != controls else { return }
+        host.shown = controls
+        host.controller.contextualActions = actions
+        host.controller.transportBarCustomMenuItems = menus
     }
 
     private var actions: [UIAction] {
         var actions: [UIAction] = []
-        if let segment = model.segment {
+        if let segment = controls.segment {
             actions.append(UIAction(title: segment.skipLabel, image: UIImage(systemName: "forward.end")) { [model] _ in model.skip(segment) })
-            if segment.type == "Outro", model.hasNext {
+            if segment.type == "Outro", controls.hasNext {
                 actions.insert(UIAction(title: "Play next", image: UIImage(systemName: "play.fill")) { [model] _ in model.playNext() }, at: 0)
             }
         }
@@ -125,22 +152,22 @@ private struct VideoController: UIViewControllerRepresentable {
     private var menus: [UIMenuElement] {
         guard !model.isLive else { return [] }
         var menus: [UIMenuElement] = []
-        if !model.subtitleTracks.isEmpty {
-            var items = [UIAction(title: "Off", state: model.subtitle == nil ? .on : .off) { [model] _ in model.chooseSubtitles(nil) }]
-            for (index, track) in model.subtitleTracks.enumerated() where ["READY", "PENDING"].contains(track.status) || track.requiresTranscode {
-                items.append(UIAction(title: track.label(index), state: model.subtitle == track.streamIndex ? .on : .off) { [model] _ in model.chooseSubtitles(track) })
+        if !controls.subtitleTracks.isEmpty {
+            var items = [UIAction(title: "Off", state: controls.subtitle == nil ? .on : .off) { [model] _ in model.chooseSubtitles(nil) }]
+            for (index, track) in controls.subtitleTracks.enumerated() where ["READY", "PENDING"].contains(track.status) || track.requiresTranscode {
+                items.append(UIAction(title: track.label(index), state: controls.subtitle == track.streamIndex ? .on : .off) { [model] _ in model.chooseSubtitles(track) })
             }
             menus.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children: items))
         }
-        if model.audioTracks.count > 1 {
-            menus.append(UIMenu(title: "Audio", image: UIImage(systemName: "waveform"), options: .singleSelection, children: model.audioTracks.enumerated().map { index, track in
-                UIAction(title: track.label(index), state: model.audio == track.streamIndex ? .on : .off) { [model] _ in model.chooseAudio(track) }
+        if controls.audioTracks.count > 1 {
+            menus.append(UIMenu(title: "Audio language", image: UIImage(systemName: "globe"), options: .singleSelection, children: controls.audioTracks.enumerated().map { index, track in
+                UIAction(title: track.label(index), state: controls.audio == track.streamIndex ? .on : .off) { [model] _ in model.chooseAudio(track) }
             }))
         }
         menus.append(UIMenu(title: "Picture quality", image: UIImage(systemName: "slider.horizontal.3"), options: .singleSelection, children: Quality.choices.map { choice in
-            UIAction(title: choice.name, state: model.chosenQuality == choice ? .on : .off) { [model] _ in model.chooseQuality(choice) }
+            UIAction(title: choice.name, state: controls.quality == choice ? .on : .off) { [model] _ in model.chooseQuality(choice) }
         }))
-        if model.hasNext { menus.append(UIAction(title: "Play next", image: UIImage(systemName: "forward.end.fill")) { [model] _ in model.playNext() }) }
+        if controls.hasNext { menus.append(UIAction(title: "Play next", image: UIImage(systemName: "forward.end.fill")) { [model] _ in model.playNext() }) }
         return menus
     }
 
@@ -152,6 +179,11 @@ private struct VideoController: UIViewControllerRepresentable {
         init(_ model: PlayerModel) {
             self.model = model
             isLive = model.isLive
+        }
+
+        func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
+                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) {
+            model.showsControls = visible
         }
 
         func nextChannelInterstitialViewController(for controller: AVPlayerViewController) -> UIViewController { interstitial(1) }
@@ -179,9 +211,9 @@ private struct VideoController: UIViewControllerRepresentable {
 
     /// Holds the system player, so that a remote's channel buttons can be heard as well.
     final class Host: UIViewController {
-        private let controller: AVPlayerViewController
+        let controller: AVPlayerViewController
+        var shown: Controls?
         private let model: PlayerModel
-        private var shown = ""
 
         init(controller: AVPlayerViewController, model: PlayerModel) {
             self.controller = controller
@@ -211,20 +243,6 @@ private struct VideoController: UIViewControllerRepresentable {
             overlay.didMove(toParent: controller)
         }
 
-        /// Setting these again closes a menu someone has open, so only do it for a real change.
-        func show(actions: [UIAction], menus: [UIMenuElement]) {
-            let now = actions.map(\.title).joined(separator: "|") + "#" + menus.map(Self.describe).joined(separator: "|")
-            guard now != shown else { return }
-            shown = now
-            controller.contextualActions = actions
-            controller.transportBarCustomMenuItems = menus
-        }
-
-        private static func describe(_ element: UIMenuElement) -> String {
-            guard let menu = element as? UIMenu else { return element.title }
-            return menu.title + menu.children.map { "\($0.title)\(($0 as? UIAction)?.state == .on ? "*" : "")" }.joined(separator: ",")
-        }
-
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             if model.isLive, let type = presses.first?.type, type == .pageUp || type == .pageDown {
                 model.changeChannel(by: type == .pageUp ? 1 : -1)
@@ -241,7 +259,7 @@ private struct SubtitleOverlay: View {
         ZStack {
             lines(model.cues.filter { $0.atTop || style.position == .top }, style).frame(maxHeight: .infinity, alignment: .top)
             lines(model.cues.filter { !$0.atTop && style.position != .top }, style)
-                .padding(.bottom, style.position == .raised ? 150 : 0).frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, model.showsControls ? 270 : style.position == .raised ? 150 : 0).frame(maxHeight: .infinity, alignment: .bottom)
             if let note = model.note {
                 Text(note).font(.callout).padding(.horizontal, 30).padding(.vertical, 16).background(.black.opacity(0.7), in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

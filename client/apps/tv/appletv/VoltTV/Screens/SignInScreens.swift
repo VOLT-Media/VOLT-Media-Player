@@ -18,6 +18,18 @@ private struct Panel<Content: View>: View {
     }
 }
 
+/// Under a wide text field, Down goes to whatever is nearest its middle. One button per row makes that the first one.
+private struct FormButtons<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View { VStack(alignment: .leading, spacing: 24) { content } }
+}
+
+private extension View {
+    /// The system draws an empty field almost black, which disappears on this background.
+    func visibleField() -> some View { background(Theme.surface, in: Capsule()) }
+}
+
 private struct RetryButtons: View {
     @Environment(AppModel.self) private var model
 
@@ -42,8 +54,9 @@ struct ConnectScreen: View {
                 .keyboardType(.URL).textContentType(.URL).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .onSubmit(connect)
                 .accessibilityIdentifier("serverAddress")
+                .visibleField()
             Problem(text: problem)
-            HStack(spacing: 24) {
+            FormButtons {
                 Button(busy ? "Connecting…" : "Connect", action: connect).buttonStyle(ActionStyle(prominent: true)).disabled(address.isEmpty || busy)
                 if model.client != nil { Button("Cancel") { Task { await model.open() } }.buttonStyle(ActionStyle()).disabled(busy) }
             }
@@ -107,9 +120,9 @@ struct AccountsScreen: View {
     var body: some View {
         if let locked {
             Panel(title: "Enter \(locked.displayName)’s PIN", message: "Forgot it? The person who runs this server can clear it on the Users page.") {
-                SecureField("PIN", text: $pin).keyboardType(.numberPad).onSubmit { open(locked) }.accessibilityIdentifier("pin")
+                SecureField("PIN", text: $pin).keyboardType(.numberPad).onSubmit { open(locked) }.accessibilityIdentifier("pin").visibleField()
                 Problem(text: problem)
-                HStack(spacing: 24) {
+                FormButtons {
                     Button("Continue") { open(locked) }.buttonStyle(ActionStyle(prominent: true)).disabled(pin.isEmpty || busy)
                     Button("Back", action: unlockSomeoneElse).buttonStyle(ActionStyle())
                 }
@@ -267,12 +280,12 @@ private struct PasswordForm: View {
     var body: some View {
         Panel(title: "Sign in to \(model.serverName)") {
             TextField("Username", text: $username).textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .accessibilityIdentifier("username")
-            SecureField("Password", text: $password).textContentType(.password).accessibilityIdentifier("password")
-            if needsPin { SecureField("Account PIN", text: $pin).keyboardType(.numberPad) }
-            if needsCode { TextField("Two-step code", text: $code).textContentType(.oneTimeCode).autocorrectionDisabled() }
+                .accessibilityIdentifier("username").visibleField()
+            SecureField("Password", text: $password).textContentType(.password).accessibilityIdentifier("password").visibleField()
+            if needsPin { SecureField("Account PIN", text: $pin).keyboardType(.numberPad).visibleField() }
+            if needsCode { TextField("Two-step code", text: $code).textContentType(.oneTimeCode).autocorrectionDisabled().visibleField() }
             Problem(text: problem)
-            HStack(spacing: 24) {
+            FormButtons {
                 Button(busy ? "Signing in…" : "Sign in", action: submit).buttonStyle(ActionStyle(prominent: true))
                     .disabled(username.isEmpty || password.isEmpty || busy)
                 Button("Use your phone instead", action: back).buttonStyle(ActionStyle())

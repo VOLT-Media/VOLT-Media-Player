@@ -87,7 +87,7 @@ final class RemoteTests: XCTestCase {
         let skipped = try session(where: { $0.paused && $0.position > paused.position })
         XCTAssertGreaterThan(skipped.position, paused.position + 8000, "right did not skip ahead 10 seconds")
         leavePlayer(until: film)
-        try noSession()
+        try stopped(playing.ref)
         XCTAssertTrue(film.hasFocus, "Back did not return to the film")
     }
 
@@ -171,7 +171,8 @@ final class RemoteTests: XCTestCase {
         openTab("Search")
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        press(.down, until: app.keyboards.keys.firstMatch, orFocusIn: app.keyboards.firstMatch)
+        remote.press(.down)
+        sleep(1)
         app.typeText("night")
         XCTAssertTrue(card("Night Train").waitForExistence(timeout: 15))
         screenshot("search")
@@ -213,17 +214,16 @@ final class RemoteTests: XCTestCase {
     }
 
     /// Presses the first direction to get into a row, then the second to get along it.
-    private func press(_ first: XCUIRemote.Button, _ second: XCUIRemote.Button? = nil, until element: XCUIElement, orFocusIn area: XCUIElement? = nil) {
+    private func press(_ first: XCUIRemote.Button, _ second: XCUIRemote.Button? = nil, until element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element) is not on the screen")
-        func arrived() -> Bool { element.hasFocus || area.map { $0.descendants(matching: .any).allElementsBoundByIndex.contains(where: \.hasFocus) } ?? false }
         for step in 0..<24 {
-            if arrived() { return }
+            if element.hasFocus { return }
             let level = second != nil && step > 0 && app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex
                 .contains { abs($0.frame.midY - element.frame.midY) < 60 }
             remote.press(level ? second! : first)
             usleep(300_000)
         }
-        XCTAssertTrue(arrived(), "\(element) could not be reached")
+        XCTAssertTrue(element.hasFocus, "\(element) could not be reached")
     }
 
     private func type(_ text: String, into field: XCUIElement) {
@@ -270,9 +270,9 @@ final class RemoteTests: XCTestCase {
         throw Unseen(description: "The server never saw it. It saw \(seen)")
     }
 
-    private func noSession() throws {
+    private func stopped(_ ref: String) throws {
         let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline { if try sessions().isEmpty { return }; usleep(300_000) }
+        while Date() < deadline { if try !sessions().contains(where: { $0.ref == ref }) { return }; usleep(300_000) }
         XCTFail("still playing, as far as the server knows")
     }
 

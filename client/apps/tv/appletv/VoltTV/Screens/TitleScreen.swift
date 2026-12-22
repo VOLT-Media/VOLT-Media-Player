@@ -92,7 +92,7 @@ private struct TitleDetails: View {
     private var facts: String {
         let seasons = title.orderedSeasons.filter { $0.seasonNumber > 0 }.count
         let facts: [String?] = [
-            title.metadata?.year.map(String.init), title.metadata?.officialRating,
+            title.metadata?.year.map(String.init) ?? (title.isSeries ? nil : title.subtitle), title.metadata?.officialRating,
             title.isSeries ? seasons == 0 ? nil : seasons == 1 ? "1 season" : "\(seasons) seasons" : durationText(title.runtimeMs),
             title.metadata?.combinedRating.map { "★ " + $0.formatted(.number.precision(.fractionLength(1))) },
             title.metadata?.genres?.prefix(3).joined(separator: ", "), title.mediaFeatures?.joined(separator: " · "),

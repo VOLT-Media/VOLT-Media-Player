@@ -319,7 +319,12 @@ struct PlaybackStart: Codable {
 
     var isDirect: Bool { session.selectedMethod == "DIRECT_FILE" }
     /// The master playlist names the codecs, which AVPlayer needs for Dolby Vision and Atmos.
-    var path: String? { isDirect ? delivery.fileUrl : delivery.masterManifestUrl ?? delivery.variantManifestUrl }
+    /// It leaves out subtitles, which the app draws itself. The system would add a second menu for them.
+    var path: String? {
+        if isDirect { return delivery.fileUrl }
+        guard let master = delivery.masterManifestUrl else { return delivery.variantManifestUrl }
+        return master + (master.contains("?") ? "&" : "?") + "subtitles=off"
+    }
 }
 
 struct LiveGuide: Codable, Hashable {

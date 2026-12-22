@@ -130,11 +130,9 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(found.libraries.flatMap(\.items).map(\.title), ["Night Train"])
 
         let card = try XCTUnwrap(films.items.first { $0.title == "Direct Film" })
-        if let poster = card.posterUrl {
-            let (data, response) = try await client.file(poster)
-            XCTAssertEqual(response.statusCode, 200)
-            XCTAssertGreaterThan(data.count, 500)
-        }
+        let (data, response) = try await client.file(try XCTUnwrap(card.posterUrl))
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertGreaterThan(data.count, 500)
         let loaded = try await client.title(library: "shows", title: "night-train")
         let show = try XCTUnwrap(loaded)
         XCTAssertTrue(show.isSeries)
@@ -221,7 +219,10 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(start.lease.mediaTimeOriginMs, 0, "the stream must run on the film's own clock")
         let variant = try XCTUnwrap(start.delivery.variantManifestUrl)
         XCTAssertTrue(variant.hasSuffix("native-vod.m3u8"), variant)
-        try await client.waitForStream(try XCTUnwrap(start.path))
+        let master = try XCTUnwrap(start.path)
+        try await client.waitForStream(master)
+        let (playlist, _) = try await client.file(master)
+        XCTAssertFalse(String(decoding: playlist, as: UTF8.self).contains("SUBTITLES"), "the system would show its own subtitles menu too")
         let (manifest, _) = try await client.file(variant)
         let seconds = String(decoding: manifest, as: UTF8.self).components(separatedBy: "#EXTINF:").dropFirst()
             .compactMap { Double($0.prefix { $0 != "," }) }.reduce(0, +)

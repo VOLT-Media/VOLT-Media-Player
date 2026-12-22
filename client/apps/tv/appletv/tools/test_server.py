@@ -64,6 +64,8 @@ def make_library(root):
     ]
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda job: video(*job), jobs))
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=size=600x900", "-frames:v", "1", str(notes / "poster.jpg")],
+                   check=True)
     return films, shows.parent.parent, notes
 
 
@@ -87,6 +89,14 @@ class Volt:
         if answer.get("errors"):
             raise RuntimeError(answer["errors"])
         return answer["data"]
+
+    def upload_posters(self, poster):
+        # The server makes its own from the videos only where FFmpeg can write WebP, which Homebrew's can't.
+        for slug in ("films", "shows"):
+            for item in self.graphql("query($s: String!) { playerLibrary(slug: $s) { items { titleId } } }", s=slug)["playerLibrary"]["items"]:
+                headers = {"Content-Type": "image/jpeg", "Authorization": f"Bearer {self.token}", "X-Volt-Client": self.client}
+                urllib.request.urlopen(urllib.request.Request(
+                    f"{self.origin}/artwork/items/{item['titleId']}/primary", poster.read_bytes(), headers, method="PUT"), timeout=30).close()
 
     def sign_in(self):
         device = {"clientDeviceId": "test-phone", "name": "Test phone", "platform": "web"}
@@ -216,6 +226,7 @@ def main():
             return found[0] and found[1] and found[0]["totalCount"] == 11 and found[1]["totalCount"] == 1 and \
                 all(item["playableRef"] for item in found[0]["items"])
         wait_until("the library", ready)
+        volt.upload_posters(notes / "poster.jpg")
         ThreadingHTTPServer.daemon_threads = True
         phone = ThreadingHTTPServer(("127.0.0.1", chosen.port + 1), helper(volt, notes, chosen.port + 1))
         serving = Thread(target=phone.serve_forever)

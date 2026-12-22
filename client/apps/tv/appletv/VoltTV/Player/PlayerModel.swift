@@ -30,6 +30,9 @@ final class PlayerModel {
     /// A short message over the video, for trouble that doesn't stop it.
     private(set) var note: String?
 
+    /// The system's playback bar is showing, so subtitles move up out of its way.
+    var showsControls = false
+
     let player = AVPlayer()
     var isLive: Bool { !channels.isEmpty }
     var look: PlayerPreferences { app.preferences }
