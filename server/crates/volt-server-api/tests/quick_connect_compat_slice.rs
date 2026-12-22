@@ -207,6 +207,75 @@ async fn quick_connect_should_sign_in_a_device_after_a_user_approves_its_code() 
     .await
 }
 
+/// Native apps get tokens to keep, where browsers get cookies.
+#[tokio::test]
+async fn quick_connect_should_give_a_native_app_its_own_refresh_token() -> Result<()> {
+    run_datastore_case(|config, expected_engine| async move {
+        let app = Arc::new(App::new(config)?);
+        assert_eq!(app.datastore().engine(), expected_engine);
+        let owner = owner_access_token(&app, "quick-connect-native-owner")?;
+        let router = router(app);
+        let device = json!({ "clientDeviceId": "tv-device-1", "name": "Apple TV", "platform": "tvos" });
+        let graphql = |client: Option<String>, body: Value| {
+            let router = router.clone();
+            async move {
+                let mut builder = Request::builder()
+                    .method(Method::POST)
+                    .uri("/graphql")
+                    .header(CONTENT_TYPE, "application/json");
+                if let Some(client) = client {
+                    builder = builder.header("x-volt-client", client);
+                }
+                let response = router
+                    .oneshot(builder.body(Body::from(serde_json::to_vec(&body)?))?)
+                    .await?;
+                assert!(response.headers().get(axum::http::header::SET_COOKIE).is_none()
+                    || body["query"].as_str().is_some_and(|query| query.contains("requestClient")));
+                let bytes = to_bytes(response.into_body(), usize::MAX).await?;
+                Ok::<Value, anyhow::Error>(serde_json::from_slice(&bytes)?)
+            }
+        };
+        let approval = graphql(None, json!({
+            "query": "mutation($i: ClientAuthorizationInput!) { requestClientAuthorization(input: $i) { clientToken } }",
+            "variables": { "i": device },
+        }))
+        .await?;
+        let client = approval["data"]["requestClientAuthorization"]["clientToken"]
+            .as_str()
+            .context("client token")?
+            .to_string();
+        let (_, body) = request_with_headers(
+            router.clone(), Method::POST, "/QuickConnect/Initiate", TV_AUTHORIZATION, None,
+        )
+        .await?;
+        let code: Value = serde_json::from_str(&body)?;
+        let sign_in = json!({
+            "query": "mutation($s: String!, $d: DeviceRegistrationInput!) { signInWithQuickConnect(secret: $s, device: $d) { accessToken refreshToken } }",
+            "variables": { "s": code["Secret"], "d": device },
+        });
+        let early = graphql(Some(client.clone()), sign_in.clone()).await?;
+        assert!(early["errors"].is_array(), "{early}");
+        let approve = format!("/QuickConnect/Authorize?code={}", code["Code"].as_str().context("code")?);
+        let (status, _) = request(router.clone(), Method::POST, &approve, Some(&owner), None).await?;
+        assert_eq!(status, StatusCode::OK);
+        let unapproved_client = graphql(None, sign_in.clone()).await?;
+        assert_eq!(unapproved_client["errors"][0]["extensions"]["code"], "CLIENT_NOT_AUTHORIZED");
+        let signed_in = graphql(Some(client.clone()), sign_in.clone()).await?;
+        let refresh = &signed_in["data"]["signInWithQuickConnect"]["refreshToken"];
+        assert!(refresh.is_string(), "{signed_in}");
+        let refreshed = graphql(Some(client.clone()), json!({
+            "query": "mutation($i: RefreshSessionInput!) { refreshSession(input: $i) { accessToken } }",
+            "variables": { "i": { "refreshToken": refresh } },
+        }))
+        .await?;
+        assert!(refreshed["data"]["refreshSession"]["accessToken"].is_string(), "{refreshed}");
+        let twice = graphql(Some(client), sign_in).await?;
+        assert!(twice["errors"].is_array(), "a code worked twice");
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 async fn quick_connect_unknown_secret_and_code_are_not_found() -> Result<()> {
     run_datastore_case(|config, expected_engine| async move {
