@@ -32,7 +32,32 @@ pub fn endpoint(raw: &str) -> Result<(Url, Vec<SocketAddr>)> {
     if addresses.is_empty() || addresses.iter().any(|a| forbidden_ip(a.ip())) {
         bail!("That address is not a supported tuner or guide address");
     }
+    // An internet hostname must stay on the internet: if its DNS answer later
+    // points at this server or the home network, refuse rather than connect.
+    if internet_hostname(&url) && addresses.iter().any(|a| local(a.ip())) {
+        bail!("That internet address now points to a private device");
+    }
     Ok((url, addresses))
+}
+/// A DNS name that is not a home-network name: tuners on the LAN are reached by IP
+/// address, a single-label name, or a local suffix such as `.local` or `.lan`.
+fn internet_hostname(url: &Url) -> bool {
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    const LOCAL_SUFFIXES: [&str; 7] = [
+        ".local",
+        ".lan",
+        ".home",
+        ".home.arpa",
+        ".internal",
+        ".localdomain",
+        ".localhost",
+    ];
+    host.contains('.')
+        && host != "localhost"
+        && !LOCAL_SUFFIXES.iter().any(|suffix| host.ends_with(suffix))
 }
 fn forbidden_ip(ip: IpAddr) -> bool {
     match ip {

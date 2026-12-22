@@ -907,6 +907,8 @@ fn max_active_sessions_does_not_block_existing_authenticated_requests_case(
 ) -> Result<()> {
     let app = app_for_config(config, expected_engine)?;
     let system_actor = app.system_actor();
+    // The owner can never be limited to zero sessions, so test with another account.
+    app.bootstrap_owner("owner", "Owner", "secret-password")?;
     let user = app.create_user(CreateUserCommand {
         username: "existing-session".to_string(),
         display_name: "Existing Session".to_string(),

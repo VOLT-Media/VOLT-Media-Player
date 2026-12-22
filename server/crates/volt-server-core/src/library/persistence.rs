@@ -692,6 +692,22 @@ impl LibraryRepository for StoreLibraryRepository {
         })
     }
 
+    fn list_genres_for_movie(&self, movie_id: MovieId) -> Result<Vec<String>> {
+        let datastore = self.datastore();
+        let params = vec![SqlArg::Text(movie_id.to_string())];
+        wait_for_sql(async move {
+            let rows = SqlRuntime::fetch_all(
+                datastore.read_exec(),
+                "select genre from movie_genres where movie_id = {} order by position_index",
+                &params,
+            )
+            .await?;
+            rows.iter()
+                .map(|row| row.text("genre"))
+                .collect::<Result<Vec<_>>>()
+        })
+    }
+
     fn count_movies(&self, root_ids: &[LibraryId]) -> Result<u64> {
         if root_ids.is_empty() {
             return Ok(0);

@@ -285,10 +285,8 @@ async fn named_configuration_should_return_known_read_models_case(
     assert_eq!(encoding.status(), StatusCode::OK);
     let body = to_bytes(encoding.into_body(), usize::MAX).await?;
     let encoding_body: Value = serde_json::from_slice(&body)?;
-    assert_eq!(
-        encoding_body["TranscodingTempPath"],
-        root.join("playback-hls").to_string_lossy().as_ref()
-    );
+    // Server folders are for administrators only.
+    assert!(encoding_body.get("TranscodingTempPath").is_none());
     assert_eq!(encoding_body["HardwareAccelerationType"], "none");
 
     let metadata = router
@@ -557,8 +555,11 @@ async fn exercise_configuration_write_persistence(
         encoding["HardwareDecodingCodecs"],
         json!(["h264", "hevc", "vp9"])
     );
+    assert!(encoding.get("TranscodingTempPath").is_none());
+    let owner_encoding =
+        get_json(router.clone(), "/System/Configuration/encoding", &owner_token).await?;
     assert_eq!(
-        encoding["TranscodingTempPath"],
+        owner_encoding["TranscodingTempPath"],
         root.join("playback-hls").to_string_lossy().as_ref()
     );
     let hardware_status = app.hardware_acceleration_status(&owner_actor)?;
@@ -631,7 +632,8 @@ async fn exercise_configuration_write_persistence(
     assert_eq!(branding["LoginDisclaimer"], "Use nice headphones.");
     assert_eq!(branding["CustomCss"], ".login { color: #fff; }");
     assert_eq!(branding["SplashscreenEnabled"], true);
-    assert_eq!(branding["SplashscreenLocation"], "/keep-me");
+    // The splashscreen's file location is a server path, shown to admins only.
+    assert!(branding.get("SplashscreenLocation").is_none());
 
     let missing = post_json(
         router,

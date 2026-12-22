@@ -186,16 +186,16 @@ fn save_item_lyrics(
     extension: &str,
     body: &[u8],
 ) -> anyhow::Result<Option<LyricDto>> {
-    let Some(source) = app.lyric_media_sources(actor, item_id)?.into_iter().next() else {
+    let Some(source) = app.lyric_media_sources_for_write(actor, item_id)?.into_iter().next() else {
         return Ok(None);
     };
     let sidecar_path = lyric_sidecar_path(Path::new(&source.path), extension);
-    std::fs::write(&sidecar_path, body)?;
+    volt_server_core::safe_fs::replace_file_no_follow(&sidecar_path, body)?;
     parse_lyrics_file(&sidecar_path).map(|lyrics| lyrics.or(Some(txt_lyrics(body))))
 }
 
 fn delete_item_lyrics(app: &App, actor: &ActorContext, item_id: &str) -> anyhow::Result<bool> {
-    let sources = app.lyric_media_sources(actor, item_id)?;
+    let sources = app.lyric_media_sources_for_write(actor, item_id)?;
     if sources.is_empty() {
         return Ok(false);
     }

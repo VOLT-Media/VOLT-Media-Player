@@ -105,7 +105,7 @@ private struct ServerForm: View {
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(submit)
             if !address.isEmpty && ServerAddress(address) == nil {
-                Text("Enter an HTTP or HTTPS server address, including its port if needed.")
+                Text("Enter the server address, including its port if needed. Servers outside your home network need https://.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
