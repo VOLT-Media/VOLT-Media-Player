@@ -335,6 +335,7 @@ function emptySubtitleTracks(): PlaybackSubtitleTrackOption[] {
 }
 
 class MockRuntime implements VoltRuntimeLike {
+  loadPlayerLibraryTitles = vi.fn(async () => ({ playerLibraryTitles: [] }));
   loadPlayerSearch = vi.fn(async () => ({ playerSearch: { totalCount: 0, libraries: [] } }));
   loadSavedLists = vi.fn(async () => ({ collections: [], playlists: [] }));
   loadDiscoveryNavigation = vi.fn(async () => ({discoveryNavigation:{movies:1,shows:1,anime:0}}));
@@ -2160,6 +2161,17 @@ describe("Volt browser player", () => {
     } else {
       expect(footer).toBeNull();
     }
+  });
+
+  it("gives each show one place in Up next on a TV", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android; wv) Chrome/153.0 Android TV");
+    const runtime = new MockRuntime();
+    runtime.restoreAuthenticated();
+    runtime.playerHome = { ...runtime.playerHome, continueWatching: [EPISODE_CONTINUE],
+      nextUp: [NEXT_UP_ENTRY, { ...NEXT_UP_ENTRY, playableRef: "episode:other", titleSlug: "severance", title: "Severance" }] };
+    renderApp(runtime, "/player");
+    const shelf = (await screen.findByRole("heading", { name: "Up next for you" })).closest(".home-continue") as HTMLElement;
+    expect(Array.from(shelf.querySelectorAll(".continue-play .browse-caption strong")).map(name => name.textContent)).toEqual(["Station Eleven", "Severance"]);
   });
 
   it("keeps menu links that would repeat another link or open an empty page out of the way", async () => {

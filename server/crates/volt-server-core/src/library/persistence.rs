@@ -790,6 +790,35 @@ impl LibraryRepository for StoreLibraryRepository {
         })
     }
 
+    fn best_video_widths(&self, root_id: LibraryId) -> Result<HashMap<String, u32>> {
+        let datastore = self.datastore();
+        let root = SqlArg::Text(root_id.to_string());
+        wait_for_sql(async move {
+            let rows = SqlRuntime::fetch_all(
+                datastore.read_exec(),
+                "
+            select owner_id as title_id, max(width) as width
+            from media_sources
+            where library_root_id = {} and owner_kind = 'movie'
+              and availability_status = 'available' and width is not null
+            group by owner_id
+            union all
+            select episodes.series_id as title_id, max(media_sources.width) as width
+            from media_sources
+            join episodes on episodes.episode_id = media_sources.owner_id
+            where media_sources.library_root_id = {} and media_sources.owner_kind = 'episode'
+              and media_sources.availability_status = 'available' and media_sources.width is not null
+            group by episodes.series_id
+            ",
+                &[root.clone(), root],
+            )
+            .await?;
+            rows.iter()
+                .map(|row| Ok((row.text("title_id")?, u32::try_from(row.i64("width")?)?)))
+                .collect()
+        })
+    }
+
     fn list_movie_genres(&self, root_ids: &[LibraryId]) -> Result<Vec<String>> {
         if root_ids.is_empty() {
             return Ok(Vec::new());

@@ -56,7 +56,7 @@ fn movie(id: i64) -> Option<Value> {
     Some(json!({
         "id": id, "title": title, "original_title": title, "release_date": date,
         "overview": format!("{title} from {}", &date[..4]), "poster_path": path,
-        "backdrop_path": "/backdrop.jpg", "vote_count": 5000, "popularity": 20.0,
+        "backdrop_path": "/backdrop.jpg", "vote_count": 5000, "vote_average": 8.2, "popularity": 20.0,
         "genres": [{"id": 18, "name": "Drama"}], "runtime": 100,
         "external_ids": {"imdb_id": format!("tt{id:07}")},
         "images": {
@@ -630,8 +630,28 @@ async fn cast_lists_and_people_follow_what_the_viewer_may_see() -> Result<()> {
                 .is_null()
         );
 
+        let search = "query($query: String!) {
+            searchPeople(query: $query) { id name photoUrl titleCount } }";
+        let found = server.ask(search, json!({"query": "rowan al"})).await?;
+        assert_eq!(
+            found["searchPeople"],
+            json!([{
+                "id": "tmdb-500", "name": "Alex Rowan",
+                "photoUrl": "/artwork/person/tmdb-500", "titleCount": 1
+            }])
+        );
+        let found = server.ask(search, json!({"query": "owan"})).await?;
+        assert_eq!(found["searchPeople"], json!([]));
+
+        let index = "{ playerLibraryIndex(slug: \"movies\") { rating genres year } }";
+        let index = server.ask(index, json!({})).await?;
+        assert_eq!(
+            index["playerLibraryIndex"],
+            json!([{"rating": 8.2, "genres": ["Drama"], "year": 1999}])
+        );
+
         // A viewer may look, but not manage.
-        server.app.create_user(CreateUserCommand {
+        let account = server.app.create_user(CreateUserCommand {
             username: "viewer".into(),
             display_name: "Viewer".into(),
             password: "viewer-password".into(),
@@ -663,6 +683,14 @@ async fn cast_lists_and_people_follow_what_the_viewer_may_see() -> Result<()> {
                 "{query}: {answer}"
             );
         }
+        // Without the library, its cast cannot be found either.
+        let limit = "mutation($id: String!) { setUserLibraryAccess(userId: $id,
+            access: { allLibraries: false, libraryIds: [] }) { allLibraries } }";
+        server
+            .ask(limit, json!({"id": account.id.to_string()}))
+            .await?;
+        let found = server.ask_as(&viewer, search, json!({"query": "alex"})).await?;
+        assert_eq!(found["data"]["searchPeople"], json!([]), "{found}");
         let (status, _) = server
             .send(
                 &viewer,
