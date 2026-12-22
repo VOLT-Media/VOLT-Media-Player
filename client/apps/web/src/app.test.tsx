@@ -2313,7 +2313,7 @@ describe("Volt browser player", () => {
       expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(false);
       await screen.findByRole("heading", { level: 1, name: "Arrival" });
       const play = screen.getByRole("link", {name: /Resume at/i});
-      expect(play).toHaveFocus();
+      await waitFor(() => expect(play).toHaveFocus());
       expect(fireEvent.keyUp(play, { key: "Enter" })).toBe(false);
       expect(window.location.pathname).toBe("/player/films/arrival");
       expect(screen.getByRole("link", { name: /Resume at/i })).toBeEnabled();
