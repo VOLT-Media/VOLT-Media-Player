@@ -17,7 +17,7 @@ describe("server navigation", () => {
     render(<MemoryRouter initialEntries={["/admin/users"]}><AdminNavigation auth={auth()} onSignOut={() => {}} /></MemoryRouter>);
     const nav = screen.getByRole("navigation", { name: "Server navigation" });
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "My account", "Activity log",
+      "Overview", "Watching now", "Users & history", "Manage users", "Devices", "Libraries", "Playback & encoding", "Live TV & DVR", "Kodi add-ons", "Backups", "My account", "Activity log",
     ]);
     expect(screen.getByRole("link", { name: "Manage users" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /Back to Volt/ })).toHaveAttribute("href", "/player/");

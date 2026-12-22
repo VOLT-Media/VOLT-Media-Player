@@ -223,14 +223,8 @@ async fn forget_missing_artifacts(pool: &sqlx::SqlitePool) -> Result<()> {
         .await?;
     let mut tx = pool.begin().await?;
     for (rows, delete) in [
-        (
-            subtitles,
-            "DELETE FROM subtitle_artifacts WHERE rowid = ?",
-        ),
-        (
-            previews,
-            "DELETE FROM trickplay_artifacts WHERE rowid = ?",
-        ),
+        (subtitles, "DELETE FROM subtitle_artifacts WHERE rowid = ?"),
+        (previews, "DELETE FROM trickplay_artifacts WHERE rowid = ?"),
     ] {
         for row in rows {
             if !Path::new(&row.try_get::<String, _>("path")?).exists() {

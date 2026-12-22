@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use serde_json::json;
-use volt_model::jobs::{
-    JobConcurrencyPolicy, JobOwner, JobOwnerKind, JobSchedule, JobTriggerKind,
-};
+use volt_model::jobs::{JobConcurrencyPolicy, JobOwner, JobOwnerKind, JobSchedule, JobTriggerKind};
 
 use super::BackupService;
 use super::model::BackupTrigger;

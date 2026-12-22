@@ -332,7 +332,10 @@ pub(crate) async fn download(
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
-        .replace(|c: char| !(c.is_ascii_alphanumeric() || "-_. ".contains(c)), "_");
+        .replace(
+            |c: char| !(c.is_ascii_alphanumeric() || "-_. ".contains(c)),
+            "_",
+        );
     match ServeFile::new(path).try_call(request).await {
         Ok(response) => {
             let mut response = response.into_response();
@@ -364,7 +367,10 @@ pub(crate) async fn upload(
         Err(response) => return response,
     };
     if !actor.is_authenticated() && !actor.is_system {
-        return upload_error(StatusCode::UNAUTHORIZED, "Sign in again to upload a backup.");
+        return upload_error(
+            StatusCode::UNAUTHORIZED,
+            "Sign in again to upload a backup.",
+        );
     }
     let app = state.app.clone();
     let starting = (app.clone(), actor.clone());
@@ -393,9 +399,11 @@ pub(crate) async fn upload(
     })
     .await
     {
-        Ok(Ok(backup)) => {
-            (StatusCode::OK, Json(json!({ "fileName": backup.file_name }))).into_response()
-        }
+        Ok(Ok(backup)) => (
+            StatusCode::OK,
+            Json(json!({ "fileName": backup.file_name })),
+        )
+            .into_response(),
         Ok(Err(error)) => {
             warn!(error = format!("{error:#}"), "uploaded backup was refused");
             upload_error(StatusCode::UNPROCESSABLE_ENTITY, &error.to_string())

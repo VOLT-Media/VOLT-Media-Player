@@ -173,7 +173,12 @@ pub(super) fn extract(path: &Path, target: &Path) -> Result<BackupManifest> {
 fn read_all(path: &Path, target: Option<&Path>) -> Result<BackupManifest> {
     let mut archive = open(path)?;
     let mut entries = archive.entries()?;
-    let manifest = parse_manifest(entries.next().context("The file is empty.")??)?;
+    let manifest = parse_manifest(
+        entries
+            .next()
+            .context("The file is empty.")?
+            .context("This file is not a VOLT backup.")?,
+    )?;
     let mut database_seen = false;
 
     for entry in entries {

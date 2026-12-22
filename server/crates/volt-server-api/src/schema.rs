@@ -778,6 +778,7 @@ async fn graphql_ws_handler(
             .on_upgrade(move |stream| async move {
                 // A socket can outlive client approval, a login session or a role
                 // change. Revalidate before accepting operations and delivering data.
+                let restarting_app = app.clone();
                 let authorization = Arc::new(parking_lot::Mutex::new(None));
                 let incoming_authorization = authorization.clone();
                 let outgoing_authorization = authorization.clone();
@@ -805,7 +806,7 @@ async fn graphql_ws_handler(
                     .map(|()| message);
                     std::future::ready(result)
                 });
-                GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
+                let socket = GraphQLWebSocket::new_with_pair(sink, input, schema, protocol)
                     .with_data(data)
                     .on_connection_init(move |payload| {
                         let app = app.clone();
@@ -826,8 +827,13 @@ async fn graphql_ws_handler(
                             Ok(data)
                         }
                     })
-                    .serve()
-                    .await;
+                    .serve();
+                // A restart closes the data this socket reads. Closing the socket makes
+                // the client connect to the new one.
+                tokio::select! {
+                    _ = socket => {}
+                    _ = restarting_app.restart_requested() => {}
+                }
             })
             .into_response(),
         false,

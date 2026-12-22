@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::header::{AUTHORIZATION, CONTENT_DISPOSITION};
 use axum::http::{Method, Request, StatusCode};
-use axum::Router;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use tower::ServiceExt;
@@ -222,11 +222,15 @@ async fn a_downloaded_backup_restores_into_an_empty_server() -> Result<()> {
     let uploaded = uploaded["fileName"].as_str().context("name")?.to_string();
     assert!(uploaded.starts_with("uploaded-"));
 
-    let restore = "mutation($f: String!, $p: String!) { restoreBackup(fileName: $f, password: $p) }";
+    let restore =
+        "mutation($f: String!, $p: String!) { restoreBackup(fileName: $f, password: $p) }";
     let refused = new
         .graphql(&new.token, restore, json!({ "f": uploaded, "p": "wrong" }))
         .await?;
-    assert_eq!(refused["errors"][0]["message"], "That password is not right.");
+    assert_eq!(
+        refused["errors"][0]["message"],
+        "That password is not right."
+    );
     let accepted = new
         .graphql(&new.token, restore, json!({ "f": uploaded, "p": PASSWORD }))
         .await?;
@@ -255,9 +259,18 @@ async fn a_downloaded_backup_restores_into_an_empty_server() -> Result<()> {
         "Family films"
     );
     let read = |path: &str| std::fs::read(root.join(path)).ok();
-    assert_eq!(read("user-images/a/profile.png").as_deref(), Some(&b"face"[..]));
-    assert_eq!(read("item-images/b/poster.png").as_deref(), Some(&b"poster"[..]));
-    assert_eq!(read("artwork/c/poster.webp").as_deref(), Some(&b"downloaded"[..]));
+    assert_eq!(
+        read("user-images/a/profile.png").as_deref(),
+        Some(&b"face"[..])
+    );
+    assert_eq!(
+        read("item-images/b/poster.png").as_deref(),
+        Some(&b"poster"[..])
+    );
+    assert_eq!(
+        read("artwork/c/poster.webp").as_deref(),
+        Some(&b"downloaded"[..])
+    );
     assert_eq!(
         read("volt.volt-plugins/userdata/settings.xml").as_deref(),
         Some(&b"add-on settings"[..])
@@ -359,6 +372,10 @@ async fn a_damaged_backup_is_refused_and_changes_nothing() -> Result<()> {
         let (status, answer) = server.upload(&server.token, damaged).await?;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
     }
+    let (_, answer) = server
+        .upload(&server.token, b"not a backup".to_vec())
+        .await?;
+    assert_eq!(answer["message"], "This file is not a VOLT backup.");
     assert_eq!(server.app.backups(&server.app.system_actor())?.len(), 1);
 
     std::fs::write(home.path().join("backups").join(&backup), flipped)?;
@@ -386,7 +403,10 @@ async fn a_failed_restore_puts_the_previous_data_back() -> Result<()> {
     let restore = apply_pending(&config)?.context("a restore should be waiting")?;
     assert!(!home.path().join("user-images/a/new.png").exists());
     // As if the restored database had been opened and then failed.
-    std::fs::write(home.path().join("volt.sqlite3-wal"), b"from the restored copy")?;
+    std::fs::write(
+        home.path().join("volt.sqlite3-wal"),
+        b"from the restored copy",
+    )?;
     restore.roll_back("it did not open")?;
 
     let app = App::new(config.clone())?;

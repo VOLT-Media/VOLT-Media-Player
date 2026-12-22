@@ -141,7 +141,8 @@ pub(crate) async fn restore_backup_handler(
         Ok(actor) => actor,
         Err(response) => return response,
     };
-    let Some(file_name) = body.and_then(|Json(request)| requested_file_name(request.archive_file_name))
+    let Some(file_name) =
+        body.and_then(|Json(request)| requested_file_name(request.archive_file_name))
     else {
         return StatusCode::BAD_REQUEST.into_response();
     };

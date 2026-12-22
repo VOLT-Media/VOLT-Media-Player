@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AppearanceControls } from "@volt/web-ui";
 import { Link, useLocation } from "react-router-dom";
 import type { AuthSnapshot, ConnectionSnapshot } from "@volt/web-foundation";
-import { isAdmin, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
+import { isAdmin, canManageBackups, canManageLibrary, canManageUsers, canReadOperations } from "./permissions";
 import chargedPlay from "../../../../resources/brand/volt-mark.svg";
 
 type Props = {
@@ -27,6 +27,7 @@ export function AdminNavigation({ auth, onSignOut, connection, server }: Props) 
     { to: "/admin/hardware-acceleration", label: "Playback & encoding", allowed: monitoring },
     { to: "/admin/tv-guide", label: "Live TV & DVR", allowed: isAdmin(auth) },
     { to: "/admin/kodi", label: "Kodi add-ons", allowed: isAdmin(auth) },
+    { to: "/admin/backups", label: "Backups", allowed: canManageBackups(auth) },
     { to: "/admin/account", label: "My account", allowed: true },
     { to: "/admin/audit", label: "Activity log", allowed: monitoring },
   ];

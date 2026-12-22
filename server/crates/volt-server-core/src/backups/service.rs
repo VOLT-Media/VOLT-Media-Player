@@ -229,7 +229,10 @@ impl BackupService {
         )?;
         // Read it back before calling it a backup.
         let written = archive::verify(&draft).context("check the finished backup")?;
-        ensure!(written == manifest, "The finished backup could not be read back.");
+        ensure!(
+            written == manifest,
+            "The finished backup could not be read back."
+        );
 
         let stamp = Utc
             .timestamp_millis_opt(now_ms as i64)
@@ -410,7 +413,9 @@ async fn server_id(connection: &mut SqliteConnection) -> Result<String> {
 /// including changes that are still only in the write-ahead log.
 async fn copy_database(source: &Path, target: &Path) -> Result<()> {
     let mut connection = connect(source).await?;
-    let target = target.to_str().context("the backup path is not valid text")?;
+    let target = target
+        .to_str()
+        .context("the backup path is not valid text")?;
     sqlx::query("VACUUM INTO ?")
         .bind(target)
         .execute(&mut connection)
@@ -452,7 +457,12 @@ fn snapshot_server(database: &Path, snapshot: &Path) -> Result<ServerFacts> {
 fn archive_roots(database: &Path, include_artwork: bool, work: &Path) -> Result<Vec<ArchiveRoot>> {
     let mut roots = CORE_ROOTS
         .iter()
-        .chain(include_artwork.then_some(&ARTWORK_ROOTS).into_iter().flatten())
+        .chain(
+            include_artwork
+                .then_some(&ARTWORK_ROOTS)
+                .into_iter()
+                .flatten(),
+        )
         .map(|name| ArchiveRoot {
             name,
             path: live_root(database, name),

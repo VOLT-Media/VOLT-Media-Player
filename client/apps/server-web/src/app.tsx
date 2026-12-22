@@ -18,12 +18,14 @@ import { ClientAuthorizationProvider } from "./client-authorization";
 import { AdminNavigation } from "./navigation";
 import { InvalidationProvider } from "./invalidation";
 import {
+  canManageBackups,
   canManageLibrary,
   isAdmin,
   canManageUsers,
   canReadOperations,
 } from "./permissions";
 import { AuditPage } from "./routes/audit-page";
+import { ADMIN_BACKUPS_ROUTE, BackupsPage } from "./routes/backups";
 import { ADMIN_CLIENTS_ROUTE, ClientsPage } from "./routes/clients-page";
 import { HardwareAccelerationPage } from "./routes/hardware-acceleration-page";
 import { LibraryPage } from "./routes/library-page";
@@ -97,6 +99,7 @@ function ProtectedShell({
             <Route path="/admin/tv-guide" element={<TvGuidePage auth={auth} />} />
             <Route path="/admin/kodi" element={isAdmin(auth) ? <TvGuidePage auth={auth} addonsOnly /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/watching" element={canReadOperations(auth) ? <PageSection title="Watching now" description="Active viewers and playback sessions on this server."><StreamingAnalytics watchingOnly /></PageSection> : <Navigate to={defaultRoute} replace />} />
+            <Route path={ADMIN_BACKUPS_ROUTE} element={canManageBackups(auth) ? <BackupsPage /> : <Navigate to={defaultRoute} replace />} />
             <Route path="/admin/account" element={<MyAccountPage auth={auth} />} />
             <Route path="/admin/users/history" element={canManageUsers(auth) ? <UserHistoryPage /> : <Navigate to={defaultRoute} replace />} />
             <Route

@@ -282,7 +282,8 @@ impl App {
         // Taken last, so that it holds everything up to this moment.
         if let Err(error) = self.backups.create(BackupTrigger::BeforeRestore, None) {
             self.backups.cancel_restore()?;
-            return Err(error.context("The current data could not be saved first, so nothing was restored."));
+            return Err(error
+                .context("The current data could not be saved first, so nothing was restored."));
         }
         Ok(())
     }

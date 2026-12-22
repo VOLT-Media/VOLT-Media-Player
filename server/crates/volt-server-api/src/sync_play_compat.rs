@@ -834,6 +834,7 @@ pub(crate) async fn socket_handler(
         Err(response) => return response,
     };
     let hub = state.sync_play.clone();
+    let app = state.app.clone();
     upgrade.on_upgrade(move |socket| async move {
         let (mut sink, mut stream) = socket.split();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -846,7 +847,10 @@ pub(crate) async fn socket_handler(
                 }
             }
         });
-        while let Some(Ok(message)) = stream.next().await {
+        while let Some(Ok(message)) = tokio::select! {
+            message = stream.next() => message,
+            _ = app.restart_requested() => None,
+        } {
             match message {
                 Message::Text(text) => {
                     let value: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
