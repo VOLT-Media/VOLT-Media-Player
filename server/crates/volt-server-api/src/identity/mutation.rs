@@ -45,10 +45,46 @@ impl IdentityMutation {
         Ok(async_graphql::Json(serde_json::to_value(setup).map_err(to_graphql_error)?))
     }
     async fn confirm_authenticator(&self,ctx:&Context<'_>,current_password:String,code:String)->async_graphql::Result<bool>{
-        app_context(ctx).app.confirm_authenticator(request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+        app_context(ctx).app.confirm_authenticator_with_action(request_action(ctx),request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
     }
     async fn disable_authenticator(&self,ctx:&Context<'_>,current_password:String,code:String)->async_graphql::Result<bool>{
-        app_context(ctx).app.disable_authenticator(request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+        app_context(ctx).app.disable_authenticator_with_action(request_action(ctx),request_actor(ctx),&current_password,code).map_err(to_graphql_error)?;Ok(true)
+    }
+    /// Turns two-step verification off for someone who lost their authenticator and
+    /// recovery codes. False when it was not on.
+    async fn reset_authenticator(
+        &self,
+        ctx: &Context<'_>,
+        user_id: String,
+    ) -> async_graphql::Result<bool> {
+        app_context(ctx)
+            .app
+            .reset_authenticator_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                UserId::from_str(user_id.trim()).map_err(to_graphql_error)?,
+            )
+            .map_err(to_graphql_error)
+    }
+
+    /// Sets the signed-in account's own PIN, or removes it when `newPin` is null.
+    async fn set_my_pin(
+        &self,
+        ctx: &Context<'_>,
+        current_password: String,
+        new_pin: Option<String>,
+    ) -> async_graphql::Result<crate::identity::types::AccountProfileSettingsType> {
+        use volt_server_core::identity::profile::PinChange;
+        app_context(ctx)
+            .app
+            .set_my_pin_with_action(
+                request_action(ctx),
+                request_actor(ctx),
+                &current_password,
+                new_pin.map_or(PinChange::Remove, PinChange::Set),
+            )
+            .map(Into::into)
+            .map_err(to_graphql_error)
     }
     async fn set_account_profile(&self,ctx:&Context<'_>,input:crate::identity::types::SetAccountProfileInput)->async_graphql::Result<crate::identity::types::AccountProfileSettingsType> {
         use volt_server_core::identity::profile::PinChange;

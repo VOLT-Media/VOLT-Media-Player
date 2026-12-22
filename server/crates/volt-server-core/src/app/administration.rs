@@ -10,7 +10,7 @@ use url::Url;
 use volt_model::identity::ids::{LibraryId, PlaybackSessionId, UserId};
 use volt_model::identity::user::UserAccount;
 use volt_model::playback::PLAYBACK_ENDED_TOPIC;
-use volt_model::playback::session::PlaybackEnded;
+use volt_model::playback::session::{PlaybackEnded, PlaybackSession};
 
 use super::App;
 use crate::audit::model::{
@@ -25,6 +25,13 @@ pub(super) const SERVER_LINKS_SECTION: &str = "volt-server-links";
 const MAX_SERVER_LINKS: usize = 50;
 const MAX_NAME_CHARS: usize = 64;
 const MAX_STOP_MESSAGE_CHARS: usize = 200;
+
+/// A stream an administrator ended, and what its viewer is told.
+#[derive(Debug, Clone)]
+pub struct StoppedPlayback {
+    pub session: PlaybackSession,
+    pub reason: String,
+}
 
 /// Another VOLT server this server's administrators can switch to. Only a name and
 /// an address are kept; signing in happens on that server.
@@ -195,7 +202,7 @@ impl App {
         actor: &ActorContext,
         playback_session_id: PlaybackSessionId,
         message: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<StoppedPlayback> {
         self.ensure_authorized(
             action_context,
             actor,
@@ -214,7 +221,7 @@ impl App {
         };
         let session = self
             .playback
-            .stop_playback_session(playback_session_id, reason)?;
+            .stop_playback_session(playback_session_id, reason.clone())?;
         let event = self.audit.record_event(
             action_context,
             PLAYBACK_ENDED_TOPIC,
@@ -239,7 +246,8 @@ impl App {
                 summary_json: json!({ "message": message }),
             },
         )?;
-        self.event_bus.publish_committed(event)
+        self.event_bus.publish_committed(event)?;
+        Ok(StoppedPlayback { session, reason })
     }
 
     pub fn play_statistics(

@@ -16,6 +16,7 @@ import { ADDONS_ROUTE, AddonHomeShelves, AddonRoute } from "./addons";
 import { HistoryButtons, MainNavigation, QuickSearch, useScrolled, type MainNavItem } from "./desktop-nav";
 import { usePlaybackProgressSaver } from "./playback-progress";
 import { isTelevisionBackKey, markTelevisionBackHandled } from "./device";
+import { TelevisionAppSupport } from "./television-app";
 import { TrailerButton } from "./trailer";
 import { episodePlayback, resolveTitlePlayback, titlePlayback } from "./tv-browse-playback";
 import { useGamepadNavigation } from "./remote-input";
@@ -306,6 +307,7 @@ export function App({
     <div className="volt-presentation" data-device={isTelevision(navigator.userAgent) ? "television" : "standard"}>
       <BrowserRouter>
         <BrowseNavigationSupport />
+        <TelevisionAppSupport />
         <ArtworkAccessToken.Provider value={state.auth.access_token}>
           <AppRoutes state={state} />
         </ArtworkAccessToken.Provider>
@@ -780,7 +782,7 @@ function PlayerHomePage({ runtime, auth }: { runtime: VoltRuntimeLike; auth: Aut
                   <button className="home-shelf-toggle" aria-expanded={showAllWatching}
                     onClick={() => setShowAllWatching(value => !value)}>{showAllWatching ? "Show less" : "View all"}</button>}>
                 {home.continueWatching.map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
-                {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.playableRef === next.playableRef))
+                {television && home.nextUp.filter(next => !home.continueWatching.some(entry => entry.librarySlug === next.librarySlug && entry.titleSlug === next.titleSlug))
                   .map(entry => <ContinueWatchingCard key={entry.playableRef} entry={entry} />)}
               </BrowseShelf></div>}
           </HomeFirstView>
@@ -1062,7 +1064,7 @@ function PlayerLibraryPageView({ runtime }: { runtime: VoltRuntimeLike }) {
         {externalVideos.length > 0 && <LibraryVideoLinks videos={externalVideos} />}
         <section aria-label="Browse library titles">
           {page.items.length > 0 ? (
-            <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} onFiltering={setFiltering}
+            <LibraryBrowser key={page.library.slug} page={page} runtime={runtime} revision={catalogueRevision} scope={scope} onFiltering={setFiltering}
               onPlay={(ref, resume) => navigate(playerWatchRoute(ref), { state: watchLaunchState(resume ? "resume" : "beginning") })} />
           ) : externalVideos.length > 0 ? null : (
             <EmptyCatalogState
@@ -1566,6 +1568,7 @@ function ModernWatchPlaybackSurface({
   const [showDebug, setShowDebug] = useState(false);
   const [panel, setPanel] = useState<PlayerPanel | null>(null);
   const panelOpener = useRef<HTMLElement | null>(null);
+  const tabbingRef = useRef(false);
   const menuOpen = settingsOpen || panel !== null;
   const [touchOnly] = useState(() => window.matchMedia?.("(hover: none)").matches ?? false);
   const [preferences, updatePreferences] = usePlayerPreferences(runtime);
@@ -1723,7 +1726,7 @@ function ModernWatchPlaybackSurface({
 
   const nativePlayer = Boolean(videoElement?.dataset.nativeVideo);
   useStoredVolume(nativePlayer || tvControls ? null : videoElement);
-  const pictureInPicture = usePictureInPicture(tvControls || nativePlayer ? null : videoElement);
+  const pictureInPicture = usePictureInPicture(tvControls ? null : videoElement);
   useSleepTimer(sleepTimer, () => {
     if (!controller.paused) runtime.togglePause();
     onSleepTimer(null);
@@ -1871,6 +1874,7 @@ function ModernWatchPlaybackSurface({
     noteControlInteraction();
   });
   const closePanel = useEffectEvent(() => {
+    tabbingRef.current = false;
     setPanel(null);
     runtime.setChromePinned(controlsHoveredRef.current || controlsFocusedRef.current);
     const opener = panelOpener.current;
@@ -2149,6 +2153,7 @@ function ModernWatchPlaybackSurface({
     const handleShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const stage = stageRef.current;
+      if (event.key === "Tab") tabbingRef.current = true;
       if (tvControls && stage && handleTelevisionKey(event, stage)) return;
       if (panel) {
         if (event.key === "Escape") { event.preventDefault(); closePanel(); }
@@ -2157,10 +2162,16 @@ function ModernWatchPlaybackSurface({
       if (event.key === "Escape" && settingsOpen) {
         event.preventDefault();
         setSettingsOpen(false);
+        tabbingRef.current = false;
         stage?.querySelector<HTMLElement>(".watch-settings > summary")?.focus({ preventScroll: true });
         return;
       }
-      if (!playback || shouldIgnorePlaybackShortcut(event) ||
+      // A control keeps focus after a click, or once its menu closes. Space presses it
+      // only when the viewer moved there with Tab; otherwise Space plays and pauses.
+      const spacePauses = !tvControls && event.key === " " && !tabbingRef.current &&
+        event.target instanceof HTMLElement && event.target.closest("button, summary") !== null &&
+        !event.target.closest(".playback-problem, .watch-next-up-overlay, .watch-settings[open], [role='dialog']");
+      if (!playback || (!spacePauses && shouldIgnorePlaybackShortcut(event)) ||
           (tvControls && event.target instanceof HTMLElement && event.target.closest("summary, a, .watch-settings[open]"))) {
         return;
       }
@@ -2191,6 +2202,9 @@ function ModernWatchPlaybackSurface({
       }
       if (key === " " || key.toLowerCase() === "k") {
         event.preventDefault();
+        // Firefox presses the focused button when Space comes up, whatever happened on the way down.
+        if (spacePauses) window.addEventListener("keyup", up => { if (up.key === " ") up.preventDefault(); }, { once: true, capture: true });
+        if (event.repeat) return;
         togglePlayback();
         return;
       }
@@ -2401,7 +2415,7 @@ function ModernWatchPlaybackSurface({
         </video>
         <SubtitleLayer
           video={videoElement}
-          url={activeSubtitleTrack?.deliveryUrl ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
+          url={activeSubtitleTrack?.deliveryUrl && !terminalErrorMessage ? resolvePlaybackAssetUrl(activeSubtitleTrack.deliveryUrl) : null}
           offsetMs={subtitleOffsetMs}
           preferences={preferences}
           controlsVisible={tvControls ? centerControlsVisible : controller.chromeVisible || controller.paused}

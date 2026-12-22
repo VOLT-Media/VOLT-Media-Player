@@ -85,6 +85,12 @@ it("uses the original down timestamp when a busy WebView delivers held events to
   expect(play).not.toHaveBeenCalled();
 });
 
+it("opens Details with the Info key of a Samsung remote", () => {
+  primary.dispatchEvent(new KeyboardEvent("keydown", { key: "Unidentified", keyCode: 457, bubbles: true, cancelable: true }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(play).not.toHaveBeenCalled();
+});
+
 it("leaves pointer, focused Details and ordinary desktop controls functional", () => {
   details.focus();
   expect(key("keydown")).toBe(true);

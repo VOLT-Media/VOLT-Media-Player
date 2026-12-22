@@ -275,12 +275,30 @@ function problemCount({ metadataCounts, probeCounts, ingestCounts }: LibraryRoot
   return metadataCounts.failed + probeCounts.failed + (ingestCounts.unavailable ?? 0);
 }
 
+const MATCH_PROGRESS_INTERVAL_MS = 5000;
+
+/** How far matching has come, or null when no file is waiting for its title. */
+function matchProgress({ root, ingestCounts, metadataCounts, probeCounts }: LibraryRootPipelineSummary) {
+  if (!root.enabled || root.collectionType === "music") return null;
+  // Files that couldn’t be read or matched stay “discovered”, but nothing more happens to them.
+  const waiting = ingestCounts.discovered - metadataCounts.failed - probeCounts.failed;
+  if (waiting <= 0) return null;
+  const total = ingestCounts.total - (ingestCounts.unavailable ?? 0);
+  return { done: total - waiting, total };
+}
+
 function librarySummary(summary: LibraryRootPipelineSummary): string {
   const { total } = summary.ingestCounts;
-  const waiting = summary.ingestCounts.discovered;
   if (summary.root.collectionType === "music") return "Music library";
   if (!total) return "Nothing found yet";
-  return `${total} ${total === 1 ? "file" : "files"}${waiting ? ` · ${waiting} waiting to be matched` : ""}`;
+  return `${total.toLocaleString()} ${total === 1 ? "file" : "files"}`;
+}
+
+function MatchProgress({ name, done, total }: { name: string; done: number; total: number }) {
+  return <div className="library-card__progress">
+    <span>Matching titles · {done.toLocaleString()} of {total.toLocaleString()}</span>
+    <progress max={total} value={done} aria-label={`Matching titles in ${name}`} />
+  </div>;
 }
 
 function libraryTab(type: string | null | undefined): string {
@@ -354,6 +372,14 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
   useReexecuteOnInvalidation(["library"], reexecuteCandidates);
 
   const summaries = rootSummariesResult.data?.libraryRootPipelineSummaries ?? [];
+  const matching = summaries.some(summary => matchProgress(summary));
+  useEffect(() => {
+    if (!matching) return;
+    // Keeps the count moving even when live updates can’t reach this browser.
+    const timer = window.setInterval(
+      () => reexecuteRootSummaries({ requestPolicy: "network-only" }), MATCH_PROGRESS_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [matching, reexecuteRootSummaries]);
   const visibleRoot = summaries.find(item => item.root.id === selectedRootId) ?? summaries[0];
   const currentKind = kind ?? (visibleRoot ? libraryTab(visibleRoot.root.collectionType) : "movies");
   const currentFolders = summaries.filter(item => libraryTab(item.root.collectionType) === currentKind);
@@ -524,6 +550,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
           const { id, name, path, collectionType } = summary.root;
           const paths = summary.root.paths?.length ? summary.root.paths : [path];
           const problems = problemCount(summary);
+          const progress = matchProgress(summary);
           const kindName = libraryKinds.find(([type]) => type === libraryTab(collectionType))?.[1] ?? "Other";
           return <li key={id} className="library-card" data-selected={selectedRootId === id}>
             <button type="button" className="library-card__open" aria-pressed={selectedRootId === id} aria-label={`Show ${name}`} onClick={() => {
@@ -538,6 +565,7 @@ export function LibraryPage({ auth, startAdding = false }: { auth: AuthSnapshot;
               {paths.map(folder => <code key={folder}>{folder}</code>)}
               {problems > 0 && <StatusChip tone="warn">{problems} need{problems === 1 ? "s" : ""} attention</StatusChip>}
             </button>
+            {progress && <MatchProgress name={name} {...progress} />}
             <div className="library-card__actions">
               {operationsManage && summary.root.enabled && <ScanLibraryButton name={name} request={() => scan(summary.root)} />}
               {libraryManage && <>

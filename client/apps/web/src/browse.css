@@ -369,8 +369,8 @@ body::before { display: none; }
 .browse-shell .continue-artwork .progress-meter { position: absolute; left: 10px; right: 10px; bottom: 9px; width: auto; height: 5px; margin: 0; background: #292929; box-shadow: 0 0 0 1px #ffffff80, 0 1px 5px #000a; }
 @media (max-width: 700px) { .shelf-arrow-previous { left: -8px; } .shelf-arrow-next { right: -8px; } }
 @media (max-width: 700px), (hover: none) and (pointer: coarse) { .shelf-arrow { display: none; } }
-[data-device="television"] .continue-play-icon { width: 64px; height: 64px; }
-[data-device="television"] .continue-play-icon svg { width: 32px; height: 32px; }
+[data-device="television"] .continue-play-icon { top: 44%; width: clamp(36px, 3.4vw, 64px); height: clamp(36px, 3.4vw, 64px); }
+[data-device="television"] .continue-play-icon svg { width: 50%; height: 50%; }
 
 /* Phones: keep the hero actions on one row and let touch users swipe shelves. */
 @media (max-width: 420px) {

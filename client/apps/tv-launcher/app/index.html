@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-platform="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VOLT</title>
+  <link rel="license" href="fonts/LICENSES.txt">
+  <link rel="stylesheet" href="fonts/faces.css">
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <main>
+    <div class="brand"><img src="volt-mark.svg" alt=""><span>VOLT</span></div>
+
+    <section id="connecting" hidden>
+      <h1>Connecting…</h1>
+      <p><span id="connecting-to"></span></p>
+      <div class="progress" aria-hidden="true"><span></span></div>
+      <p class="hint">Press Back to choose a different server.</p>
+    </section>
+
+    <section id="choose" hidden>
+      <h1>Choose your server</h1>
+      <p id="problem" class="problem" role="alert" hidden></p>
+      <ul id="servers"></ul>
+      <p id="search-status" role="status"></p>
+      <div class="actions">
+        <button type="button" id="search">Search my network</button>
+        <button type="button" id="type">Type an address</button>
+      </div>
+      <p class="hint">Your TV and your VOLT server need to be on the same network, unless your server has a public address.</p>
+    </section>
+
+    <section id="address" hidden>
+      <h1>Type your server’s address</h1>
+      <p>It is the address you open VOLT with on a phone or computer.</p>
+      <form id="address-form" novalidate>
+        <label for="address-input">Server address</label>
+        <input id="address-input" type="text" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="192.168.1.10">
+        <p id="address-problem" class="problem" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit">Connect</button>
+          <button type="button" id="address-cancel">Go back</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="exit" class="veil" role="dialog" aria-modal="true" aria-labelledby="exit-title" hidden>
+    <div class="dialog">
+      <h2 id="exit-title">Exit VOLT?</h2>
+      <div class="actions">
+        <button type="button" id="exit-yes">Exit</button>
+        <button type="button" id="exit-no">Stay</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="servers.js"></script>
+  <script src="launcher.js"></script>
+</body>
+</html>

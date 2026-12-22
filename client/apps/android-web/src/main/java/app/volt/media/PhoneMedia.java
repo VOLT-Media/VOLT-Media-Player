@@ -38,8 +38,8 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 final class PhoneMedia {
     static final long SKIP_MS = 10_000;
-    /** How long the controls wait for the next title before they go away. */
-    private static final long BETWEEN_TITLES_MS = 10_000;
+    /** How long the controls wait for the next title before they go away. A tuner needs a while. */
+    private static final long BETWEEN_TITLES_MS = 25_000;
     private static int sessions;
 
     interface Page { void send(JSONObject message); }

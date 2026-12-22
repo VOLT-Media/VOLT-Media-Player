@@ -121,6 +121,8 @@ pub(crate) struct ApiState {
 struct WebAppAssets {
     root_dir: PathBuf,
     index_path: PathBuf,
+    /// The page for televisions, which picks a build their browser can run.
+    television_index_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -225,12 +227,14 @@ pub fn build_schema(app: Arc<App>) -> VoltSchema {
     build_schema_with(
         app,
         crate::quick_connect_compat::QuickConnectRegistry::new(),
+        crate::sync_play_compat::SyncPlayHub::new(),
     )
 }
 
 fn build_schema_with(
     app: Arc<App>,
     quick_connect: Arc<crate::quick_connect_compat::QuickConnectRegistry>,
+    sync_play: Arc<crate::sync_play_compat::SyncPlayHub>,
 ) -> VoltSchema {
     Schema::build(
         QueryRoot::default(),
@@ -249,6 +253,7 @@ fn build_schema_with(
     .data(RequestCookies::default())
     .data(ResponseCookies::default())
     .data(quick_connect)
+    .data(sync_play)
     .extension(crate::television::TelevisionPlayerOnly)
     .finish()
 }
@@ -276,7 +281,8 @@ pub fn build_router(app: Arc<App>) -> Router {
 
 pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
     let quick_connect = crate::quick_connect_compat::QuickConnectRegistry::new();
-    let schema = build_schema_with(app.clone(), quick_connect.clone());
+    let sync_play = crate::sync_play_compat::SyncPlayHub::new();
+    let schema = build_schema_with(app.clone(), quick_connect.clone(), sync_play.clone());
     let cors = build_cors_layer(app.config());
     let web_assets = resolve_web_assets(app.config());
     match &web_assets {
@@ -300,7 +306,7 @@ pub fn build_router_with(app: Arc<App>, options: RouterOptions) -> Router {
         remote,
         web_assets,
         quick_connect,
-        sync_play: crate::sync_play_compat::SyncPlayHub::new(),
+        sync_play,
     };
     // Volt data routes: only approved clients may reach them. GraphQL applies the
     // same rule per operation in `graphql_handler`; Jellyfin-compat routes keep
@@ -1132,8 +1138,13 @@ async fn web_fallback_handler(
         return serve_static_asset(requested_path, head_only, content_type).await;
     }
 
+    let index_path = app_assets
+        .television_index_path
+        .as_ref()
+        .filter(|_| request_display(&headers).television)
+        .unwrap_or(&app_assets.index_path);
     serve_static_asset(
-        app_assets.index_path.clone(),
+        index_path.clone(),
         head_only,
         "text/html; charset=utf-8".to_string(),
     )
@@ -2136,9 +2147,11 @@ fn resolve_web_app_assets(root_dir: PathBuf) -> Option<WebAppAssets> {
     if !index_path.is_file() {
         return None;
     }
+    let television_index_path = Some(root_dir.join("tv.html")).filter(|path| path.is_file());
     Some(WebAppAssets {
         root_dir,
         index_path,
+        television_index_path,
     })
 }
 

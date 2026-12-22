@@ -1,0 +1,10 @@
+/* --tv-ratio stands in for aspect-ratio and, like it, must not be inherited. */
+* { --tv-ratio: none; }
+
+/* Before Chromium 83 a button cannot be a grid. */
+@supports not (appearance: none) {
+  .watched-toggle, .mt-action, .browse-history-button { display: flex; align-items: center; justify-content: center; }
+  .full-title-page .episode-preview { display: flex; }
+  .full-title-page .episode-preview > .browse-artwork { flex: 0 0 7.7vw; width: 7.7vw; }
+  .full-title-page .episode-preview > span { flex: 1 1 0; min-width: 0; margin: 0 0 0 15px; }
+}

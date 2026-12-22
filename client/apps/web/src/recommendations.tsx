@@ -1,6 +1,6 @@
 import { CARD_DETAILS_HINT } from "./card-remote";
 import { useBrowseState } from "./browse-history";
-import { browserUuid } from "@volt/web-foundation";
+import { browserUuid, playerLibraryRoute, type PlayerLibrary } from "@volt/web-foundation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { playerTitleRoute, playerWatchRoute } from "@volt/web-foundation";
@@ -231,6 +231,22 @@ function CategoryFeature({ item, label, runtime }: { item: RecommendationItem; l
   </section>;
 }
 
+/** The libraries behind a category, which is where sorting and filters are. */
+function SortAndFilterLinks({ runtime, kind }: { runtime: VoltRuntimeLike; kind: string }) {
+  const [libraries, setLibraries] = useState<PlayerLibrary[]>([]);
+  useEffect(() => {
+    let active = true;
+    void runtime.loadPlayerLibraries().then(data => {
+      if (active) setLibraries((data as { playerLibraries?: PlayerLibrary[] }).playerLibraries ?? []);
+    }).catch(() => { /* The page is complete without the links. */ });
+    return () => { active = false; };
+  }, [runtime]);
+  const wanted = kind === "movies" ? "MOVIES" : "SERIES";
+  const matching = libraries.filter(library => library.kind?.toUpperCase() === wanted && library.collectionType !== "youtube");
+  return <>{matching.map(library => <Link key={library.id} to={playerLibraryRoute(library.slug)}>
+    {matching.length > 1 ? `Sort and filter ${library.name}` : "Sort and filter"}</Link>)}</>;
+}
+
 function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;kind:string;revision:number}) {
   const navigate = useNavigate();
   const [preview, setPreview] = useState<BrowseSelection | null>(null);
@@ -253,7 +269,7 @@ function DiscoveryCatalogue({runtime,kind,revision}: {runtime:VoltRuntimeLike;ki
     {featured ? <CategoryFeature key={featured.itemRef} item={featured} runtime={runtime} label={label} />
       : <div className="section-heading"><h1>{label}</h1></div>}
     <DiscoveryShelves runtime={runtime} kind={kind} revision={revision} />
-    <section aria-label="All titles" aria-busy={loading}><h2>All Titles</h2>
+    <section aria-label="All titles" aria-busy={loading}><div className="shelf-heading"><h2>All Titles</h2><SortAndFilterLinks runtime={runtime} kind={kind} /></div>
     {error?<p role="status">Titles couldn’t load. <button onClick={()=>setRetry(v=>v+1)}>Try again</button></p>:null}
     {loading && !data ? <BrowseSkeleton label="Loading titles" /> : null}
     <InlineTitleGrid anchorIndex={anchorIndex} cards={data?.page.items.map((item,position)=><RecommendationCard key={item.itemRef} item={item} page={data.page} position={position} runtime={runtime}

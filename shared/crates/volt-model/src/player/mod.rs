@@ -72,6 +72,29 @@ pub struct PlayerSavedTitle {
     pub playable_ref: Option<String>,
 }
 
+/// What sorting and filtering a library needs to know about one of its titles.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayerLibraryIndexEntry {
+    pub title_ref: String,
+    pub title: String,
+    pub sort_title: Option<String>,
+    /// The release year, or the channel of a downloaded video.
+    pub subtitle: Option<String>,
+    pub poster_url: Option<String>,
+    pub year: Option<u16>,
+    /// Exact upload date (YYYY-MM-DD) for downloaded videos.
+    pub release_date: Option<String>,
+    pub added_at_ms: u64,
+    /// The critics' and viewers' score out of 10.
+    pub rating: Option<f64>,
+    /// A show's is the length of one episode.
+    pub runtime_ms: Option<u64>,
+    /// The best version there is: `4K`, `1080p`, `720p` or `SD`.
+    pub resolution: Option<String>,
+    pub genres: Vec<String>,
+    pub played: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTitleCard {
     pub title_ref: String,
@@ -178,10 +201,45 @@ pub struct PlayerSeasonSummary {
     pub played: bool,
 }
 
+/// What the file behind a title contains, for the title page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaInfo {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub video_bit_depth: Option<u32>,
+    pub frame_rate: Option<f64>,
+    pub bitrate_bps: Option<u64>,
+    pub audio: Vec<PlayerMediaAudio>,
+    pub subtitles: Vec<PlayerMediaSubtitle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaAudio {
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub profile: Option<String>,
+    pub channels: Option<u32>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerMediaSubtitle {
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub is_forced: bool,
+    pub is_sdh: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerTitleDetail {
     #[serde(default)]
     pub media_features: Vec<String>,
+    #[serde(default)]
+    pub media_info: Option<PlayerMediaInfo>,
     pub library: PlayerLibrary,
     pub title_ref: String,
     pub title_id: String,

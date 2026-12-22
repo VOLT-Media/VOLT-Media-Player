@@ -35,6 +35,8 @@ volt-model = { path = "../../../shared/crates/volt-model" }
 volt-server-core = { path = "../volt-server-core" }
 
 [dev-dependencies]
+aws-lc-rs.workspace = true
+data-encoding = "2.10"
 rcgen.workspace = true
 reqwest.workspace = true
 sqlx.workspace = true

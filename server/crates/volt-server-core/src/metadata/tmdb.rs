@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use reqwest::StatusCode;
 use reqwest::blocking::Client;
 use reqwest::header::RETRY_AFTER;
@@ -25,6 +26,7 @@ use super::model::{
 use super::service::MetadataEnrichmentProvider;
 use super::title_store::TitleStore;
 use crate::config::AppConfig;
+use crate::parallel::map_concurrently;
 
 include!(concat!(env!("OUT_DIR"), "/tmdb_embedded_key.rs"));
 
@@ -33,6 +35,12 @@ const API_BASE_URL: &str = "https://api.themoviedb.org/3";
 const IMAGE_BASE_URL: &str = "https://image.tmdb.org/t/p";
 const REQUEST_ATTEMPTS: u32 = 3;
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
+/// TMDB allows about 40 requests a second and 20 connections from one address
+/// (developer.themoviedb.org/docs/rate-limiting). VOLT sends at most 30 a second.
+const REQUEST_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 30);
+const TITLES_AT_ONCE: usize = 8;
+/// The longest pause TMDB can ask for, in case of a nonsensical answer.
+const MAX_PAUSE: Duration = Duration::from_secs(5 * 60);
 /// TMDB returns at most 20 parts in one `append_to_response` request.
 const SEASONS_PER_REQUEST: usize = 15;
 const MAX_CAST: usize = 30;
@@ -140,9 +148,47 @@ pub enum TmdbError {
     Unavailable(String),
 }
 
+/// Spreads the requests of all threads out in time.
+#[derive(Debug)]
+struct Pacer {
+    next: Mutex<Instant>,
+}
+
+impl Pacer {
+    fn new() -> Self {
+        Self {
+            next: Mutex::new(Instant::now()),
+        }
+    }
+
+    /// Waits for this request's turn. Fails when TMDB asked for a longer pause than a
+    /// request should wait.
+    fn wait(&self) -> Result<(), TmdbError> {
+        let now = Instant::now();
+        let turn = {
+            let mut next = self.next.lock();
+            let turn = (*next).max(now);
+            if turn - now > MAX_RETRY_WAIT {
+                return Err(TmdbError::RateLimited);
+            }
+            *next = turn + REQUEST_INTERVAL;
+            turn
+        };
+        std::thread::sleep(turn - now);
+        Ok(())
+    }
+
+    /// Holds back every thread's requests.
+    fn pause(&self, pause: Duration) {
+        let mut next = self.next.lock();
+        *next = (*next).max(Instant::now() + pause.min(MAX_PAUSE));
+    }
+}
+
 pub struct TmdbMetadataProvider {
     credentials: TmdbCredentials,
     http: Client,
+    pacer: Pacer,
     base_url: String,
     image_base_url: String,
     language: TmdbLanguage,
@@ -254,6 +300,7 @@ impl TmdbMetadataProvider {
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(concat!("Volt/", env!("CARGO_PKG_VERSION")))
                 .build()?,
+            pacer: Pacer::new(),
             base_url: base(&config.tmdb_base_url, API_BASE_URL),
             image_base_url: base(&config.tmdb_image_base_url, IMAGE_BASE_URL),
             language: TmdbLanguage::from_config(&config.smg_default_language),
@@ -286,6 +333,7 @@ impl TmdbMetadataProvider {
         let unavailable =
             |error: reqwest::Error| TmdbError::Unavailable(error.without_url().to_string());
         for attempt in 1..=REQUEST_ATTEMPTS {
+            self.pacer.wait()?;
             let mut request = self
                 .http
                 .get(format!("{}{path}", self.base_url))
@@ -310,10 +358,10 @@ impl TmdbMetadataProvider {
                         .get(RETRY_AFTER)
                         .and_then(|value| value.to_str().ok()?.trim().parse().ok())
                         .map_or(Duration::from_secs(1), Duration::from_secs);
-                    if attempt == REQUEST_ATTEMPTS || wait > MAX_RETRY_WAIT {
+                    self.pacer.pause(wait);
+                    if attempt == REQUEST_ATTEMPTS {
                         return Err(TmdbError::RateLimited);
                     }
-                    std::thread::sleep(wait);
                 }
                 status if status.is_server_error() && attempt < REQUEST_ATTEMPTS => {
                     std::thread::sleep(Duration::from_millis(500 * u64::from(attempt)));
@@ -739,24 +787,11 @@ impl MetadataEnrichmentProvider for TmdbMetadataProvider {
         &self,
         seeds: &[MovieSeed],
     ) -> Result<(Vec<EnrichmentOutcome<ResolvedMovieMetadata>>, u32, u32)> {
-        let mut outcomes = Vec::with_capacity(seeds.len());
-        let mut details = 0;
-        for seed in seeds {
-            let outcome = self
-                .find(TitleKind::Movie, &seed.title, seed.release_year)
-                .and_then(|selection| {
-                    Ok(match selection {
-                        MatchSelection::Selected(id) => {
-                            details += 1;
-                            self.resolve_movie(id)?
-                                .map_or(EnrichmentOutcome::NoMatch, EnrichmentOutcome::Enriched)
-                        }
-                        MatchSelection::NoMatch => EnrichmentOutcome::NoMatch,
-                        MatchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
-                    })
-                });
-            outcomes.push(outcome_or_stop(outcome)?);
-        }
+        let (outcomes, details) = look_up_each(
+            seeds,
+            |seed| self.find(TitleKind::Movie, &seed.title, seed.release_year),
+            |_, id| self.resolve_movie(id),
+        )?;
         Ok((outcomes, seeds.len() as u32, details))
     }
 
@@ -768,29 +803,25 @@ impl MetadataEnrichmentProvider for TmdbMetadataProvider {
         for (index, seed) in seeds.iter().enumerate() {
             shows.entry(&seed.series_title).or_default().push(index);
         }
+        let shows = shows.into_iter().collect::<Vec<_>>();
         let mut outcomes = vec![EnrichmentOutcome::NoMatch; seeds.len()];
+        let (found, details) = look_up_each(
+            &shows,
+            |(series_title, _)| {
+                let (title, year) = split_movie_title_and_year(series_title);
+                self.find(TitleKind::Series, &title, year)
+            },
+            |(_, indexes), id| {
+                let wanted = indexes
+                    .iter()
+                    .map(|index| &seeds[*index])
+                    .collect::<Vec<_>>();
+                self.resolve_series(id, &wanted)
+            },
+        )?;
         let searches = shows.len() as u32;
-        let mut details = 0;
-        for (series_title, indexes) in shows {
-            let (title, year) = split_movie_title_and_year(series_title);
-            let wanted = indexes
-                .iter()
-                .map(|index| &seeds[*index])
-                .collect::<Vec<_>>();
-            let result = self
-                .find(TitleKind::Series, &title, year)
-                .and_then(|selection| {
-                    Ok(match selection {
-                        MatchSelection::Selected(id) => {
-                            details += 1;
-                            self.resolve_series(id, &wanted)?
-                                .map_or(EnrichmentOutcome::NoMatch, EnrichmentOutcome::Enriched)
-                        }
-                        MatchSelection::NoMatch => EnrichmentOutcome::NoMatch,
-                        MatchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
-                    })
-                });
-            match outcome_or_stop(result)? {
+        for ((_, indexes), outcome) in shows.into_iter().zip(found) {
+            match outcome {
                 EnrichmentOutcome::Enriched(episodes) => {
                     for (index, episode) in indexes.into_iter().zip(episodes) {
                         outcomes[index] = EnrichmentOutcome::Enriched(episode);
@@ -893,20 +924,54 @@ impl TmdbMetadataProvider {
     }
 }
 
+/// Finds and reads several titles at once. Also returns how many were read in full.
+///
 /// A failure of one lookup leaves the other titles alone, but a missing or refused key
 /// or a rate limit stops the pass, because every later request would fail as well.
-fn outcome_or_stop<T>(result: Result<EnrichmentOutcome<T>>) -> Result<EnrichmentOutcome<T>> {
-    match result {
-        Err(error)
-            if !matches!(
+/// Titles that were already read are kept; it is an error only when there are none.
+fn look_up_each<Title: Sync, T: Send>(
+    titles: &[Title],
+    find: impl Fn(&Title) -> Result<MatchSelection> + Sync,
+    read: impl Fn(&Title, i64) -> Result<Option<T>> + Sync,
+) -> Result<(Vec<EnrichmentOutcome<T>>, u32)> {
+    let details = AtomicU32::new(0);
+    let stopped = Mutex::new(None::<anyhow::Error>);
+    let look_up = |title: &Title| {
+        Ok(match find(title)? {
+            MatchSelection::Selected(id) => {
+                details.fetch_add(1, Ordering::Relaxed);
+                read(title, id)?.map_or(EnrichmentOutcome::NoMatch, EnrichmentOutcome::Enriched)
+            }
+            MatchSelection::NoMatch => EnrichmentOutcome::NoMatch,
+            MatchSelection::Ambiguous => EnrichmentOutcome::Ambiguous,
+        })
+    };
+    let outcomes = map_concurrently(titles, TITLES_AT_ONCE, |title| {
+        let reason = stopped.lock().as_ref().map(anyhow::Error::to_string);
+        if let Some(reason) = reason {
+            return EnrichmentOutcome::ProviderError(reason);
+        }
+        look_up(title).unwrap_or_else(|error: anyhow::Error| {
+            let reason = error.to_string();
+            if matches!(
                 error.downcast_ref::<TmdbError>(),
                 Some(TmdbError::MissingKey | TmdbError::KeyRejected | TmdbError::RateLimited)
-            ) =>
+            ) {
+                stopped.lock().get_or_insert(error);
+            }
+            EnrichmentOutcome::ProviderError(reason)
+        })
+    });
+    if let Some(error) = stopped.into_inner() {
+        if !outcomes
+            .iter()
+            .any(|outcome| matches!(outcome, EnrichmentOutcome::Enriched(_)))
         {
-            Ok(EnrichmentOutcome::ProviderError(error.to_string()))
+            return Err(error);
         }
-        other => other,
+        tracing::warn!(%error, "TMDB stopped answering partway through a batch");
     }
+    Ok((outcomes, details.into_inner()))
 }
 
 /// The season that was on air on a date: the last one that had started by then.
@@ -1207,6 +1272,51 @@ mod tests {
         for bad in ["", "hello", "https://www.themoviedb.org/settings/api"] {
             assert!(normalize_key(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn requests_are_spread_out_and_a_pause_holds_everyone_back() {
+        let pacer = Pacer::new();
+        let started = Instant::now();
+        let turns = map_concurrently(&[(); 13], TITLES_AT_ONCE, |()| pacer.wait().is_ok());
+        assert!(turns.into_iter().all(|ok| ok));
+        // The first request goes at once and twelve wait for a turn each.
+        assert!(started.elapsed() >= REQUEST_INTERVAL * 12);
+
+        pacer.pause(Duration::from_millis(200));
+        let paused = Instant::now();
+        pacer.wait().unwrap();
+        assert!(paused.elapsed() >= Duration::from_millis(190));
+
+        pacer.pause(MAX_RETRY_WAIT * 3);
+        assert!(matches!(pacer.wait(), Err(TmdbError::RateLimited)));
+    }
+
+    #[test]
+    fn a_rate_limit_stops_a_batch_and_keeps_what_was_read() {
+        let titles = (1..=60).collect::<Vec<i64>>();
+        let asked = AtomicU32::new(0);
+        let look_up = |limit_from: i64| {
+            look_up_each(
+                &titles,
+                |id| {
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    // Give the other threads time to notice.
+                    std::thread::sleep(Duration::from_millis(5));
+                    if *id >= limit_from {
+                        return Err(TmdbError::RateLimited.into());
+                    }
+                    Ok(MatchSelection::Selected(*id))
+                },
+                |_, id| Ok(Some(id)),
+            )
+        };
+        let (outcomes, details) = look_up(11).unwrap();
+        assert_eq!((outcomes.len(), details), (60, 10));
+        assert_eq!(outcomes[9], EnrichmentOutcome::Enriched(10));
+        assert!(matches!(outcomes[59], EnrichmentOutcome::ProviderError(_)));
+        assert!(asked.load(Ordering::SeqCst) < 40);
+        assert!(look_up(0).is_err());
     }
 
     #[test]

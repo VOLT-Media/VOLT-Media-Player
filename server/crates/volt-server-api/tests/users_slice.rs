@@ -307,7 +307,7 @@ async fn authenticate_by_name_should_issue_jellyfin_result_and_bearer_token_case
     unverified.insecure_disable_signature_validation();
     unverified.validate_aud = false;
     let claims = jsonwebtoken::decode::<Value>(
-        token,
+        &token,
         &jsonwebtoken::DecodingKey::from_secret(b""),
         &unverified,
     )?

@@ -43,7 +43,17 @@ export function ForgotPasswordHelp() {
   );
 }
 
-/** The way back in without the authenticator app. Only the server computer can turn it off. */
+/** What an authenticator app reads from the setup QR code. */
+export function authenticatorLink(secret: string, username: string): string {
+  return `otpauth://totp/${encodeURIComponent(`Volt:${username}`)}?secret=${secret}&issuer=Volt`;
+}
+
+/** A setup key in groups of four, for typing by hand. */
+export function spacedKey(secret: string): string {
+  return secret.replace(/(.{4})(?=.)/g, "$1 ");
+}
+
+/** The way back in without the authenticator app. */
 export function TwoStepHelp() {
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -54,7 +64,8 @@ export function TwoStepHelp() {
       </button>
       <div id={id} hidden={!open} className="forgot-password__help">
         <p>Use one of the <strong>recovery codes</strong> you saved when you turned on two-step verification. Each one works once.</p>
-        <p>No recovery codes left? Open a terminal on the server computer and run this, then sign in with just your password:</p>
+        <p>No recovery codes left? Ask the person who runs this server to turn off your two-step sign-in on the Users page.</p>
+        <p>If you run this server, open a terminal on the server computer and run this, then sign in with just your password:</p>
         <code>volt users clear-two-step --username YOUR_NAME</code>
       </div>
     </div>

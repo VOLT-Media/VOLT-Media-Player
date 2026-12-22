@@ -194,6 +194,18 @@ impl App {
         {
             bail!("Only the owner can change their account PIN.");
         }
+        self.save_account_profile(action, actor, user_id, age, pin, rule)
+    }
+
+    pub(super) fn save_account_profile(
+        &self,
+        action: &ActionContext,
+        actor: &ActorContext,
+        user_id: UserId,
+        age: AgeGroup,
+        pin: PinChange,
+        rule: Option<ViewingRule>,
+    ) -> Result<ProfileSettings> {
         let pin_changed = !matches!(pin, PinChange::Keep);
         let settings = self.identity.set_profile_settings(user_id, age, pin, rule)?;
         // Changing a PIN locks the account everywhere. The device it was changed on just

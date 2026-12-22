@@ -28,7 +28,7 @@ vi.mock("../invalidation", () => ({
   useReexecuteOnInvalidation: () => {},
 }));
 
-const { BackupsPage } = await import("./backups");
+const { BackupsPage, inTimezone } = await import("./backups");
 
 const made = Date.UTC(2026, 11, 20, 3, 0);
 const backup = {
@@ -69,6 +69,17 @@ afterEach(() => {
 });
 
 describe("BackupsPage", () => {
+  it("shows the schedule on the admin's own clock and moves the day with it", () => {
+    const saved = { ...settings, frequency: "WEEKLY", weekday: "MONDAY", hour: 3, minute: 0, timezone: "UTC" } as const;
+    const winter = new Date("2026-12-22T12:00:00Z");
+    const summer = new Date("2026-07-01T12:00:00Z");
+    expect(inTimezone(saved, "America/New_York", winter)).toMatchObject({ weekday: "SUNDAY", hour: 22, minute: 0, timezone: "America/New_York" });
+    expect(inTimezone(saved, "Asia/Kolkata", winter)).toMatchObject({ weekday: "MONDAY", hour: 8, minute: 30 });
+    expect(inTimezone(saved, "Europe/London", summer)).toMatchObject({ weekday: "MONDAY", hour: 4, minute: 0 });
+    expect(inTimezone({ ...saved, weekday: "SUNDAY", hour: 23 }, "Asia/Tokyo", winter)).toMatchObject({ weekday: "MONDAY", hour: 8 });
+    expect(inTimezone({ ...saved, timezone: "Nowhere/Else" }, "Europe/London", winter)).toMatchObject({ hour: 3, timezone: "Nowhere/Else" });
+  });
+
   it("lists what each backup holds and starts a new one", async () => {
     show();
     const table = screen.getByRole("table", { name: "Saved backups" });

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
@@ -7,7 +7,8 @@ use volt_model::library::{LibraryRootSummary, MediaSourceSummary, SeriesDetail};
 use volt_model::playback::model::{PlaybackBookmark, PlaybackItemKind};
 use volt_model::player::{
     ContinueWatchingEntry, PlayerAdjacentPlayable, PlayerChapter, PlayerEpisodeEntry, PlayerHome,
-    PlayerLibrary, PlayerLibraryKind, PlayerLibraryPage, PlayerNextUpEntry, PlayerPlayable,
+    PlayerLibrary, PlayerLibraryIndexEntry, PlayerLibraryKind, PlayerLibraryPage, PlayerMediaAudio,
+    PlayerMediaInfo, PlayerMediaSubtitle, PlayerNextUpEntry, PlayerPlayable,
     PlayerRecentRail, PlayerSavedTitle, PlayerSearchLibraryResults, PlayerSearchResults, PlayerSeasonDetail,
     PlayerSeasonSummary, PlayerTitleCard, PlayerTitleDetail, PlayerTitleKind, PlayerUserItemData,
     PlayerUserItemKind,
@@ -658,6 +659,7 @@ where
                         });
                 Ok(Some(PlayerTitleDetail {
                     media_features: media_features(detail.media_sources.first()),
+                    media_info: media_info(detail.media_sources.first()),
                     library,
                     title_ref: movie_title_ref(movie.id),
                     title_id: movie.id.to_string(),
@@ -722,15 +724,15 @@ where
                         episode_count: season.episodes.len() as u32,
                     })
                     .collect();
+                let first_source = detail
+                    .seasons
+                    .iter()
+                    .flat_map(|season| &season.episodes)
+                    .flat_map(|episode| &episode.media_sources)
+                    .next();
                 Ok(Some(PlayerTitleDetail {
-                    media_features: media_features(
-                        detail
-                            .seasons
-                            .iter()
-                            .flat_map(|season| &season.episodes)
-                            .flat_map(|episode| &episode.media_sources)
-                            .next(),
-                    ),
+                    media_features: media_features(first_source),
+                    media_info: media_info(first_source),
                     library,
                     title_ref: series_title_ref(series.id),
                     title_id: series.id.to_string(),
@@ -1331,68 +1333,12 @@ where
         library: &PlayerLibrary,
         user_id: Option<UserId>,
     ) -> Result<Vec<PlayerTitleCard>> {
-        let movies = self.library.visible_movies(&[library.id])?;
-        let series = self.library.visible_series(&[library.id])?;
-        let title_slug_map = self.slugs_for_library(library)?;
-
         let mut items = Vec::new();
-        for movie in movies {
-            if !self.library.content_allowed(movie.poster_url.as_deref()) {
-                continue;
-            }
-            items.push(PlayerTitleCard {
-                title_ref: movie_title_ref(movie.id),
-                title_id: movie.id.to_string(),
-                kind: PlayerTitleKind::Movie,
-                title: movie.title.clone(),
-                sort_title: movie.sort_title.clone(),
-                title_slug: title_slug_map
-                    .get(&route_key(PlayerTitleKind::Movie, &movie.id.to_string()))
-                    .cloned()
-                    .unwrap_or_else(|| slugify_segment(&movie.title, "title")),
-                playable_ref: Some(movie_playable_ref(movie.id)),
-                runtime_ms: movie.runtime_ms,
-                bookmark: self.movie_bookmark(user_id, movie.id)?,
-                resume_entry: None,
-                next_up_entry: None,
-                summary: movie.summary.clone(),
-                subtitle: movie_subtitle(
-                    movie.metadata_provider.as_deref(),
-                    movie.studio.as_deref(),
-                    movie.release_year,
-                ),
-                poster_url: movie.poster_url.clone(),
-                release_date: movie.release_date.clone(),
-                user_data: self.movie_user_data(user_id, movie.id)?,
-            });
+        for movie in self.library.visible_movies(&[library.id])? {
+            items.push(self.movie_record_card(library, movie, user_id)?);
         }
-        for series in series {
-            if !self.library.content_allowed(series.poster_url.as_deref()) {
-                continue;
-            }
-            let (resume_entry, next_up_entry) =
-                self.series_card_play_entries(library, series.id, user_id)?;
-            items.push(PlayerTitleCard {
-                title_ref: series_title_ref(series.id),
-                title_id: series.id.to_string(),
-                kind: PlayerTitleKind::Series,
-                title: series.title.clone(),
-                sort_title: series.sort_title.clone(),
-                title_slug: title_slug_map
-                    .get(&route_key(PlayerTitleKind::Series, &series.id.to_string()))
-                    .cloned()
-                    .unwrap_or_else(|| slugify_segment(&series.title, "title")),
-                playable_ref: None,
-                runtime_ms: None,
-                bookmark: None,
-                resume_entry,
-                next_up_entry,
-                summary: series.summary.clone(),
-                subtitle: series.year.map(|year| year.to_string()),
-                poster_url: series.poster_url.clone(),
-                release_date: None,
-                user_data: self.series_user_data(user_id, series.id)?,
-            });
+        for series in self.library.visible_series(&[library.id])? {
+            items.push(self.series_record_card(library, series, user_id)?);
         }
         items.sort_by(|left, right| {
             left.title
@@ -1400,6 +1346,192 @@ where
                 .then(left.title_ref.cmp(&right.title_ref))
         });
         Ok(items)
+    }
+
+    fn movie_record_card(
+        &self,
+        library: &PlayerLibrary,
+        movie: MovieRecord,
+        user_id: Option<UserId>,
+    ) -> Result<PlayerTitleCard> {
+        let subtitle = movie_subtitle(
+            movie.metadata_provider.as_deref(),
+            movie.studio.as_deref(),
+            movie.release_year,
+        );
+        let mut card = self.movie_card(
+            library,
+            movie.id,
+            movie.title,
+            movie.sort_title,
+            movie.summary,
+            subtitle,
+            movie.runtime_ms,
+            movie.poster_url,
+            user_id,
+        )?;
+        card.release_date = movie.release_date;
+        Ok(card)
+    }
+
+    fn series_record_card(
+        &self,
+        library: &PlayerLibrary,
+        series: SeriesRecord,
+        user_id: Option<UserId>,
+    ) -> Result<PlayerTitleCard> {
+        self.series_card(
+            library,
+            series.id,
+            series.title,
+            series.sort_title,
+            series.summary,
+            series.year,
+            series.poster_url,
+            user_id,
+        )
+    }
+
+    /// Every title of a library with what sorting and filtering need, in library order.
+    /// `presentation` reads the ratings and genres kept beside a poster.
+    pub(crate) fn library_index(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+        library_slug: &str,
+        user_id: Option<UserId>,
+        presentation: impl Fn(Option<&str>) -> serde_json::Value,
+    ) -> Result<Option<Vec<PlayerLibraryIndexEntry>>> {
+        let reader = self.for_read(user_id)?;
+        let Some(library) = reader
+            .libraries(visible_roots)?
+            .into_iter()
+            .find(|library| library.slug == library_slug)
+        else {
+            return Ok(None);
+        };
+        let widths = reader.library.repository().best_video_widths(library.id)?;
+        let resolution = |id: &str| {
+            widths
+                .get(id)
+                .map(|width| resolution_label(*width).to_string())
+        };
+        let facts = |poster: Option<&str>| {
+            let details = presentation(poster);
+            let genres = details["genres"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|genre| genre.as_str().map(str::to_string))
+                .collect::<Vec<_>>();
+            (details["combinedRating"].as_f64(), genres)
+        };
+        let mut entries = Vec::new();
+        for movie in reader.library.visible_movies(&[library.id])? {
+            let (rating, genres) = facts(movie.poster_url.as_deref());
+            entries.push(PlayerLibraryIndexEntry {
+                title_ref: movie_title_ref(movie.id),
+                resolution: resolution(&movie.id.to_string()),
+                played: reader
+                    .movie_user_data(user_id, movie.id)?
+                    .is_some_and(|data| data.played),
+                subtitle: movie_subtitle(
+                    movie.metadata_provider.as_deref(),
+                    movie.studio.as_deref(),
+                    movie.release_year,
+                ),
+                title: movie.title,
+                sort_title: movie.sort_title,
+                poster_url: movie.poster_url,
+                year: movie.release_year,
+                release_date: movie.release_date,
+                added_at_ms: movie.created_at_ms,
+                rating,
+                runtime_ms: movie.runtime_ms,
+                genres,
+            });
+        }
+        for series in reader.library.visible_series(&[library.id])? {
+            let (rating, genres) = facts(series.poster_url.as_deref());
+            entries.push(PlayerLibraryIndexEntry {
+                title_ref: series_title_ref(series.id),
+                resolution: resolution(&series.id.to_string()),
+                played: reader
+                    .series_user_data(user_id, series.id)?
+                    .is_some_and(|data| data.played),
+                subtitle: series.year.map(|year| year.to_string()),
+                title: series.title,
+                sort_title: series.sort_title,
+                poster_url: series.poster_url,
+                year: series.year,
+                release_date: None,
+                added_at_ms: series.created_at_ms,
+                rating,
+                runtime_ms: series.runtime_ms,
+                genres,
+            });
+        }
+        entries.sort_by(|left, right| {
+            left.title
+                .cmp(&right.title)
+                .then(left.title_ref.cmp(&right.title_ref))
+        });
+        Ok(Some(entries))
+    }
+
+    /// Cards for chosen titles, in the order asked for. Titles the viewer cannot see, or
+    /// that are in another library, are left out.
+    pub(crate) fn library_titles(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+        library_slug: &str,
+        title_refs: &[String],
+        user_id: Option<UserId>,
+    ) -> Result<Vec<PlayerTitleCard>> {
+        let reader = self.for_read(user_id)?;
+        let Some(library) = reader
+            .libraries(visible_roots)?
+            .into_iter()
+            .find(|library| library.slug == library_slug)
+        else {
+            return Ok(Vec::new());
+        };
+        let positions = title_refs
+            .iter()
+            .enumerate()
+            .map(|(position, title_ref)| (title_ref.as_str(), position))
+            .collect::<HashMap<_, _>>();
+        let mut cards = Vec::new();
+        for movie in reader.library.visible_movies(&[library.id])? {
+            if let Some(position) = positions.get(movie_title_ref(movie.id).as_str()) {
+                cards.push((*position, reader.movie_record_card(&library, movie, user_id)?));
+            }
+        }
+        for series in reader.library.visible_series(&[library.id])? {
+            if let Some(position) = positions.get(series_title_ref(series.id).as_str()) {
+                cards.push((*position, reader.series_record_card(&library, series, user_id)?));
+            }
+        }
+        cards.sort_by_key(|(position, _)| *position);
+        Ok(cards.into_iter().map(|(_, card)| card).collect())
+    }
+
+    /// The ids of every film and show the viewer can open.
+    pub(crate) fn visible_title_ids(
+        &self,
+        visible_roots: VisiblePlayerRoots<'_>,
+    ) -> Result<HashSet<String>> {
+        let libraries = self
+            .libraries(visible_roots)?
+            .into_iter()
+            .map(|library| library.id)
+            .collect::<Vec<_>>();
+        let movies = self.library.visible_movies(&libraries)?;
+        let series = self.library.visible_series(&libraries)?;
+        Ok(movies
+            .into_iter()
+            .map(|movie| movie.id.to_string())
+            .chain(series.into_iter().map(|series| series.id.to_string()))
+            .collect())
     }
 
     fn title_target_for_slug(
@@ -2113,24 +2245,22 @@ where
     }
 }
 
+fn resolution_label(width: u32) -> &'static str {
+    match width {
+        3800.. => "4K",
+        1900.. => "1080p",
+        1200.. => "720p",
+        _ => "SD",
+    }
+}
+
 fn media_features(source: Option<&MediaSourceSummary>) -> Vec<String> {
     let Some(details) = source.and_then(|source| source.technical_details.as_ref()) else {
         return Vec::new();
     };
     let mut features = Vec::new();
     if let Some(width) = details.width {
-        features.push(
-            if width >= 3800 {
-                "4K"
-            } else if width >= 1900 {
-                "1080p"
-            } else if width >= 1200 {
-                "720p"
-            } else {
-                "SD"
-            }
-            .into(),
-        );
+        features.push(resolution_label(width).into());
     }
     if details
         .video_dovi_profile
@@ -2157,6 +2287,39 @@ fn media_features(source: Option<&MediaSourceSummary>) -> Vec<String> {
         features.push("Dolby Atmos".into());
     }
     features
+}
+
+fn media_info(source: Option<&MediaSourceSummary>) -> Option<PlayerMediaInfo> {
+    let details = source?.technical_details.as_ref()?;
+    Some(PlayerMediaInfo {
+        width: details.width,
+        height: details.height,
+        video_codec: details.video_codec.clone(),
+        video_bit_depth: details.video_bit_depth,
+        frame_rate: details.frame_rate,
+        bitrate_bps: details.bitrate_bps,
+        audio: details
+            .audio_tracks
+            .iter()
+            .map(|track| PlayerMediaAudio {
+                language: track.language.clone(),
+                codec: track.codec.clone(),
+                profile: track.profile.clone(),
+                channels: track.channels,
+                title: track.title.clone(),
+            })
+            .collect(),
+        subtitles: details
+            .subtitle_tracks
+            .iter()
+            .map(|track| PlayerMediaSubtitle {
+                language: track.language.clone(),
+                title: track.title.clone(),
+                is_forced: track.is_forced,
+                is_sdh: track.is_sdh,
+            })
+            .collect(),
+    })
 }
 
 fn page_items<T: Clone>(items: Vec<T>, page: &LibraryBrowsePage) -> Vec<T> {

@@ -317,7 +317,7 @@ describe("LibraryPage", () => {
     expect(screen.getAllByText("Arrival (2016)").length).toBeGreaterThan(0);
     expect(screen.getByText("This file hasn’t been checked yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Scan Movies" })).not.toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Libraries" })).toHaveTextContent("1 file · 1 waiting to be matched");
+    expect(screen.getByRole("list", { name: "Libraries" })).toHaveTextContent("Matching titles · 0 of 1");
     const files = screen.getByText("Files").closest("details")!;
     expect(files.open).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Review: Waiting to be matched" }));
@@ -348,6 +348,60 @@ describe("LibraryPage", () => {
     expect(await screen.findByText("ALONE")).toBeVisible();
     expect(screen.getByRole("heading", { name: legacy ? "Player music catalog" : "Music tracks" })).toBeVisible();
     expect(screen.queryByLabelText("Ingest state")).not.toBeInTheDocument();
+  });
+
+  it("shows how far matching has come and keeps asking until it is done", async () => {
+    vi.useFakeTimers();
+    try {
+      const summary = (
+        name: string,
+        counts: { total: number; discovered: number; unreadable?: number; unmatched?: number },
+        collectionType = "movies",
+      ) => ({
+        root: { id: name, name, path: `/srv/${name}`, enabled: true, collectionType, scanJobId: `library.scan_root.${name}` },
+        ingestCounts: { total: counts.total, discovered: counts.discovered, resolved: counts.total - counts.discovered, unavailable: 0 },
+        metadataCounts: { pending: 0, complete: 0, failed: counts.unmatched ?? 0 },
+        probeCounts: { pending: 0, ready: 0, failed: counts.unreadable ?? 0 },
+        seekArtifactCounts: { ready: 0, pending: 0, failed: 0 },
+      });
+      const show = (films: ReturnType<typeof summary>) => {
+        const rootSummaries = queryResult({
+          libraryRootPipelineSummaries: [
+            films,
+            // Nothing more happens to files that can’t be read or matched.
+            summary("Shows", { total: 9, discovered: 3, unreadable: 2, unmatched: 1 }),
+            summary("Songs", { total: 9, discovered: 9 }, "music"),
+          ],
+        });
+        setQueryMap({
+          rootSummaries,
+          candidates: queryResult({ libraryIngestCandidates: { totalCount: 0, nodes: [] } }),
+          jobs: queryResult({ jobs: { nodes: [] } }),
+          jobRuns: queryResult({ jobRuns: { nodes: [] } }),
+        });
+        return rootSummaries[1];
+      };
+      const { LibraryPage } = await import("./library-page");
+
+      const reload = show(summary("Films", { total: 3000, discovered: 1800 }));
+      const page = render(<LibraryPage auth={libraryAdminAuth} />);
+      const bars = screen.getAllByRole("progressbar");
+      expect(bars).toHaveLength(1);
+      expect(bars[0]?.getAttribute("aria-label")).toBe("Matching titles in Films");
+      expect(bars[0]?.getAttribute("value")).toBe("1200");
+      expect(bars[0]?.getAttribute("max")).toBe("3000");
+      expect(screen.getByText(/Matching titles · 1.?200 of 3.?000/)).toBeTruthy();
+      vi.advanceTimersByTime(10_000);
+      expect(reload).toHaveBeenCalledTimes(2);
+
+      const reloadDone = show(summary("Films", { total: 3000, discovered: 0 }));
+      page.rerender(<LibraryPage auth={libraryAdminAuth} />);
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      vi.advanceTimersByTime(20_000);
+      expect(reloadDone).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("scans a library and shows technical details when operations access is available", async () => {

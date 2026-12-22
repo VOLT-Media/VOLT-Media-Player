@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -53,6 +54,12 @@ impl AuditService {
         let store = self.store.clone();
         let filter = filter.clone();
         wait_for_sql(async move { store.list(filter, page).await })
+    }
+
+    pub fn names(&self, entries: &[AuditEntry]) -> Result<HashMap<String, String>> {
+        let store = self.store.clone();
+        let entries = entries.to_vec();
+        wait_for_sql(async move { store.names(entries).await })
     }
 
     pub fn list_after_sequence(
