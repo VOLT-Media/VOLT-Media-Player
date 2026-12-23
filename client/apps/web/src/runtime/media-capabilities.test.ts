@@ -42,6 +42,14 @@ describe("device capability negotiation", () => {
     ]);
   });
 
+  it.each([["edge", true, 6], ["edge", false, 6], ["safari", true, 8]])(
+    "asks for AAC channels the player can really decode (%s, native HLS %s)", async (browserFamily, supportsNativeHls, maxChannels) => {
+      decoder(() => true);
+      vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+      const result = await enrichPlaybackCapabilities({ ...profile, browserFamily, supportsNativeHls });
+      expect(result.supportedAudioCodecs[0]).toEqual({ codec: "aac", maxChannels });
+    });
+
   it("does not mistake HEVC support for Dolby Vision or AC3 for EAC3", async () => {
     decoder(config => !config.video?.contentType.includes("dvh1") && !config.audio?.contentType.includes("ec-3"));
     const result = await enrichPlaybackCapabilities(profile);
@@ -116,7 +124,7 @@ describe("device capability negotiation", () => {
       }),
     } });
     const complete = vi.fn();
-    const pending = enrichPlaybackCapabilities(profile).then(complete);
+    const pending = enrichPlaybackCapabilities({ ...profile, browserFamily: "safari" }).then(complete);
 
     await vi.advanceTimersByTimeAsync(0);
 

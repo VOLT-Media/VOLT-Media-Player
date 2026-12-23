@@ -67,6 +67,8 @@ VOLT has no public release yet, so everything is under "Unreleased". The list co
 - Log files no longer contain colour codes.
 - Playback continues where you left off, on the TV and in browsers.
 - Subtitles that never appeared.
+- Films with 7.1 sound, such as TrueHD Atmos, start in the Windows app and in browsers.
+- Automatic quality no longer converts 4K films to 4K for a smaller screen, which kept them loading.
 - Several faults on servers that use PostgreSQL.
 - The Windows server can be updated while it runs.
 - A changed job schedule is kept after a restart.
