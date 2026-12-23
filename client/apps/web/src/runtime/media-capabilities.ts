@@ -86,6 +86,11 @@ export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Prom
   const nativeHls = profile.supportsNativeHls === true;
   const needsMse = !nativeHls && profile.supportsManagedHls === true;
   const type = needsMse ? "media-source" : "file";
+  // Same choice as the player: hls.js everywhere except Safari, even where native HLS exists.
+  // Chromium claims 8 AAC channels, then refuses the 7.1 layout FFmpeg writes (channel
+  // configuration 12), so the video never starts.
+  const usesHlsJs = profile.supportsManagedHls === true &&
+    !(nativeHls && ["safari", "webkit"].includes(profile.browserFamily.toLowerCase()));
   // Both direct-file and the selected HLS backend must accept an advertised codec.
   const routeSupports = (contentType: string) => canPlay(contentType) && (!needsMse || mseSupports(contentType));
   const displayHdr = typeof window.matchMedia === "function" &&
@@ -98,7 +103,7 @@ export async function enrichPlaybackCapabilities(profile: PlaybackProfile): Prom
       codec: codec.codec,
       contentType: ({ aac: 'audio/mp4; codecs="mp4a.40.2"', mp3: "audio/mpeg",
         opus: 'audio/webm; codecs="opus"', vorbis: 'audio/webm; codecs="vorbis"' } as Record<string, string>)[codec.codec],
-      channels: codec.codec === "mp3" ? [2] : [8, 6, 2],
+      channels: codec.codec === "mp3" ? [2] : codec.codec === "aac" && usesHlsJs ? [6, 2] : [8, 6, 2],
       baseline: true,
     })),
     { codec: "ac3", contentType: 'audio/mp4; codecs="ac-3"', channels: [6, 2], baseline: false },

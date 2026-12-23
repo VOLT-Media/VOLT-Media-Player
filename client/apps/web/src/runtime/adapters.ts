@@ -206,6 +206,11 @@ export class BrowserPlaybackAdapter {
     const profile = detectPlaybackClientProfile();
     return typeof window === "undefined" ? profile : enrichPlaybackCapabilities(profile);
   }
+
+  /** The largest picture worth converting to, or null when a native player decides. */
+  conversionVideoLimits(): { maxWidth: number | null; maxHeight: number | null } | null {
+    return typeof window === "undefined" || nativePlaybackProfile() ? null : screenVideoLimits();
+  }
 }
 
 function detectPlaybackClientProfile(): PlaybackProfile {

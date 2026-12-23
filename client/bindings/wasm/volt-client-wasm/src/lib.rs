@@ -2810,6 +2810,18 @@ impl VoltRuntime {
                 .await?,
             )?;
         }
+        if let Some(reduced) = self.conversion_profile(&playback_profile, &decision_envelope, &quality) {
+            decision_envelope = js_to_json(
+                self.playback_decision(to_js_value(&json!({
+                    "mediaId": playable_snapshot.media_id,
+                    "mediaSourceId": decided_media_source_id(&decision_envelope),
+                    "playbackProfile": reduced,
+                    "selectedAudioTrackIndex": audio,
+                    "selectedSubtitleTrackIndex": subtitle,
+                }))?)
+                .await?,
+            )?;
+        }
         let decision_snapshot = PlaybackDecisionSnapshot::from_graphql_data(&decision_envelope)
             .map_err(|error| js_error(error.to_string()))?;
         let decision = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)
@@ -4745,6 +4757,16 @@ impl VoltRuntime {
         start_js_async_method(&self.browser, "detectPlaybackProfile", &JsValue::UNDEFINED)
     }
 
+    /// A smaller profile to ask again with when Auto would convert beyond the screen's size.
+    fn conversion_profile(&self, profile: &Value, decision: &Value, quality: &str) -> Option<Value> {
+        let decision = PlaybackDecisionSnapshot::graphql_value(decision).ok()?;
+        // Hosts without this method have no screen to measure.
+        let limits = call_js_method(
+            &self.browser, "conversionVideoLimits", &JsValue::UNDEFINED, &JsValue::UNDEFINED,
+        ).ok()?;
+        playback_quality::profile_for_conversion(profile, &js_to_json(limits).ok()?, decision, quality)
+    }
+
     async fn stored_playback_rate(&self) -> Result<f64, JsValue> {
         Ok(storage_get(&self.storage, STORAGE_PLAYBACK_RATE_KEY)
             .await?
@@ -4967,17 +4989,21 @@ impl VoltRuntime {
             .ok_or_else(|| js_error("playable is missing mediaId"))?;
         let session_id = json_string_at(&playback, "/session/id")
             .ok_or_else(|| js_error("playback session is missing id"))?;
-        let decision_envelope = js_to_json(
-            self.playback_decision(to_js_value(&json!({
-                "mediaId": media_id,
-                // Another version can have other tracks and another cut, so stay on this one.
-                "mediaSourceId": json_string_at(&playback, "/session/mediaSourceId"),
-                "playbackProfile": playback_profile.clone(),
-                "selectedAudioTrackIndex": selected_audio_track_index,
-                "selectedSubtitleTrackIndex": selected_subtitle_track_index,
-            }))?)
-            .await?,
-        )?;
+        let mut decision_input = json!({
+            "mediaId": media_id,
+            // Another version can have other tracks and another cut, so stay on this one.
+            "mediaSourceId": json_string_at(&playback, "/session/mediaSourceId"),
+            "playbackProfile": playback_profile.clone(),
+            "selectedAudioTrackIndex": selected_audio_track_index,
+            "selectedSubtitleTrackIndex": selected_subtitle_track_index,
+        });
+        let mut decision_envelope =
+            js_to_json(self.playback_decision(to_js_value(&decision_input)?).await?)?;
+        if let Some(reduced) = self.conversion_profile(&playback_profile, &decision_envelope, &quality) {
+            decision_input["playbackProfile"] = reduced;
+            decision_envelope =
+                js_to_json(self.playback_decision(to_js_value(&decision_input)?).await?)?;
+        }
         let decision_snapshot = PlaybackDecisionSnapshot::from_graphql_data(&decision_envelope)
             .map_err(|error| js_error(error.to_string()))?;
         let decision = PlaybackDecisionSnapshot::graphql_value(&decision_envelope)

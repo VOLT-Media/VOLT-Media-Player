@@ -31,6 +31,25 @@ pub fn validate_decision(decision: &Value, quality: &str) -> Result<(), &'static
     }
 }
 
+/// The profile allows 4K so that originals play untouched. When Auto has to convert the
+/// picture anyway, more detail than the screen shows only makes the server fall behind.
+pub fn profile_for_conversion(
+    profile: &Value, limits: &Value, decision: &Value, quality: &str,
+) -> Option<Value> {
+    let converts = decision["recommendedMethod"] == "HLS_TRANSCODE"
+        && decision["transcodePlanSummary"]["videoMode"].as_str().is_some_and(|mode| mode != "copy");
+    if !matches!(quality, "auto" | "convert") || !converts {
+        return None;
+    }
+    let mut reduced = profile.clone();
+    for field in ["maxWidth", "maxHeight"] {
+        if let Some(limit) = limits[field].as_u64().filter(|limit| *limit > 0) {
+            reduced[field] = json!(profile[field].as_u64().map_or(limit, |value| value.min(limit)));
+        }
+    }
+    (reduced != *profile).then_some(reduced)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,6 +78,22 @@ mod tests {
             assert_eq!(result["maxHeight"], height);
             assert_eq!(result["maxBitrateBps"], bitrate);
         }
+    }
+
+    #[test]
+    fn auto_converts_to_the_screen_size_but_leaves_originals_and_chosen_qualities_alone() {
+        let profile = json!({"maxWidth": 3840, "maxHeight": 2160});
+        let screen = json!({"maxWidth": 1920, "maxHeight": 1080});
+        let convert = json!({"recommendedMethod": "HLS_TRANSCODE", "transcodePlanSummary": {"videoMode": "h264"}});
+        let copy = json!({"recommendedMethod": "HLS_TRANSCODE", "transcodePlanSummary": {"videoMode": "copy"}});
+        let direct = json!({"recommendedMethod": "DIRECT_FILE", "transcodePlanSummary": null});
+        assert_eq!(profile_for_conversion(&profile, &screen, &convert, "auto"), Some(screen.clone()));
+        assert_eq!(profile_for_conversion(&profile, &screen, &convert, "convert"), Some(screen.clone()));
+        assert_eq!(profile_for_conversion(&profile, &screen, &convert, "2160"), None);
+        assert_eq!(profile_for_conversion(&profile, &screen, &copy, "auto"), None);
+        assert_eq!(profile_for_conversion(&profile, &screen, &direct, "auto"), None);
+        assert_eq!(profile_for_conversion(&screen, &screen, &convert, "auto"), None);
+        assert_eq!(profile_for_conversion(&profile, &Value::Null, &convert, "auto"), None);
     }
 
     #[test]
