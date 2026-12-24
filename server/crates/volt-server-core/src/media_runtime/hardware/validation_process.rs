@@ -95,10 +95,7 @@ pub(super) fn run_validation_compilation(
                     stderr.trim()
                 );
             }
-            let manifest = current_dir.join("variant.m3u8");
-            let init = current_dir.join("init.mp4");
-            let segment = current_dir.join("segment_00000.m4s");
-            if manifest.exists() && init.exists() && segment.exists() {
+            if hls_outputs_exist(current_dir) {
                 return Ok(());
             }
             let stderr = read_validation_stderr(&mut child)?;
@@ -117,6 +114,18 @@ pub(super) fn run_validation_compilation(
     }
 }
 
+/// The first segment's number depends on the command: playback starts at one, not zero.
+fn hls_outputs_exist(dir: &Path) -> bool {
+    let has_segment = fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("segment_") && name.ends_with(".m4s")
+        })
+    });
+    has_segment && dir.join("variant.m3u8").exists() && dir.join("init.mp4").exists()
+}
+
 fn read_validation_stderr(child: &mut CommandChild) -> Result<String> {
     let mut stderr = String::new();
     if let Some(mut pipe) = child.stderr.take() {
@@ -124,4 +133,21 @@ fn read_validation_stderr(child: &mut CommandChild) -> Result<String> {
         pipe.read_to_string(&mut stderr)?;
     }
     Ok(stderr)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hls_outputs_count_whatever_number_the_first_segment_has() {
+        for first_segment in ["segment_00000.m4s", "segment_00001.m4s"] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            fs::write(dir.path().join("variant.m3u8"), b"").expect("manifest");
+            fs::write(dir.path().join("init.mp4"), b"").expect("init");
+            assert!(!hls_outputs_exist(dir.path()));
+            fs::write(dir.path().join(first_segment), b"").expect("segment");
+            assert!(hls_outputs_exist(dir.path()));
+        }
+    }
 }

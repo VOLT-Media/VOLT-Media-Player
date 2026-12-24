@@ -124,7 +124,7 @@ async fn hardware_acceleration_status_requires_operations_read_case(
     );
     assert_eq!(
         json["hardwareAccelerationStatus"]["decodePolicy"]["hardwareDecodingCodecs"],
-        serde_json::json!(["h264", "vc1"])
+        serde_json::json!(["h264", "hevc", "vc1"])
     );
     assert!(json["hardwareAccelerationStatus"]["recommendation"]["selectionReason"].is_string());
     assert!(json["hardwareAccelerationStatus"]["stacks"].is_array());

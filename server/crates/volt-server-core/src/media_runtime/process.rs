@@ -45,7 +45,8 @@ use crate::media_runtime::trickplay::{
     TrickplayArtifactBackend, TrickplayArtifactOutput, TrickplayArtifactRequest,
 };
 use crate::media_runtime::video_filter::{
-    HlsVideoFilterContext, hls_source_video_requires_noautorotate, hls_video_filter_chain,
+    HlsVideoFilterContext, hls_source_video_is_hdr, hls_source_video_requires_noautorotate,
+    hls_video_filter_chain,
 };
 use crate::runtime::process::ManagedProcessSpec;
 
@@ -712,6 +713,9 @@ impl FfmpegStreamWorkerBackend {
             Some(MediaHardwareAcceleration::Qsv) => {
                 self.qsv_device_args(plan.transcode_execution_path.as_ref())
             }
+            Some(MediaHardwareAcceleration::Nvenc) if self.uses_libplacebo_tone_map(plan) => {
+                self.libplacebo_device_args()
+            }
             Some(MediaHardwareAcceleration::Nvenc) => self.cuda_device_args(),
             Some(MediaHardwareAcceleration::Amf) => self.d3d11va_device_args(),
             Some(MediaHardwareAcceleration::VideoToolbox) => self.videotoolbox_device_args(),
@@ -771,6 +775,34 @@ impl FfmpegStreamWorkerBackend {
         ]
     }
 
+    fn libplacebo_device_args(&self) -> Vec<OsString> {
+        vec![
+            OsString::from("-init_hw_device"),
+            OsString::from(format!("cuda=cuda:{}", self.cuda_device_index)),
+            // Deriving it from the CUDA device keeps both on the same card.
+            OsString::from("-init_hw_device"),
+            OsString::from("vulkan=vulkan@cuda"),
+            OsString::from("-filter_hw_device"),
+            OsString::from("vulkan"),
+        ]
+    }
+
+    /// HDR on an NVIDIA card when FFmpeg has no `tonemap_cuda`. The stack is only selected
+    /// for HDR after validation has run this same conversion on this computer.
+    fn uses_libplacebo_tone_map(&self, plan: &HlsWorkerPlan) -> bool {
+        let filters = &self.status.capabilities.supported_hardware_filters;
+        let has_filter = |name: &str| filters.iter().any(|filter| filter == name);
+        plan.tone_map_hdr_to_sdr
+            && plan.source_video.as_ref().is_some_and(hls_source_video_is_hdr)
+            && plan
+                .transcode_execution_path
+                .as_ref()
+                .and_then(transcode_path_hardware_acceleration)
+                == Some(MediaHardwareAcceleration::Nvenc)
+            && has_filter("libplacebo")
+            && !(has_filter("tonemap_cuda") && has_filter("hwupload_cuda"))
+    }
+
     fn d3d11va_device_args(&self) -> Vec<OsString> {
         let device_index = self.d3d11va_device_index;
         vec![
@@ -805,6 +837,7 @@ impl FfmpegStreamWorkerBackend {
                 .status
                 .capabilities
                 .can_software_tonemap_hdr_to_sdr,
+            libplacebo_tone_map: self.uses_libplacebo_tone_map(plan),
             target_width: plan.target_video_width,
             target_height: plan.target_video_height,
             active_hardware_acceleration: self.selected_video_hardware_acceleration(
@@ -828,6 +861,13 @@ impl FfmpegStreamWorkerBackend {
                 return None;
             }
             let acceleration = transcode_path_hardware_acceleration(execution_path)?;
+            if self.uses_libplacebo_tone_map(plan) {
+                // The decode policy was already applied when this path was selected.
+                let source_video = plan.source_video.as_ref()?;
+                let codec = normalize_video_codec(source_video.codec.as_deref()?);
+                return hardware_decode_supports_codec(acceleration, &codec, source_video.bit_depth)
+                    .then_some(acceleration);
+            }
             return self
                 .hardware_decode_acceleration_for_source(plan.source_video.as_ref(), acceleration);
         }
@@ -871,6 +911,12 @@ impl FfmpegStreamWorkerBackend {
                 plan.target_video_level.as_deref(),
             )
             .is_some_and(|active_acceleration| active_acceleration == acceleration);
+        if self.uses_libplacebo_tone_map(plan) {
+            // FFmpeg's own decoder keeps the Dolby Vision metadata that `hevc_cuvid` drops.
+            return ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate"]
+                .map(OsString::from)
+                .to_vec();
+        }
         let mut args = hardware_decode_args_for_acceleration(
             acceleration,
             output_hardware_surface,
