@@ -50,6 +50,9 @@ pub struct MediaFixtureManifestEntry {
 }
 
 pub fn load_fixture_bundle(root: &Path) -> Result<Option<MediaFixtureBundle>> {
+    // FFmpeg reads these files from its own working folder, where a relative path fails.
+    let root = std::path::absolute(root)
+        .with_context(|| format!("failed to resolve {}", root.display()))?;
     let manifest_path = root.join(FIXTURE_MANIFEST_FILE);
     if !manifest_path.is_file() {
         return Ok(None);
@@ -216,6 +219,15 @@ mod tests {
                 key
             );
         }
+    }
+
+    #[test]
+    fn fixture_paths_are_absolute_when_the_folder_is_relative() {
+        // Tests run in the crate folder.
+        let bundle = load_fixture_bundle(Path::new("../../../resources/media-fixtures"))
+            .expect("valid shipped bundle")
+            .expect("shipped manifest");
+        assert!(bundle.fixtures.values().all(|fixture| fixture.path.is_absolute()));
     }
 
     #[test]

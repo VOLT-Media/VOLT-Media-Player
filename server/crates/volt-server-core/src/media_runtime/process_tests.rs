@@ -15,8 +15,9 @@ use crate::media_runtime::subtitle::{
 };
 use std::path::PathBuf;
 use volt_model::media_runtime::{
-    MediaBackendCapabilities, MediaBackendKind, MediaBackendStatus, MediaHardwareAcceleration,
-    MediaRuntimeState,
+    HardwareAccelerationExecutionMode, HardwareAccelerationStackKind, MediaBackendCapabilities,
+    MediaBackendKind, MediaBackendStatus, MediaHardwareAcceleration, MediaRuntimeState,
+    TranscodeExecutionPath,
 };
 use volt_model::playback::model::PlaybackMethod;
 
@@ -335,6 +336,82 @@ fn compile_hls_worker_prefers_cuda_tonemap_filter_for_nvenc_when_available() {
 
     assert!(video_filter.contains("hwupload_cuda,tonemap_cuda"));
     assert!(!video_filter.contains("tonemapx"));
+}
+
+fn nvenc_path(mode: HardwareAccelerationExecutionMode) -> Option<TranscodeExecutionPath> {
+    Some(TranscodeExecutionPath {
+        mode,
+        stack_kind: Some(HardwareAccelerationStackKind::Nvenc),
+        device_name: Some("nvenc".to_string()),
+        device_path: None,
+    })
+}
+
+fn value_after<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    let index = args.iter().position(|arg| arg == name)?;
+    args.get(index + 1).map(String::as_str)
+}
+
+#[test]
+fn compile_hls_worker_converts_hdr_with_libplacebo_on_nvenc() {
+    let backend = tonemap_backend(
+        MediaHardwareAcceleration::None,
+        &["libplacebo", "scale_cuda", "hwupload_cuda"],
+    );
+    let args = compile_tonemap_debug_args_with(&backend, |plan| {
+        plan.target_video_width = Some(1920);
+        plan.target_video_height = Some(1080);
+        plan.transcode_execution_path = nvenc_path(HardwareAccelerationExecutionMode::FullHardware);
+    });
+
+    let filter = value_after(&args, "-vf").expect("video filter");
+    assert!(filter.starts_with(
+        "scale_cuda=w=1920:h=1080:format=p010,hwdownload,format=p010,libplacebo=format=yuv420p:"
+    ));
+    assert!(!filter.contains("tonemapx"));
+    assert_eq!(value_after(&args, "-filter_hw_device"), Some("vulkan"));
+    assert_eq!(value_after(&args, "-hwaccel_output_format"), Some("cuda"));
+    assert!(args.windows(2).any(|pair| pair == ["-c:v", "h264_nvenc"]));
+    assert!(!args.iter().any(|arg| arg == "hevc_cuvid"));
+}
+
+#[test]
+fn compile_hls_worker_uploads_software_frames_to_libplacebo() {
+    let backend = tonemap_backend(MediaHardwareAcceleration::None, &["libplacebo"]);
+    let args = compile_tonemap_debug_args_with(&backend, |plan| {
+        plan.target_video_width = Some(1920);
+        plan.target_video_height = Some(1080);
+        plan.transcode_execution_path =
+            nvenc_path(HardwareAccelerationExecutionMode::EncodeOnlyHybrid);
+    });
+
+    let filter = value_after(&args, "-vf").expect("video filter");
+    assert!(filter.starts_with("libplacebo=w=1920:h=1080:format=yuv420p:"));
+    assert!(!args.iter().any(|arg| arg == "-hwaccel"));
+}
+
+#[test]
+fn compile_hls_worker_leaves_libplacebo_out_of_other_conversions() {
+    let backend = tonemap_backend(
+        MediaHardwareAcceleration::None,
+        &["libplacebo", "tonemap_cuda", "hwupload_cuda"],
+    );
+    let with_cuda_filter = compile_tonemap_debug_args_with(&backend, |plan| {
+        plan.transcode_execution_path = nvenc_path(HardwareAccelerationExecutionMode::FullHardware);
+    });
+    assert!(!with_cuda_filter.iter().any(|arg| arg.contains("libplacebo")));
+
+    let backend = tonemap_backend(MediaHardwareAcceleration::None, &["libplacebo"]);
+    let software = compile_tonemap_debug_args_with(&backend, |plan| {
+        plan.transcode_execution_path = Some(TranscodeExecutionPath::software());
+    });
+    assert!(value_after(&software, "-vf").is_some_and(|filter| filter.contains("tonemapx")));
+
+    let sdr = compile_tonemap_debug_args_with(&backend, |plan| {
+        plan.tone_map_hdr_to_sdr = false;
+        plan.transcode_execution_path = nvenc_path(HardwareAccelerationExecutionMode::FullHardware);
+    });
+    assert!(!sdr.iter().any(|arg| arg.contains("libplacebo") || arg.contains("vulkan")));
 }
 
 #[test]
@@ -956,8 +1033,14 @@ fn compile_tonemap_filter(backend: &FfmpegStreamWorkerBackend) -> String {
 }
 
 fn compile_tonemap_debug_args(backend: &FfmpegStreamWorkerBackend) -> Vec<String> {
-    backend
-        .compile_hls_worker(&HlsWorkerPlan {
+    compile_tonemap_debug_args_with(backend, |_| {})
+}
+
+fn compile_tonemap_debug_args_with(
+    backend: &FfmpegStreamWorkerBackend,
+    change: impl FnOnce(&mut HlsWorkerPlan),
+) -> Vec<String> {
+    let mut plan = HlsWorkerPlan {
             method: PlaybackMethod::HlsTranscode,
             source_path: PathBuf::from("/tmp/source.mkv"),
             work_dir: PathBuf::from("/tmp/work"),
@@ -989,7 +1072,10 @@ fn compile_tonemap_debug_args(backend: &FfmpegStreamWorkerBackend) -> Vec<String
             selected_audio_track_index: None,
             selected_subtitle_track: None,
             transcode_execution_path: None,
-        })
+    };
+    change(&mut plan);
+    backend
+        .compile_hls_worker(&plan)
         .expect("compilation should succeed")
         .debug_args
         .iter()

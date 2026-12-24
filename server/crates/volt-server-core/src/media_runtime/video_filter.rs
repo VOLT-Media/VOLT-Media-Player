@@ -10,6 +10,13 @@ const ZSCALE_TONE_MAP_FILTER: &str = concat!(
     "zscale=t=bt709:m=bt709:out_range=full,format=yuv420p",
 );
 
+/// FFmpeg builds without `tonemap_cuda` can still convert HDR on an NVIDIA card with
+/// libplacebo, which runs on Vulkan and also reads Dolby Vision metadata.
+const LIBPLACEBO_TONE_MAP_OPTIONS: &str = concat!(
+    "format=yuv420p:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:",
+    "tonemapping=bt.2390",
+);
+
 pub(crate) struct HlsVideoFilterContext<'a> {
     pub(crate) source_video: Option<&'a HlsSourceVideo>,
     pub(crate) output_video_codec: HlsOutputVideoCodec,
@@ -17,6 +24,8 @@ pub(crate) struct HlsVideoFilterContext<'a> {
     pub(crate) can_tonemap_hdr_to_sdr: bool,
     pub(crate) can_hardware_tonemap_hdr_to_sdr: bool,
     pub(crate) can_software_tonemap_hdr_to_sdr: bool,
+    /// Convert HDR with libplacebo on the NVIDIA card. Set only for a validated stack.
+    pub(crate) libplacebo_tone_map: bool,
     pub(crate) target_width: Option<u32>,
     pub(crate) target_height: Option<u32>,
     pub(crate) active_hardware_acceleration: Option<MediaHardwareAcceleration>,
@@ -36,6 +45,9 @@ struct NormalizationStep {
 }
 
 pub(crate) fn hls_video_filter_chain(context: &HlsVideoFilterContext<'_>) -> Vec<String> {
+    if context.libplacebo_tone_map {
+        return libplacebo_filter_chain(context);
+    }
     let normalization = video_normalization_filters(context);
     let mut filters = normalization.filters;
     if let Some(filter) = tone_map_filter(context, normalization.outputs_hardware_frames) {
@@ -47,6 +59,41 @@ pub(crate) fn hls_video_filter_chain(context: &HlsVideoFilterContext<'_>) -> Vec
         if let Some(filter) = hardware_upload_filter(context) {
             filters.push(filter.to_string());
         }
+    }
+    filters
+}
+
+/// Frames cross from the NVIDIA decoder to Vulkan through system memory. Handing them over
+/// inside the card is faster, but FFmpeg 9.0 hangs that way when the picture stays 4K.
+fn libplacebo_filter_chain(context: &HlsVideoFilterContext<'_>) -> Vec<String> {
+    let mut filters = Vec::new();
+    let mut size = target_scale_dimensions(context);
+    if hardware_decode_active_for(context, MediaHardwareAcceleration::Nvenc) {
+        // Shrink the picture before the copy, so there is less to copy.
+        filters.push(match size.take() {
+            Some((width, height)) => format!("scale_cuda=w={width}:h={height}:format=p010"),
+            None => "scale_cuda=format=p010".to_string(),
+        });
+        filters.push("hwdownload".to_string());
+        filters.push("format=p010".to_string());
+    }
+    if let Some(source_video) = context.source_video {
+        if source_video.is_interlaced == Some(true) {
+            filters.push("bwdif=0:-1:0".to_string());
+        }
+        filters.extend(rotation_filters(source_video.rotation_degrees));
+    }
+    filters.push(match size {
+        Some((width, height)) => {
+            format!("libplacebo=w={width}:h={height}:{LIBPLACEBO_TONE_MAP_OPTIONS}")
+        }
+        None => format!("libplacebo={LIBPLACEBO_TONE_MAP_OPTIONS}"),
+    });
+    if context
+        .source_video
+        .is_some_and(|source_video| source_video.is_anamorphic == Some(true))
+    {
+        filters.push("setsar=1".to_string());
     }
     filters
 }
@@ -636,7 +683,7 @@ fn supports_software_filter(context: &HlsVideoFilterContext<'_>, filter: &str) -
         .any(|value| value == filter)
 }
 
-fn hls_source_video_is_hdr(source_video: &HlsSourceVideo) -> bool {
+pub(crate) fn hls_source_video_is_hdr(source_video: &HlsSourceVideo) -> bool {
     if source_video
         .bit_depth
         .is_some_and(|bit_depth| bit_depth < 10)
@@ -707,6 +754,7 @@ mod tests {
             can_tonemap_hdr_to_sdr: false,
             can_hardware_tonemap_hdr_to_sdr: false,
             can_software_tonemap_hdr_to_sdr: false,
+            libplacebo_tone_map: false,
             target_width: None,
             target_height: None,
             active_hardware_acceleration: None,

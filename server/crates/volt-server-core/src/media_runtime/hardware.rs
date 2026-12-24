@@ -45,7 +45,7 @@ const FAILURE_WINDOW_MS: u64 = 10 * 60 * 1000;
 const QUARANTINE_DURATION_MS: u64 = 15 * 60 * 1000;
 const REVALIDATION_DEBOUNCE_MS: u64 = 10 * 60 * 1000;
 const NVENC_SOFT_LIMIT: u32 = 3;
-const VALIDATION_SCHEMA_VERSION: u32 = 2;
+const VALIDATION_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone)]
 pub struct HardwareAccelerationService {
@@ -1008,7 +1008,7 @@ fn validate_nvenc(
     applicable: bool,
 ) -> StackValidation {
     let supports_resize = environment.ffmpeg_filters.contains("scale_cuda");
-    let supports_hdr_tonemap = environment.ffmpeg_filters.contains("tonemap_cuda")
+    let has_cuda_tonemap = environment.ffmpeg_filters.contains("tonemap_cuda")
         && environment.ffmpeg_filters.contains("hwupload_cuda");
     let supports_deinterlace = (environment.ffmpeg_filters.contains("bwdif_cuda")
         || environment.ffmpeg_filters.contains("yadif_cuda"))
@@ -1019,7 +1019,7 @@ fn validate_nvenc(
     let supports_encode_only_hybrid = supports_h264_encode;
     let mut status = base_stack_status(HardwareAccelerationStackKind::Nvenc, applicable);
     status.supports_resize = supports_resize;
-    status.supports_hdr_tonemap = supports_hdr_tonemap;
+    status.supports_hdr_tonemap = has_cuda_tonemap;
     status.supports_deinterlace = supports_deinterlace;
     status.supports_encode_only_hybrid = supports_encode_only_hybrid;
     status.supports_h264_encode = supports_h264_encode;
@@ -1055,6 +1055,29 @@ fn validate_nvenc(
                 "nvenc",
             ),
         );
+        // Vulkan can be missing or broken on a card that encodes well, so having the filter
+        // is not enough. Run the real conversion before HDR films are sent this way.
+        if !has_cuda_tonemap
+            && environment.ffmpeg_filters.contains("libplacebo")
+            && let Some(fixture) = environment
+                .fixture_bundle
+                .as_ref()
+                .and_then(|bundle| bundle.fixtures.get(&HardwareDecodeProfileKey::Hevc10Bit))
+        {
+            match fixture_validate_hls(
+                backend,
+                validation_root_dir,
+                "nvenc-hdr",
+                fixture,
+                &execution_path,
+                true,
+            ) {
+                Ok(()) => status.supports_hdr_tonemap = true,
+                Err(error) => {
+                    tracing::warn!(error = %format!("{error:#}"), "HDR conversion on the NVIDIA card failed its check, so HDR films are converted on the processor");
+                }
+            }
+        }
         if !status.supports_full_hardware {
             status.last_error_summary = Some(
                 "NVENC passed the synthetic HLS smoke test, but VOLT did not validate full-hardware decode for any shipped source profile."
@@ -1418,6 +1441,7 @@ fn validate_full_hardware_decode_profiles(
                 label_prefix,
                 fixture,
                 execution_path,
+                false,
             ) {
                 Ok(()) => HardwareDecodeProfileStatus {
                     profile_key,
@@ -1444,6 +1468,7 @@ fn fixture_validate_hls(
     label_prefix: &str,
     fixture: &crate::media_runtime::fixtures::MediaFixture,
     execution_path: &TranscodeExecutionPath,
+    as_hdr: bool,
 ) -> Result<()> {
     let run_root = validation_root_dir.join(format!(
         "{}-{}-{}",
@@ -1464,7 +1489,7 @@ fn fixture_validate_hls(
             bit_depth: Some(fixture.manifest.bit_depth),
             color_range: None,
             color_range_type: None,
-            color_transfer: None,
+            color_transfer: as_hdr.then(|| "smpte2084".to_string()),
             frame_rate_millihz: None,
             is_interlaced: Some(false),
             rotation_degrees: None,
@@ -1480,7 +1505,7 @@ fn fixture_validate_hls(
         target_audio_bitrate_bps: None,
         target_audio_sample_rate_hz: None,
         target_audio_channels: None,
-        tone_map_hdr_to_sdr: false,
+        tone_map_hdr_to_sdr: as_hdr,
         selected_audio_track_index: None,
         selected_subtitle_track: None,
         transcode_execution_path: Some(execution_path.clone()),

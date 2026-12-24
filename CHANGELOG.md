@@ -65,6 +65,8 @@ VOLT has no public release yet, so everything is under "Unreleased". The list co
 ### Fixed
 
 - Log files no longer contain colour codes.
+- HDR films are converted on an NVIDIA graphics card when FFmpeg includes libplacebo. Before, the processor did it, often too slowly for 4K films.
+- The check for decoding on a graphics card no longer fails on every server, so cards that can decode a film are now used for it.
 - Playback continues where you left off, on the TV and in browsers.
 - Subtitles that never appeared.
 - Several faults on servers that use PostgreSQL.

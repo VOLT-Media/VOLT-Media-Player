@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 fn default_hardware_decoding_codecs() -> Vec<String> {
-    vec!["h264".to_string(), "vc1".to_string()]
+    vec!["h264".to_string(), "hevc".to_string(), "vc1".to_string()]
 }
 
 const fn default_true() -> bool {
