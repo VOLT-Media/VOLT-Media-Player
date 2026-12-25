@@ -1,0 +1,31 @@
+# Temporary, not for main: re-uploads the player MSI from an existing Release
+# test build as a single file, so it can be downloaded without the full ZIP.
+name: Player MSI link
+on:
+  push:
+    branches: [claude/project-thread-wvirp9]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  msi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages-windows
+          run-id: 51104848323
+          github-token: ${{ github.token }}
+          path: packages
+      - id: find
+        run: |
+          file=$(find packages -name 'Volt-Player-*-x64.msi')
+          test "$(wc -l <<<"$file")" = 1 && test -s "$file"
+          file "$file"; ls -l "$file"; sha256sum "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "::notice::$(basename "$file") $(stat -c %s "$file") bytes sha256 $(sha256sum "$file" | cut -d' ' -f1)"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.find.outputs.file }}
+          archive: false
+          if-no-files-found: error
